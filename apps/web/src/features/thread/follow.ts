@@ -131,7 +131,8 @@ const onFollowingMove = (state: Following, event: MoveEvent): FollowState => {
     case 'postsArrived':
       return { ...state, scroll: 'requested' };
     case 'layoutChanged':
-      return isScrolling(state) ? state : withHold(state);
+      // Height inserted above while our scroll to the end runs (a gap read passing by): aim at the new end again.
+      return isScrolling(state) ? { ...state, scroll: 'requested' } : withHold(state);
     case 'held':
       return withResidual(state, event.residual);
     default: {
