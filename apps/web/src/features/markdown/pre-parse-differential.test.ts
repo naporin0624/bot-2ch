@@ -4,7 +4,7 @@ import { renderToString } from 'react-dom/server';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { describe, expect, it } from 'vitest';
-import { FENCED_MAX_DEPTH, FENCED_MAX_RUN, MAX_DELIMITER_RUN, lineKinds, prepareMarkdown } from './pre-parse';
+import { FENCED_MAX_DELIMITERS, FENCED_MAX_DEPTH, FENCED_MAX_RUN, MAX_DELIMITERS, MAX_DELIMITER_RUN, lineKinds, prepareMarkdown } from './pre-parse';
 
 // Differential tests: the pre-parser against the parser react-markdown runs (remark + GFM). A remark plugin
 // placed first sees the raw mdast, before any transform (and before the depth cap).
@@ -55,6 +55,9 @@ const anyLine = (pick: Pick): string =>
     () => pick(['- a', '<div>', '<!--', '-->', '| a |', '|---|']),
     () => `${'*'.repeat(300)}x${'*'.repeat(300)}`,
     () => `  ${fenceLine(pick).trimStart()}`,
+    () => `${pick(['- a', '10. a', '-\ta'])}\n${' '.repeat(pick([4, 5, 6, 8]))}${pick([`${'>'.repeat(300)} x`, `${'> '.repeat(300)}x`, '>>5', `${'- '.repeat(300)}x`, fenceLine(pick).trimStart()])}`,
+    () => `${pick(['- ', '1. ', '\uFEFF'])}${fenceLine(pick).trimStart()}`,
+    () => '*a'.repeat(pick([300, 3000])),
   ])();
 
 const documents = (seed: number, line: (pick: Pick) => string, count: number): readonly string[] => {
@@ -105,11 +108,31 @@ describe('whatever the parser makes of the fences, the prepared body stays withi
     }
   });
 
+  /** emphasis / strong / delete nodes in the raw mdast: each costs the parser's delimiter resolution. */
+  const emphasisOf = (node: Nodes): number =>
+    (node.type === 'emphasis' || node.type === 'strong' || node.type === 'delete' ? 1 : 0) + ('children' in node ? node.children.reduce((sum: number, child: Nodes) => sum + emphasisOf(child), 0) : 0);
+
+  it.each([1, 2, 3, 4])('raw mdast emphasis count (seed %i)', (seed) => {
+    for (const markdown of documents(seed, anyLine, 60)) {
+      expect({ markdown, within: emphasisOf(parse(prepareMarkdown(markdown))) <= MAX_DELIMITERS + FENCED_MAX_DELIMITERS }).toEqual({ markdown, within: true });
+    }
+  });
+
+  it.each([
+    ['a byte order mark before a fence', `\uFEFF\`\`\`\n\`\`\`\n${'*a'.repeat(9000)}`],
+    ['a fence opened on a list marker line', `- \`\`\`\n  \`\`\`\n${'*a'.repeat(9000)}`],
+    ['a fence in an HTML block', `<div>\n~~~\n\n${'*a'.repeat(9000)}`],
+  ])('bounds the emphasis the parser resolves: %s', (_name, markdown) => {
+    expect(emphasisOf(parse(prepareMarkdown(markdown)))).toBeLessThanOrEqual(MAX_DELIMITERS + FENCED_MAX_DELIMITERS);
+  });
+
   it.each([
     ['a tilde fence longer than MAX_DELIMITER_RUN closed by a shorter one', ['~'.repeat(LONG), '~'.repeat(MAX_DELIMITER_RUN), '>'.repeat(19_000)]],
     ['a fence after the delimiter budget is spent', ['*a'.repeat(300), '~~~', '>'.repeat(19_000)]],
     ['a fence in a list item that ends on a dedent', ['- a', '  ~~~', '>'.repeat(19_000)]],
     ['a fence in an HTML block', ['<div>', '~~~', '', '*'.repeat(6000)]],
+    ['quotes indented 4 under a list item', ['- a', `    ${'>'.repeat(19_000)} x`]],
+    ['spaced quotes indented 4 under a numbered item', ['10. a', `    ${'> '.repeat(19_000)}x`]],
   ])('%s', (_name, lines) => {
     expect(depthOf(parse(prepareMarkdown(lines.join('\n'))))).toBeLessThanOrEqual(BOUND);
   });

@@ -8,25 +8,28 @@ import { MAX_RENDER_DEPTH } from '@bot-2ch/domain/markdown-policy';
 //   as deeply; and past MAX_DELIMITERS in a body every delimiter is escaped, since resolving thousands of
 //   them (`*a*a*a…`) takes seconds.
 // The pre-parser is an automaton over lines (outside | inFence) that must agree with the parser on fences, so a
-// fence's run is never rewritten. Lines it takes for code get looser depth caps (far above real code, far below
-// where the parser's recursion overflows): a fence the parser reads differently (inside a list item or an HTML
-// block) cannot let a 19 000-deep line through. The delimiter budget is not spent in fenced code.
+// fence's run is never rewritten. Lines it takes for code get looser caps (far above real code, far below where the
+// parser's recursion overflows) and a budget of their own: a fence the parser reads differently (inside a list item
+// or an HTML block) cannot let a 19 000-deep line or unbounded emphasis through. Container markers count at any
+// indent, since the parser reads an indent relative to the list item it continues.
 
 /** Emphasis delimiters in a row kept as they are; a longer run would only nest emphasis past the cap. */
 export const MAX_DELIMITER_RUN = MAX_RENDER_DEPTH * 2;
 /** The caps on lines taken for fenced code: measured overflow is ~1600 nested list items and ~6000 `*` in a run. */
 export const FENCED_MAX_DEPTH = 64;
 export const FENCED_MAX_RUN = 256;
+/** Emphasis delimiters all lines taken for fenced code may use together (~0.1 s for the parser when misread). */
+export const FENCED_MAX_DELIMITERS = 4096;
 
 /** Emphasis delimiters a body may use at all; later ones are shown as written. */
 export const MAX_DELIMITERS = 256;
 /** A backslash escape (kept as it is, it is no delimiter) or a delimiter. */
 const DELIMITER = /\\.|[*_~]/g;
 
-const THEMATIC_BREAK = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
+const THEMATIC_BREAK = /^[ \t]*([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
 const REPLY = /^ {0,3}>>(?=[0-9])/;
 /** One container marker: a blockquote `>` or a list bullet / number followed by a space or the line end. */
-const CONTAINER = /^ {0,3}(?:>|[-*+](?=[ \t]|$)|[0-9]{1,9}[.)](?=[ \t]|$))[ \t]?/;
+const CONTAINER = /^[ \t]*(?:>|[-*+](?=[ \t]|$)|[0-9]{1,9}[.)](?=[ \t]|$))[ \t]?/;
 /** The head of a fence opener (CommonMark 4.5): up to 3 spaces of indent and the run; the info string follows. */
 const OPENER_HEAD = /^ {0,3}(?:`{3,}|~{3,})/;
 /** A fence closer: only the run and trailing spaces or tabs. */
@@ -38,15 +41,15 @@ export type InFence = { readonly kind: 'inFence'; readonly char: FenceChar; read
 
 export type PreParseFence = { readonly kind: 'outside' } | InFence;
 
-/** `left` is the emphasis delimiter budget the body still has. */
-export type PreParseState = { readonly fence: PreParseFence; readonly left: number };
+/** `left` / `codeLeft`: the emphasis delimiter budgets the body still has in text and in what it takes for code. */
+export type PreParseState = { readonly fence: PreParseFence; readonly left: number; readonly codeLeft: number };
 
 /** How the pre-parser reads a line: text, a fence opener (with its head) or closer, or the inside of fenced code. */
 export type Line = { readonly kind: 'text' } | { readonly kind: 'open'; readonly fence: InFence; readonly head: string } | { readonly kind: 'code' } | { readonly kind: 'close' };
 
 export type LineKind = Line['kind'];
 
-export const initialPreParse: PreParseState = { fence: { kind: 'outside' }, left: MAX_DELIMITERS };
+export const initialPreParse: PreParseState = { fence: { kind: 'outside' }, left: MAX_DELIMITERS, codeLeft: FENCED_MAX_DELIMITERS };
 
 const OUTSIDE: PreParseFence = { kind: 'outside' };
 const TEXT: Line = { kind: 'text' };
@@ -127,11 +130,15 @@ export const step = (state: PreParseState, line: string, max: number = MAX_RENDE
       const spent = spendDelimiters(capDelimiterRuns(capContainers(line, max, true), MAX_DELIMITER_RUN), state.left);
       return { state: { ...state, left: spent.left }, line: spent.line };
     }
-    case 'open':
-      // The head (indent and run) stays as written; only the info string has its delimiter runs cut.
-      return { state: { ...state, fence: read.fence }, line: read.head + capDelimiterRuns(line.slice(read.head.length), FENCED_MAX_RUN) };
-    case 'code':
-      return { state, line: capDelimiterRuns(capContainers(line, FENCED_MAX_DEPTH, false), FENCED_MAX_RUN) };
+    case 'open': {
+      // The head (indent and run) stays as written; only the info string is capped.
+      const spent = spendDelimiters(capDelimiterRuns(line.slice(read.head.length), FENCED_MAX_RUN), state.codeLeft);
+      return { state: { ...state, fence: read.fence, codeLeft: spent.left }, line: read.head + spent.line };
+    }
+    case 'code': {
+      const spent = spendDelimiters(capDelimiterRuns(capContainers(line, FENCED_MAX_DEPTH, false), FENCED_MAX_RUN), state.codeLeft);
+      return { state: { ...state, codeLeft: spent.left }, line: spent.line };
+    }
     case 'close':
       return { state: { ...state, fence: OUTSIDE }, line };
     default: {
@@ -141,9 +148,9 @@ export const step = (state: PreParseState, line: string, max: number = MAX_RENDE
   }
 };
 
-/** The lines of `markdown` and the `\r\n` / `\r` / `\n` after each (none after the last). */
+/** The lines of `markdown` (without a leading byte order mark, which the parser drops) and the breaks after each. */
 const splitLines = (markdown: string): { readonly lines: readonly string[]; readonly breaks: readonly string[] } => {
-  const parts = markdown.split(/(\r\n|\r|\n)/);
+  const parts = markdown.replace(/^\uFEFF/, '').split(/(\r\n|\r|\n)/);
   return { lines: parts.filter((_part, index) => index % 2 === 0), breaks: parts.filter((_part, index) => index % 2 === 1) };
 };
 

@@ -1,6 +1,6 @@
 import { MAX_RENDER_DEPTH } from '@bot-2ch/domain/markdown-policy';
 import { describe, expect, it } from 'vitest';
-import { FENCED_MAX_DEPTH, FENCED_MAX_RUN, MAX_DELIMITER_RUN, MAX_DELIMITERS, initialPreParse, lineKinds, prepareMarkdown, step } from './pre-parse';
+import { FENCED_MAX_DELIMITERS, FENCED_MAX_DEPTH, FENCED_MAX_RUN, MAX_DELIMITER_RUN, MAX_DELIMITERS, initialPreParse, lineKinds, prepareMarkdown, step } from './pre-parse';
 
 describe('prepareMarkdown: a line-leading >>N stays a reply, not a nested quote', () => {
   it.each([
@@ -84,6 +84,24 @@ describe('prepareMarkdown: containers deeper than the cap become text before par
     expect(prepareMarkdown(input)).toBe(expected);
   });
 
+  it.each([
+    ['a quote run indented 4 under a list item', `- a\n    ${'>'.repeat(max + 3)} x`, `- a\n    ${'>'.repeat(max)}\\>>> x`],
+    ['spaced quotes indented 4 under a numbered item', `10. a\n    ${'> '.repeat(max + 1)}x`, `10. a\n    ${'> '.repeat(max)}\\> x`],
+    ['quotes indented 8 under a tab-led item', `-\ta\n        ${'>'.repeat(max + 1)} x`, `-\ta\n        ${'>'.repeat(max)}\\> x`],
+    ['a tab before the quotes', `\t${'>'.repeat(max + 1)} x`, `\t${'>'.repeat(max)}\\> x`],
+    ['an indent of 4 after a container marker', `> - a\n>     ${'>'.repeat(max + 1)} x`, `> - a\n>     ${'>'.repeat(max - 1)}\\>> x`],
+    ['list markers indented 4 deep inside each other', `- a\n${Array.from({ length: max + 1 }, () => '-').join('    ')} x`, `- a\n${Array.from({ length: max }, () => '-').join('    ')}    \\- x`],
+  ])('counts container markers at any indent (the parser reads indents relative to the item): %s', (_name, input, expected) => {
+    expect(prepareMarkdown(input)).toBe(expected);
+  });
+
+  it.each([
+    ['indented 4', `    ${Array.from({ length: max + 4 }, () => '-').join(' ')}`],
+    ['indented by a tab', `\t${Array.from({ length: max + 4 }, () => '*').join(' ')}`],
+  ])('leaves a thematic break %s alone too', (_name, rule) => {
+    expect(prepareMarkdown(rule)).toBe(rule);
+  });
+
   it('handles 19 000 nested markers in one line without recursion', () => {
     expect(prepareMarkdown('>'.repeat(19_000)).startsWith(`${'>'.repeat(max)}\\>`)).toBe(true);
     expect(prepareMarkdown(`${'- '.repeat(9_000)}x`).startsWith(`${'- '.repeat(max)}\\-`)).toBe(true);
@@ -159,6 +177,38 @@ describe('prepareMarkdown: a body has a budget of emphasis delimiters', () => {
   });
 });
 
+describe('prepareMarkdown: what the pre-parser takes for fenced code has a budget of its own', () => {
+  it('keeps FENCED_MAX_DELIMITERS delimiters across code lines and escapes the rest', () => {
+    const half = '*a'.repeat(FENCED_MAX_DELIMITERS / 2);
+    const body = ['```', half, half, '*b_c~', '```', '*x*'].join('\n');
+    expect(prepareMarkdown(body)).toBe(['```', half, half, '\\*b\\_c\\~', '```', '*x*'].join('\n'));
+  });
+
+  it('charges an info string to the code budget, not to the text budget', () => {
+    const info = '*a'.repeat(FENCED_MAX_DELIMITERS / 2);
+    expect(prepareMarkdown([`~~~ ${info}`, info, '*b', '~~~'].join('\n'))).toBe([`~~~ ${info}`, info, '\\*b', '~~~'].join('\n'));
+    expect(step(initialPreParse, '~~~ *a*').state).toEqual({ fence: { kind: 'inFence', char: '~', length: 3 }, left: MAX_DELIMITERS, codeLeft: FENCED_MAX_DELIMITERS - 2 });
+  });
+
+  it('is 4096', () => {
+    expect(FENCED_MAX_DELIMITERS).toBe(4096);
+  });
+});
+
+describe('prepareMarkdown: a leading byte order mark is dropped as the parser drops it', () => {
+  it.each([
+    ['before a fence', '\uFEFF```\n```\n*a*', '```\n```\n*a*'],
+    ['before text', '\uFEFF>>5', '\\>\\>5'],
+    ['only the first one', '\uFEFF\uFEFFx', '\uFEFFx'],
+  ])('%s', (_name, input, expected) => {
+    expect(prepareMarkdown(input)).toBe(expected);
+  });
+
+  it('reads the lines after it as the parser does', () => {
+    expect(lineKinds(`\uFEFF\`\`\`\n\`\`\`\n${'*a'.repeat(3)}`)).toEqual(['open', 'close', 'text']);
+  });
+});
+
 describe('prepareMarkdown: the pre-parser agrees with the parser on where fenced code is', () => {
   const max = MAX_RENDER_DEPTH;
   const deep = `${'>'.repeat(max + 3)} x`;
@@ -222,13 +272,17 @@ describe('prepareMarkdown: the pre-parser agrees with the parser on where fenced
   });
 
   it('starts outside a fence with the whole budget', () => {
-    expect(initialPreParse).toEqual({ fence: { kind: 'outside' }, left: MAX_DELIMITERS });
+    expect(initialPreParse).toEqual({ fence: { kind: 'outside' }, left: MAX_DELIMITERS, codeLeft: FENCED_MAX_DELIMITERS });
   });
 
-  it('records the fence an opener starts and spends nothing on fence lines', () => {
-    expect(step(initialPreParse, '  ~~~~ *a*')).toEqual({ state: { fence: { kind: 'inFence', char: '~', length: 4 }, left: MAX_DELIMITERS }, line: '  ~~~~ *a*' });
-    expect(step(initialPreParse, '````')).toEqual({ state: { fence: { kind: 'inFence', char: '`', length: 4 }, left: MAX_DELIMITERS }, line: '````' });
-    expect(step({ fence: { kind: 'inFence', char: '`', length: 3 }, left: 1 }, '```')).toEqual({ state: { fence: { kind: 'outside' }, left: 1 }, line: '```' });
+  it('records the fence an opener starts; an info string and code spend only the code budget', () => {
+    expect(step(initialPreParse, '  ~~~~ *a*')).toEqual({ state: { fence: { kind: 'inFence', char: '~', length: 4 }, left: MAX_DELIMITERS, codeLeft: FENCED_MAX_DELIMITERS - 2 }, line: '  ~~~~ *a*' });
+    expect(step(initialPreParse, '````')).toEqual({ state: { fence: { kind: 'inFence', char: '`', length: 4 }, left: MAX_DELIMITERS, codeLeft: FENCED_MAX_DELIMITERS }, line: '````' });
+    expect(step({ fence: { kind: 'inFence', char: '`', length: 3 }, left: 1, codeLeft: 2 }, '```')).toEqual({ state: { fence: { kind: 'outside' }, left: 1, codeLeft: 2 }, line: '```' });
+    expect(step({ fence: { kind: 'inFence', char: '`', length: 3 }, left: 1, codeLeft: 2 }, '*a*b*')).toEqual({
+      state: { fence: { kind: 'inFence', char: '`', length: 3 }, left: 1, codeLeft: 0 },
+      line: '*a*b\\*',
+    });
     expect(step(initialPreParse, '*a*').state.left).toBe(MAX_DELIMITERS - 2);
   });
 
