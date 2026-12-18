@@ -13,7 +13,8 @@ const focusOn = (state: FollowState, focus: FollowFocus): FollowState => ({ ...s
 const awaiting: FollowFocus = { kind: 'awaitingOlder' };
 const focusPost = (no: number): FollowFocus => ({ kind: 'requested', no });
 
-const seesTop: FollowEvent = { kind: 'seesTop' };
+const seesTop: FollowEvent = { kind: 'seesTop', lastNo: 10 };
+const seesTopAllRead: FollowEvent = { kind: 'seesTop', lastNo: 7 };
 const leftTop: FollowEvent = { kind: 'leftTop', lastNo: 12, down: false };
 const leftDown: FollowEvent = { kind: 'leftTop', lastNo: 12, down: true };
 const scrolled: FollowEvent = { kind: 'userScrolled', input: 'scroll' };
@@ -73,6 +74,7 @@ describe('transition', () => {
     ['reading + issued', reading, issued, reading],
 
     ['Tab reaching the top keeps the badge', tabbed, seesTop, tabbed],
+    ['Tab reaching the top with nothing unread is the top: new posts show there', tabbed, seesTopAllRead, idle],
     ['a scroll after Tab is the reader again', tabbed, scrolled, reading],
     ['a press after Tab is the reader again', tabbed, pressed, reading],
     ['Tab at the top still holds the place', tabbed, layoutChanged, { ...tabbed, hold: { kind: 'requested' } }],

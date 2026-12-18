@@ -72,7 +72,7 @@ const useFollowMeasure = ({ driver, place, start, lastNo }: Measure): void => {
       const down = window.scrollY > lastY;
       lastY = window.scrollY;
       place.remember();
-      driver.dispatch(isAtTop(start.current) ? { kind: 'seesTop' } : { kind: 'leftTop', lastNo: lastNo.current, down });
+      driver.dispatch(isAtTop(start.current) ? { kind: 'seesTop', lastNo: lastNo.current } : { kind: 'leftTop', lastNo: lastNo.current, down });
     };
     const resized = () => {
       driver.dispatch(LAYOUT_CHANGED);

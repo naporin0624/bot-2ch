@@ -18,8 +18,9 @@
  *   Press (pointerdown, other keys): may not scroll at all (a click, Tab-unrelated keys); it does not cancel our
  *     jump. A press that drags the scrollbar down shows as a `leftTop` moving down, which ends the jump.
  *   Focus (Tab / Shift+Tab): the browser scrolls the focused element into view. Reaching the top this way does not
- *     clear the badge, so a keyboard reader walking up the list reaches it (it sits before the list in tab order);
- *     their place is still held, and the badge counts what arrives meanwhile.
+ *     clear a badge that counts something, so a keyboard reader walking up the list reaches it (it sits before
+ *     the list in tab order); their place is still held, and the badge counts what arrives meanwhile. With nothing
+ *     unread, Tab reaching the top is the top: new posts show there.
  * A smooth-scroll step short of the top moving up is a `leftTop` while our scroll runs; it must not count as the
  * reader leaving, or a post arriving mid-jump would hold (scroll down) and cancel the jump.
  *
@@ -48,6 +49,7 @@
  *   mise exec -- quint run specs/thread-follow.qnt --main=bugPressCancelsJump --invariant=noHoldWhileJumping --max-samples 10000 --max-steps 30   # violated (bug instance)
  *   mise exec -- quint run specs/thread-follow.qnt --main=bugIgnoreDragDown --invariant=noShift --max-samples 10000 --max-steps 30               # violated (bug instance)
  *   mise exec -- quint run specs/thread-follow.qnt --main=bugFocusClearsBadge --invariant=badgeKeptForKeyboard --max-samples 10000 --max-steps 30 # violated (bug instance)
+ *   mise exec -- quint run specs/thread-follow.qnt --main=bugTabTopStaysReading --invariant=topFollowsWhenAllRead --max-samples 10000 --max-steps 30 # violated (bug instance)
  *   mise exec -- quint run specs/thread-follow.qnt --main=bugSeenResetOnScroll --invariant=unreadCountsArrivals --max-samples 10000 --max-steps 30 # violated (bug instance)
  *   mise exec -- quint run specs/thread-follow.qnt --main=bugFocusOnArrival --invariant=focusOnlyWhenAsked --max-samples 10000 --max-steps 30     # violated (bug instance)
  *   mise exec -- quint run specs/thread-follow.qnt --main=bugFocusEveryOlderPage --invariant=focusOnlyWhenButtonGone --max-samples 10000 --max-steps 30 # violated (bug instance)
@@ -75,6 +77,8 @@ module threadFollow {
   const DOWN_LEAVES: bool
   /** false models a view that clears the badge when Tab focus reaches the top. */
   const FOCUS_KEEPS_BADGE: bool
+  /** true models a view that stays in reading whenever Tab reached the top, even with nothing unread. */
+  const TAB_TOP_ALWAYS_READING: bool
   /** true models a view that resets the count whenever the reader scrolls further down. */
   const SEEN_RESET_ON_SCROLL: bool
   /** true models a view that moves focus to the newest post whenever posts arrive. */
@@ -88,7 +92,7 @@ module threadFollow {
   type Follow = AtTop(Scroll) | Reading({ seen: int, hold: Hold, movedBy: Mover })
   type Input = ScrollInput | PressInput | FocusInput
   type Focus = FNone | FAwaitingOlder | FRequested(int)
-  type Event = SeesTop | LeftTop({ no: int, down: bool }) | UserScrolled(Input) | LayoutChanged | Jump(int) | Issued | OlderRequested | OlderShown({ no: int, more: bool }) | OlderFailed
+  type Event = SeesTop(int) | LeftTop({ no: int, down: bool }) | UserScrolled(Input) | LayoutChanged | Jump(int) | Issued | OlderRequested | OlderShown({ no: int, more: bool }) | OlderFailed
   /** Where the viewport is: at the start of the list, or further down. */
   type View = Top | Down
 
@@ -126,7 +130,7 @@ module threadFollow {
   pure def cancels(i: Input): bool = USER_INPUT_CANCELS and (i != PressInput or PRESS_CANCELS)
 
   pure def onAtTop(s: Scroll, e: Event): Follow = match e {
-    | SeesTop => if (s == Started) AtTop(Idle) else AtTop(s)
+    | SeesTop(_) => if (s == Started) AtTop(Idle) else AtTop(s)
     | LeftTop(m) => if (leaves(s, m.down)) Reading({ seen: m.no, hold: HNone, movedBy: ByReader }) else AtTop(s)
     | UserScrolled(i) => if (cancels(i)) AtTop(Idle) else AtTop(s)
     | LayoutChanged => AtTop(s)
@@ -138,7 +142,7 @@ module threadFollow {
   }
 
   pure def onReading(r: { seen: int, hold: Hold, movedBy: Mover }, e: Event): Follow = match e {
-    | SeesTop => if (r.movedBy == ByFocus and FOCUS_KEEPS_BADGE) Reading(r) else AtTop(Idle)
+    | SeesTop(last) => if (r.movedBy == ByFocus and FOCUS_KEEPS_BADGE and (last > r.seen or TAB_TOP_ALWAYS_READING)) Reading(r) else AtTop(Idle)
     | LeftTop(m) => if (SEEN_RESET_ON_SCROLL) Reading({ ...r, seen: m.no }) else Reading(r)
     | UserScrolled(i) => Reading({ ...r, movedBy: if (i == FocusInput) ByFocus else ByReader })
     | LayoutChanged => if (HOLD_WHILE_READING) Reading({ ...r, hold: HRequested }) else Reading(r)
@@ -251,7 +255,7 @@ module threadFollow {
 
   action scrollLands = all {
     scrollPending,
-    val f = transition(follow, SeesTop)
+    val f = transition(follow, SeesTop(lastNo))
     all { follow' = f, arrived' = arrivedAfter(f, 0) },
     scrollPending' = false,
     view' = Top,
@@ -270,7 +274,7 @@ module threadFollow {
   }
 
   action userScrollToTop = all {
-    val f = transition(transition(follow, UserScrolled(ScrollInput)), SeesTop)
+    val f = transition(transition(follow, UserScrolled(ScrollInput)), SeesTop(lastNo))
     all { follow' = f, arrived' = arrivedAfter(f, 0) },
     scrollPending' = false, view' = Top, lastNo' = lastNo, badgeLostByFocus' = badgeLostByFocus,
     keepGhosts, keepFocus,
@@ -294,7 +298,7 @@ module threadFollow {
 
   /** Shift+Tab walks focus up to the newest posts; the browser scrolls them into view. */
   action userTabsToTop = all {
-    val f = transition(transition(follow, UserScrolled(FocusInput)), SeesTop)
+    val f = transition(transition(follow, UserScrolled(FocusInput)), SeesTop(lastNo))
     all {
       follow' = f,
       arrived' = arrivedAfter(f, 0),
@@ -367,8 +371,10 @@ module threadFollow {
   // --- invariants ---
   /** What a reader further down is reading never moves when the height above it changes. */
   val noShift = not(shifted)
-  /** A reader who scrolled to the top sees new posts appear there: no hold pushes them above the viewport uncounted. */
+  /** A reader at the top sees new posts appear there: no hold pushes them above the viewport uncounted. */
   val newestShownAtTop = not(hiddenNewest)
+  /** At the top with nothing unread, the view follows the top (so the next post shows there, Tab or not). */
+  val topFollowsWhenAllRead = (view == Top and unread(follow, lastNo) == 0 and not(scrollPending)) implies not(isReading(follow))
   /** A jump to the top is never cancelled by our own hold. */
   val noHoldWhileJumping = not(heldWhileJumping)
   /** The badge counts exactly the posts that arrived while the reader was down, and 0 at the top. */
@@ -384,7 +390,7 @@ module threadFollow {
   val focusOnlyWhenButtonGone = not(focusWithButton)
   /** A focus request never outlives the dispatch that made it (one focus per press). */
   val focusRunsOnce = not(wantsFocus(focus))
-  val safety = noShift and newestShownAtTop and noHoldWhileJumping and unreadCountsArrivals and badgeKeptForKeyboard and holdRunsOnce and readingNeverJumps and focusOnlyWhenAsked and focusOnlyWhenButtonGone and focusRunsOnce
+  val safety = noShift and newestShownAtTop and topFollowsWhenAllRead and noHoldWhileJumping and unreadCountsArrivals and badgeKeptForKeyboard and holdRunsOnce and readingNeverJumps and focusOnlyWhenAsked and focusOnlyWhenButtonGone and focusRunsOnce
 
   // --- reachability witnesses (violated by design) ---
   val neverReading = not(isReading(follow) and unread(follow, lastNo) > 0)
@@ -397,49 +403,53 @@ module threadFollow {
 }
 
 module correct {
-  import threadFollow(HOLD_WHILE_READING = true, RESIZE_HOLDS = true, HOLD_ALWAYS = false, IGNORE_LEFT_WHILE_SCROLLING = true, USER_INPUT_CANCELS = true, PRESS_CANCELS = false, DOWN_LEAVES = true, FOCUS_KEEPS_BADGE = true, SEEN_RESET_ON_SCROLL = false, FOCUS_ON_ARRIVAL = false, FOCUS_EVERY_OLDER_PAGE = false).*
+  import threadFollow(HOLD_WHILE_READING = true, RESIZE_HOLDS = true, HOLD_ALWAYS = false, IGNORE_LEFT_WHILE_SCROLLING = true, USER_INPUT_CANCELS = true, PRESS_CANCELS = false, DOWN_LEAVES = true, FOCUS_KEEPS_BADGE = true, TAB_TOP_ALWAYS_READING = false, SEEN_RESET_ON_SCROLL = false, FOCUS_ON_ARRIVAL = false, FOCUS_EVERY_OLDER_PAGE = false).*
 }
 
 module bugNoHold {
-  import threadFollow(HOLD_WHILE_READING = false, RESIZE_HOLDS = true, HOLD_ALWAYS = false, IGNORE_LEFT_WHILE_SCROLLING = true, USER_INPUT_CANCELS = true, PRESS_CANCELS = false, DOWN_LEAVES = true, FOCUS_KEEPS_BADGE = true, SEEN_RESET_ON_SCROLL = false, FOCUS_ON_ARRIVAL = false, FOCUS_EVERY_OLDER_PAGE = false).*
+  import threadFollow(HOLD_WHILE_READING = false, RESIZE_HOLDS = true, HOLD_ALWAYS = false, IGNORE_LEFT_WHILE_SCROLLING = true, USER_INPUT_CANCELS = true, PRESS_CANCELS = false, DOWN_LEAVES = true, FOCUS_KEEPS_BADGE = true, TAB_TOP_ALWAYS_READING = false, SEEN_RESET_ON_SCROLL = false, FOCUS_ON_ARRIVAL = false, FOCUS_EVERY_OLDER_PAGE = false).*
 }
 
 module bugHoldArrivalsOnly {
-  import threadFollow(HOLD_WHILE_READING = true, RESIZE_HOLDS = false, HOLD_ALWAYS = false, IGNORE_LEFT_WHILE_SCROLLING = true, USER_INPUT_CANCELS = true, PRESS_CANCELS = false, DOWN_LEAVES = true, FOCUS_KEEPS_BADGE = true, SEEN_RESET_ON_SCROLL = false, FOCUS_ON_ARRIVAL = false, FOCUS_EVERY_OLDER_PAGE = false).*
+  import threadFollow(HOLD_WHILE_READING = true, RESIZE_HOLDS = false, HOLD_ALWAYS = false, IGNORE_LEFT_WHILE_SCROLLING = true, USER_INPUT_CANCELS = true, PRESS_CANCELS = false, DOWN_LEAVES = true, FOCUS_KEEPS_BADGE = true, TAB_TOP_ALWAYS_READING = false, SEEN_RESET_ON_SCROLL = false, FOCUS_ON_ARRIVAL = false, FOCUS_EVERY_OLDER_PAGE = false).*
 }
 
 module bugHoldAlways {
-  import threadFollow(HOLD_WHILE_READING = true, RESIZE_HOLDS = true, HOLD_ALWAYS = true, IGNORE_LEFT_WHILE_SCROLLING = true, USER_INPUT_CANCELS = true, PRESS_CANCELS = false, DOWN_LEAVES = true, FOCUS_KEEPS_BADGE = true, SEEN_RESET_ON_SCROLL = false, FOCUS_ON_ARRIVAL = false, FOCUS_EVERY_OLDER_PAGE = false).*
+  import threadFollow(HOLD_WHILE_READING = true, RESIZE_HOLDS = true, HOLD_ALWAYS = true, IGNORE_LEFT_WHILE_SCROLLING = true, USER_INPUT_CANCELS = true, PRESS_CANCELS = false, DOWN_LEAVES = true, FOCUS_KEEPS_BADGE = true, TAB_TOP_ALWAYS_READING = false, SEEN_RESET_ON_SCROLL = false, FOCUS_ON_ARRIVAL = false, FOCUS_EVERY_OLDER_PAGE = false).*
 }
 
 module bugLeaveWhileScrolling {
-  import threadFollow(HOLD_WHILE_READING = true, RESIZE_HOLDS = true, HOLD_ALWAYS = false, IGNORE_LEFT_WHILE_SCROLLING = false, USER_INPUT_CANCELS = true, PRESS_CANCELS = false, DOWN_LEAVES = false, FOCUS_KEEPS_BADGE = true, SEEN_RESET_ON_SCROLL = false, FOCUS_ON_ARRIVAL = false, FOCUS_EVERY_OLDER_PAGE = false).*
+  import threadFollow(HOLD_WHILE_READING = true, RESIZE_HOLDS = true, HOLD_ALWAYS = false, IGNORE_LEFT_WHILE_SCROLLING = false, USER_INPUT_CANCELS = true, PRESS_CANCELS = false, DOWN_LEAVES = false, FOCUS_KEEPS_BADGE = true, TAB_TOP_ALWAYS_READING = false, SEEN_RESET_ON_SCROLL = false, FOCUS_ON_ARRIVAL = false, FOCUS_EVERY_OLDER_PAGE = false).*
 }
 
 module bugIgnoreUserInput {
-  import threadFollow(HOLD_WHILE_READING = true, RESIZE_HOLDS = true, HOLD_ALWAYS = false, IGNORE_LEFT_WHILE_SCROLLING = true, USER_INPUT_CANCELS = false, PRESS_CANCELS = false, DOWN_LEAVES = false, FOCUS_KEEPS_BADGE = true, SEEN_RESET_ON_SCROLL = false, FOCUS_ON_ARRIVAL = false, FOCUS_EVERY_OLDER_PAGE = false).*
+  import threadFollow(HOLD_WHILE_READING = true, RESIZE_HOLDS = true, HOLD_ALWAYS = false, IGNORE_LEFT_WHILE_SCROLLING = true, USER_INPUT_CANCELS = false, PRESS_CANCELS = false, DOWN_LEAVES = false, FOCUS_KEEPS_BADGE = true, TAB_TOP_ALWAYS_READING = false, SEEN_RESET_ON_SCROLL = false, FOCUS_ON_ARRIVAL = false, FOCUS_EVERY_OLDER_PAGE = false).*
 }
 
 module bugPressCancelsJump {
-  import threadFollow(HOLD_WHILE_READING = true, RESIZE_HOLDS = true, HOLD_ALWAYS = false, IGNORE_LEFT_WHILE_SCROLLING = true, USER_INPUT_CANCELS = true, PRESS_CANCELS = true, DOWN_LEAVES = true, FOCUS_KEEPS_BADGE = true, SEEN_RESET_ON_SCROLL = false, FOCUS_ON_ARRIVAL = false, FOCUS_EVERY_OLDER_PAGE = false).*
+  import threadFollow(HOLD_WHILE_READING = true, RESIZE_HOLDS = true, HOLD_ALWAYS = false, IGNORE_LEFT_WHILE_SCROLLING = true, USER_INPUT_CANCELS = true, PRESS_CANCELS = true, DOWN_LEAVES = true, FOCUS_KEEPS_BADGE = true, TAB_TOP_ALWAYS_READING = false, SEEN_RESET_ON_SCROLL = false, FOCUS_ON_ARRIVAL = false, FOCUS_EVERY_OLDER_PAGE = false).*
 }
 
 module bugIgnoreDragDown {
-  import threadFollow(HOLD_WHILE_READING = true, RESIZE_HOLDS = true, HOLD_ALWAYS = false, IGNORE_LEFT_WHILE_SCROLLING = true, USER_INPUT_CANCELS = true, PRESS_CANCELS = false, DOWN_LEAVES = false, FOCUS_KEEPS_BADGE = true, SEEN_RESET_ON_SCROLL = false, FOCUS_ON_ARRIVAL = false, FOCUS_EVERY_OLDER_PAGE = false).*
+  import threadFollow(HOLD_WHILE_READING = true, RESIZE_HOLDS = true, HOLD_ALWAYS = false, IGNORE_LEFT_WHILE_SCROLLING = true, USER_INPUT_CANCELS = true, PRESS_CANCELS = false, DOWN_LEAVES = false, FOCUS_KEEPS_BADGE = true, TAB_TOP_ALWAYS_READING = false, SEEN_RESET_ON_SCROLL = false, FOCUS_ON_ARRIVAL = false, FOCUS_EVERY_OLDER_PAGE = false).*
 }
 
 module bugFocusClearsBadge {
-  import threadFollow(HOLD_WHILE_READING = true, RESIZE_HOLDS = true, HOLD_ALWAYS = false, IGNORE_LEFT_WHILE_SCROLLING = true, USER_INPUT_CANCELS = true, PRESS_CANCELS = false, DOWN_LEAVES = true, FOCUS_KEEPS_BADGE = false, SEEN_RESET_ON_SCROLL = false, FOCUS_ON_ARRIVAL = false, FOCUS_EVERY_OLDER_PAGE = false).*
+  import threadFollow(HOLD_WHILE_READING = true, RESIZE_HOLDS = true, HOLD_ALWAYS = false, IGNORE_LEFT_WHILE_SCROLLING = true, USER_INPUT_CANCELS = true, PRESS_CANCELS = false, DOWN_LEAVES = true, FOCUS_KEEPS_BADGE = false, TAB_TOP_ALWAYS_READING = false, SEEN_RESET_ON_SCROLL = false, FOCUS_ON_ARRIVAL = false, FOCUS_EVERY_OLDER_PAGE = false).*
 }
 
 module bugSeenResetOnScroll {
-  import threadFollow(HOLD_WHILE_READING = true, RESIZE_HOLDS = true, HOLD_ALWAYS = false, IGNORE_LEFT_WHILE_SCROLLING = true, USER_INPUT_CANCELS = true, PRESS_CANCELS = false, DOWN_LEAVES = true, FOCUS_KEEPS_BADGE = true, SEEN_RESET_ON_SCROLL = true, FOCUS_ON_ARRIVAL = false, FOCUS_EVERY_OLDER_PAGE = false).*
+  import threadFollow(HOLD_WHILE_READING = true, RESIZE_HOLDS = true, HOLD_ALWAYS = false, IGNORE_LEFT_WHILE_SCROLLING = true, USER_INPUT_CANCELS = true, PRESS_CANCELS = false, DOWN_LEAVES = true, FOCUS_KEEPS_BADGE = true, TAB_TOP_ALWAYS_READING = false, SEEN_RESET_ON_SCROLL = true, FOCUS_ON_ARRIVAL = false, FOCUS_EVERY_OLDER_PAGE = false).*
 }
 
 module bugFocusOnArrival {
-  import threadFollow(HOLD_WHILE_READING = true, RESIZE_HOLDS = true, HOLD_ALWAYS = false, IGNORE_LEFT_WHILE_SCROLLING = true, USER_INPUT_CANCELS = true, PRESS_CANCELS = false, DOWN_LEAVES = true, FOCUS_KEEPS_BADGE = true, SEEN_RESET_ON_SCROLL = false, FOCUS_ON_ARRIVAL = true, FOCUS_EVERY_OLDER_PAGE = false).*
+  import threadFollow(HOLD_WHILE_READING = true, RESIZE_HOLDS = true, HOLD_ALWAYS = false, IGNORE_LEFT_WHILE_SCROLLING = true, USER_INPUT_CANCELS = true, PRESS_CANCELS = false, DOWN_LEAVES = true, FOCUS_KEEPS_BADGE = true, TAB_TOP_ALWAYS_READING = false, SEEN_RESET_ON_SCROLL = false, FOCUS_ON_ARRIVAL = true, FOCUS_EVERY_OLDER_PAGE = false).*
 }
 
 module bugFocusEveryOlderPage {
-  import threadFollow(HOLD_WHILE_READING = true, RESIZE_HOLDS = true, HOLD_ALWAYS = false, IGNORE_LEFT_WHILE_SCROLLING = true, USER_INPUT_CANCELS = true, PRESS_CANCELS = false, DOWN_LEAVES = true, FOCUS_KEEPS_BADGE = true, SEEN_RESET_ON_SCROLL = false, FOCUS_ON_ARRIVAL = false, FOCUS_EVERY_OLDER_PAGE = true).*
+  import threadFollow(HOLD_WHILE_READING = true, RESIZE_HOLDS = true, HOLD_ALWAYS = false, IGNORE_LEFT_WHILE_SCROLLING = true, USER_INPUT_CANCELS = true, PRESS_CANCELS = false, DOWN_LEAVES = true, FOCUS_KEEPS_BADGE = true, TAB_TOP_ALWAYS_READING = false, SEEN_RESET_ON_SCROLL = false, FOCUS_ON_ARRIVAL = false, FOCUS_EVERY_OLDER_PAGE = true).*
+}
+
+module bugTabTopStaysReading {
+  import threadFollow(HOLD_WHILE_READING = true, RESIZE_HOLDS = true, HOLD_ALWAYS = false, IGNORE_LEFT_WHILE_SCROLLING = true, USER_INPUT_CANCELS = true, PRESS_CANCELS = false, DOWN_LEAVES = true, FOCUS_KEEPS_BADGE = true, TAB_TOP_ALWAYS_READING = true, SEEN_RESET_ON_SCROLL = false, FOCUS_ON_ARRIVAL = false, FOCUS_EVERY_OLDER_PAGE = false).*
 }

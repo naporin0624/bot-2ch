@@ -30,7 +30,8 @@ export type FollowState =
     };
 
 export type FollowEvent =
-  | { readonly kind: 'seesTop' }
+  /** `lastNo`: the newest loaded post, to tell whether a Tab reader at the top still has unread posts. */
+  | { readonly kind: 'seesTop'; readonly lastNo: number }
   /** `lastNo` is the newest loaded post when the reader left the top; `down`: the page moved down since the last one. */
   | { readonly kind: 'leftTop'; readonly lastNo: number; readonly down: boolean }
   | { readonly kind: 'userScrolled'; readonly input: ReaderInput }
@@ -106,10 +107,13 @@ const movedByReader = (state: Reading, input: ReaderInput): FollowState => {
   return state.movedBy === movedBy && state.residual === 0 ? state : { ...state, movedBy, residual: 0 };
 };
 
+/** Tab keeps the badge only while it counts something; with nothing unread the reader is simply at the top. */
+const readingSeesTop = (state: Reading, lastNo: number): FollowState => (state.movedBy === 'focus' && lastNo > state.seenNo ? state : atTop('idle', state.focus));
+
 const onReading = (state: Reading, event: ScrollEvent): FollowState => {
   switch (event.kind) {
     case 'seesTop':
-      return state.movedBy === 'focus' ? state : atTop('idle', state.focus);
+      return readingSeesTop(state, event.lastNo);
     case 'layoutChanged':
       return state.hold.kind === 'requested' ? state : { ...state, hold: { kind: 'requested' } };
     case 'issued':
