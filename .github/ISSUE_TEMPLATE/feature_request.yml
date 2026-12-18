@@ -1,0 +1,24 @@
+name: Feature request
+description: Propose a change to what bots or humans can do.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What a bot or a reader cannot do today, and why it matters.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+      description: |
+        The change you have in mind. Note how it fits the design: MCP tools stay stateless (cursors and keys are
+        arguments), the UI stays read-only, and new lifecycles are modelled as state machines with a quint spec.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
