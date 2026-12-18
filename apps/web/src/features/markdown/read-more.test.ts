@@ -4,7 +4,9 @@ import { type ReadMoreEvent, type ReadMoreState, fx, initialReadMore, previewOf,
 
 const long = 'a'.repeat(MAX_RENDER_CHARS + 1);
 
-const complete: ReadMoreState = { kind: 'complete', text: 'whole' };
+const complete: ReadMoreState = { kind: 'complete', text: 'whole', focus: 'none' };
+const focusing: ReadMoreState = { kind: 'complete', text: 'whole', focus: 'requested' };
+const focused: ReadMoreState = { kind: 'complete', text: 'whole', focus: 'done' };
 const collapsedLocal: ReadMoreState = { kind: 'collapsed', rest: { kind: 'local', markdown: 'whole body' } };
 const collapsedRemote: ReadMoreState = { kind: 'collapsed', rest: { kind: 'remote' } };
 const requested: ReadMoreState = { kind: 'loading', text: 'ab', offset: 2, request: 'requested' };
@@ -22,9 +24,9 @@ const failedStale: ReadMoreEvent = { kind: 'chunkFailed', offset: 0 };
 
 describe('initialReadMore', () => {
   it('shows a full body within the cap at once', () => {
-    expect(initialReadMore({ kind: 'full', markdown: 'hi', chars: 2 })).toEqual({ kind: 'complete', text: 'hi' });
+    expect(initialReadMore({ kind: 'full', markdown: 'hi', chars: 2 })).toEqual({ kind: 'complete', text: 'hi', focus: 'none' });
     const atCap = 'a'.repeat(MAX_RENDER_CHARS);
-    expect(initialReadMore({ kind: 'full', markdown: atCap, chars: MAX_RENDER_CHARS })).toEqual({ kind: 'complete', text: atCap });
+    expect(initialReadMore({ kind: 'full', markdown: atCap, chars: MAX_RENDER_CHARS })).toEqual({ kind: 'complete', text: atCap, focus: 'none' });
   });
 
   it('keeps the rest of a full body over the cap locally', () => {
@@ -50,8 +52,11 @@ describe('transition', () => {
     ['complete + chunkLoaded', complete, loadedMore, complete],
     ['complete + chunkFailed', complete, failedHere, complete],
     ['complete + issued', complete, issued, complete],
+    ['complete (focus requested) + issued: focused once', focusing, issued, focused],
+    ['complete (focused) + issued', focused, issued, focused],
+    ['complete (focus requested) + expand', focusing, expand, focusing],
 
-    ['collapsed local + expand', collapsedLocal, expand, { kind: 'complete', text: 'whole body' }],
+    ['collapsed local + expand: the button goes, focus moves to the body', collapsedLocal, expand, { kind: 'complete', text: 'whole body', focus: 'requested' }],
     ['collapsed remote + expand', collapsedRemote, expand, { kind: 'loading', text: '', offset: 0, request: 'requested' }],
     ['collapsed + chunkLoaded', collapsedRemote, loadedMore, collapsedRemote],
     ['collapsed + chunkFailed', collapsedRemote, failedHere, collapsedRemote],
@@ -59,7 +64,7 @@ describe('transition', () => {
 
     ['loading + expand', requested, expand, requested],
     ['loading + chunkLoaded with more', started, loadedMore, { kind: 'partial', text: 'abcd', nextOffset: 4 }],
-    ['loading + last chunkLoaded', started, loadedLast, { kind: 'complete', text: 'abcd' }],
+    ['loading + last chunkLoaded: the button goes, focus moves to the body', started, loadedLast, { kind: 'complete', text: 'abcd', focus: 'requested' }],
     ['loading + stale chunkLoaded', started, loadedStale, started],
     ['loading + chunkFailed', started, failedHere, { kind: 'failed', text: 'ab', offset: 2 }],
     ['loading + stale chunkFailed', started, failedStale, started],
@@ -80,9 +85,21 @@ describe('transition', () => {
   });
 });
 
+describe('transition identity', () => {
+  it.each<[ReadMoreState, ReadMoreEvent]>([
+    [complete, issued],
+    [focused, issued],
+    [complete, expand],
+  ])('%o + %o returns the same state', (state, event) => {
+    expect(transition(state, event)).toBe(state);
+  });
+});
+
 describe('fx', () => {
   it.each<[ReadMoreState, ReturnType<typeof fx>]>([
     [complete, []],
+    [focusing, [{ kind: 'focusBody' }]],
+    [focused, []],
     [collapsedLocal, []],
     [requested, [{ kind: 'fetchChunk', offset: 2, length: MAX_RENDER_CHARS }]],
     [started, []],
@@ -96,6 +113,7 @@ describe('fx', () => {
 describe('visibleText', () => {
   it.each<[ReadMoreState, string]>([
     [complete, 'whole'],
+    [focusing, 'whole'],
     [collapsedRemote, 'preview'],
     [{ kind: 'loading', text: '', offset: 0, request: 'requested' }, 'preview'],
     [requested, 'ab'],

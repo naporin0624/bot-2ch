@@ -75,7 +75,7 @@ const urlText = (input: RequestInfo | URL | undefined): string => (input instanc
 
 const setup = (first: ThreadPosts, older?: ThreadPosts) => {
   const fetch = vi.fn<ApiFetch>(async () => new Response(JSON.stringify(older), { headers: { 'content-type': 'application/json' } }));
-  const queryClient = new QueryClient();
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const data: ThreadPostsData = { pages: [first], pageParams: [{ kind: 'tail' }] };
   queryClient.setQueryData(threadPostsKey(THREAD_ID), data);
   render(
@@ -114,6 +114,35 @@ describe('ThreadView', () => {
     expect(urlText(fetch.mock.calls[0]?.[0])).toContain('before=51');
   });
 
+  it('keeps focus on the older button while more pages are left', async () => {
+    setup(page([post(51), post(52)]), page([post(50)]));
+    const older = screen.getByRole('button', { name: '前のレスを読む' });
+    older.focus();
+    fireEvent.click(older);
+    await waitFor(() => expect(ids()).toEqual(['res-50', 'res-51', 'res-52']));
+    await waitFor(() => expect(screen.getByRole('button', { name: '前のレスを読む' })).toBeTruthy());
+    expect(document.activeElement?.id).not.toBe('res-50');
+  });
+
+  it('moves focus to post 1 when the last older page takes the button away', async () => {
+    setup(page([post(2), post(3)]), page([post(1)]));
+    fireEvent.click(screen.getByRole('button', { name: '前のレスを読む' }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: '前のレスを読む' })).toBeNull());
+
+    expect(document.activeElement?.id).toBe('res-1');
+  });
+
+  it('does not move focus when the older page fails', async () => {
+    const { fetch } = setup(page([post(2), post(3)]), page([post(1)]));
+    fetch.mockRejectedValueOnce(new Error('down'));
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    fireEvent.click(screen.getByRole('button', { name: '前のレスを読む' }));
+    await waitFor(() => expect(error).toHaveBeenCalledWith('[thread] older posts', expect.any(Error)));
+
+    expect(document.activeElement?.id).not.toBe('res-1');
+    expect(ids()).toEqual(['res-2', 'res-3']);
+  });
+
   it('has no older button from post 1', () => {
     setup(page([post(1)]));
     expect(screen.queryByRole('button', { name: '前のレスを読む' })).toBeNull();
@@ -128,6 +157,17 @@ describe('ThreadView', () => {
     expect(scrollIntoView).not.toHaveBeenCalled();
     fireEvent.click(badge);
     expect(scrollIntoView).toHaveBeenCalledWith({ block: 'end', behavior: 'auto' });
+    expect(document.activeElement?.id).toBe('res-3');
+  });
+
+  it('never moves focus when posts arrive', async () => {
+    sentinelBottom = 700;
+    const { queryClient } = setup(page([post(1)]));
+    await act(async () => {
+      queryClient.setQueryData<ThreadPostsData>(threadPostsKey(THREAD_ID), (data) => (data === undefined ? data : appendPosts(data, page([post(2)]))));
+    });
+    await waitFor(() => expect(ids()).toEqual(['res-1', 'res-2']));
+    expect(document.activeElement).toBe(document.body);
   });
 
   it('follows new posts when the reader is at the end', async () => {

@@ -3,14 +3,18 @@ import type { PostBody } from '@bot-2ch/domain/model';
 
 // "続きを読む" for a post body over the render cap (design spec §7). Mirrors specs/read-more.qnt.
 // A `full` body over the cap is revealed locally; a `truncated` one is pulled with read_post chunks from offset 0
-// and rendered as one concatenated string. The driver runs fx(state), then dispatches `issued`.
+// and rendered as one concatenated string. The driver runs fx(state), then dispatches `issued`. When the body is
+// complete the button disappears, so focus moves to the body once (focusBody); a partial body keeps its button.
 
 export type ReadMoreRequest = 'requested' | 'started';
+
+/** none: complete from the start (nothing was pressed); requested → done once the body took focus. */
+export type ReadMoreFocus = 'none' | 'requested' | 'done';
 
 export type ReadMoreRest = { readonly kind: 'local'; readonly markdown: string } | { readonly kind: 'remote' };
 
 export type ReadMoreState =
-  | { readonly kind: 'complete'; readonly text: string }
+  | { readonly kind: 'complete'; readonly text: string; readonly focus: ReadMoreFocus }
   | { readonly kind: 'collapsed'; readonly rest: ReadMoreRest }
   | { readonly kind: 'loading'; readonly text: string; readonly offset: number; readonly request: ReadMoreRequest }
   | { readonly kind: 'partial'; readonly text: string; readonly nextOffset: number }
@@ -22,12 +26,12 @@ export type ReadMoreEvent =
   | { readonly kind: 'chunkFailed'; readonly offset: number }
   | { readonly kind: 'issued' };
 
-export type ReadMoreEffect = { readonly kind: 'fetchChunk'; readonly offset: number; readonly length: number };
+export type ReadMoreEffect = { readonly kind: 'fetchChunk'; readonly offset: number; readonly length: number } | { readonly kind: 'focusBody' };
 
 export const initialReadMore = (body: PostBody): ReadMoreState => {
   switch (body.kind) {
     case 'full':
-      return body.markdown.length > MAX_RENDER_CHARS ? { kind: 'collapsed', rest: { kind: 'local', markdown: body.markdown } } : { kind: 'complete', text: body.markdown };
+      return body.markdown.length > MAX_RENDER_CHARS ? { kind: 'collapsed', rest: { kind: 'local', markdown: body.markdown } } : { kind: 'complete', text: body.markdown, focus: 'none' };
     case 'truncated':
       return { kind: 'collapsed', rest: { kind: 'remote' } };
     default: {
@@ -56,7 +60,7 @@ const request = (text: string, offset: number): ReadMoreState => ({ kind: 'loadi
 const onCollapsed = (rest: ReadMoreRest): ReadMoreState => {
   switch (rest.kind) {
     case 'local':
-      return { kind: 'complete', text: rest.markdown };
+      return { kind: 'complete', text: rest.markdown, focus: 'requested' };
     case 'remote':
       return request('', 0);
     default: {
@@ -70,7 +74,7 @@ const appendChunk = (state: Extract<ReadMoreState, { kind: 'loading' }>, event: 
   // A late duplicate of an earlier chunk must not be appended twice.
   if (event.offset !== state.offset) return state;
   const text = state.text + event.text;
-  return event.nextOffset === null ? { kind: 'complete', text } : { kind: 'partial', text, nextOffset: event.nextOffset };
+  return event.nextOffset === null ? { kind: 'complete', text, focus: 'requested' } : { kind: 'partial', text, nextOffset: event.nextOffset };
 };
 
 const onLoading = (state: Extract<ReadMoreState, { kind: 'loading' }>, event: ReadMoreEvent): ReadMoreState => {
@@ -93,7 +97,7 @@ const onLoading = (state: Extract<ReadMoreState, { kind: 'loading' }>, event: Re
 export const transition = (state: ReadMoreState, event: ReadMoreEvent): ReadMoreState => {
   switch (state.kind) {
     case 'complete':
-      return state;
+      return event.kind === 'issued' && state.focus === 'requested' ? { ...state, focus: 'done' } : state;
     case 'collapsed':
       return event.kind === 'expand' ? onCollapsed(state.rest) : state;
     case 'loading':
@@ -114,6 +118,7 @@ export const fx = (state: ReadMoreState): readonly ReadMoreEffect[] => {
     case 'loading':
       return state.request === 'requested' ? [{ kind: 'fetchChunk', offset: state.offset, length: MAX_RENDER_CHARS }] : [];
     case 'complete':
+      return state.focus === 'requested' ? [{ kind: 'focusBody' }] : [];
     case 'collapsed':
     case 'partial':
     case 'failed':
