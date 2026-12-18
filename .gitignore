@@ -42,3 +42,6 @@ CLAUDE.local.md
 
 # deployment-specific Cloudflare config (never commit)
 wrangler.local.jsonc
+
+# Unrelated local tool directory (only this subdir; .github/ itself is tracked)
+.github/modernize/
