@@ -77,6 +77,9 @@ describe('classifyPush (the pre-push hook stdin: <local ref> <local sha> <remote
     ['HEAD twice, a blank line', `${line(head)}\n\n${line(head)}`, 'head'],
     ['another commit', line(other), 'other'],
     ['HEAD and another commit', `${line(head)}\n${line(other)}`, 'other'],
+    ['HEAD and a line of spaces', `${line(head)}\n   `, 'head'],
+    ['a sha that ends in zeros is no deletion', line(`1${'0'.repeat(39)}`), 'other'],
+    ['a sha that starts with zeros is no deletion', line(`0${'a'.repeat(39)}`), 'other'],
     ['a deletion only', `(delete) ${zero} refs/heads/x ${other}`, 'nothing'],
     ['HEAD and a deletion', `${line(head)}\n(delete) ${zero} refs/heads/y ${other}`, 'head'],
   ] as const)('%s → %s', (_name, stdin, expected) => {

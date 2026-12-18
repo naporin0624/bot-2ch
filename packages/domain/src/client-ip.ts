@@ -34,7 +34,7 @@ const ipv6Groups = (ip: string): readonly number[] | undefined => {
   if (head === undefined || tail === undefined) return undefined;
   const missing = 8 - head.length - tail.length;
   if (right === undefined ? missing !== 0 : missing < 1) return undefined;
-  return [...head, ...Array.from({ length: right === undefined ? 0 : missing }, () => 0), ...tail];
+  return [...head, ...Array.from({ length: missing }, () => 0), ...tail];
 };
 
 const isMappedIPv4 = (groups: readonly number[]): boolean => groups.slice(0, 5).every((group) => group === 0) && groups[5] === 0xffff;
@@ -43,7 +43,7 @@ const dotted = (high: number, low: number): string => [high >> 8, high & 255, lo
 
 /** The network of a client IP: an IPv6 address's /64, an IPv4 address (mapped or not) itself. */
 export const clientNetwork = (ip: string): string => {
-  const groups = ipv6Groups(ip.toLowerCase().replace(/%.*$/, ''));
+  const groups = ipv6Groups(ip.toLowerCase().replace(/%.*/, ''));
   if (groups === undefined) return ip;
   if (isMappedIPv4(groups)) return dotted(groups[6] ?? 0, groups[7] ?? 0);
   return `${groups

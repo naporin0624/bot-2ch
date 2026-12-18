@@ -27,10 +27,6 @@
     "reason": "never-default: the stream state, events and effects are built by the stream driver from typed callbacks (WS frames are zod-parsed first), never taken from public input; unreachable",
     "where": "packages/domain/src/thread-stream.ts:586:14 { const _exhaustive: never = life; return _exhaustive; } -> {}"
   },
-  "12eceq0e7g6": {
-    "reason": "EMAIL's capture group 1 (the domain) is mandatory, so match[1] is never undefined; the ?? '' only satisfies noUncheckedIndexedAccess",
-    "where": "scripts/lib/deployment-values.ts:27:62 '' -> 'Stryker was here!'"
-  },
   "12oeomkafm": {
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
     "where": "packages/domain/src/thread-lifecycle.ts:153:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
@@ -179,6 +175,10 @@
     "reason": "equivalent: compareThreads returns 0 only for the same id, and a thread already in the page is replaced before belongs() runs",
     "where": "apps/web/src/server/services/realtime/board-cache.ts:32:44 compareThreads(sort)(item, last) < 0 -> compareThreads(sort)(item, last) <= 0"
   },
+  "1jnv1i2deuj": {
+    "reason": "equivalent: String.split always returns at least one element, so the at(-1) fallback and the destructuring default never apply; they only satisfy noUncheckedIndexedAccess",
+    "where": "packages/domain/src/client-ip.ts:31:17 '' -> 'Stryker was here!'"
+  },
   "1k6jncj9c5e": {
     "reason": "unreachable: drive() returns only when fx(state) is empty, i.e. fetched or failed; checking / fetching never come back",
     "where": "apps/web/src/server/services/attachment/fetcher.ts:153:12 'checking' -> ''"
@@ -186,6 +186,10 @@
   "1k8341768u6": {
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
     "where": "packages/domain/src/room.ts:75:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
+  },
+  "1lejmy705td": {
+    "reason": "never-default: the heartbeat is built by the stream automaton (quietFrom / heartbeatOnFrame / onHeartbeatDue), never taken from public input; unreachable",
+    "where": "packages/domain/src/thread-stream.ts:231:14 { const _exhaustive: never = heartbeat; return _exhaustive;… -> {}"
   },
   "1m46pmkt75e": {
     "reason": "equivalent: only the terminating life has a timer; for running life.timer is undefined, so no scheduleTeardown is produced either way",
@@ -223,10 +227,6 @@
     "reason": "never-default: the walk / file-object state, event and effect are built by the sweep drivers (prefix-walk run(), fromListing, fx) and the upload path, never taken raw from public input; unreachable",
     "where": "apps/web/src/server/services/attachment/file-object.ts:42:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
-  "1nxem2bw23x": {
-    "reason": "never-default: the state and event are built by the UI driver (and PostBody by our own REST API); never taken from public input",
-    "where": "apps/web/src/features/thread/follow.ts:42:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
-  },
   "1o7rf5rn74y": {
     "reason": "equivalent: the id after /files/ must also be in imageIDs (26-character ULIDs from D1), so a pathname with anything after the id never matches; the $ anchor is defence in depth for design spec §7",
     "where": "packages/domain/src/markdown-policy.ts:14:25 /^\\/files\\/[0-9A-Z]{26}$/ -> /^\\/files\\/[0-9A-Z]{26}/"
@@ -255,10 +255,6 @@
     "reason": "never-default: the walk / file-object state, event and effect are built by the sweep drivers (prefix-walk run(), fromListing, fx) and the upload path, never taken raw from public input; unreachable",
     "where": "apps/web/src/server/services/sweep/prefix-walk.ts:137:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
   },
-  "1rb9m0gaiu2": {
-    "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
-    "where": "apps/web/src/server/services/attachment/fetcher.ts:41:14 { const _exhaustive: never = host; return _exhaustive; } -> {}"
-  },
   "1rl1m6e8krc": {
     "reason": "not reachable under node, not equivalent: the .client() branch (the browser fetch) exists only in the browser bundle the Start compiler builds; vitest runs createIsomorphicFn's .server() branch. Covered only by a browser/E2E run",
     "where": "apps/web/src/features/api/api-fetch.ts:5:55 fetch(input, init) -> undefined"
@@ -282,6 +278,10 @@
   "1tjo9quc1e5": {
     "reason": "never-default: errors and denial reasons come from service ResultAsync error channels (typed classes), not from MCP or HTTP input",
     "where": "apps/web/src/server/mcp/tool-result.ts:65:14 { const _exhaustive: never = error; return _exhaustive; } -> {}"
+  },
+  "1tlkzbrn2ra": {
+    "reason": "equivalent: the ?? '' fallback of a required capture group (match[1] of ACCESS_TEAM / ROUTE_HOST / EMAIL is always set when the regex matched); it only satisfies noUncheckedIndexedAccess",
+    "where": "scripts/lib/deployment-values.ts:42:57 '' -> 'Stryker was here!'"
   },
   "1tr00j34bkp": {
     "reason": "never-default: decision is built only by decideAccess (pure, internal); not reachable from public input",
@@ -307,6 +307,10 @@
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
     "where": "packages/domain/src/attachment-lifecycle.ts:74:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
   },
+  "1ycy3zdmxcv": {
+    "reason": "equivalent: the ?? '' fallback of a required capture group (match[1] of ACCESS_TEAM / ROUTE_HOST / EMAIL is always set when the regex matched); it only satisfies noUncheckedIndexedAccess",
+    "where": "scripts/lib/deployment-values.ts:49:62 '' -> 'Stryker was here!'"
+  },
   "1yflu6d7xgd": {
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
     "where": "packages/domain/src/attachment-lifecycle.ts:89:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
@@ -331,6 +335,10 @@
     "reason": "never-default: state and events are built by the useThreadStream driver from typed callbacks (WS messages are zod-parsed into signaled{lastNo} there), not taken from public input; unreachable",
     "where": "packages/domain/src/thread-stream.ts:104:14 { const _exhaustive: never = phase; return _exhaustive; } -> {}"
   },
+  "21bbml6djlc": {
+    "reason": "never-default: the heartbeat is built by the stream automaton (quietFrom / heartbeatOnFrame / onHeartbeatDue), never taken from public input; unreachable",
+    "where": "packages/domain/src/thread-stream.ts:254:14 { const _exhaustive: never = heartbeat; return _exhaustive;… -> {}"
+  },
   "21duh9lystk": {
     "reason": "equivalent: () => undefined is as falsy as () => false for fetched.failed()",
     "where": "apps/web/src/server/services/attachment/index.ts:50:135 false -> undefined"
@@ -354,10 +362,6 @@
   "23ibtqwctve": {
     "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
     "where": "apps/web/src/server/services/attachment/url-fetch.ts:67:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
-  },
-  "23zprhwvl6m": {
-    "reason": "never-default: the message comes from decodeRoomMessage, which validates every WebSocket frame with zod; unreachable",
-    "where": "apps/web/src/realtime/stream-driver.ts:88:16 { const _exhaustive: never = message; return _exhaustive; } -> {}"
   },
   "245tm1k0rxm": {
     "reason": "capture group 4 ([^#]*) always participates in a match, so rest is never undefined; the ?? '' only satisfies noUncheckedIndexedAccess",
@@ -447,6 +451,10 @@
     "reason": "never-default: the message comes from decodeRoomMessage, which validates every WebSocket frame with zod; unreachable",
     "where": "apps/web/src/realtime/stream-driver.ts:77:14 { const _exhaustive: never = message; return _exhaustive; } -> {}"
   },
+  "2bein4qd991": {
+    "reason": "equivalent: the ?? '' fallback of a required capture group (match[1] of ACCESS_TEAM / ROUTE_HOST / EMAIL is always set when the regex matched); it only satisfies noUncheckedIndexedAccess",
+    "where": "scripts/lib/deployment-values.ts:46:52 '' -> 'Stryker was here!'"
+  },
   "2bg7qzoghei": {
     "reason": "equivalent: at the last byte the marker reads 0, the segment length is undefined and the walk ends past the head; the result is undefined either way",
     "where": "apps/web/src/server/services/attachment/image-size.ts:66:10 at + 1 < head.length -> at + 1 <= head.length"
@@ -470,10 +478,6 @@
   "2duvhbhg10k": {
     "reason": "equivalent: a dropped case label falls into the never-default branch, which returns the same value (the state / phase) that the case returns",
     "where": "packages/domain/src/thread-stream.ts:391:10 'hidden' -> ''"
-  },
-  "2ejug901gaa": {
-    "reason": "never-default: the stream state, events and effects are built by the stream driver from typed callbacks (WS frames are zod-parsed first), never taken from public input; unreachable",
-    "where": "packages/domain/src/thread-stream.ts:228:14 { const _exhaustive: never = phase.heartbeat.kind; return _… -> {}"
   },
   "2f5wzrjk467": {
     "reason": "unreachable: drive() never rejects (every effect catches its own failure), so the fromPromise mapper never runs",
@@ -542,10 +546,6 @@
   "79ll7i6mr2": {
     "reason": "never-default: the state and event are built by the UI driver (and PostBody by our own REST API); never taken from public input",
     "where": "apps/web/src/features/thread/follow.ts:100:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
-  },
-  "7zmb5z6sh6": {
-    "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
-    "where": "apps/web/src/server/services/attachment/fetcher.ts:107:14 { const _exhaustive: never = failure; return _exhaustive; } -> {}"
   },
   "87lph8s0as": {
     "reason": "equivalent: an empty catch block also returns undefined",
@@ -639,6 +639,10 @@
     "reason": "never-default: the state and event are built by the UI driver (and PostBody by our own REST API); never taken from public input",
     "where": "apps/web/src/features/markdown/read-more.ts:62:14 { const _exhaustive: never = rest; return _exhaustive; } -> {}"
   },
+  "mhkr2tqfzk": {
+    "reason": "equivalent: a stdin line without a space has no sha; '' and any other non-zero, non-HEAD string both classify the push as 'other'",
+    "where": "scripts/lib/pre-push.ts:45:58 '' -> 'Stryker was here!'"
+  },
   "my1v4cmfx5": {
     "reason": "unreachable: drive() never rejects (every effect catches its own failure), so the fromPromise mapper never runs",
     "where": "apps/web/src/server/services/attachment/fetcher.ts:147:62 new AttachmentDeniedError('fetch-failed') -> undefined"
@@ -707,10 +711,6 @@
     "reason": "equivalent: the dropped case label falls to the never-default, which returns its switched value, i.e. the same state the case returned",
     "where": "apps/web/src/server/services/attachment/file-object.ts:53:10 'owned' -> ''"
   },
-  "trtrhcc9mq": {
-    "reason": "never-default: the state and event are built by the UI driver (and PostBody by our own REST API); never taken from public input",
-    "where": "apps/web/src/features/thread/follow.ts:73:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
-  },
   "tz4y9ctbda": {
     "reason": "never-default: the state and event are built by the UI driver (and PostBody by our own REST API); never taken from public input",
     "where": "apps/web/src/features/markdown/read-more.ts:121:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
@@ -734,6 +734,10 @@
   "vvc2lms0h9": {
     "reason": "equivalent: formatToParts of the fixed ja-JP formatter always yields every requested part; the ?. / ?? '' fallback is unreachable",
     "where": "apps/web/src/features/format.ts:41:150 '' -> 'Stryker was here!'"
+  },
+  "vxsmym7ang": {
+    "reason": "equivalent: String.split always returns at least one element, so the at(-1) fallback and the destructuring default never apply; they only satisfy noUncheckedIndexedAccess",
+    "where": "packages/domain/src/client-ip.ts:20:32 '' -> 'Stryker was here!'"
   },
   "w0s5gwukoc": {
     "reason": "never-default: the walk / file-object state, event and effect are built by the sweep drivers (prefix-walk run(), fromListing, fx) and the upload path, never taken raw from public input; unreachable",

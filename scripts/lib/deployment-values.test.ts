@@ -89,7 +89,7 @@ describe('scanText', () => {
     expect(scanText('x', `g${hex32} ${hex32}g`)).toEqual([]);
   });
 
-  it.each([`ACCESS_AUD=${hex32}${hex32}`, `"ACCESS_AUD": "${hex32}${hex32}"`, `access_aud: '${hex32}${hex32}'`])('finds an Access AUD tag in %s', (line) => {
+  it.each([`ACCESS_AUD = ${hex32}${hex32}`, `ACCESS_AUD=${hex32}${hex32}`, `"ACCESS_AUD": "${hex32}${hex32}"`, `access_aud: '${hex32}${hex32}'`])('finds an Access AUD tag in %s', (line) => {
     expect(scanText('x', line)).toEqual([{ file: 'x', line: 1, rule: 'access-aud', match: `${hex32}${hex32}` }]);
   });
 
@@ -108,6 +108,10 @@ sha256 ${hex32}${hex32}`,
     ['workers-dev', `https://bot-2ch.acme.${WORKERS}/mcp`, `bot-2ch.acme.${WORKERS}`],
     ['route-host', `"routes": [{ ${PATTERN}: "bbs.acme.dev", "custom_domain": true }]`, 'bbs.acme.dev'],
     ['route-host', `{ ${PATTERN}: "*.acme.dev/*", "zone_name": "x" }`, '*.acme.dev/*'],
+    ['route-host', `${PATTERN}:"bbs.acme.dev/api/*"`, 'bbs.acme.dev/api/*'],
+    ['route-host', `${PATTERN} : "BBS.ACME.DEV"`, 'BBS.ACME.DEV'],
+    ['access-team', `ACME.${ACCESS.toUpperCase()}.COM`, `ACME.${ACCESS.toUpperCase()}.COM`],
+    ['workers-dev', `BOT.ACME.${WORKERS.toUpperCase()}`, `BOT.ACME.${WORKERS.toUpperCase()}`],
   ] as const)('finds a %s in %s', (rule, line, match) => {
     expect(scanText('x', line)).toEqual([{ file: 'x', line: 1, rule, match }]);
   });
@@ -121,11 +125,13 @@ sha256 ${hex32}${hex32}`,
     '"pattern": "<your-host>"',
     '"pattern": "^[a-z0-9-]{2,32}$"',
     '"pattern": "bbs.example.com"',
+    '"pattern": "*.example.com/*"',
+    '"pattern": "bbs.example.com/api/*"',
   ])('allows the placeholder %s', (line) => {
     expect(scanText('x', line)).toEqual([]);
   });
 
-  it.each([`--database-id ${uuid}`, `"databaseId": "${uuid}"`, `DATABASE-ID=${uuid}`, `accountId: '${uuid}'`, `zoneid ${uuid}`])('finds a resource UUID in %s', (line) => {
+  it.each([`--database-id  ${uuid}`, `--database-id ${uuid}`, `"databaseId": "${uuid}"`, `DATABASE-ID=${uuid}`, `accountId: '${uuid}'`, `zoneid ${uuid}`])('finds a resource UUID in %s', (line) => {
     expect(scanText('x', line)).toEqual([{ file: 'x', line: 1, rule: 'resource-uuid', match: uuid }]);
   });
 

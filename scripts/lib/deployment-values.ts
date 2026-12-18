@@ -27,7 +27,7 @@ const isUnder = (domain: string, reserved: string): boolean => domain === reserv
 const RESERVED_TEAMS: ReadonlySet<string> = new Set(['example', 'test']);
 
 const isReservedHost = (host: string): boolean => {
-  const name = host.toLowerCase().replace(/^\*\./, '').replace(/\/.*$/, '');
+  const name = host.toLowerCase().replace(/\/.*/, '');
   return RESERVED_DOMAINS.some((reserved) => isUnder(name, reserved));
 };
 

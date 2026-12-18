@@ -70,8 +70,16 @@ describe('parseSpecCommands', () => {
     ['without mise exec', 'quint run specs/m.qnt --invariant=x --max-samples 10 # violated'],
     ['with two spaces', 'mise exec -- quint  run specs/m.qnt --invariant=x # holds'],
     ['a verify', 'mise exec -- quint verify specs/m.qnt --invariant=x # holds'],
+    ['two spaces after mise', 'mise  exec -- quint run specs/m.qnt --invariant=x # holds'],
+    ['two spaces after exec', 'mise exec  -- quint run specs/m.qnt --invariant=x # holds'],
+    ['two spaces after --', 'mise exec --  quint run specs/m.qnt --invariant=x # holds'],
   ])('refuses a quint command line it cannot read (%s), so it is never silently skipped', (_name, line) => {
     expect(parseSpecCommands('specs/m.qnt', header(holds, line))).toEqual({ kind: 'invalid', problems: [`specs/m.qnt: unrecognised quint command: ${line}`] });
+  });
+
+  it('refuses an unreadable command line that starts the comment without indentation too', () => {
+    const line = 'quint run specs/m.qnt --invariant=x # holds';
+    expect(parseSpecCommands('specs/m.qnt', `${header(holds)}\n/**\n* ${line}\n */`)).toEqual({ kind: 'invalid', problems: [`specs/m.qnt: unrecognised quint command: ${line}`] });
   });
 
   it('lists every problem at once', () => {

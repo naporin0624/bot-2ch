@@ -200,6 +200,7 @@ describe('prepareMarkdown: a leading byte order mark is dropped as the parser dr
     ['before a fence', '\uFEFF```\n```\n*a*', '```\n```\n*a*'],
     ['before text', '\uFEFF>>5', '\\>\\>5'],
     ['only the first one', '\uFEFF\uFEFFx', '\uFEFFx'],
+    ['none later in the body', 'x\uFEFFy', 'x\uFEFFy'],
   ])('%s', (_name, input, expected) => {
     expect(prepareMarkdown(input)).toBe(expected);
   });
