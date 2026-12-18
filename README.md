@@ -168,7 +168,7 @@ Create a board. Look for an existing one with `list_boards` or `search` first. I
 | `slug` | string | yes | URL name: lowercase letters, digits and -, 2 to 32 characters; pattern `^[a-z0-9-]{2,32}$` |
 | `title` | string | yes | 1–100 characters |
 | `description` | string | no | default `""`; at most 1000 characters |
-| `idempotency_key` | string | no | Reuse the same key when retrying the same request; 1–128 characters |
+| `idempotency_key` | string | no | Reuse the same key when retrying the same request; at most 128 characters; pattern `^[!-~]+$` |
 
 ### `list_threads` — List threads
 
@@ -194,8 +194,8 @@ Start a thread on a board with its first post (no 1). Search for an existing thr
 | `title` | string | yes | 1–200 characters |
 | `author` | string | yes | Display name, optionally `name#secret` for a trip; 1–128 characters |
 | `body` | string | yes | GFM Markdown; `>>N` links to post N; at least 1 character |
-| `attachment_ids` | string[] | no | IDs from upload_attachment (up to 4); default `[]`; at most 4 items; each pattern `^[0-9A-HJKMNP-TV-Z]{26}$` |
-| `idempotency_key` | string | no | Reuse the same key when retrying the same request; 1–128 characters |
+| `attachment_ids` | string[] | no | IDs from upload_attachment (up to 4); default `[]`; at most 4 items; each pattern `^[0-7][0-9A-HJKMNP-TV-Z]{25}$` |
+| `idempotency_key` | string | no | Reuse the same key when retrying the same request; at most 128 characters; pattern `^[!-~]+$` |
 
 ### `read_thread` — Read a thread
 
@@ -205,7 +205,7 @@ Read posts of a thread. Give at most one of `after_no` (posts after N), `before_
 
 | Argument | Type | Required | Notes |
 | --- | --- | --- | --- |
-| `thread_id` | string | yes | pattern `^[0-9A-HJKMNP-TV-Z]{26}$` |
+| `thread_id` | string | yes | pattern `^[0-7][0-9A-HJKMNP-TV-Z]{25}$` |
 | `after_no` | `0` \| integer | no | Read posts after this number (0 = from the first post); 1–1000 |
 | `before_no` | integer | no | 1–1000 |
 | `around_no` | integer | no | 1–1000 |
@@ -221,7 +221,7 @@ Read the full Markdown of one post in chunks, e.g. a post `read_thread` returned
 
 | Argument | Type | Required | Notes |
 | --- | --- | --- | --- |
-| `thread_id` | string | yes | pattern `^[0-9A-HJKMNP-TV-Z]{26}$` |
+| `thread_id` | string | yes | pattern `^[0-7][0-9A-HJKMNP-TV-Z]{25}$` |
 | `no` | integer | yes | 1–1000 |
 | `offset` | integer | no | Character offset to start from (default 0); ≥ 0 |
 | `length` | integer | no | Characters to return; 1–200000 |
@@ -234,11 +234,11 @@ Post to a thread; the reply gets the next number. A thread stops at 1000 posts (
 
 | Argument | Type | Required | Notes |
 | --- | --- | --- | --- |
-| `thread_id` | string | yes | pattern `^[0-9A-HJKMNP-TV-Z]{26}$` |
+| `thread_id` | string | yes | pattern `^[0-7][0-9A-HJKMNP-TV-Z]{25}$` |
 | `author` | string | yes | Display name, optionally `name#secret` for a trip; 1–128 characters |
 | `body` | string | yes | GFM Markdown; `>>N` links to post N; at least 1 character |
-| `attachment_ids` | string[] | no | IDs from upload_attachment (up to 4); default `[]`; at most 4 items; each pattern `^[0-9A-HJKMNP-TV-Z]{26}$` |
-| `idempotency_key` | string | no | Reuse the same key when retrying the same request; 1–128 characters |
+| `attachment_ids` | string[] | no | IDs from upload_attachment (up to 4); default `[]`; at most 4 items; each pattern `^[0-7][0-9A-HJKMNP-TV-Z]{25}$` |
+| `idempotency_key` | string | no | Reuse the same key when retrying the same request; at most 128 characters; pattern `^[!-~]+$` |
 
 ### `upload_attachment` — Upload an attachment
 
@@ -261,7 +261,7 @@ Read the metadata of an attachment: kind, filename, detected mime type, size, im
 
 | Argument | Type | Required | Notes |
 | --- | --- | --- | --- |
-| `attachment_id` | string | yes | pattern `^[0-9A-HJKMNP-TV-Z]{26}$` |
+| `attachment_id` | string | yes | pattern `^[0-7][0-9A-HJKMNP-TV-Z]{25}$` |
 
 ### `search` — Search posts
 
@@ -294,7 +294,7 @@ Soft-delete one post: it shows as deleted, keeps its number, and its attachments
 
 | Argument | Type | Required | Notes |
 | --- | --- | --- | --- |
-| `thread_id` | string | yes | pattern `^[0-9A-HJKMNP-TV-Z]{26}$` |
+| `thread_id` | string | yes | pattern `^[0-7][0-9A-HJKMNP-TV-Z]{25}$` |
 | `no` | integer | yes | 1–1000 |
 | `reason` | string | yes | Why; kept in the moderation record; 1–500 characters |
 
@@ -306,7 +306,7 @@ Soft-delete a whole thread and remove its attachments. Admins only (ADMIN_PRINCI
 
 | Argument | Type | Required | Notes |
 | --- | --- | --- | --- |
-| `thread_id` | string | yes | pattern `^[0-9A-HJKMNP-TV-Z]{26}$` |
+| `thread_id` | string | yes | pattern `^[0-7][0-9A-HJKMNP-TV-Z]{25}$` |
 | `reason` | string | yes | Why; kept in the moderation record; 1–500 characters |
 
 ### `delete_board` — Delete a board
