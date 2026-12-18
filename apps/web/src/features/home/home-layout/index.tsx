@@ -62,7 +62,7 @@ export const HomeLayout = ({ tab, onTabChange }: { readonly tab: HomeTab; readon
         <HotBlock />
       </div>
       <div className={styles.narrow}>
-        <Tabs selectedKey={tab} onSelectionChange={handleSelection}>
+        <Tabs className={styles.tabs} selectedKey={tab} onSelectionChange={handleSelection}>
           <TabList className={styles.tabList} aria-label="トップの表示">
             <Tab className={styles.tab} id="hot">
               話題

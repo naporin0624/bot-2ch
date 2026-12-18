@@ -49,3 +49,8 @@ export const tab = css({
   '&[data-hovered]': { bg: 'bg.hover' },
   '&[data-selected]': { color: 'text.primary', fontWeight: 'semibold', borderBlockEndColor: 'accent.base' },
 });
+
+/** RAC marks the Tabs root focus-visible while a tab is: only the tab itself shows the ring. */
+export const tabs = css({
+  '&[data-focus-visible]::after': { content: 'none' },
+});
