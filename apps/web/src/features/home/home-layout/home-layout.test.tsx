@@ -82,4 +82,18 @@ describe('HomeLayout', () => {
 
     expect(onTabChange).toHaveBeenCalledWith('hot');
   });
+
+  it('marks the English chrome lang="en" and leaves the board and thread titles in the page language', () => {
+    renderHome('hot');
+
+    const english = (element: Element) => element.closest('[lang="en"]') !== null;
+    expect([
+      english(screen.getAllByRole('heading', { name: 'Boards' })[0] ?? document.body),
+      english(screen.getByRole('tablist')),
+      english(screen.getByRole('tab', { name: 'Hot' })),
+      english(screen.getByLabelText('3 threads')),
+      english(screen.getAllByRole('link', { name: 'ニュース' })[0] ?? document.body),
+      english(screen.getAllByRole('link', { name: '盛り上がりスレ' })[0] ?? document.body),
+    ]).toEqual([true, true, true, true, false, false]);
+  });
 });
