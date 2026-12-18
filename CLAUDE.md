@@ -89,7 +89,7 @@ specs/             quint（*.qnt）
 
 ## UI
 
-- 閲覧専用。書き込み UI は作らない
+- 閲覧専用。書き込み UI は作らない。例外は `ADMIN_PRINCIPALS` の管理者だけに出す板の削除（理由と slug の入力で確かめる）
 - color token は WCAG 2.1 AA を満たす。UI は伝えたい情報に合わせて作り、機械的な UI は避ける
 - 提案は ASCII ダイアグラムで描き、考えたパターンを AskUserQuestion で見せて選んでもらう
 - 実装は HTML + CSS → `react-aria-components` → 独自実装の前に UI の変更を提案 → 独自実装、の順で試す。リンクは `react-aria-components` の `Link`
