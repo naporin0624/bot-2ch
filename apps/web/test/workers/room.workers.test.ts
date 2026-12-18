@@ -1,28 +1,198 @@
-import { runInDurableObject } from 'cloudflare:test';
+import type { Thread, ThreadID } from '@bot-2ch/domain/model';
+import { runDurableObjectAlarm, runInDurableObject } from 'cloudflare:test';
 import { env } from 'cloudflare:workers';
 import { describe, expect, it } from 'vitest';
 import { RoomDO } from '../../src/realtime/room';
+import { MAX_IP_CONNECTIONS } from '../../src/server/services/realtime/admission';
+import type { BoardBatch } from '../../src/server/services/realtime/board-batch';
 
-// Spike (design spec §11, workers-sdk#16850): can vitest 5 + @cloudflare/vitest-plugin load and run the Room DO?
+// The Room DO in workerd (design spec §2.3). Hibernation cannot be forced from a test; the DO keeps no fields, so
+// "rebuilt after hibernation" is shown by seeding ctx.storage / the alarm and then sending the event.
 
-describe('RoomDO', () => {
-  it('runs inside the Durable Object with SQLite-backed storage', async () => {
-    const stub = env.ROOM.get(env.ROOM.idFromName('thread:01JFZ8Y3X5K7M9N0P1Q2R3S4TA'));
+const THREAD_ID = '01JFZ8Y3X5K7M9N0P1Q2R3S4TA' as ThreadID;
+const OTHER_ID = '01JFZ8Y3X5K7M9N0P1Q2R3S4TB' as ThreadID;
+const thread = (id: ThreadID, postCount: number): Thread => ({
+  id,
+  board: 'news' as Thread['board'],
+  title: 'スレ',
+  createdAt: 1,
+  lastPostedAt: postCount,
+  postCount,
+  state: { kind: 'open' },
+});
 
-    const stored = await runInDurableObject(stub, async (instance: RoomDO, state) => {
-      await state.storage.put('lastNo', 7);
-      return { isRoom: instance instanceof RoomDO, lastNo: await state.storage.get<number>('lastNo'), sql: state.storage.sql.databaseSize > 0 };
-    });
+let rooms = 0;
+/** A fresh room per test: DO storage persists across tests in the same file. */
+const room = (kind: 'thread' | 'board') => {
+  rooms += 1;
+  return env.ROOM.getByName(`${kind}:${rooms}`);
+};
 
-    expect(stored).toEqual({ isRoom: true, lastNo: 7, sql: true });
+type Client = { readonly ws: WebSocket; readonly frames: () => readonly string[] };
+
+const settle = async (ms = 50) => new Promise((resolve) => setTimeout(resolve, ms));
+
+const open = async (stub: DurableObjectStub<RoomDO>, ip = '203.0.113.7'): Promise<Client> => {
+  const res = await stub.fetch('https://room.internal/', { headers: { upgrade: 'websocket', 'cf-connecting-ip': ip } });
+  expect(res.status).toBe(101);
+  const ws = res.webSocket;
+  if (ws === null) throw new Error('no websocket');
+  let frames: readonly string[] = [];
+  ws.addEventListener('message', (event) => {
+    frames = [...frames, String(event.data)];
+  });
+  ws.accept();
+  return { ws, frames: () => frames };
+};
+
+const storedLastNo = async (stub: DurableObjectStub<RoomDO>) => runInDurableObject(stub, async (_instance: RoomDO, state) => state.storage.get<number>('lastNo'));
+
+describe('RoomDO: the thread room', () => {
+  it('greets a socket with the stored lastNo (rebuilt from storage)', async () => {
+    const stub = room('thread');
+    await runInDurableObject(stub, async (_instance: RoomDO, state) => state.storage.put('lastNo', 7));
+
+    const client = await open(stub);
+    await settle();
+
+    expect(client.frames()).toEqual(['{"type":"posted","lastNo":7}']);
   });
 
-  it('keeps storage per room name', async () => {
-    const first = env.ROOM.get(env.ROOM.idFromName('board:news'));
-    const second = env.ROOM.get(env.ROOM.idFromName('board:other'));
+  it('sends no hello before any post', async () => {
+    const client = await open(room('thread'));
+    client.ws.send('ping');
+    await settle();
 
-    await runInDurableObject(first, async (_instance: RoomDO, state) => state.storage.put('lastNo', 3));
+    expect(client.frames()).toEqual(['pong']);
+  });
 
-    expect(await runInDurableObject(second, async (_instance: RoomDO, state) => state.storage.get<number>('lastNo'))).toBeUndefined();
+  it('broadcasts a newer lastNo to every socket and stores it', async () => {
+    const stub = room('thread');
+    const first = await open(stub);
+    const second = await open(stub, '198.51.100.1');
+
+    await stub.notify({ kind: 'posted', lastNo: 3 });
+    await settle();
+
+    expect(first.frames()).toEqual(['{"type":"posted","lastNo":3}']);
+    expect(second.frames()).toEqual(['{"type":"posted","lastNo":3}']);
+    expect(await storedLastNo(stub)).toBe(3);
+  });
+
+  it('is idempotent: a duplicate or older notify sends nothing and keeps the max (retryable)', async () => {
+    const stub = room('thread');
+    const client = await open(stub);
+
+    await stub.notify({ kind: 'posted', lastNo: 5 });
+    await stub.notify({ kind: 'posted', lastNo: 5 });
+    await stub.notify({ kind: 'posted', lastNo: 4 });
+    await settle();
+
+    expect(client.frames()).toEqual(['{"type":"posted","lastNo":5}']);
+    expect(await storedLastNo(stub)).toBe(5);
+  });
+
+  it('ignores client frames other than ping (no relay of forged signals)', async () => {
+    const stub = room('thread');
+    const sender = await open(stub);
+    const other = await open(stub, '198.51.100.1');
+
+    sender.ws.send('{"type":"posted","lastNo":99}');
+    sender.ws.send('hello');
+    sender.ws.send('ping');
+    await settle();
+
+    expect(sender.frames()).toEqual(['pong']);
+    expect(other.frames()).toEqual([]);
+    expect(await storedLastNo(stub)).toBeUndefined();
+  });
+
+  it('forgets a socket the client closed', async () => {
+    const stub = room('thread');
+    const client = await open(stub);
+    await open(stub, '198.51.100.1');
+
+    client.ws.close(1000, 'bye');
+    await settle();
+
+    expect(await runInDurableObject(stub, async (_instance: RoomDO, state) => state.getWebSockets().length)).toBe(1);
+  });
+});
+
+describe('RoomDO: admission', () => {
+  it('refuses a request that is not a WebSocket upgrade', async () => {
+    const res = await room('thread').fetch('https://room.internal/');
+
+    expect(res.status).toBe(426);
+  });
+
+  it(`caps one IP at ${MAX_IP_CONNECTIONS} sockets per room with 429 and Retry-After`, async () => {
+    const stub = room('thread');
+    for (let i = 0; i < MAX_IP_CONNECTIONS; i += 1) await open(stub);
+
+    const refused = await stub.fetch('https://room.internal/', { headers: { upgrade: 'websocket', 'cf-connecting-ip': '203.0.113.7' } });
+    const otherIP = await stub.fetch('https://room.internal/', { headers: { upgrade: 'websocket', 'cf-connecting-ip': '198.51.100.1' } });
+
+    expect(refused.status).toBe(429);
+    expect(refused.headers.get('retry-after')).toBe('30');
+    expect(otherIP.status).toBe(101);
+  });
+});
+
+describe('RoomDO: the board room', () => {
+  it('queues changes and sets one alarm instead of sending at once', async () => {
+    const stub = room('board');
+    const client = await open(stub);
+
+    await stub.notify({ kind: 'board', change: { kind: 'upsert', thread: thread(THREAD_ID, 2) } });
+    await stub.notify({ kind: 'board', change: { kind: 'upsert', thread: thread(THREAD_ID, 3) } });
+    await stub.notify({ kind: 'board', change: { kind: 'deleted', threadID: OTHER_ID } });
+    await settle();
+
+    const stored = await runInDurableObject(stub, async (_instance: RoomDO, state) => ({ pending: await state.storage.get<BoardBatch>('pending'), alarm: await state.storage.getAlarm() }));
+    expect(client.frames()).toEqual([]);
+    expect(stored.pending).toEqual([
+      { kind: 'upsert', thread: thread(THREAD_ID, 3) },
+      { kind: 'deleted', threadID: OTHER_ID },
+    ]);
+    expect(stored.alarm).not.toBeNull();
+  });
+
+  it('sends the merged batch on the alarm and clears it', async () => {
+    const stub = room('board');
+    const client = await open(stub);
+    await stub.notify({ kind: 'board', change: { kind: 'upsert', thread: thread(THREAD_ID, 2) } });
+    await stub.notify({ kind: 'board', change: { kind: 'deleted', threadID: OTHER_ID } });
+
+    expect(await runDurableObjectAlarm(stub)).toBe(true);
+    await settle();
+
+    expect(client.frames().map((frame) => JSON.parse(frame) as unknown)).toEqual([{ type: 'threads', upserted: [thread(THREAD_ID, 2)], deleted: [OTHER_ID] }]);
+    expect(await runInDurableObject(stub, async (_instance: RoomDO, state) => state.storage.get('pending'))).toBeUndefined();
+  });
+
+  it('flushes a batch rebuilt from storage (after hibernation)', async () => {
+    const stub = room('board');
+    const client = await open(stub);
+    await runInDurableObject(stub, async (_instance: RoomDO, state) => {
+      await state.storage.put('pending', [{ kind: 'upsert', thread: thread(THREAD_ID, 9) }]);
+      await state.storage.setAlarm(Date.now() + 60_000);
+    });
+
+    expect(await runDurableObjectAlarm(stub)).toBe(true);
+    await settle();
+
+    expect(client.frames().map((frame) => JSON.parse(frame) as unknown)).toEqual([{ type: 'threads', upserted: [thread(THREAD_ID, 9)], deleted: [] }]);
+  });
+
+  it('sends nothing on an alarm with nothing pending', async () => {
+    const stub = room('board');
+    const client = await open(stub);
+    await runInDurableObject(stub, async (_instance: RoomDO, state) => state.storage.setAlarm(Date.now() + 60_000));
+
+    await runDurableObjectAlarm(stub);
+    await settle();
+
+    expect(client.frames()).toEqual([]);
   });
 });
