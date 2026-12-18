@@ -73,8 +73,7 @@ export class RoomDO extends DurableObject<Env> {
         await this.#board({ kind: 'notify', change: call.change });
         return;
       case 'boardDeleted':
-        // Not batched or stored: it only asks the open pages to pull the board, and a retry sends it again.
-        this.#broadcast(encodeBoardDeleted());
+        await this.#board({ kind: 'boardDeleted' });
         return;
     }
   }
@@ -150,6 +149,9 @@ export class RoomDO extends DurableObject<Env> {
         return;
       case 'broadcast':
         this.#broadcast(encodeBoardBatch(effect.batch));
+        return;
+      case 'broadcastBoardDeleted':
+        this.#broadcast(encodeBoardDeleted());
         return;
     }
   }

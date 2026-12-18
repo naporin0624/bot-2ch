@@ -20,9 +20,11 @@
  * with 1008 (policy violation).
  *
  * module boardBatch is the board room's batching (apps/web/src/server/services/realtime/board-batch.ts):
- *   BState variants BIdle / BQueued / BFlushing  <-> BoardBatchState kinds idle / queued / flushing
+ *   BState variants BIdle / BQueued / BFlushing / BAnnouncing  <-> BoardBatchState kinds idle / queued / flushing / announcing
  *   bTransition() / bFx()                        <-> transition() / fx()
  *   actions deliverNotify / fireAlarm            <-> notify RPC with a board change / alarm()
+ *   actions deleteBoard / deliverBoardDeleted     <-> delete_board / notify RPC {kind:"boardDeleted"}: broadcast at once,
+ *                                                     neither batched nor stored (it only asks the pages to pull the board)
  * Pending changes and whether the runtime alarm is set are read from storage on every event. A change is the
  * thread's postCount (its version); the batch keeps the larger one per thread, and so does the client's cache.
  * Opening a socket refetches the list (view = latest). Notify failure is left out here (see threadRoom and
@@ -49,6 +51,7 @@
  *   mise exec -- quint run specs/room.qnt --main=boardCorrect --invariant=neverFlush --max-samples 10000                      # violated by design (witness)
  *   mise exec -- quint run specs/room.qnt --main=boardCorrect --invariant=neverMergedBatch --max-samples 10000                # violated by design (witness)
  *   mise exec -- quint run specs/room.qnt --main=boardCorrect --invariant=neverIgnoredStale --max-samples 10000 --max-steps 30  # violated by design (witness)
+ *   mise exec -- quint run specs/room.qnt --main=boardCorrect --invariant=neverAnnouncedGone --max-samples 10000                # violated by design (witness)
  */
 module threadRoom {
   /** false models notify storing the event's lastNo instead of the max (a late retry rolls the room back). */
@@ -340,8 +343,9 @@ module boardBatch {
     | BIdle({ pending: int -> int, alarm: Alarm, deleted: Set[int] })
     | BQueued({ pending: int -> int, alarm: Alarm, deleted: Set[int] })
     | BFlushing(int -> int)
-  type BEvent = BNotify({ thread: int, version: int }) | BAlarm
-  type BEffect = StorePending(int -> int) | StoreDeleted(Set[int]) | SetAlarm | ClearPending | BroadcastBatch(int -> int)
+    | BAnnouncing
+  type BEvent = BNotify({ thread: int, version: int }) | BAlarm | BBoardDeleted
+  type BEffect = StorePending(int -> int) | StoreDeleted(Set[int]) | SetAlarm | ClearPending | BroadcastBatch(int -> int) | BroadcastBoardDeleted
 
   pure def max(a: int, b: int): int = if (a > b) a else b
 
@@ -359,6 +363,7 @@ module boardBatch {
           val deleted = if (TOMBSTONES and c.version == DELETED) i.deleted.union(Set(c.thread)) else i.deleted
           if (merged == i.pending and i.alarm == AlarmSet) st else BQueued({ pending: merged, alarm: i.alarm, deleted: deleted })
       | BAlarm => if (i.pending.keys().size() > 0) BFlushing(i.pending) else st
+      | BBoardDeleted => BAnnouncing
     }
     | _ => st
   }
@@ -368,6 +373,7 @@ module boardBatch {
     | BIdle(_) => []
     | BQueued(q) => [StorePending(q.pending), StoreDeleted(q.deleted)].concat(if (q.alarm == AlarmUnset) [SetAlarm] else [])
     | BFlushing(b) => [ClearPending, BroadcastBatch(b)]
+    | BAnnouncing => [BroadcastBoardDeleted]
   }
 
   var latest: int -> int
@@ -386,6 +392,10 @@ module boardBatch {
   /** Ghost: threads whose deletion has reached the room. */
   var knownDeleted: Set[int]
   var sawIgnoredStale: bool
+  /** The board is deleted in D1, its boardDeleted notify is in flight, and the sockets that heard it. */
+  var boardGone: bool
+  var goneInflight: bool
+  var heardGone: Set[int]
 
   /** The client drops a deleted row and forgets it: a later upsert of that thread is a new row again. */
   pure def applyRow(current: int, incoming: int): int = if (CLIENT_REPLACES or current == DELETED) incoming else max(current, incoming)
@@ -419,6 +429,7 @@ module boardBatch {
       sawResurrect' = (sawResurrect or (isFlush and flushed.keys().exists(t => knownDeleted.contains(t) and flushed.get(t) != DELETED))),
       knownDeleted' = match e { | BNotify(c) => if (c.version == DELETED) knownDeleted.union(Set(c.thread)) else knownDeleted | _ => knownDeleted },
       sawIgnoredStale' = (sawIgnoredStale or (after == before and match e { | BNotify(c) => deletedStored.contains(c.thread) and c.version != DELETED | _ => false })),
+      heardGone' = if (effects.select(x => x == BroadcastBoardDeleted).length() > 0) heardGone.union(sockets) else heardGone,
     }
   }
 
@@ -439,7 +450,12 @@ module boardBatch {
     sawResurrect' = false,
     knownDeleted' = Set(),
     sawIgnoredStale' = false,
+    boardGone' = false,
+    goneInflight' = false,
+    heardGone' = Set(),
   }
+
+  action keepGone = all { boardGone' = boardGone, goneInflight' = goneInflight }
 
   /** create_thread / post commits a new version and sends notify through waitUntil. */
   action commit = {
@@ -451,6 +467,7 @@ module boardBatch {
       pending' = pending, alarm' = alarm, sockets' = sockets, views' = views, nextSock' = nextSock,
       sawFlush' = sawFlush, sawMerged' = sawMerged, sawRegress' = sawRegress,
       deletedStored' = deletedStored, sawResurrect' = sawResurrect, sawIgnoredStale' = sawIgnoredStale, knownDeleted' = knownDeleted,
+      keepGone, heardGone' = heardGone,
     }
   }
 
@@ -464,6 +481,7 @@ module boardBatch {
       pending' = pending, alarm' = alarm, sockets' = sockets, views' = views, nextSock' = nextSock,
       sawFlush' = sawFlush, sawMerged' = sawMerged, sawRegress' = sawRegress,
       deletedStored' = deletedStored, sawResurrect' = sawResurrect, sawIgnoredStale' = sawIgnoredStale, knownDeleted' = knownDeleted,
+      keepGone, heardGone' = heardGone,
     }
   }
 
@@ -475,7 +493,7 @@ module boardBatch {
       inflight.size() > 0,
       handle(BNotify(c), alarm),
       inflight' = if (keep) inflight else inflight.exclude(Set(c)),
-      latest' = latest, sockets' = sockets, nextSock' = nextSock,
+      latest' = latest, sockets' = sockets, nextSock' = nextSock, keepGone,
     }
   }
 
@@ -483,7 +501,7 @@ module boardBatch {
   action fireAlarm = all {
     alarm == AlarmSet,
     handle(BAlarm, AlarmUnset),
-    latest' = latest, inflight' = inflight, sockets' = sockets, nextSock' = nextSock,
+    latest' = latest, inflight' = inflight, sockets' = sockets, nextSock' = nextSock, keepGone,
   }
 
   /** Eviction after hibernation: fields are gone; storage and the runtime alarm stay. */
@@ -492,6 +510,7 @@ module boardBatch {
     latest' = latest, inflight' = inflight, alarm' = alarm, sockets' = sockets, views' = views, nextSock' = nextSock,
     sawFlush' = sawFlush, sawMerged' = sawMerged, sawRegress' = sawRegress,
     deletedStored' = deletedStored, sawResurrect' = sawResurrect, sawIgnoredStale' = sawIgnoredStale, knownDeleted' = knownDeleted,
+    keepGone, heardGone' = heardGone,
   }
 
   /** A browser opens the board: the open triggers a list refetch, so its view starts at latest. */
@@ -503,9 +522,30 @@ module boardBatch {
     latest' = latest, inflight' = inflight, pending' = pending, alarm' = alarm,
     sawFlush' = sawFlush, sawMerged' = sawMerged, sawRegress' = sawRegress,
     deletedStored' = deletedStored, sawResurrect' = sawResurrect, sawIgnoredStale' = sawIgnoredStale, knownDeleted' = knownDeleted,
+    keepGone, heardGone' = heardGone,
   }
 
-  action step = any { commit, deleteThread, deliverNotify, fireAlarm, hibernate, connect }
+  /** delete_board soft-deletes the board in D1 and sends boardDeleted through waitUntil. */
+  action deleteBoard = all {
+    not(boardGone),
+    boardGone' = true, goneInflight' = true,
+    latest' = latest, inflight' = inflight, pending' = pending, alarm' = alarm, sockets' = sockets, views' = views, nextSock' = nextSock,
+    sawFlush' = sawFlush, sawMerged' = sawMerged, sawRegress' = sawRegress,
+    deletedStored' = deletedStored, sawResurrect' = sawResurrect, sawIgnoredStale' = sawIgnoredStale, knownDeleted' = knownDeleted, heardGone' = heardGone,
+  }
+
+  /** The boardDeleted notify reaches the DO; a runtime retry can deliver it again. */
+  action deliverBoardDeleted = {
+    nondet keep = Set(true, false).oneOf()
+    all {
+      goneInflight,
+      handle(BBoardDeleted, alarm),
+      goneInflight' = keep, boardGone' = boardGone,
+      latest' = latest, inflight' = inflight, sockets' = sockets, nextSock' = nextSock,
+    }
+  }
+
+  action step = any { commit, deleteThread, deliverNotify, fireAlarm, hibernate, connect, deleteBoard, deliverBoardDeleted }
 
   // --- invariants ---
   /** A pending batch always has an alarm that will flush it. */
@@ -517,12 +557,15 @@ module boardBatch {
   val deletedStaysDeleted = not(sawResurrect)
   /** Once every notify is delivered and flushed, every open board shows the latest version of every thread. */
   val caughtUpWhenQuiet = (inflight.size() == 0 and pending.keys().size() == 0 and alarm == AlarmUnset) implies sockets.forall(s => views.get(s) == latest)
-  val safety = noStrandedBatch and viewWithinLatest and viewMonotone and caughtUpWhenQuiet and deletedStaysDeleted
+  /** boardDeleted is heard only once the board is deleted, and announcing it leaves the batch as it was. */
+  val goneOnlyWhenDeleted = heardGone.size() > 0 implies boardGone
+  val safety = noStrandedBatch and viewWithinLatest and viewMonotone and caughtUpWhenQuiet and deletedStaysDeleted and goneOnlyWhenDeleted
 
   // --- reachability witnesses (violated by design) ---
   val neverFlush = not(sawFlush)
   val neverMergedBatch = not(sawMerged)
   val neverIgnoredStale = not(sawIgnoredStale)
+  val neverAnnouncedGone = heardGone.size() == 0
 }
 
 module threadCorrect {

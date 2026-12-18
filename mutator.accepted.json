@@ -319,10 +319,6 @@
     "reason": "never-default: the stream state, events and effects are built by the stream driver from typed callbacks (WS frames are zod-parsed first), never taken from public input; unreachable",
     "where": "packages/domain/src/thread-stream.ts:257:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
-  "1wp0qwy14c": {
-    "reason": "never-default: the board batch state is rebuilt by the RoomDO driver from ctx.storage (written only by that driver) and the runtime alarm, and changes come from the notify RPC on the internal ROOM binding (RealtimeService builds them from typed signals); not reachable from public input",
-    "where": "apps/web/src/server/services/realtime/board-batch.ts:120:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
-  },
   "1x6rb4cjut4": {
     "reason": "equivalent: the id after /files/ must also be in imageIDs (26-character ULIDs from D1), which only a pathname of exactly '/files/' + id satisfies; the ^ anchor is defence in depth for design spec §7",
     "where": "packages/domain/src/markdown-policy.ts:14:25 /^\\/files\\/[0-9A-Z]{26}$/ -> /\\/files\\/[0-9A-Z]{26}$/"
@@ -527,6 +523,10 @@
     "reason": "equivalent: a dropped case label falls into the never-default branch, which returns the same value (the state / phase) that the case returns",
     "where": "packages/domain/src/thread-stream.ts:391:10 'hidden' -> ''"
   },
+  "2eqr7hhuzz6": {
+    "reason": "equivalent: without the 'announcing' label the state falls to the never-default, which returns the same state, as onHandled does",
+    "where": "apps/web/src/server/services/realtime/board-batch.ts:144:10 'announcing' -> ''"
+  },
   "2ewefqtu9ml": {
     "reason": "equivalent: Hono's route() joins the base path with mergePath, which treats '' and '/' as the same root mount",
     "where": "apps/web/src/server/app.ts:75:12 '/' -> ''"
@@ -575,10 +575,6 @@
     "reason": "never-default: the walk / file-object state, event and effect are built by the sweep drivers (prefix-walk run(), fromListing, fx) and the upload path, never taken raw from public input; unreachable",
     "where": "apps/web/src/server/services/attachment/file-sweep.ts:18:16 { const _exhaustive: never = effect.kind; return _exhaustiv… -> {}"
   },
-  "56ztcu9q8q": {
-    "reason": "never-default: the board batch state is rebuilt by the RoomDO driver from ctx.storage (written only by that driver) and the runtime alarm, and changes come from the notify RPC on the internal ROOM binding (RealtimeService builds them from typed signals); not reachable from public input",
-    "where": "apps/web/src/server/services/realtime/board-batch.ts:76:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
-  },
   "5rr1rzsgea": {
     "reason": "equivalent: the equal-id case returns 0 before this comparison, so < and <= only differ on equal ids, which never reach it",
     "where": "apps/web/src/server/services/realtime/board-cache.ts:24:65 a.id < b.id -> a.id <= b.id"
@@ -594,10 +590,6 @@
   "69zmjl3llq": {
     "reason": "equivalent: cancel's promise only settles the source; the stream reader's cancel resolves the same either way",
     "where": "apps/web/src/server/services/attachment/fetcher.ts:166:7 await reader.cancel(reason) -> reader.cancel(reason)"
-  },
-  "6vlr9d3jvl": {
-    "reason": "never-default: the board batch state is rebuilt by the RoomDO driver from ctx.storage (written only by that driver) and the runtime alarm, and changes come from the notify RPC on the internal ROOM binding (RealtimeService builds them from typed signals); not reachable from public input",
-    "where": "apps/web/src/server/services/realtime/board-batch.ts:89:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
   "79ll7i6mr2": {
     "reason": "never-default: the state and event are built by the UI driver (and PostBody by our own REST API); never taken from public input",
@@ -762,10 +754,6 @@
   "px01n94r06": {
     "reason": "never-default: segments come from splitReplyRefs in the same module; not reachable from input",
     "where": "apps/web/src/features/markdown/reply-anchor.ts:47:16 { const _exhaustive: never = segment; return _exhaustive; } -> {}"
-  },
-  "qgxpfe2b0f": {
-    "reason": "never-default: the board batch state is rebuilt by the RoomDO driver from ctx.storage (written only by that driver) and the runtime alarm, and changes come from the notify RPC on the internal ROOM binding (RealtimeService builds them from typed signals); not reachable from public input",
-    "where": "apps/web/src/server/services/realtime/board-batch.ts:103:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
   },
   "qokaswlso7": {
     "reason": "unreachable: drive() returns only when fx(state) is empty, i.e. fetched or failed; checking / fetching never come back",
