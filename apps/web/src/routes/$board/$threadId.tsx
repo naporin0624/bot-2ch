@@ -5,10 +5,17 @@ import { useMemo } from 'react';
 import { PageMain } from '../../components/page-main';
 import { QueryBoundary } from '../../components/query-boundary';
 import { threadPostsQueryOptions } from '../../features/api/queries';
+import { createCodeHighlighter } from '../../features/markdown/highlight/highlighter';
+import { once } from '../../features/markdown/highlight/once';
+import { createPostShiki } from '../../features/markdown/highlight/shiki';
+import { CodeHighlighterProvider } from '../../features/markdown/highlight-context';
 import { pageTitle, parseOrNotFound, rethrowNotFound } from '../../features/route/page';
 import { latestThread } from '../../features/thread/cache';
 import { ThreadSkeleton, ThreadView } from '../../features/thread/thread-view';
 import type { RouterContext } from '../../router';
+
+/** One highlighter per isolate (SSR) or page (browser), made when a thread is first rendered; it holds no request data. */
+const postHighlighter = once(() => createCodeHighlighter(createPostShiki()));
 
 // key: the follow driver is built from the first render's posts, so another thread gets a fresh view.
 const ThreadPage = () => {
@@ -16,9 +23,11 @@ const ThreadPage = () => {
   const resetKeys = useMemo(() => [threadId], [threadId]);
   return (
     <PageMain>
-      <QueryBoundary fallback={<ThreadSkeleton />} resetKeys={resetKeys}>
-        <ThreadView key={threadId} threadID={threadId} />
-      </QueryBoundary>
+      <CodeHighlighterProvider highlighter={postHighlighter()}>
+        <QueryBoundary fallback={<ThreadSkeleton />} resetKeys={resetKeys}>
+          <ThreadView key={threadId} threadID={threadId} />
+        </QueryBoundary>
+      </CodeHighlighterProvider>
     </PageMain>
   );
 };

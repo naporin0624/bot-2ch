@@ -1,7 +1,8 @@
-import type { Post, PostNo, Thread, ThreadID } from '@bot-2ch/domain/model';
+import type { Post, PostBody, PostNo, Thread, ThreadID } from '@bot-2ch/domain/model';
 import type { InfiniteData } from '@tanstack/react-query';
 import type { ThreadPosts } from '../../server/services/types';
 import type { PostsWindow } from '../api/client';
+import { codeCharsBound, pageAllowances } from '../markdown/highlight/page-budget';
 
 // The thread view's cache entry (the contract with the realtime stream): an infinite query keyed by
 // threadPostsKey(threadID), pages of ThreadPosts in ascending order, the first read from the tail and older
@@ -16,6 +17,42 @@ export const flattenPosts = (data: ThreadPostsData): readonly Post[] => {
   const byNo = new Map(data.pages.flatMap((page) => page.posts).map((post) => [post.no, post]));
   return [...byNo.values()].toSorted((a, b) => a.no - b.no);
 };
+
+const bodySource = (body: PostBody): string => {
+  switch (body.kind) {
+    case 'full':
+      return body.markdown;
+    case 'truncated':
+      return body.excerpt;
+    default: {
+      const _exhaustive: never = body;
+      return _exhaustive;
+    }
+  }
+};
+
+/** What a post can highlight, counted from the markdown it shows before "続きを読む"; a deleted post shows none. */
+const codeBoundOf = (post: Post): number => {
+  switch (post.state.kind) {
+    case 'visible':
+      return codeCharsBound(bodySource(post.state.body));
+    case 'deleted':
+      return 0;
+    default: {
+      const _exhaustive: never = post.state;
+      return _exhaustive;
+    }
+  }
+};
+
+/** Each loaded post's code highlight allowance: the page budget folded over every page on its own. */
+export const highlightAllowances = (data: ThreadPostsData): ReadonlyMap<PostNo, number> =>
+  new Map(
+    data.pages.flatMap((page) => {
+      const allowances = pageAllowances(page.posts.map(codeBoundOf));
+      return page.posts.map((post, index) => [post.no, allowances[index] ?? 0] as const);
+    }),
+  );
 
 /** A loaded post, e.g. to show a `>>N` preview without a request. */
 export const findLoadedPost = (data: ThreadPostsData | undefined, no: number): Post | undefined => data?.pages.flatMap((page) => page.posts).find((post) => post.no === no);

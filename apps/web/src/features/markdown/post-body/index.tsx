@@ -15,6 +15,7 @@ export type PostBodyProps = {
   readonly anchor: ReplyAnchorComponent;
   /** read_post chunks (GET /api/threads/:id/posts/:no/chunk). */
   readonly fetchChunk: FetchChunk;
+  readonly highlightChars?: number;
 };
 
 const ISSUED: ReadMoreEvent = { kind: 'issued' };
@@ -85,14 +86,14 @@ const ReadMoreButton = ({ state, onPress }: { readonly state: ReadMoreState; rea
 };
 
 /** A post body within the render cap, with "続きを読む" for the rest (design spec §7). */
-export const PostBody = ({ body, attachments, anchor, fetchChunk }: PostBodyProps) => {
+export const PostBody = ({ body, attachments, anchor, fetchChunk, highlightChars }: PostBodyProps) => {
   const root = useRef<HTMLDivElement>(null);
   const [driver] = useState(() => createReadMore(body, fetchChunk, root));
   const state = useSyncExternalStore(driver.subscribe, driver.getState, driver.getState);
   const handleExpand = useCallback(() => driver.dispatch({ kind: 'expand' }), [driver]);
   return (
     <div className={styles.root} ref={root} tabIndex={-1}>
-      <PostMarkdown markdown={visibleText(state, previewOf(body))} attachments={attachments} anchor={anchor} />
+      <PostMarkdown markdown={visibleText(state, previewOf(body))} attachments={attachments} anchor={anchor} highlightChars={highlightChars} />
       <ReadMoreButton state={state} onPress={handleExpand} />
     </div>
   );

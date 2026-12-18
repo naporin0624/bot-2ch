@@ -2,7 +2,9 @@ import type { Post, PostNo } from '@bot-2ch/domain/model';
 import { describe, expect, it } from 'vitest';
 import { THREAD_ID, deletedPost, thread, visiblePost } from '../../server/domain.fixture';
 import type { ThreadPosts } from '../../server/services/types';
-import { type ThreadPostsData, appendPosts, findLoadedPost, flattenPosts, lastLoadedNo, latestThread, olderWindow, replacePost, threadPostsKey } from './cache';
+import { MAX_POST_CHARS } from '../markdown/highlight/budget';
+import { MAX_PAGE_CHARS } from '../markdown/highlight/page-budget';
+import { type ThreadPostsData, appendPosts, findLoadedPost, flattenPosts, highlightAllowances, lastLoadedNo, latestThread, olderWindow, replacePost, threadPostsKey } from './cache';
 
 const post = (no: number): Post => ({ ...visiblePost, no: no as PostNo });
 const page = (...nos: number[]): ThreadPosts => ({ thread, posts: nos.map(post), nextAfterNo: null });
@@ -74,5 +76,32 @@ describe('replacePost', () => {
   it('swaps the post with the same no wherever it is', () => {
     const deleted = { ...deletedPost, no: 2 as PostNo };
     expect(replacePost(data(page(1, 2), page(3)), deleted).pages).toEqual([{ ...page(1), posts: [post(1), deleted] }, page(3)]);
+  });
+});
+
+describe('highlightAllowances', () => {
+  const CODE = `\`\`\`ts\n${'x'.repeat(MAX_POST_CHARS)}\n\`\`\``;
+  const withBody = (no: number, body: Extract<Post['state'], { kind: 'visible' }>['body']): Post => ({ ...visiblePost, no: no as PostNo, state: { ...visiblePost.state, body } as Post['state'] });
+  const full = (no: number): Post => withBody(no, { kind: 'full', markdown: CODE, chars: CODE.length });
+  const truncated = (no: number): Post => withBody(no, { kind: 'truncated', excerpt: CODE, chars: 30_000 });
+  const deleted = (no: number): Post => ({ ...deletedPost, no: no as PostNo });
+  const pageOf = (...posts: Post[]): ThreadPosts => ({ thread, posts, nextAfterNo: null });
+
+  it('folds a budget over each page in order, counting full bodies and excerpts, not deleted posts', () => {
+    expect(MAX_PAGE_CHARS / MAX_POST_CHARS).toBe(3);
+    const allowances = highlightAllowances(data(pageOf(full(1), deleted(2), truncated(3), full(4), full(5))));
+    expect([...allowances]).toEqual([
+      [1, MAX_POST_CHARS],
+      [2, MAX_POST_CHARS],
+      [3, MAX_POST_CHARS],
+      [4, MAX_POST_CHARS],
+      [5, 0],
+    ]);
+  });
+
+  it('gives each page its own budget', () => {
+    const allowances = highlightAllowances(data(pageOf(full(1), full(2), full(3)), pageOf(full(4))));
+    expect(allowances.get(4 as PostNo)).toBe(MAX_POST_CHARS);
+    expect(allowances.get(3 as PostNo)).toBe(MAX_POST_CHARS);
   });
 });

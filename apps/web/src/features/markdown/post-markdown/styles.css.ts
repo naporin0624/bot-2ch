@@ -40,6 +40,11 @@ export const code = css({
   fontSize: 'sm',
 });
 
+/** A highlighted token: the site is dark only, so the dark variable applies (`--shiki-light` waits for a light theme). */
+export const token = css({
+  color: 'var(--shiki-dark)',
+});
+
 export const list = css({
   marginBlock: '2',
   paddingInlineStart: '5',

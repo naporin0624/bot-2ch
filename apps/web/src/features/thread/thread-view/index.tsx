@@ -7,7 +7,7 @@ import { threadPostsQueryOptions } from '../../api/queries';
 import { type Driver, createDriver } from '../../automaton/driver';
 import { useThreadStream } from '../../realtime-port';
 import { postElementID } from '../../markdown/reply-anchor';
-import { flattenPosts, lastLoadedNo, latestThread } from '../cache';
+import { flattenPosts, highlightAllowances, lastLoadedNo, latestThread } from '../cache';
 import { type FollowEffect, type FollowEvent, type FollowState, fx, initialFollow, transition, unreadCount } from '../follow';
 import { PostItem } from '../post-item';
 import { ReplyAnchor } from '../reply-anchor';
@@ -129,6 +129,7 @@ export const ThreadView = ({ threadID }: { readonly threadID: ThreadID }) => {
   const lastNo = lastLoadedNo(data);
   useThreadStream(threadID, lastNo);
   const posts = useMemo(() => flattenPosts(data), [data]);
+  const allowances = useMemo(() => highlightAllowances(data), [data]);
   const thread = latestThread(data);
   const { end, unread, jump, olderRequested, olderFailed } = useFollow(lastNo, posts[0]?.no ?? 0, hasPreviousPage);
   const handleOlder = useCallback(async () => {
@@ -158,7 +159,7 @@ export const ThreadView = ({ threadID }: { readonly threadID: ThreadID }) => {
         <ol className={styles.posts}>
           {posts.map((post) => (
             <li key={post.no} className={styles.post}>
-              <PostItem threadID={threadID} post={post} anchor={ReplyAnchor} variant="list" />
+              <PostItem threadID={threadID} post={post} anchor={ReplyAnchor} variant="list" highlightChars={allowances.get(post.no)} />
             </li>
           ))}
         </ol>

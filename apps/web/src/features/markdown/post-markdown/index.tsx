@@ -6,6 +6,10 @@ import Markdown, { type Components } from 'react-markdown';
 import rehypeSanitize from 'rehype-sanitize';
 import remarkGfm from 'remark-gfm';
 import { remarkDepthCap } from '../depth-cap';
+import { MAX_POST_CHARS } from '../highlight/budget';
+import type { CodeHighlighter } from '../highlight/highlighter';
+import { rehypeHighlightCode } from '../highlight/rehype-highlight';
+import { useCodeHighlighter } from '../highlight-context';
 import { remarkFootnotesAsText } from '../footnotes';
 import { prepareMarkdown } from '../pre-parse';
 import { remarkRawHTMLAsText } from '../raw-html';
@@ -21,10 +25,18 @@ export type PostMarkdownProps = {
   readonly attachments: readonly Attachment[];
   /** Renders a `>>N` anchor (the thread view passes one with the post preview popover). */
   readonly anchor: ReplyAnchorComponent;
+  /** Code characters this post may highlight (the thread page shares a page budget; default: the post cap). */
+  readonly highlightChars?: number;
 };
 
 const REMARK_PLUGINS = [remarkGfm, remarkFootnotesAsText, remarkRawHTMLAsText, remarkDepthCap, remarkReplyAnchors];
-const REHYPE_PLUGINS: ComponentProps<typeof Markdown>['rehypePlugins'] = [[rehypeSanitize, sanitizeSchema]];
+type RehypePlugins = NonNullable<ComponentProps<typeof Markdown>['rehypePlugins']>;
+
+const REHYPE_PLUGINS: RehypePlugins = [[rehypeSanitize, sanitizeSchema]];
+
+/** Highlighting runs after the sanitizer, so it only adds Shiki's colour variables to what was allowed. */
+const rehypePluginsFor = (highlighter: CodeHighlighter | undefined, charsLeft: number): RehypePlugins =>
+  highlighter === undefined ? REHYPE_PLUGINS : [...REHYPE_PLUGINS, [rehypeHighlightCode, { highlighter, tokenClass: styles.token, charsLeft }]];
 
 const replyNoOf = (value: unknown): PostNo | undefined => (typeof value === 'number' ? (value as PostNo) : undefined);
 
@@ -96,12 +108,14 @@ const ELEMENTS: Components = {
 const imagesByID = (attachments: readonly Attachment[]): ReadonlyMap<string, ImageAttachment> =>
   new Map(attachments.flatMap((attachment) => (attachment.kind === 'image' ? [[attachment.id, attachment] as const] : [])));
 
-const RenderedMarkdown = ({ markdown, attachments, anchor }: PostMarkdownProps) => {
+const RenderedMarkdown = ({ markdown, attachments, anchor, highlightChars = MAX_POST_CHARS }: PostMarkdownProps) => {
   const urlTransform = useMemo(() => postURLTransform(imageIDsOf(attachments)), [attachments]);
   const components = useMemo((): Components => ({ ...ELEMENTS, a: createLink(anchor), img: createImage(imagesByID(attachments)) }), [anchor, attachments]);
   const source = useMemo(() => prepareMarkdown(markdown), [markdown]);
+  const highlighter = useCodeHighlighter();
+  const rehypePlugins = useMemo(() => rehypePluginsFor(highlighter, highlightChars), [highlighter, highlightChars]);
   return (
-    <Markdown remarkPlugins={REMARK_PLUGINS} rehypePlugins={REHYPE_PLUGINS} urlTransform={urlTransform} components={components}>
+    <Markdown remarkPlugins={REMARK_PLUGINS} rehypePlugins={rehypePlugins} urlTransform={urlTransform} components={components}>
       {source}
     </Markdown>
   );
@@ -111,12 +125,12 @@ const logRenderError = (error: unknown) => console.error('[post-markdown]', erro
 
 /** A post body (design spec §7): GFM, no raw HTML, the URL policy, `>>N` anchors and the nesting cap. One body that
  * still fails to render falls back to its source text instead of taking the thread down. */
-export const PostMarkdown = memo(({ markdown, attachments, anchor }: PostMarkdownProps) => {
+export const PostMarkdown = memo(({ markdown, attachments, anchor, highlightChars }: PostMarkdownProps) => {
   const resetKeys = useMemo(() => [markdown], [markdown]);
   return (
     <div className={styles.root}>
       <ErrorBoundary fallback={<p className={styles.paragraph}>{markdown}</p>} onError={logRenderError} resetKeys={resetKeys}>
-        <RenderedMarkdown markdown={markdown} attachments={attachments} anchor={anchor} />
+        <RenderedMarkdown markdown={markdown} attachments={attachments} anchor={anchor} highlightChars={highlightChars} />
       </ErrorBoundary>
     </div>
   );

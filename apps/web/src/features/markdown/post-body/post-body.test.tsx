@@ -6,6 +6,9 @@ import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { THREAD_ID } from '../../../server/domain.fixture';
 import type { PostChunk } from '../../../server/services/types';
+import { createCodeHighlighter } from '../highlight/highlighter';
+import { createPostShiki } from '../highlight/shiki';
+import { CodeHighlighterProvider } from '../highlight-context';
 import { type FetchChunk, PostBody } from './index';
 
 afterEach(cleanup);
@@ -79,5 +82,33 @@ describe('PostBody', () => {
     const retry = await screen.findByRole('button', { name: '読み込めませんでした。もう一度読む' });
     fireEvent.click(retry);
     await waitFor(() => expect(container.textContent).toContain('whole'));
+  });
+});
+
+describe('PostBody with highlighting', () => {
+  const highlighter = createCodeHighlighter(createPostShiki());
+
+  it('highlights a fence cut by the preview, and again once the rest is read', async () => {
+    const fetchChunk = vi.fn<FetchChunk>(async () => chunk(0, '```ts\nconst a = 1;\nconst b = 2;\n```\n\nafter', null));
+    const { container } = render(
+      <CodeHighlighterProvider highlighter={highlighter}>
+        <PostBody body={{ kind: 'truncated', excerpt: '```ts\nconst a', chars: 40 }} attachments={[]} anchor={Anchor} fetchChunk={fetchChunk} />
+      </CodeHighlighterProvider>,
+    );
+    expect(container.querySelector('pre code span')).not.toBeNull();
+    fireEvent.click(more());
+    await waitFor(() => expect(container.textContent).toContain('after'));
+    expect(container.querySelector('pre code')?.textContent).toBe('const a = 1;\nconst b = 2;\n');
+    expect(container.querySelectorAll('pre code span').length).toBeGreaterThan(5);
+  });
+
+  it('passes the allowance down (none left: plain)', () => {
+    const { container } = render(
+      <CodeHighlighterProvider highlighter={highlighter}>
+        <PostBody body={{ kind: 'full', markdown: '```ts\nconst a = 1;\n```', chars: 20 }} attachments={[]} anchor={Anchor} fetchChunk={vi.fn<FetchChunk>()} highlightChars={0} />
+      </CodeHighlighterProvider>,
+    );
+    expect(container.querySelector('pre code')?.textContent).toBe('const a = 1;\n');
+    expect(container.querySelector('pre code span')).toBeNull();
   });
 });

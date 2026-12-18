@@ -15,6 +15,8 @@ export type PostItemProps = {
   readonly anchor: ReplyAnchorComponent;
   /** `list` is a post in the thread (with its id to jump to); `preview` is the same post inside a popover. */
   readonly variant: 'list' | 'preview';
+  /** Code characters the body may highlight (the thread's page budget); a preview takes the post cap. */
+  readonly highlightChars?: number;
 };
 
 const VisibleBody = ({
@@ -22,17 +24,19 @@ const VisibleBody = ({
   post,
   state,
   anchor,
+  highlightChars,
 }: {
   readonly threadID: ThreadID;
   readonly post: Post;
   readonly state: Extract<Post['state'], { kind: 'visible' }>;
   readonly anchor: ReplyAnchorComponent;
+  readonly highlightChars?: number;
 }) => {
   const client = useApiClient();
   const fetchChunk = useCallback(async (offset: number, length: number) => readChunk(client, threadID, post.no, offset, length), [client, threadID, post.no]);
   return (
     <>
-      <PostBody body={state.body} attachments={state.attachments} anchor={anchor} fetchChunk={fetchChunk} />
+      <PostBody body={state.body} attachments={state.attachments} anchor={anchor} fetchChunk={fetchChunk} highlightChars={highlightChars} />
       <AttachmentList attachments={state.attachments} />
     </>
   );
@@ -56,11 +60,11 @@ const Author = ({ state }: { readonly state: Post['state'] }) => {
   }
 };
 
-const Body = ({ threadID, post, anchor }: Pick<PostItemProps, 'threadID' | 'post' | 'anchor'>) => {
+const Body = ({ threadID, post, anchor, highlightChars }: Pick<PostItemProps, 'threadID' | 'post' | 'anchor' | 'highlightChars'>) => {
   const { state } = post;
   switch (state.kind) {
     case 'visible':
-      return <VisibleBody threadID={threadID} post={post} state={state} anchor={anchor} />;
+      return <VisibleBody threadID={threadID} post={post} state={state} anchor={anchor} highlightChars={highlightChars} />;
     case 'deleted':
       return <p className={styles.deleted}>このレスは削除されました</p>;
     default: {
@@ -73,7 +77,7 @@ const Body = ({ threadID, post, anchor }: Pick<PostItemProps, 'threadID' | 'post
 const headerID = (variant: PostItemProps['variant'], no: PostNo): string => `${variant}-${postElementID(no)}-header`;
 
 /** One post (design spec §9): number, name◆trip, time, body and attachments; a deleted post is a placeholder. */
-export const PostItem = memo(({ threadID, post, anchor, variant }: PostItemProps) => (
+export const PostItem = memo(({ threadID, post, anchor, variant, highlightChars }: PostItemProps) => (
   <article
     className={styles.root}
     id={variant === 'list' ? postElementID(post.no) : undefined}
@@ -88,7 +92,7 @@ export const PostItem = memo(({ threadID, post, anchor, variant }: PostItemProps
         {formatPostedAt(post.createdAt)}
       </time>
     </header>
-    <Body threadID={threadID} post={post} anchor={anchor} />
+    <Body threadID={threadID} post={post} anchor={anchor} highlightChars={highlightChars} />
   </article>
 ));
 PostItem.displayName = 'PostItem';

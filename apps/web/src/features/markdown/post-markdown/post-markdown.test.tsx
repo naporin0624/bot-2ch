@@ -1,11 +1,15 @@
 // @vitest-environment jsdom
 import { LINK_REL, MAX_RENDER_DEPTH } from '@bot-2ch/domain/markdown-policy';
 import type { Attachment, PostNo } from '@bot-2ch/domain/model';
-import { cleanup, render } from '@testing-library/react';
+import { act, cleanup, render } from '@testing-library/react';
 import type { ReactNode } from 'react';
+import { hydrateRoot } from 'react-dom/client';
 import { renderToString } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { FILE_ID, IMAGE_ID, fileAttachment, imageAttachment } from '../../../server/attachment.fixture';
+import { createCodeHighlighter } from '../highlight/highlighter';
+import { createPostShiki } from '../highlight/shiki';
+import { CodeHighlighterProvider } from '../highlight-context';
 import { PostMarkdown } from './index';
 
 afterEach(cleanup);
@@ -142,5 +146,111 @@ describe('PostMarkdown', () => {
     expect(root.querySelector('sup, section')).toBeNull();
     expect(root.textContent).toContain('本文[^1]');
     expect(root.textContent).toContain('[^1]: 注');
+  });
+});
+
+describe('PostMarkdown code highlighting', () => {
+  const highlighter = createCodeHighlighter(createPostShiki());
+  const tree = (markdown: string) => (
+    <CodeHighlighterProvider highlighter={highlighter}>
+      <PostMarkdown markdown={markdown} attachments={none} anchor={Anchor} />
+    </CodeHighlighterProvider>
+  );
+  const highlighted = (markdown: string) => render(tree(markdown)).container;
+  const COLOR_STYLE = /^--shiki-light: ?#[0-9a-f]{6}; ?--shiki-dark: ?#[0-9a-f]{6};?$/;
+
+  it('colours a fenced block with a known language, keeping its text', () => {
+    const root = highlighted('```ts\nconst a: number = 1;\n```');
+    const code = root.querySelector('pre code');
+    expect(code?.textContent).toBe('const a: number = 1;\n');
+    const spans = [...(code?.querySelectorAll('span') ?? [])];
+    expect(spans.length).toBeGreaterThan(1);
+    expect(spans.every((span) => COLOR_STYLE.test(span.getAttribute('style') ?? ''))).toBe(true);
+  });
+
+  it('adds nothing but the class and the colour variables', () => {
+    const root = highlighted('```html\n<a href="javascript:alert(1)" onclick="x()">y</a>\n```');
+    const elements = [...root.querySelectorAll('pre code *')];
+    expect(elements.length).toBeGreaterThan(0);
+    expect(elements.every((element) => element.tagName === 'SPAN' && element.getAttributeNames().toSorted().join(',') === 'class,style')).toBe(true);
+    expect(root.querySelector('a')).toBeNull();
+  });
+
+  it.each([
+    ['an unknown language', '```cobol\nDISPLAY "x".\n```'],
+    ['no language', '```\nconst a = 1;\n```'],
+    ['inline code', '`const a = 1;`'],
+    ['a markup-ish info string', '```"><script>alert(1)</script>\nconst a = 1;\n```'],
+    ['an over-long line', `\`\`\`js\n${'a'.repeat(501)}\n\`\`\``],
+  ])('keeps %s plain', (_name, markdown) => {
+    const root = highlighted(markdown);
+    expect(root.querySelector('code span')).toBeNull();
+    expect(root.querySelector('script')).toBeNull();
+  });
+
+  it('keeps an attribute-ish info string inert (the first word picks the language)', () => {
+    const root = highlighted('```js onerror=alert(1)\nconst a = 1;\n```');
+    expect(root.querySelector('[onerror]')).toBeNull();
+    expect(root.querySelector('code span')).not.toBeNull();
+  });
+
+  it.each([
+    ['no allowance', 0, false],
+    ['an allowance one short of the block', 12, false],
+    ['an allowance that fits the block', 13, true],
+  ])('highlights within the allowance it is given (%s)', (_name, highlightChars, coloured) => {
+    const root = render(
+      <CodeHighlighterProvider highlighter={highlighter}>
+        <PostMarkdown markdown={'```ts\nconst a = 1;\n```'} attachments={none} anchor={Anchor} highlightChars={highlightChars} />
+      </CodeHighlighterProvider>,
+    ).container;
+    expect(root.querySelector('pre code')?.textContent).toHaveLength(13);
+    expect(root.querySelector('code span') !== null).toBe(coloured);
+  });
+
+  it.each([
+    ['3 999 characters (the fence adds a newline: 4 000)', 9, 3999 - 9 * 400, true],
+    ['4 000 characters (4 001 with the newline)', 9, 4000 - 9 * 400, false],
+  ])('applies the block cap to the code as the parser hands it over: %s', (_name, fullLines, lastLine, coloured) => {
+    const code = [...Array.from({ length: fullLines }, () => 'x'.repeat(399)), 'y'.repeat(lastLine)].join('\n');
+    const root = highlighted(`\`\`\`js\n${code}\n\`\`\``);
+    expect(root.querySelector('pre code')?.textContent).toBe(`${code}\n`);
+    expect(root.querySelector('code span') !== null).toBe(coloured);
+  });
+
+  it('stays plain without a provider', () => {
+    expect(view('```ts\nconst a = 1;\n```').querySelector('code span')).toBeNull();
+  });
+
+  const MIXED = '```tsx\nconst A = () => <div className="a">{1}</div>;\n```\n\n```py\nprint("x")  # c\n```\n\n```cobol\nx\n```';
+
+  /** The markup with each style attribute re-serialized by the CSSOM (React writes it with spaces in the DOM). */
+  const canonical = (root: HTMLElement): string => {
+    const copy = root.cloneNode(true) as HTMLElement;
+    for (const element of copy.querySelectorAll<HTMLElement>('[style]')) element.setAttribute('style', element.style.cssText);
+    return copy.innerHTML;
+  };
+
+  it('renders the same markup on the client as in SSR', () => {
+    const server = document.createElement('div');
+    server.innerHTML = renderToString(tree(MIXED));
+    expect(server.querySelectorAll('code span').length).toBeGreaterThan(10);
+    expect(canonical(highlighted(MIXED))).toBe(canonical(server));
+  });
+
+  it('hydrates the server markup without a mismatch', async () => {
+    const markdown = MIXED;
+    const html = renderToString(tree(markdown));
+    expect(html).toContain('--shiki-dark:');
+    const container = document.createElement('div');
+    container.innerHTML = html;
+    const onRecoverableError = vi.fn<(error: unknown) => void>();
+    await act(async () => {
+      hydrateRoot(container, tree(markdown), { onRecoverableError });
+    });
+    expect(onRecoverableError).not.toHaveBeenCalled();
+    const server = document.createElement('div');
+    server.innerHTML = html;
+    expect(container.innerHTML).toBe(server.innerHTML);
   });
 });

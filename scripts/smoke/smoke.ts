@@ -130,7 +130,7 @@ const uploadAttachments = async (): Promise<Uploaded> => {
   return { image, text };
 };
 
-const BODIES = ['一つ目の書き込み **太字**', '>>2 二つ目、添付つき', '三つ目 `code`'] as const;
+const BODIES = ['一つ目の書き込み **太字**', '>>2 二つ目、添付つき', '三つ目 `code`\n\n```ts\nconst a: number = 1;\n```'] as const;
 
 const postFirst = async (slug: string, threadID: string, room: Room): Promise<void> => {
   const first = await callTool('post', { thread_id: threadID, author: '名無し', body: BODIES[0], idempotency_key: `${slug}-1` });
@@ -193,6 +193,7 @@ const checkThreadPage = async (slug: string, threadID: string, { image, text }: 
   check(html.includes(`/files/${String(image['attachment_id'])}`) && html.includes('<img'), 'thread page shows the image');
   check(html.includes('note.txt') && html.includes(`/files/${String(text['attachment_id'])}`), 'thread page links the text file');
   check(/<button[^>]*>&gt;&gt;2<\/button>/.test(html) && !html.includes('<blockquote'), 'thread page turns a line-leading >>2 into a reply anchor, not a quote');
+  check(/<code class="[^"]*language-ts"><span class="[^"]*" style="--shiki-light:#[0-9a-f]{6};--shiki-dark:#[0-9a-f]{6}">const<\/span>/.test(html), 'thread page highlights the ts code block in SSR');
 };
 
 const checkMissingPages = async (slug: string): Promise<void> => {
