@@ -148,6 +148,22 @@ describe('GET /api/boards/:slug/threads?query=: a title query spends the same bu
     expect(list).toHaveBeenCalledOnce();
   });
 
+  it.each([
+    ['an empty query', '/api/boards/news/threads?query='],
+    ['a blank query', '/api/boards/news/threads?query=%20%20'],
+    ['a bad slug', '/api/boards/NOT%20A%20SLUG/threads?query=abc'],
+    ['a bad limit', '/api/boards/news/threads?query=abc&limit=0'],
+  ])('refuses %s with 400 before spending a search, as MCP does', async (_case, path) => {
+    const limit = limiter(true);
+    const { app, list } = threadsApp();
+
+    const res = await app.request(path, {}, devEnv(limit), fakeExecutionContext());
+
+    expect(res.status).toBe(400);
+    expect(limit.limit).not.toHaveBeenCalled();
+    expect(list).not.toHaveBeenCalled();
+  });
+
   it('leaves the bucket alone without a query', async () => {
     const limit = limiter(false);
     const { app, list } = threadsApp();

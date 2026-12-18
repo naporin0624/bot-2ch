@@ -28,6 +28,3 @@ export const searchLimit = createMiddleware<HonoEnv>(async (c, next) => {
   const refused = new RateLimitedError(SEARCH_RETRY_AFTER_MS);
   return c.json(errorBody(refused), refused.statusCode, errorHeaders(refused));
 });
-
-/** A thread list spends a search only when it filters by title (`?query=`). */
-export const titleSearchLimit = createMiddleware<HonoEnv>(async (c, next) => (c.req.query('query') === undefined ? next() : searchLimit(c, next)));
