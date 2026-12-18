@@ -20,9 +20,19 @@ export const admit = (counts: { readonly room: number; readonly fromClient: numb
 /** The hibernation tag that counts one client's sockets, from the room tag header. */
 export const roomTag = (header: string | null): string => (header === null || header === '' ? UNVERIFIED_TAG : header.slice(0, MAX_TAG_LENGTH));
 
+const FIRST_PRINTABLE = 0x21;
+const LAST_PRINTABLE = 0x7e;
+const PERCENT = 0x25;
+
+const headerSafeByte = (byte: number): string =>
+  byte >= FIRST_PRINTABLE && byte <= LAST_PRINTABLE && byte !== PERCENT ? String.fromCodePoint(byte) : `%${byte.toString(16).toUpperCase().padStart(2, '0')}`;
+
+/** A header value carries bytes: a non-ASCII principal (an internationalised email) goes as its percent-encoded UTF-8. */
+const headerSafe = (key: string): string => Array.from(new TextEncoder().encode(key), headerSafeByte).join('');
+
 /** The request for the room, carrying the client's key in place of any tag header the client sent. */
 export const withRoomTag = (request: Request, key: string): Request => {
   const headers = new Headers(request.headers);
-  headers.set(ROOM_TAG_HEADER, key);
+  headers.set(ROOM_TAG_HEADER, headerSafe(key));
   return new Request(request, { headers });
 };

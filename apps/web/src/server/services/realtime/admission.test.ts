@@ -47,6 +47,20 @@ describe('withRoomTag: the request forwarded to the room', () => {
     expect(request.headers.get(ROOM_TAG_HEADER)).toBe('ws:someone-else');
   });
 
+  it.each<{ name: string; key: string; expected: string }>([
+    { name: 'keeps an ASCII key as it is', key: 'ws:alice+bot@example.com', expected: 'ws:alice+bot@example.com' },
+    { name: 'percent-encodes the UTF-8 bytes of a non-ASCII principal (a header carries bytes only)', key: 'ws:ユ@example.com', expected: 'ws:%E3%83%A6@example.com' },
+    { name: 'encodes % itself, so an encoded key cannot collide with a raw one', key: 'ws:a%41', expected: 'ws:a%2541' },
+    { name: 'encodes spaces and control characters', key: 'ws:a b\u0001', expected: 'ws:a%20b%01' },
+    { name: 'keeps the first and last printable ASCII characters', key: 'ws:!~', expected: 'ws:!~' },
+    { name: 'encodes DEL, just past printable ASCII', key: 'ws:\u007f', expected: 'ws:%7F' },
+    { name: 'pads a low byte to two hex digits', key: 'ws:\t', expected: 'ws:%09' },
+  ])('$name', ({ key, expected }) => {
+    const forwarded = withRoomTag(new Request('https://bbs.example/ws/threads/x'), key);
+
+    expect(forwarded.headers.get(ROOM_TAG_HEADER)).toBe(expected);
+  });
+
   it('names an internal header', () => {
     expect(ROOM_TAG_HEADER).toBe('x-bot2ch-room-tag');
   });

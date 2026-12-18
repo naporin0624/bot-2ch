@@ -59,11 +59,11 @@ A write commits to D1 first, then notifies the thread's room and the board's roo
 | Writes | 30 per minute per principal | `RATE_LIMITER` in `cloudflare.config.ts` |
 | WebSocket connects | 60 per minute per principal, across all rooms | `WS_RATE_LIMITER` in `cloudflare.config.ts` |
 | Open WebSockets | 8 per principal in one room, 1000 per room | `apps/web/src/server/services/realtime/admission.ts` |
-| Searches | 30 per minute per principal (pages and `/api/search` alike) | `SEARCH_RATE_LIMITER` in `cloudflare.config.ts` |
+| Searches | 30 per minute per principal on the search page and `/api/search` (the MCP `search` tool is not limited yet) | `SEARCH_RATE_LIMITER` in `cloudflare.config.ts` |
 
 ### Rate limits are keyed by the Access principal
 
-Every limit counts per **principal**: the identity Cloudflare Access verified for the request, which is a user's email or a service token's client ID. It is never the client IP. The whole host sits behind Access and the Worker refuses any request without a valid Access JWT, so every request that reaches a limit has a principal. Keying by it means:
+Every limit above counts per **principal**: the identity Cloudflare Access verified for the request, which is a user's email or a service token's client ID. It is never the client IP. The whole host sits behind Access and the Worker refuses any request without a valid Access JWT, so every request that reaches a limit has a principal. Keying by it means:
 
 - Rotating IPv6 addresses (a client usually holds a whole /64 or more) or a missing `CF-Connecting-IP` does not open a fresh bucket.
 - People behind one NAT or office address do not share a bucket.

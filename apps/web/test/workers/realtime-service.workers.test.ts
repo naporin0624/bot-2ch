@@ -1,7 +1,7 @@
 import type { BoardSlug, PostNo, Principal, ThreadID } from '@bot-2ch/domain/model';
 import { runInDurableObject } from 'cloudflare:test';
 import { env } from 'cloudflare:workers';
-import { okAsync } from 'neverthrow';
+import { ok, okAsync } from 'neverthrow';
 import { describe, expect, it } from 'vitest';
 import type { RoomDO } from '../../src/realtime/room';
 import { makeRealtimeService } from '../../src/server/services/realtime/index';
@@ -11,6 +11,7 @@ import { makeRealtimeService } from '../../src/server/services/realtime/index';
 const THREAD_ID = '01JFZ8Y3X5K7M9N0P1Q2R3S4TC' as ThreadID;
 const OTHER_THREAD = '01JFZ8Y3X5K7M9N0P1Q2R3S4TE' as ThreadID;
 const ALICE = 'alice@example.com' as Principal;
+const THIRD_THREAD = '01JFZ8Y3X5K7M9N0P1Q2R3S4TF' as ThreadID;
 
 const service = () => {
   let waited: readonly Promise<unknown>[] = [];
@@ -67,5 +68,16 @@ describe('RealtimeService with the Room DO', () => {
 
     const tags = await runInDurableObject(env.ROOM.getByName(`thread:${OTHER_THREAD}`), async (_instance: RoomDO, state) => state.getWebSockets().map((ws) => state.getTags(ws)));
     expect(tags).toEqual([['ws:alice@example.com']]);
+  });
+
+  it('admits a non-ASCII principal (an internationalised email), tagged by its percent-encoded UTF-8', async () => {
+    const { realtime } = service();
+
+    const connected = await realtime.connect({ kind: 'thread', threadID: THIRD_THREAD }, upgrade(), 'ユ@example.com' as Principal);
+    connected.map((res) => res.webSocket?.accept());
+
+    expect(connected.map((res) => res.status)).toEqual(ok(101));
+    const tags = await runInDurableObject(env.ROOM.getByName(`thread:${THIRD_THREAD}`), async (_instance: RoomDO, state) => state.getWebSockets().map((ws) => state.getTags(ws)));
+    expect(tags).toEqual([['ws:%E3%83%A6@example.com']]);
   });
 });

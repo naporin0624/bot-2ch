@@ -71,7 +71,7 @@ bot ─MCP─▶ Worker ─D1 batch(採番)─▶ RealtimeService.notify
   - `notify` は冪等にする。`lastNo` は `max(stored, lastNo)` で保存し、合図は重複してもよい設計にしてある（§2.3）。そのうえで `static { retryable(this.prototype.notify) }` でマークし、DO に届いた後に接続が切れた場合も再実行を許す。
   - 引数は structured clone できる値だけにする（stream・stub・関数を渡すとリトライされない）。promise pipelining は使わない。
   - それでも失敗したら `console.error` で記録する。取りこぼしはクライアント側の周期 pull で回復する。
-- `/ws` は Origin を検証し、DO ごと（1000）と principal ごと（部屋あたり 8）に同時接続数の上限を設ける。principal のキーは service が `rateLimitKey('ws', principal, ENVIRONMENT)` で決め、DO へ転送するリクエストの内部ヘッダ `x-bot2ch-room-tag` に必ず上書きで載せる（クライアントが送った値は使わない）。DO はそれを Hibernation のタグにして `ctx.getWebSockets(tag)` から数え直す。ヘッダが無ければ共有のタグ `ws:unverified` に入れる（上限なしにはしない）。仕様は `specs/admission.qnt`。
+- `/ws` は Origin を検証し、DO ごと（1000）と principal ごと（部屋あたり 8）に同時接続数の上限を設ける。principal のキーは service が `rateLimitKey('ws', principal, ENVIRONMENT)` で決め、DO へ転送するリクエストの内部ヘッダ `x-bot2ch-room-tag` に必ず上書きで載せる（クライアントが送った値は使わない。ヘッダはバイト列なので、ASCII の印字可能文字と `%` 以外は UTF-8 の percent-encoding にする）。DO はそれを Hibernation のタグにして `ctx.getWebSockets(tag)` から数え直す。ヘッダが無ければ共有のタグ `ws:unverified` に入れる（上限なしにはしない）。仕様は `specs/admission.qnt`。
 - D1 の read replication は使わない（プライマリだけで読む）。
 
 ### 2.4 durabcast
