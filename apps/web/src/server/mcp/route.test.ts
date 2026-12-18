@@ -1,0 +1,99 @@
+import { okAsync } from 'neverthrow';
+import { describe, expect, it, vi } from 'vitest';
+import { createApp } from '../app';
+import { quietDeps } from '../app.fixture';
+import { board } from '../domain.fixture';
+import { fakeEnv, fakeExecutionContext } from '../env.fixture';
+import { fakeServices } from '../services/fake.fixture';
+import type { BoardService } from '../services/types';
+import { callTool, listTools, readRpc, rpc } from './mcp.fixture';
+
+const READ_ONLY = ['list_boards', 'list_threads', 'read_thread', 'read_post', 'read_attachment', 'search', 'get_updates'];
+const DESTRUCTIVE = ['delete_post', 'delete_thread', 'delete_board', 'ban_principal'];
+
+describe('POST /mcp', () => {
+  it('lists exactly the §8.1 tools and the admin tools', async () => {
+    const names = (await listTools()).map((tool) => tool.name);
+
+    expect(names.toSorted()).toEqual(
+      ['list_boards', 'create_board', 'list_threads', 'create_thread', 'read_thread', 'read_post', 'post', 'upload_attachment', 'read_attachment', 'search', 'get_updates', ...DESTRUCTIVE].toSorted(),
+    );
+  });
+
+  it('marks the read tools read-only and only them', async () => {
+    const tools = await listTools();
+
+    expect(
+      tools
+        .filter((tool) => tool.annotations.readOnlyHint === true)
+        .map((tool) => tool.name)
+        .toSorted(),
+    ).toEqual(READ_ONLY.toSorted());
+    expect(
+      tools
+        .filter((tool) => tool.annotations.destructiveHint === true)
+        .map((tool) => tool.name)
+        .toSorted(),
+    ).toEqual(DESTRUCTIVE.toSorted());
+  });
+
+  it('advertises each input schema with its fields', async () => {
+    const tools = await listTools();
+    const postTool = tools.find((tool) => tool.name === 'post');
+
+    expect(Object.keys(postTool?.inputSchema.properties ?? {}).toSorted()).toEqual(['attachment_ids', 'author', 'body', 'idempotency_key', 'thread_id']);
+  });
+
+  it.each([
+    ['post', ['>>N', 'upload_attachment', 'idempotency_key', 'Markdown', 'External images']],
+    ['create_thread', ['search', '>>N', 'upload_attachment', 'idempotency_key']],
+    ['create_board', ['list_boards', 'search', 'idempotency_key']],
+  ])('%s explains %j', async (name, phrases) => {
+    const description = (await listTools()).find((tool) => tool.name === name)?.description ?? '';
+
+    for (const phrase of phrases) expect(description).toContain(phrase);
+  });
+
+  it('runs a tool against the request’s services', async () => {
+    const list = vi.fn<BoardService['list']>(() => okAsync({ items: [board], nextCursor: null }));
+
+    const outcome = await callTool('list_boards', {}, { board: { list } });
+
+    expect(outcome).toEqual({ isError: false, payload: { boards: [{ slug: 'news', title: 'ニュース', description: 'news board', created_at: 1_700_000_000_000 }], next_cursor: null } });
+  });
+
+  it('answers invalid arguments in the §8.1 error shape naming the fields', async () => {
+    const outcome = await callTool('read_thread', { thread_id: 'nope', tail: 'yes' });
+
+    expect(outcome.isError).toBe(true);
+    expect(outcome.payload).toMatchObject({ code: 'VALIDATION_FAILED', retryable: false, hint: 'Fix these arguments and call again: thread_id, tail.' });
+  });
+
+  it('cuts an oversized body with 413 before parsing', async () => {
+    const res = await createApp(() => fakeServices(), quietDeps).request(
+      '/mcp',
+      { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: 'x'.repeat(100_000) },
+      fakeEnv({ ENVIRONMENT: 'development', MAX_BODY_BYTES: '1', MAX_ATTACHMENT_BYTES: '1' }),
+      fakeExecutionContext(),
+    );
+
+    expect(res.status).toBe(413);
+    expect(await res.json()).toEqual({ error: 'BODY_TOO_LARGE' });
+  });
+
+  it('accepts a body just under the limit', async () => {
+    const env = fakeEnv({ ENVIRONMENT: 'development', MAX_BODY_BYTES: '1000000', MAX_ATTACHMENT_BYTES: '1' });
+    const body = { jsonrpc: '2.0', id: 1, method: 'tools/list', params: { pad: 'x'.repeat(900_000) } };
+
+    const res = await rpc(body, {}, fakeExecutionContext(), env);
+
+    expect(res.status).toBe(200);
+    expect((await readRpc(res)).result?.tools).toHaveLength(15);
+  });
+
+  it('is behind accessAuth', async () => {
+    const res = await createApp(() => fakeServices(), quietDeps).request('/mcp', { method: 'POST', body: '{}' }, fakeEnv(), fakeExecutionContext());
+
+    expect(res.status).toBe(401);
+  });
+});

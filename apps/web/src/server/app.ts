@@ -1,5 +1,6 @@
 import { Hono } from 'hono';
 import { createFactory } from 'hono/factory';
+import { mcpRoutes } from './mcp/route';
 import { accessAuth, cachedRemoteKeySets, createJoseVerifier, type VerifyAccessToken } from './middleware/access-auth';
 import { requestLog } from './middleware/request-log';
 import { boardRoutes } from './routes/boards';
@@ -43,6 +44,7 @@ export const createApp = (makeServices: MakeServices, deps: AppDeps = defaultApp
     .route('/api/updates', updatesRoutes)
     .route('/ws', realtimeRoutes)
     .route('/files', fileRoutes)
+    .route('/mcp', mcpRoutes)
     .notFound((c) => c.json({ error: 'NOT_FOUND' }, 404))
     .onError((error, c) => {
       console.error('[app] unhandled error', error);

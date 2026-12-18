@@ -1,0 +1,143 @@
+import type { Attachment, Author, Board, Post, PostBody, Thread } from '@bot-2ch/domain/model';
+import type { PostChunk, SearchHit, ThreadPosts, Updates } from '../services/types';
+
+// Domain values → MCP tool results (snake_case on the wire, design spec §8.1). Pure, no I/O.
+
+export const authorDisplay = (author: Author): string => (author.trip === null ? author.name : `${author.name}◆${author.trip}`);
+
+export const fileURL = (attachment: Attachment): string => `/files/${attachment.id}`;
+
+export const toWireBoard = (board: Board) => ({
+  slug: board.slug,
+  title: board.title,
+  description: board.description,
+  created_at: board.createdAt,
+});
+
+export const toWireThread = (thread: Thread) => ({
+  id: thread.id,
+  board: thread.board,
+  title: thread.title,
+  post_count: thread.postCount,
+  last_no: thread.postCount,
+  last_posted_at: thread.lastPostedAt,
+  state: thread.state.kind,
+});
+
+const attachmentState = (attachment: Attachment) => {
+  switch (attachment.state.kind) {
+    case 'pending':
+      return { attached: false, expires_at: attachment.state.expiresAt };
+    case 'attached':
+      return { attached: true, expires_at: null };
+    default: {
+      const _exhaustive: never = attachment.state;
+      return _exhaustive;
+    }
+  }
+};
+
+export const toWireAttachment = (attachment: Attachment) => {
+  const common = {
+    attachment_id: attachment.id,
+    kind: attachment.kind,
+    filename: attachment.filename,
+    mime: attachment.mime,
+    bytes: attachment.bytes,
+    url: fileURL(attachment),
+    ...attachmentState(attachment),
+  };
+  switch (attachment.kind) {
+    case 'image':
+      return { ...common, width: attachment.width, height: attachment.height, alt: attachment.alt };
+    case 'file':
+      return common;
+    default: {
+      const _exhaustive: never = attachment;
+      return _exhaustive;
+    }
+  }
+};
+
+const toWireBody = (body: PostBody) => {
+  switch (body.kind) {
+    case 'full':
+      return { body: body.markdown, chars: body.chars, truncated: false };
+    case 'truncated':
+      return { excerpt: body.excerpt, chars: body.chars, truncated: true };
+    default: {
+      const _exhaustive: never = body;
+      return _exhaustive;
+    }
+  }
+};
+
+export const toWirePost = (post: Post) => {
+  switch (post.state.kind) {
+    case 'visible':
+      return {
+        no: post.no,
+        created_at: post.createdAt,
+        author_display: authorDisplay(post.state.author),
+        trip: post.state.author.trip,
+        ...toWireBody(post.state.body),
+        attachments: post.state.attachments.map(toWireAttachment),
+        reply_to: post.state.replyTo,
+      };
+    case 'deleted':
+      return { no: post.no, created_at: post.createdAt, deleted: true, deleted_at: post.state.deletedAt, deleted_reason: post.state.reason };
+    default: {
+      const _exhaustive: never = post.state;
+      return _exhaustive;
+    }
+  }
+};
+
+export const toWireThreadPosts = (posts: ThreadPosts) => ({
+  thread: toWireThread(posts.thread),
+  posts: posts.posts.map(toWirePost),
+  next_after_no: posts.nextAfterNo,
+});
+
+export const toWireChunk = (chunk: PostChunk) => ({
+  thread_id: chunk.threadID,
+  no: chunk.no,
+  text: chunk.text,
+  offset: chunk.offset,
+  total_chars: chunk.totalChars,
+  next_offset: chunk.nextOffset,
+});
+
+export const toWireHit = (hit: SearchHit) => ({
+  thread_id: hit.threadID,
+  board: hit.board,
+  no: hit.no,
+  title: hit.title,
+  excerpt: hit.excerpt,
+  score: hit.score,
+});
+
+export const toWireUpdates = (updates: Updates) => ({
+  threads: updates.threads.map((update) => ({
+    thread_id: update.threadID,
+    board: update.board,
+    title: update.title,
+    last_no: update.lastNo,
+    new_count: update.newCount,
+  })),
+  next_since: updates.nextSince,
+});
+
+/** The author line of a write result; `null` for a deleted post (cannot happen for a fresh write). */
+export const writtenAuthor = (post: Post) => {
+  switch (post.state.kind) {
+    case 'visible':
+      return { author_display: authorDisplay(post.state.author), trip: post.state.author.trip };
+    case 'deleted':
+      return { author_display: null, trip: null };
+    default: {
+      const _exhaustive: never = post.state;
+      return _exhaustive;
+    }
+  }
+};

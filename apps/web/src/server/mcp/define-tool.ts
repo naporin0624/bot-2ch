@@ -1,0 +1,57 @@
+import type { DomainError } from '@bot-2ch/domain/errors';
+import type { Principal } from '@bot-2ch/domain/model';
+import type { CallToolResult, StandardSchemaWithJSON, ToolAnnotations } from '@modelcontextprotocol/server';
+import type { ResultAsync } from 'neverthrow';
+import type { z } from 'zod';
+import { toValidationError } from '../schemas';
+import type { RealtimeSignal, Services } from '../services/types';
+import { toolError, toolJson } from './tool-result';
+
+export type ToolContext = {
+  readonly services: Services;
+  readonly principal: Principal;
+  readonly waitUntil: (promise: Promise<unknown>) => void;
+};
+
+export type Tool = {
+  readonly name: string;
+  readonly title: string;
+  readonly description: string;
+  readonly annotations: ToolAnnotations;
+  readonly inputSchema: StandardSchemaWithJSON;
+  readonly handle: (ctx: ToolContext, args: unknown) => Promise<CallToolResult>;
+};
+
+type ToolDefinition<Schema extends z.ZodType> = Omit<Tool, 'inputSchema' | 'handle'> & {
+  readonly input: Schema;
+  readonly run: (ctx: ToolContext, args: z.output<Schema>) => Promise<CallToolResult>;
+};
+
+// The SDK validates inputSchema itself and answers in its own words. Advertise the full JSON Schema but
+// let every value through, so the tool's own zod check answers in the §8.1 shape naming the bad fields.
+const advertise = (schema: z.ZodType): StandardSchemaWithJSON => ({
+  '~standard': { ...schema['~standard'], validate: (value: unknown) => ({ value }) },
+});
+
+export const defineTool = <Schema extends z.ZodType>({ input, run, ...meta }: ToolDefinition<Schema>): Tool => ({
+  ...meta,
+  inputSchema: advertise(input),
+  handle: async (ctx, args) => {
+    const parsed = input.safeParse(args);
+    return parsed.success ? run(ctx, parsed.data) : toolError(toValidationError(parsed.error));
+  },
+});
+
+/** The tool handler's one `.match`: ok → JSON payload, err → `isError` with a hint. */
+export const respond = async <T, E extends DomainError>(result: ResultAsync<T, E>, toWire: (value: T) => object): Promise<CallToolResult> =>
+  result.match((value) => toolJson(toWire(value)), toolError);
+
+/** Signals go out after the write (design spec §8.2); a lost one is recovered by the UI's periodic pull. */
+export const notifyAfterWrite = (ctx: ToolContext, signal: RealtimeSignal): void => {
+  ctx.waitUntil(
+    ctx.services.realtime.notify(signal).match(
+      () => undefined,
+      (error) => console.error('[mcp] realtime.notify failed', signal.kind, error),
+    ),
+  );
+};
