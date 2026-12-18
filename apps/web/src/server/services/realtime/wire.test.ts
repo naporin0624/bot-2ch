@@ -1,7 +1,7 @@
 import type { Thread, ThreadID } from '@bot-2ch/domain/model';
 import { describe, expect, it } from 'vitest';
 import { THREAD_ID, thread } from '../../domain.fixture';
-import { decodeRoomMessage, encodeBoardBatch, encodeRoomSignal } from './wire';
+import { decodeRoomMessage, encodeBoardBatch, encodeBoardDeleted, encodeRoomSignal } from './wire';
 
 const OTHER_ID = '01JFZ8Y3X5K7M9N0P1Q2R3S4TB' as ThreadID;
 
@@ -26,7 +26,17 @@ describe('encodeBoardBatch', () => {
   });
 });
 
+describe('encodeBoardDeleted', () => {
+  it('says only that the board is gone', () => {
+    expect(encodeBoardDeleted()).toBe('{"type":"boardDeleted"}');
+  });
+});
+
 describe('decodeRoomMessage (frames from the room, parsed in the browser)', () => {
+  it('reads a boardDeleted frame round trip', () => {
+    expect(decodeRoomMessage(encodeBoardDeleted())).toEqual({ type: 'boardDeleted' });
+  });
+
   it('reads a posted signal', () => {
     expect(decodeRoomMessage('{"type":"posted","lastNo":7}')).toEqual({ type: 'posted', lastNo: 7 });
   });

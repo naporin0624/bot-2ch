@@ -1,4 +1,4 @@
-import { BoardNotFoundError, ForbiddenError, PostNotFoundError, StorageUnavailableError, ThreadNotFoundError, ValidationError } from '@bot-2ch/domain/errors';
+import { BoardNotFoundError, ForbiddenError, PostNotFoundError, RealtimeUnavailableError, StorageUnavailableError, ThreadNotFoundError, ValidationError } from '@bot-2ch/domain/errors';
 import type { BoardSlug, Principal } from '@bot-2ch/domain/model';
 import { err, errAsync, ok, okAsync } from 'neverthrow';
 import { describe, expect, it, vi } from 'vitest';
@@ -140,8 +140,29 @@ describe('deleteBoard', () => {
     await settle();
     expect(deps.moderation.deleteBoard).toHaveBeenCalledWith(SLUG, 'closed', NOW);
     expect(deps.threads.require).toHaveBeenCalledWith(THREAD_ID);
-    expect(deps.realtime.notify).toHaveBeenCalledOnce();
+    expect(deps.realtime.notify.mock.calls).toEqual([[{ kind: 'boardDeleted', board: SLUG }], [{ kind: 'threadDeleted', board: SLUG, threadID: THREAD_ID }]]);
     expect(deps.moderation.markPurged).toHaveBeenCalledWith(THREAD_ID, NOW);
+  });
+
+  it('signals the board room even when the board had no threads', async () => {
+    const { service, deps, settle } = setup();
+    deps.moderation.deleteBoard.mockReturnValue(okAsync([]));
+
+    expect(await service.deleteBoard(ROOT, { board: SLUG, reason: 'closed' })).toEqual(ok(undefined));
+    await settle();
+    expect(deps.realtime.notify).toHaveBeenCalledExactlyOnceWith({ kind: 'boardDeleted', board: SLUG });
+  });
+
+  it('logs a failed boardDeleted signal and still answers', async () => {
+    const { service, deps, settle } = setup();
+    deps.moderation.deleteBoard.mockReturnValue(okAsync([]));
+    deps.realtime.notify.mockReturnValue(errAsync(new RealtimeUnavailableError()));
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+    expect(await service.deleteBoard(ROOT, { board: SLUG, reason: 'closed' })).toEqual(ok(undefined));
+    await settle();
+    expect(logged).toHaveBeenCalledWith('[moderation] boardDeleted signal failed', SLUG, expect.any(RealtimeUnavailableError));
+    logged.mockRestore();
   });
 
   it('refuses a missing board', async () => {
@@ -149,6 +170,15 @@ describe('deleteBoard', () => {
 
     expect(await service.deleteBoard(ROOT, { board: 'nope' as BoardSlug, reason: 'x' })).toEqual(err(new BoardNotFoundError('nope' as BoardSlug)));
     expect(deps.moderation.deleteBoard).not.toHaveBeenCalled();
+  });
+});
+
+describe('isAdmin', () => {
+  it.each<[string, Principal, boolean]>([
+    ['a principal in ADMIN_PRINCIPALS', ROOT, true],
+    ['anyone else', ALICE, false],
+  ])('%s', (_name, principal, expected) => {
+    expect(setup().service.isAdmin(principal)).toBe(expected);
   });
 });
 

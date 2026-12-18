@@ -1,7 +1,8 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { errorBody, errorHeaders } from '../http-error';
-import { boardSlugSchema, pageCursorSchema, threadSortSchema } from '@bot-2ch/domain/schemas';
+import { boardSlugSchema, pageCursorSchema, reasonSchema, threadSortSchema } from '@bot-2ch/domain/schemas';
+import { requireSameOriginJSON } from '../middleware/csrf';
 import type { HonoEnv } from '../services/types';
 import { validate } from './validate';
 
@@ -25,4 +26,14 @@ export const boardRoutes = new Hono<HonoEnv>()
       (page) => c.json(page, 200),
       (error) => c.json(errorBody(error), error.statusCode, errorHeaders(error)),
     ),
-  );
+  )
+  // The UI's one write: an admin deletes the board (the same service and guard as MCP delete_board).
+  .delete('/:slug', requireSameOriginJSON, validate('param', slugParam), validate('json', z.object({ reason: reasonSchema })), async (c) => {
+    const { slug } = c.req.valid('param');
+    const { principal } = c.var;
+    if (principal == null) return c.json({ error: 'UNAUTHORIZED' } as const, 401);
+    return c.var.services.moderation.deleteBoard(principal, { board: slug, reason: c.req.valid('json').reason }).match(
+      () => c.json({ deleted: { board: slug } }, 200),
+      (error) => c.json(errorBody(error), error.statusCode, errorHeaders(error)),
+    );
+  });

@@ -273,4 +273,17 @@ describe('RoomDO: the board room', () => {
     expect(client.frames().map((frame) => JSON.parse(frame) as unknown)).toEqual([{ type: 'threads', upserted: [], deleted: [THREAD_ID] }]);
     expect(await runInDurableObject(stub, async (_instance: RoomDO, state) => state.storage.get('deleted'))).toEqual([THREAD_ID]);
   });
+
+  it('sends boardDeleted to every socket at once, without batching or storing it', async () => {
+    const stub = room('board');
+    const first = await open(stub);
+    const second = await open(stub, upgradeAs('ws:bob@example.com'));
+
+    await stub.notify({ kind: 'boardDeleted' });
+    await settle();
+
+    expect([first.frames(), second.frames()]).toEqual([['{"type":"boardDeleted"}'], ['{"type":"boardDeleted"}']]);
+    const stored = await runInDurableObject(stub, async (_instance: RoomDO, state) => ({ pending: await state.storage.get('pending'), alarm: await state.storage.getAlarm() }));
+    expect(stored).toEqual({ pending: undefined, alarm: null });
+  });
 });

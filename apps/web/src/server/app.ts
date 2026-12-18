@@ -8,6 +8,7 @@ import { fileRoutes } from './routes/files';
 import { realtimeRoutes } from './routes/realtime';
 import { searchRoutes, updatesRoutes } from './routes/search';
 import { threadRoutes } from './routes/threads';
+import { viewerRoutes } from './routes/viewer';
 import type { HonoEnv, MakeServices } from './services/types';
 
 /** Sends an API request through the app in process (accessAuth included): how SSR loaders reach the API. A page path is a JSON 404. */
@@ -36,6 +37,7 @@ const apiRoutes = new Hono<HonoEnv>()
   .route('/api/threads', threadRoutes)
   .route('/api/search', searchRoutes)
   .route('/api/updates', updatesRoutes)
+  .route('/api/viewer', viewerRoutes)
   .route('/ws', realtimeRoutes)
   .route('/files', fileRoutes)
   .route('/mcp', mcpRoutes);

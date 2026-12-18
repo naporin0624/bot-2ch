@@ -203,7 +203,8 @@ export type RealtimeSignal =
   | { readonly kind: 'postDeleted'; readonly threadID: ThreadID; readonly no: PostNo }
   | { readonly kind: 'threadCreated'; readonly thread: Thread }
   | { readonly kind: 'threadBumped'; readonly thread: Thread }
-  | { readonly kind: 'threadDeleted'; readonly board: BoardSlug; readonly threadID: ThreadID };
+  | { readonly kind: 'threadDeleted'; readonly board: BoardSlug; readonly threadID: ThreadID }
+  | { readonly kind: 'boardDeleted'; readonly board: BoardSlug };
 
 export interface RealtimeService {
   notify(signal: RealtimeSignal): ResultAsync<void, RealtimeUnavailableError>;
@@ -246,6 +247,8 @@ export interface ModerationService {
   deleteThread(admin: Principal, input: DeleteThreadInput): ResultAsync<void, ThreadNotFoundError | AdminGuardError>;
   deleteBoard(admin: Principal, input: DeleteBoardInput): ResultAsync<void, BoardNotFoundError | AdminGuardError>;
   banPrincipal(admin: Principal, input: BanPrincipalInput): ResultAsync<void, ValidationError | AdminGuardError>;
+  /** Whether the viewer may use the admin tools (the same ADMIN_PRINCIPALS as the guard); the UI only shows controls by it. */
+  isAdmin(principal: Principal): boolean;
 }
 
 // --- bundle and Hono env (design spec §3.2) ---

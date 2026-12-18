@@ -9,7 +9,13 @@ import type { BoardBatch, BoardChange } from './board-batch';
 
 export type BoardFrame = { readonly type: 'threads'; readonly upserted: readonly Thread[]; readonly deleted: readonly ThreadID[] };
 
-export type RoomMessage = RoomSignal | BoardFrame;
+/** The board itself was deleted: the page pulls the board again (the 404 is what it shows). */
+export type BoardDeletedFrame = { readonly type: 'boardDeleted' };
+
+/** Every frame the board room sends. */
+export type BoardRoomFrame = BoardFrame | BoardDeletedFrame;
+
+export type RoomMessage = RoomSignal | BoardRoomFrame;
 
 export const encodeRoomSignal = (signal: RoomSignal): string => JSON.stringify(signal);
 
@@ -27,6 +33,8 @@ const toFrame = (frame: BoardFrame, change: BoardChange): BoardFrame => {
 };
 
 export const encodeBoardBatch = (batch: BoardBatch): string => JSON.stringify(batch.reduce<BoardFrame>(toFrame, { type: 'threads', upserted: [], deleted: [] }));
+
+export const encodeBoardDeleted = (): string => JSON.stringify({ type: 'boardDeleted' } satisfies BoardDeletedFrame);
 
 const epochMillis = z.number().int().nonnegative();
 
@@ -51,6 +59,7 @@ const roomMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('posted'), lastNo: z.number().int().nonnegative() }),
   z.object({ type: z.literal('deleted'), no: z.number().int().positive() }),
   z.object({ type: z.literal('threads'), upserted: z.array(threadSchema), deleted: z.array(threadIDSchema) }),
+  z.object({ type: z.literal('boardDeleted') }),
 ]);
 
 const parseJSON = (data: string): unknown => {

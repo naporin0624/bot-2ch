@@ -42,6 +42,10 @@ const realtimeCalls: readonly Call[] = [
 ];
 
 describe('unimplementedServices', () => {
+  it('treats nobody as an admin', () => {
+    expect(unimplementedServices.moderation.isAdmin(principal)).toBe(false);
+  });
+
   it.each(storageCalls)('%s fails with StorageUnavailableError naming the method', async (name, run) => {
     const result = await run();
 
