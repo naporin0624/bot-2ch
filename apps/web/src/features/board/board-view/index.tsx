@@ -28,18 +28,18 @@ export const BoardHeader = ({ board, sort }: { readonly board: BoardSlug; readon
       <h1 className={styles.title}>{data.title}</h1>
       <p className={styles.description}>{data.description}</p>
       {gone ? (
-        <output className={styles.notice}>
-          この板は削除されました。<Link to="/">板一覧へ戻る</Link>
+        <output className={styles.notice} lang="en">
+          This board was deleted. <Link to="/">Back to the boards</Link>
         </output>
       ) : (
         <BoardDeleteAction board={board} title={data.title} />
       )}
-      <nav aria-label="並び順" className={styles.sorts}>
+      <nav aria-label="Sort order" lang="en" className={styles.sorts}>
         <Link className={styles.sort} to="/$board" params={params} search={BY_BUMP} aria-current={sort === 'bump' ? 'page' : undefined}>
-          勢い順
+          Most active
         </Link>
         <Link className={styles.sort} to="/$board" params={params} search={BY_NEW} aria-current={sort === 'new' ? 'page' : undefined}>
-          新着順
+          Newest
         </Link>
       </nav>
     </header>
@@ -76,21 +76,33 @@ export const ThreadList = ({ board, sort }: { readonly board: BoardSlug; readonl
     }
   }, [fetchNextPage]);
   return (
-    <section className={styles.listRoot} aria-label="スレッド一覧">
-      {threads.length === 0 ? <p className={styles.empty}>まだスレッドがありません。</p> : null}
+    <section className={styles.listRoot} aria-label="Threads">
+      {threads.length === 0 ? (
+        <p className={styles.empty} lang="en">
+          No threads yet.
+        </p>
+      ) : null}
       <ol className={styles.list}>
         {threads.map((thread) => (
           <ThreadRow key={thread.id} thread={thread} />
         ))}
       </ol>
       {hasNextPage ? (
-        <Button className={styles.more} onPress={handleMore} isPending={isFetchingNextPage}>
-          {isFetchingNextPage ? '読み込み中…' : 'もっと見る'}
+        <Button className={styles.more} onPress={handleMore} isPending={isFetchingNextPage} lang="en">
+          {isFetchingNextPage ? 'Loading…' : 'More'}
         </Button>
       ) : null}
     </section>
   );
 };
 
-export const BoardHeaderSkeleton = () => <p className={styles.empty}>板を読み込み中…</p>;
-export const ThreadListSkeleton = () => <p className={styles.empty}>スレッドを読み込み中…</p>;
+export const BoardHeaderSkeleton = () => (
+  <p className={styles.empty} lang="en">
+    Loading the board…
+  </p>
+);
+export const ThreadListSkeleton = () => (
+  <p className={styles.empty} lang="en">
+    Loading threads…
+  </p>
+);

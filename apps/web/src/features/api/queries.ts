@@ -35,8 +35,8 @@ export const threadListQueryOptions = (client: ApiClient, board: BoardSlug, sort
 const HEAD: PostsWindow = { kind: 'head' };
 
 /**
- * The thread from >>1: the head page, then the pages the view's range reads (gaps, 最新へ) and the stream's pulls add
- * to the same entry. Bodies over MAX_RENDER_CHARS come back truncated ("続きを読む").
+ * The thread from >>1: the head page, then the pages the view's range reads (gaps, Latest) and the stream's pulls add
+ * to the same entry. Bodies over MAX_RENDER_CHARS come back truncated ("Read more").
  */
 export const threadPostsQueryOptions = (client: ApiClient, threadID: ThreadID) =>
   queryOptions({

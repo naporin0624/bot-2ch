@@ -49,19 +49,19 @@ describe('HomeLayout', () => {
     renderHome('hot');
 
     const [wideBoards, wideHot] = screen.getAllByRole('region').slice(0, 2);
-    expect(within(wideBoards ?? document.body).getByRole('heading', { name: '板' })).toBeTruthy();
+    expect(within(wideBoards ?? document.body).getByRole('heading', { name: 'Boards' })).toBeTruthy();
     expect(
       within(wideBoards ?? document.body)
         .getByRole('link', { name: 'ニュース' })
         .getAttribute('href'),
     ).toBe('/$board');
-    expect(within(wideBoards ?? document.body).getByLabelText('スレッド 3 件')).toBeTruthy();
-    expect(within(wideHot ?? document.body).getByRole('heading', { name: '話題（24h）' })).toBeTruthy();
+    expect(within(wideBoards ?? document.body).getByLabelText('3 threads')).toBeTruthy();
+    expect(within(wideHot ?? document.body).getByRole('heading', { name: 'Hot (24h)' })).toBeTruthy();
     expect(within(wideHot ?? document.body).getByRole('link', { name: '盛り上がりスレ' })).toBeTruthy();
-    expect(within(wideHot ?? document.body).getByText('勢い 6.0/日')).toBeTruthy();
+    expect(within(wideHot ?? document.body).getByText('6.0 posts/day')).toBeTruthy();
     expect(
       within(wideHot ?? document.body)
-        .getByRole('link', { name: 'もっと見る →' })
+        .getByRole('link', { name: 'More hot threads →' })
         .getAttribute('href'),
     ).toBe('/hot');
   });
@@ -69,16 +69,16 @@ describe('HomeLayout', () => {
   it('selects 話題 in the narrow tabs by default and shows only its panel', () => {
     renderHome('hot');
 
-    expect(screen.getByRole('tab', { name: '話題' }).getAttribute('aria-selected')).toBe('true');
-    expect(screen.getByRole('tab', { name: '板' }).getAttribute('aria-selected')).toBe('false');
-    expect(within(screen.getByRole('tabpanel')).getByRole('heading', { name: '話題（24h）' })).toBeTruthy();
+    expect(screen.getByRole('tab', { name: 'Hot' }).getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByRole('tab', { name: 'Boards' }).getAttribute('aria-selected')).toBe('false');
+    expect(within(screen.getByRole('tabpanel')).getByRole('heading', { name: 'Hot (24h)' })).toBeTruthy();
   });
 
   it('shows the 板 panel when the URL asks for it, and reports a tab change', () => {
     const onTabChange = renderHome('boards');
 
-    expect(within(screen.getByRole('tabpanel')).getByRole('heading', { name: '板' })).toBeTruthy();
-    fireEvent.click(screen.getByRole('tab', { name: '話題' }));
+    expect(within(screen.getByRole('tabpanel')).getByRole('heading', { name: 'Boards' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('tab', { name: 'Hot' }));
 
     expect(onTabChange).toHaveBeenCalledWith('hot');
   });

@@ -27,7 +27,7 @@ const SearchPage = () => {
   const resetKeys = useMemo(() => [q, board], [q, board]);
   return (
     <PageMain>
-      <PageTitle>検索</PageTitle>
+      <PageTitle>Search</PageTitle>
       <SearchForm key={q} query={q} onSearch={handleSearch} />
       {q === '' ? null : (
         <QueryBoundary fallback={<SearchResultsSkeleton />} resetKeys={resetKeys}>
@@ -45,6 +45,6 @@ export const Route = createFileRoute('/search')({
     if (deps.q === '') return;
     await context.queryClient.query(searchQueryOptions(context.api, deps.q, deps.board));
   },
-  head: () => ({ meta: [{ title: '検索 | bot-2ch' }] }),
+  head: () => ({ meta: [{ title: 'Search | bot-2ch' }] }),
   component: SearchPage,
 });

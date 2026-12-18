@@ -45,14 +45,22 @@ const JumpLink = ({ no, onClose }: { readonly no: PostNo; readonly onClose: () =
   );
   return (
     // An in-page fragment, not a route: a plain anchor keeps the router out of it (and works without JS).
-    <a className={styles.jump} href={`#${postElementID(no)}`} onClick={handleClick}>
-      レス {no} へ移動
+    <a className={styles.jump} href={`#${postElementID(no)}`} onClick={handleClick} lang="en">
+      Go to post {no}
     </a>
   );
 };
 
-const PreviewSkeleton = () => <p className={styles.status}>読み込み中…</p>;
-const PreviewError = () => <p className={styles.status}>このレスは読み込めませんでした</p>;
+const PreviewSkeleton = () => (
+  <p className={styles.status} lang="en">
+    Loading…
+  </p>
+);
+const PreviewError = () => (
+  <p className={styles.status} lang="en">
+    Could not load this post.
+  </p>
+);
 
 /**
  * `>>N`: press (click, tap, Enter) to preview the post in a popover that links to the post itself (design spec §7).
@@ -67,7 +75,7 @@ export const ReplyAnchor = ({ no, children }: { readonly no: PostNo; readonly ch
     <DialogTrigger isOpen={isOpen} onOpenChange={setOpen}>
       <Button className={styles.anchor}>{children}</Button>
       <Popover className={styles.popover} placement="top start" offset={4}>
-        <Dialog className={styles.dialog} aria-label={`レス ${no}`}>
+        <Dialog className={styles.dialog} aria-label={`Post ${no}`}>
           <ErrorBoundary fallback={<PreviewError />}>
             <Suspense fallback={<PreviewSkeleton />}>
               <PreviewPost threadID={threadID} no={no} />

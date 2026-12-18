@@ -6,7 +6,7 @@ import { codeCharsBound, pageAllowances } from '../markdown/highlight/page-budge
 import type { RangeRequest } from './paging';
 
 // The thread view's cache entry (the contract with the realtime stream), keyed by threadPostsKey(threadID): the
-// head page read from >>1, then each range read (gaps, 最新へ) as a page of its own (insertPage). useThreadStream
+// head page read from >>1, then each range read (gaps, Latest) as a page of its own (insertPage). useThreadStream
 // merges pulls into the page holding the newest post (appendPosts); replacePost follows a postDeleted signal.
 
 export type ThreadPostsData = InfiniteData<ThreadPosts, PostsWindow>;
@@ -95,7 +95,7 @@ const bodySource = (body: PostBody): string => {
   }
 };
 
-/** What a post can highlight, counted from the markdown it shows before "続きを読む"; a deleted post shows none. */
+/** What a post can highlight, counted from the markdown it shows before "Read more"; a deleted post shows none. */
 const codeBoundOf = (post: Post): number => {
   switch (post.state.kind) {
     case 'visible':

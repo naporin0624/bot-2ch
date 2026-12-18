@@ -47,12 +47,12 @@ describe('ReplyAnchor', () => {
     expect(screen.getByRole('button', { name: '>>5' })).toBeDefined();
   });
 
-  it('closes the popover, keeps the hash and asks the thread view to move to the post when "レス N へ移動" is pressed', async () => {
+  it('closes the popover, keeps the hash and asks the thread view to move to the post when "Go to post N" is pressed', async () => {
     vi.useFakeTimers();
     jumpToPost.mockClear();
     renderAnchor();
     fireEvent.click(screen.getByRole('button', { name: '>>5' }));
-    const jump = await vi.waitFor(() => screen.getByText('レス 5 へ移動'));
+    const jump = await vi.waitFor(() => screen.getByText('Go to post 5'));
 
     fireEvent.click(jump);
     await act(async () => {

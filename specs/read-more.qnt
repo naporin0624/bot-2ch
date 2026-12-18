@@ -1,6 +1,6 @@
 // -*- mode: Bluespec; -*-
 /**
- * "続きを読む" for a long post body (design spec §7: per-post render cap; read_post chunks).
+ * "Read more" for a long post body (design spec §7: per-post render cap; read_post chunks).
  *
  * The thread view reads posts with max_chars = MAX_RENDER_CHARS, so a long body arrives as a `truncated` excerpt.
  * Expanding it pulls GET /api/threads/:id/posts/:no/chunk?offset&length from offset 0, one chunk per press, and
@@ -13,7 +13,7 @@
  *   transition()       <-> transition(); fx() <-> fx() (loading + requested -> fetchChunk{offset})
  *   driverRun          <-> the driver: run fx, dispatch `issued`
  * Text is modelled by its length plus a ghost flag that records a chunk appended at the wrong offset.
- * Focus: when the body is complete the "続きを読む" button disappears, so focus moves to the body (focusBody, once:
+ * Focus: when the body is complete the "Read more" button disappears, so focus moves to the body (focusBody, once:
  * complete{focus: requested -> done on `issued`). While more is left (partial) the button stays and keeps focus.
  *
  * Commands (from the repo root, MISE_EXEC_AUTO_INSTALL=0):

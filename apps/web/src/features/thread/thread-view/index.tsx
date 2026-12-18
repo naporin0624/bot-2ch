@@ -7,6 +7,7 @@ import { type ApiClient, POSTS_PAGE_SIZE, readPosts } from '../../api/client';
 import { threadPostsQueryOptions } from '../../api/queries';
 import { MAX_RENDER_CHARS } from '@bot-2ch/domain/markdown-policy';
 import { type Driver, createDriver } from '../../automaton/driver';
+import { countOf, noRange } from '../../format';
 import { useThreadStream } from '../../realtime-port';
 import { postElementID, postNoOfHash } from '../../markdown/reply-anchor';
 import {
@@ -93,7 +94,7 @@ const fetchRange = async (source: RangeSource, drivers: Drivers, request: paging
 
 type ReadEffect = Extract<FollowEffect, { kind: 'loadLatest' | 'loadPost' | 'readForward' }>;
 
-/** The follow automaton's read as a paging request: the reader's (最新へ, a jump), or one it makes by itself. */
+/** The follow automaton's read as a paging request: the reader's (Latest, a jump), or one it makes by itself. */
 const readRequestOf = (effect: ReadEffect): paging.PagingEvent => {
   switch (effect.kind) {
     case 'loadLatest':
@@ -239,7 +240,7 @@ const useCommits = (driver: Driver<FollowState, FollowEvent>, { posts, end, gaps
   return latest;
 };
 
-/** The reader's presses: the badge, 最新へ, the gap buttons (or a gap marker coming into view) and a jump to a post. */
+/** The reader's presses: the badge, Latest, the gap buttons (or a gap marker coming into view) and a jump to a post. */
 const usePresses = (drivers: Drivers, latest: RefObject<Latest>, posts: readonly Post[], seen: number | undefined) => {
   const jumpUnread = useCallback(() => {
     const now = latest.current;
@@ -301,11 +302,23 @@ const ThreadNotice = ({ thread }: { readonly thread: Thread }) => {
     case 'open':
       return null;
     case 'full':
-      return <p className={styles.notice}>このスレッドは 1000 を超えました。もう書き込めません。</p>;
+      return (
+        <p className={styles.notice} lang="en">
+          This thread reached 1000 posts and is closed.
+        </p>
+      );
     case 'archived':
-      return <p className={styles.notice}>このスレッドは過去ログです。</p>;
+      return (
+        <p className={styles.notice} lang="en">
+          This thread is archived.
+        </p>
+      );
     case 'deleted':
-      return <p className={styles.notice}>このスレッドは削除されました。</p>;
+      return (
+        <p className={styles.notice} lang="en">
+          This thread was deleted.
+        </p>
+      );
     default: {
       const _exhaustive: never = thread.state;
       return _exhaustive;
@@ -317,20 +330,21 @@ const ThreadNotice = ({ thread }: { readonly thread: Thread }) => {
 const NewPostsBadge = ({ unread, onJump }: { readonly unread: number; readonly onJump: () => void }) => (
   <div className={styles.badgeRoot} aria-live="polite">
     {unread > 0 ? (
-      <Button className={styles.badge} onPress={onJump}>
-        <span aria-hidden="true">▼ </span>新着 {unread} 件
+      <Button className={styles.badge} onPress={onJump} lang="en">
+        <span aria-hidden="true">▼ </span>
+        {countOf(unread, 'new post')}
       </Button>
     ) : null}
   </div>
 );
 
-/** The header's notice for a failed read of 最新へ or of a jump (a gap's read says so at its marker). */
+/** The header's notice for a failed read of Latest or of a jump (a gap's read says so at its marker). */
 const headerFailure = (request: paging.RangeRequest | undefined): string => {
   switch (request?.kind) {
     case 'latest':
-      return '最新のレスを読み込めませんでした。もう一度押してください。';
+      return 'Could not load the latest posts. Press again.';
     case 'post':
-      return `レス ${request.no} を読み込めませんでした。`;
+      return `Could not load post ${request.no}.`;
     case 'forward':
     case 'backward':
     case undefined:
@@ -391,20 +405,22 @@ const GapMarker = ({ index, gap, state, onRead, onApproach }: GapMarkerProps) =>
   return (
     <li className={styles.gap} data-gap="">
       <div ref={top} className={styles.gapTop} />
-      <p className={styles.gapText}>
-        {gap.from}〜{gap.to} の {gap.to - gap.from + 1} 件は読み込んでいません
+      <p className={styles.gapText} lang="en">
+        {countOf(gap.to - gap.from + 1, 'post')} not loaded: {noRange(gap.from, gap.to)}
       </p>
-      <div className={styles.gapActions}>
+      <div className={styles.gapActions} lang="en">
         <Button className={styles.gapButton} onPress={readForward} isPending={sameRequest(loading, forward)}>
-          {gap.from}〜{forwardTo} を読む
+          Read {noRange(gap.from, forwardTo)}
         </Button>
         {forwardTo < gap.to ? (
           <Button className={styles.gapButton} onPress={readBackward} isPending={sameRequest(loading, backward)}>
-            {backwardFrom}〜{gap.to} を読む
+            Read {noRange(backwardFrom, gap.to)}
           </Button>
         ) : null}
       </div>
-      <output className={styles.gapStatus}>{failedHere ? '読み込めませんでした。もう一度押してください。' : ''}</output>
+      <output className={styles.gapStatus} lang="en">
+        {failedHere ? 'Could not load. Press again.' : ''}
+      </output>
     </li>
   );
 };
@@ -434,17 +450,19 @@ export const ThreadView = ({ threadID }: { readonly threadID: ThreadID }) => {
             <h1 className={styles.title} id="thread-title">
               {thread?.title ?? ''}
             </h1>
-            <Button className={styles.latest} onPress={view.jumpLatest} isPending={view.awaitingLatest}>
-              最新へ<span aria-hidden="true"> ↓</span>
+            <Button className={styles.latest} onPress={view.jumpLatest} isPending={view.awaitingLatest} lang="en">
+              Latest<span aria-hidden="true"> ↓</span>
             </Button>
           </div>
           {thread === undefined ? null : <ThreadNotice thread={thread} />}
-          <output className={styles.headerStatus}>{headerFailure(paging.failedRequest(view.paging))}</output>
+          <output className={styles.headerStatus} lang="en">
+            {headerFailure(paging.failedRequest(view.paging))}
+          </output>
         </header>
         <ol ref={view.list} className={styles.posts}>
           {items.map((item) =>
             item.kind === 'post' ? (
-              // Positions by post no: the gap markers between would shift the list's own count (52 件中 51 番目).
+              // Positions by post no: the gap markers between would shift the list's own count (51st of 52).
               <li key={item.post.no} className={styles.post} aria-posinset={item.post.no} aria-setsize={end}>
                 <PostItem threadID={threadID} post={item.post} anchor={ReplyAnchor} variant="list" highlightChars={allowances.get(item.post.no) ?? 0} />
               </li>
@@ -463,6 +481,8 @@ export const ThreadView = ({ threadID }: { readonly threadID: ThreadID }) => {
 
 export const ThreadSkeleton = () => (
   <div className={styles.root} aria-busy="true">
-    <p className={styles.notice}>スレッドを読み込み中…</p>
+    <p className={styles.notice} lang="en">
+      Loading the thread…
+    </p>
   </div>
 );

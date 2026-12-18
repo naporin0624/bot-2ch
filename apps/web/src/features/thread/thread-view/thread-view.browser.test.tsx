@@ -13,7 +13,7 @@ import { appendPosts, threadPostsKey, type ThreadPostsData } from '../cache';
 import { ThreadView } from './index';
 
 // The real layout (Panda stylesheet, Chromium and WebKit): following at the end, the reader's place while a gap page
-// or a resize changes the height above it, the sticky badge at the bottom, and 最新へ.
+// or a resize changes the height above it, the sticky badge at the bottom, and Latest.
 
 const lines = (no: number): string => [...Array.from({ length: 1 + (no % 4) }, (_, line) => `post ${no} line ${line}`), ...(no % 5 === 0 && no > 1 ? [`>>${no - 1}`] : [])].join('\n\n');
 const post = (no: number): Post => ({
@@ -63,7 +63,7 @@ const replacePost = (queryClient: QueryClient, no: number, next: (post: Post) =>
   );
 
 const deleted = (one: Post): Post => ({ ...one, state: { kind: 'deleted', deletedAt: 1, reason: 'spam' } });
-/** Grows the post in place, as "続きを読む" opening or late content would. */
+/** Grows the post in place, as "Read more" opening or late content would. */
 const grow = (_queryClient: QueryClient, no: number): void => {
   const filler = document.createElement('div');
   filler.style.height = '300px';
@@ -146,7 +146,7 @@ describe('ThreadView in a browser', () => {
     arrive(queryClient, [41, 42, 43]);
 
     await expect.poll(() => inViewport(article(43)), { timeout: 5000 }).toBe(true);
-    expect(browser.getByRole('button', { name: /新着/ }).query()).toBeNull();
+    expect(browser.getByRole('button', { name: /new post/ }).query()).toBeNull();
   });
 
   it('keeps a reader above the end where they are and shows the badge stuck to the bottom', async () => {
@@ -156,7 +156,7 @@ describe('ThreadView in a browser', () => {
     const before = anchor.getBoundingClientRect().top;
 
     arrive(queryClient, [41, 42, 43]);
-    const badge = browser.getByRole('button', { name: '新着 3 件' });
+    const badge = browser.getByRole('button', { name: '3 new posts' });
     await expect.element(badge).toBeVisible();
 
     expectInPlace(anchor, before);
@@ -170,18 +170,18 @@ describe('ThreadView in a browser', () => {
     await scrollToY(0);
     arrive(queryClient, [41, 42]);
 
-    await browser.getByRole('button', { name: '新着 2 件' }).click();
+    await browser.getByRole('button', { name: '2 new posts' }).click();
 
     await expect.poll(() => Math.abs(article(41).getBoundingClientRect().top) < 80 || inViewport(article(42)), { timeout: 5000 }).toBe(true);
     expect(document.activeElement?.id).toBe('res-41');
-    expect(browser.getByRole('button', { name: /新着/ }).query()).toBeNull();
+    expect(browser.getByRole('button', { name: /new post/ }).query()).toBeNull();
   });
 
   it('holds the place again once the badge jump has settled (scrollend)', async () => {
     const { queryClient } = await setup([page(range(1, 60))]);
     await scrollToY(0);
     arrive(queryClient, [61, 62]);
-    await browser.getByRole('button', { name: '新着 2 件' }).click();
+    await browser.getByRole('button', { name: '2 new posts' }).click();
     await expect.poll(() => document.activeElement?.id, { timeout: 5000 }).toBe('res-61');
     await expect.poll(() => window.scrollY, { timeout: 5000 }).toBeGreaterThan(1000);
     const settled = async (): Promise<number> => {
@@ -232,7 +232,7 @@ describe('ThreadView in a browser', () => {
     const anchor = article(185);
     const before = anchor.getBoundingClientRect().top;
 
-    await pressInPlace('121〜170 を読む');
+    await pressInPlace('Read 121–170');
     await expect.element(browser.getByText('post 121 line 0')).toBeInTheDocument();
     await nextFrame();
 
@@ -247,7 +247,7 @@ describe('ThreadView in a browser', () => {
     await scrollToY(marker.getBoundingClientRect().top + window.scrollY + 20);
     const before = marker.getBoundingClientRect().top;
 
-    await pressInPlace('121〜170 を読む');
+    await pressInPlace('Read 121–170');
     await expect.element(browser.getByText('post 121 line 0')).toBeInTheDocument();
     await nextFrame();
 
@@ -256,14 +256,14 @@ describe('ThreadView in a browser', () => {
     expect(article(121).getBoundingClientRect().top).toBeLessThan(window.innerHeight);
   });
 
-  it('最新へ reads the tail of a long thread, then lands on the newest post', async () => {
+  it('Latest reads the tail of a long thread, then lands on the newest post', async () => {
     await setup([page(range(1, 30), 200)], page(range(151, 200), 200));
 
-    await browser.getByRole('button', { name: '最新へ' }).click();
+    await browser.getByRole('button', { name: 'Latest' }).click();
 
     await expect.poll(() => document.activeElement?.id, { timeout: 5000 }).toBe('res-200');
     await expect.poll(() => inViewport(article(200)), { timeout: 5000 }).toBe(true);
-    expect(browser.getByText('31〜150 の 120 件は読み込んでいません').query()).not.toBeNull();
+    expect(browser.getByText('120 posts not loaded: 31–150').query()).not.toBeNull();
   });
 
   /** Scrolls down in wheel-sized steps, as a reader does, until `done`. */
@@ -278,25 +278,25 @@ describe('ThreadView in a browser', () => {
     await scrollDownUntil(() => document.getElementById('res-31') !== null);
 
     await expect.element(browser.getByText('post 31 line 0')).toBeInTheDocument();
-    expect(browser.getByText('81〜200 の 120 件は読み込んでいません').query()).not.toBeNull();
+    expect(browser.getByText('120 posts not loaded: 81–200').query()).not.toBeNull();
   });
 
-  it('最新へ on a long thread reads only the tail: the gap stays, nothing is read forward while it scrolls past', async () => {
+  it('Latest on a long thread reads only the tail: the gap stays, nothing is read forward while it scrolls past', async () => {
     const { requests } = await setup([page(range(1, 50), 400)], page(range(351, 400), 400));
 
-    await browser.getByRole('button', { name: '最新へ' }).click();
+    await browser.getByRole('button', { name: 'Latest' }).click();
 
     await expect.poll(() => document.activeElement?.id, { timeout: 5000 }).toBe('res-400');
     await expect.poll(() => inViewport(article(400)), { timeout: 8000 }).toBe(true);
     expect(requests().map((url) => new URL(url, 'http://x').search)).toEqual(['?limit=50&max_chars=20000&tail=1&order=desc']);
-    expect(browser.getByText('51〜350 の 300 件は読み込んでいません').query()).not.toBeNull();
+    expect(browser.getByText('300 posts not loaded: 51–350').query()).not.toBeNull();
   });
 
   it('moves from >>N to a post not loaded: reads from it, then lands on it and focuses it', async () => {
     const { requests } = await setup([withRef(page(range(1, 50), 400), 3, 200)], post(200) as unknown as ThreadPosts, page(range(200, 249), 400));
 
     await browser.getByRole('button', { name: '>>200' }).click();
-    await browser.getByRole('link', { name: 'レス 200 へ移動' }).click();
+    await browser.getByRole('link', { name: 'Go to post 200' }).click();
 
     await expect.poll(() => document.activeElement?.id, { timeout: 5000 }).toBe('res-200');
     await expect.poll(() => atTop(200), { timeout: 8000 }).toBe(true);
@@ -313,9 +313,9 @@ describe('ThreadView in a browser', () => {
     expect(requests().map((url) => url.split('?')[1])).toEqual(['limit=50&max_chars=20000&after=299&until=400']);
   });
 
-  it('reaches 最新へ from the keyboard at the top of the thread', async () => {
+  it('reaches Latest from the keyboard at the top of the thread', async () => {
     await setup([page(range(1, 40))]);
-    const latest = browser.getByRole('button', { name: '最新へ' }).element();
+    const latest = browser.getByRole('button', { name: 'Latest' }).element();
     (document.activeElement as HTMLElement | null)?.blur();
     await userEvent.keyboard('{Tab}');
     expect([...document.querySelectorAll<HTMLElement>('button, a[href]')][0]).toBe(latest);

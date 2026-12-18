@@ -156,14 +156,14 @@ describe('ThreadView', () => {
     setup(page([post(1), { ...deletedPost, no: 2 as PostNo }], ofThread(2)));
     expect(screen.getByRole('heading', { level: 1, name: '雑談スレ' })).toBeTruthy();
     expect(ids()).toEqual(['res-1', 'res-2']);
-    expect(screen.getByText('このレスは削除されました')).toBeTruthy();
+    expect(screen.getByText('This post was deleted.')).toBeTruthy();
     expect(gapTexts()).toEqual([]);
   });
 
   it.each<[Thread['state'], string]>([
-    [{ kind: 'full' }, 'このスレッドは 1000 を超えました。もう書き込めません。'],
-    [{ kind: 'archived' }, 'このスレッドは過去ログです。'],
-    [{ kind: 'deleted', deletedAt: 1 }, 'このスレッドは削除されました。'],
+    [{ kind: 'full' }, 'This thread reached 1000 posts and is closed.'],
+    [{ kind: 'archived' }, 'This thread is archived.'],
+    [{ kind: 'deleted', deletedAt: 1 }, 'This thread was deleted.'],
   ])('tells the reader the thread is %o', (state, notice) => {
     setup(page([post(1)], { ...thread, state, postCount: 1 }));
     expect(screen.getByText(notice)).toBeTruthy();
@@ -188,39 +188,39 @@ describe('ThreadView', () => {
 
   it('marks the posts after the first page as a gap with a read from either side', () => {
     setup(page([post(1), post(2)], ofThread(200)));
-    expect(gapTexts()).toEqual(['3〜200 の 198 件は読み込んでいません']);
-    expect(screen.getByRole('button', { name: '3〜52 を読む' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: '151〜200 を読む' })).toBeTruthy();
+    expect(gapTexts()).toEqual(['198 posts not loaded: 3–200']);
+    expect(screen.getByRole('button', { name: 'Read 3–52' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Read 151–200' })).toBeTruthy();
   });
 
   it('offers one read for a gap that fits a page', () => {
     setup(page([post(1), post(2)], ofThread(9)));
-    expect(screen.getByRole('button', { name: '3〜9 を読む' })).toBeTruthy();
-    expect(screen.getAllByRole('button', { name: /を読む$/ })).toHaveLength(1);
+    expect(screen.getByRole('button', { name: 'Read 3–9' })).toBeTruthy();
+    expect(screen.getAllByRole('button', { name: /^Read / })).toHaveLength(1);
   });
 
   it('reads the next page forward into the gap, keeping focus on its button while the gap is left', async () => {
     const { urls } = setup(page([post(1), post(2)], ofThread(200)), page(range(3, 52), ofThread(200)));
-    const forward = screen.getByRole('button', { name: '3〜52 を読む' });
+    const forward = screen.getByRole('button', { name: 'Read 3–52' });
     forward.focus();
     fireEvent.click(forward);
-    await waitFor(() => expect(gapTexts()).toEqual(['53〜200 の 148 件は読み込んでいません']));
+    await waitFor(() => expect(gapTexts()).toEqual(['148 posts not loaded: 53–200']));
     expect(urls()).toEqual([`/api/threads/${THREAD_ID}/posts?limit=50&max_chars=20000&after=2&until=200`]);
     expect(ids().slice(0, 4)).toEqual(['res-1', 'res-2', 'res-3', 'res-4']);
-    expect(document.activeElement?.textContent).toBe('53〜102 を読む');
+    expect(document.activeElement?.textContent).toBe('Read 53–102');
   });
 
   it('reads the tail backward from a trailing gap', async () => {
     const { urls } = setup(page([post(1), post(2)], ofThread(200)), page(range(151, 200), ofThread(200)));
-    fireEvent.click(screen.getByRole('button', { name: '151〜200 を読む' }));
-    await waitFor(() => expect(gapTexts()).toEqual(['3〜150 の 148 件は読み込んでいません']));
+    fireEvent.click(screen.getByRole('button', { name: 'Read 151–200' }));
+    await waitFor(() => expect(gapTexts()).toEqual(['148 posts not loaded: 3–150']));
     expect(urls()).toEqual([`/api/threads/${THREAD_ID}/posts?limit=50&max_chars=20000&tail=1&order=desc`]);
     expect(ids().slice(1, 4)).toEqual(['res-2', 'res-151', 'res-152']);
   });
 
   it('moves focus to the post where the marker was when its read closes the gap', async () => {
     setup(page([post(1), post(2)], ofThread(4)), page([post(3), post(4)], ofThread(4)));
-    fireEvent.click(screen.getByRole('button', { name: '3〜4 を読む' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Read 3–4' }));
     await waitFor(() => expect(gapTexts()).toEqual([]));
     expect(document.activeElement?.id).toBe('res-3');
   });
@@ -229,8 +229,8 @@ describe('ThreadView', () => {
     const { fetch } = setup(page([post(1), post(2)], ofThread(9)));
     fetch.mockRejectedValueOnce(new Error('down'));
     const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    fireEvent.click(screen.getByRole('button', { name: '3〜9 を読む' }));
-    expect(await screen.findByText('読み込めませんでした。もう一度押してください。')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Read 3–9' }));
+    expect(await screen.findByText('Could not load. Press again.')).toBeTruthy();
     expect(error).toHaveBeenCalledWith('[thread] range read', expect.any(Error));
     expect(ids()).toEqual(['res-1', 'res-2']);
     expect(document.activeElement).toBe(document.body);
@@ -239,12 +239,12 @@ describe('ThreadView', () => {
   it('reads forward by itself when the marker comes into view, but not again after a failure', async () => {
     const { fetch, urls } = setup(page([post(1), post(2)], ofThread(200)), page(range(3, 52), ofThread(200)));
     await gapInView();
-    await waitFor(() => expect(gapTexts()).toEqual(['53〜200 の 148 件は読み込んでいません']));
+    await waitFor(() => expect(gapTexts()).toEqual(['148 posts not loaded: 53–200']));
     expect(urls()).toEqual([`/api/threads/${THREAD_ID}/posts?limit=50&max_chars=20000&after=2&until=200`]);
     fetch.mockRejectedValueOnce(new Error('down'));
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     await gapInView();
-    expect(await screen.findByText('読み込めませんでした。もう一度押してください。')).toBeTruthy();
+    expect(await screen.findByText('Could not load. Press again.')).toBeTruthy();
     await gapInView();
     expect(fetch).toHaveBeenCalledTimes(2);
   });
@@ -260,43 +260,43 @@ describe('ThreadView', () => {
     setup(page([post(1), post(2)], ofThread(200)), page(range(3, 52), ofThread(200)));
     const before = observed;
     await gapInView();
-    await waitFor(() => expect(gapTexts()).toEqual(['53〜200 の 148 件は読み込んでいません']));
+    await waitFor(() => expect(gapTexts()).toEqual(['148 posts not loaded: 53–200']));
     expect(observed).toBe(before);
   });
 
-  it('does not read on by itself while 最新へ reads the tail and scrolls past the marker', async () => {
+  it('does not read on by itself while Latest reads the tail and scrolls past the marker', async () => {
     const { urls } = setup(page([post(1), post(2)], ofThread(200)), page(range(151, 200), ofThread(200)));
-    fireEvent.click(screen.getByRole('button', { name: '最新へ' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Latest' }));
     await gapInView();
     await waitFor(() => expect(document.activeElement?.id).toBe('res-200'));
     await gapInView();
     expect(urls()).toEqual([`/api/threads/${THREAD_ID}/posts?limit=50&max_chars=20000&tail=1&order=desc`]);
-    expect(gapTexts()).toEqual(['3〜150 の 148 件は読み込んでいません']);
+    expect(gapTexts()).toEqual(['148 posts not loaded: 3–150']);
   });
 
-  it('最新へ with the newest post loaded scrolls to the end and focuses it', () => {
+  it('Latest with the newest post loaded scrolls to the end and focuses it', () => {
     setup(page([post(1), post(2)], ofThread(2)));
-    fireEvent.click(screen.getByRole('button', { name: '最新へ' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Latest' }));
     expect(scrolledInto).toHaveBeenLastCalledWith('end', { block: 'end', behavior: 'auto' });
     expect(document.activeElement?.id).toBe('res-2');
   });
 
-  it('最新へ reads the tail first, then scrolls to the end and focuses the newest post', async () => {
+  it('Latest reads the tail first, then scrolls to the end and focuses the newest post', async () => {
     const { urls } = setup(page([post(1), post(2)], ofThread(200)), page(range(151, 200), ofThread(200)));
-    fireEvent.click(screen.getByRole('button', { name: '最新へ' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Latest' }));
     expect(scrolledInto).not.toHaveBeenCalled();
     await waitFor(() => expect(document.activeElement?.id).toBe('res-200'));
     expect(urls()).toEqual([`/api/threads/${THREAD_ID}/posts?limit=50&max_chars=20000&tail=1&order=desc`]);
     expect(scrolledInto).toHaveBeenLastCalledWith('end', { block: 'end', behavior: 'auto' });
-    expect(gapTexts()).toEqual(['3〜150 の 148 件は読み込んでいません']);
+    expect(gapTexts()).toEqual(['148 posts not loaded: 3–150']);
   });
 
-  it('says when 最新へ could not read the tail', async () => {
+  it('says when Latest could not read the tail', async () => {
     const { fetch } = setup(page([post(1), post(2)], ofThread(200)));
     fetch.mockRejectedValueOnce(new Error('down'));
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    fireEvent.click(screen.getByRole('button', { name: '最新へ' }));
-    expect(await screen.findByText('最新のレスを読み込めませんでした。もう一度押してください。')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Latest' }));
+    expect(await screen.findByText('Could not load the latest posts. Press again.')).toBeTruthy();
     expect(scrolledInto).not.toHaveBeenCalled();
   });
 
@@ -306,25 +306,25 @@ describe('ThreadView', () => {
     await append(queryClient, 2);
     await waitFor(() => expect(ids()).toEqual(['res-1', 'res-2']));
     expect(scrolledInto).toHaveBeenLastCalledWith('end', { block: 'end', behavior: 'auto' });
-    expect(screen.queryByRole('button', { name: /新着/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /new post/ })).toBeNull();
   });
 
   it('counts new posts while the reader is above the end, and jumps to the first unread on request', async () => {
     const { queryClient } = setup(page([post(1)], ofThread(1)));
     await append(queryClient, 2, 3);
-    const badge = await screen.findByRole('button', { name: '新着 2 件' });
+    const badge = await screen.findByRole('button', { name: '2 new posts' });
     expect(scrolledInto).not.toHaveBeenCalled();
     fireEvent.click(badge);
     expect(scrolledInto).toHaveBeenLastCalledWith('res-2', { block: 'start', behavior: 'auto' });
     expect(document.activeElement?.id).toBe('res-2');
-    expect(screen.queryByRole('button', { name: /新着/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /new post/ })).toBeNull();
   });
 
   it('counts only arrivals, not the posts of a long thread not loaded yet', async () => {
     const { queryClient } = setup(page([post(1), post(2)], ofThread(200)));
     await append(queryClient, 201);
-    expect(await screen.findByRole('button', { name: '新着 1 件' })).toBeTruthy();
-    expect(gapTexts()).toEqual(['3〜200 の 198 件は読み込んでいません']);
+    expect(await screen.findByRole('button', { name: '1 new post' })).toBeTruthy();
+    expect(gapTexts()).toEqual(['198 posts not loaded: 3–200']);
     expect(ids()).toEqual(['res-1', 'res-2', 'res-201']);
     expect(document.activeElement).toBe(document.body);
   });
@@ -332,7 +332,7 @@ describe('ThreadView', () => {
   it('puts the badge after the list in a polite live region', async () => {
     const { queryClient } = setup(page([post(1)], ofThread(1)));
     await append(queryClient, 2);
-    const badge = await screen.findByRole('button', { name: '新着 1 件' });
+    const badge = await screen.findByRole('button', { name: '1 new post' });
     expect(badge.closest('[aria-live="polite"]')).toBeTruthy();
     expect((document.querySelector('ol') as Node).compareDocumentPosition(badge)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   });
@@ -347,9 +347,9 @@ describe('ThreadView', () => {
   it('stops counting once the reader scrolls to the end', async () => {
     const { queryClient } = setup(page([post(1)], ofThread(1)));
     await append(queryClient, 2);
-    await screen.findByRole('button', { name: '新着 1 件' });
+    await screen.findByRole('button', { name: '1 new post' });
     act(() => scrollTo(760));
-    await waitFor(() => expect(screen.queryByRole('button', { name: /新着/ })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('button', { name: /new post/ })).toBeNull());
   });
 
   it('keeps following through its own scroll steps, and lets the reader take over', async () => {
@@ -358,11 +358,11 @@ describe('ThreadView', () => {
     await append(queryClient, 2);
     act(() => scrollTo(2000)); // a step of our smooth scroll, short of the end
     await append(queryClient, 3);
-    expect(screen.queryByRole('button', { name: /新着/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /new post/ })).toBeNull();
     fireEvent.wheel(window); // the reader takes over mid-scroll
     act(() => scrollTo(1500));
     await append(queryClient, 4);
-    expect(await screen.findByRole('button', { name: '新着 1 件' })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: '1 new post' })).toBeTruthy();
   });
 
   it('measures again when the list resizes without a scroll event', async () => {
@@ -372,35 +372,35 @@ describe('ThreadView', () => {
       for (const callback of resized) callback();
     });
     await append(queryClient, 2);
-    expect(screen.queryByRole('button', { name: /新着/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /new post/ })).toBeNull();
   });
 
   it('previews a >>N target from the loaded posts', async () => {
     setup(page([post(1, 'first'), post(2, 'see >>1')], ofThread(2)));
     fireEvent.click(screen.getByRole('button', { name: '>>1' }));
-    const dialog = await screen.findByRole('dialog', { name: 'レス 1' });
+    const dialog = await screen.findByRole('dialog', { name: 'Post 1' });
     expect(within(dialog).getByText('first')).toBeTruthy();
-    expect(within(dialog).getByRole('link', { name: 'レス 1 へ移動' }).getAttribute('href')).toBe('#res-1');
+    expect(within(dialog).getByRole('link', { name: 'Go to post 1' }).getAttribute('href')).toBe('#res-1');
   });
 
   it('moves from >>N to a post not loaded: reads from that post, then scrolls to it and focuses it', async () => {
     const { urls } = setup(page([post(1), post(2, 'see >>150')], ofThread(200)), post(150, 'target') as unknown as ThreadPosts, page(range(150, 199), ofThread(200)));
     fireEvent.click(screen.getByRole('button', { name: '>>150' }));
-    const dialog = await screen.findByRole('dialog', { name: 'レス 150' });
+    const dialog = await screen.findByRole('dialog', { name: 'Post 150' });
     await within(dialog).findByText('target');
-    fireEvent.click(within(dialog).getByRole('link', { name: 'レス 150 へ移動' }));
+    fireEvent.click(within(dialog).getByRole('link', { name: 'Go to post 150' }));
     await waitFor(() => expect(document.activeElement?.id).toBe('res-150'));
     expect(urls().at(-1)).toBe(`/api/threads/${THREAD_ID}/posts?limit=50&max_chars=20000&after=149&until=200`);
     expect(scrolledInto).toHaveBeenLastCalledWith('res-150', { block: 'start', behavior: 'instant' });
     expect(window.location.hash).toBe('#res-150');
-    expect(gapTexts()).toEqual(['3〜149 の 147 件は読み込んでいません', '200〜200 の 1 件は読み込んでいません']);
+    expect(gapTexts()).toEqual(['147 posts not loaded: 3–149', '1 post not loaded: 200']);
   });
 
   it('moves from >>N to a loaded post at once, without a read', async () => {
     const { urls } = setup(page([post(1, 'first'), post(2, 'see >>1')], ofThread(2)));
     fireEvent.click(screen.getByRole('button', { name: '>>1' }));
-    const dialog = await screen.findByRole('dialog', { name: 'レス 1' });
-    fireEvent.click(within(dialog).getByRole('link', { name: 'レス 1 へ移動' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Post 1' });
+    fireEvent.click(within(dialog).getByRole('link', { name: 'Go to post 1' }));
     await waitFor(() => expect(document.activeElement?.id).toBe('res-1'));
     expect(scrolledInto).toHaveBeenLastCalledWith('res-1', { block: 'start', behavior: 'instant' });
     expect(urls()).toEqual([]);
@@ -435,7 +435,7 @@ describe('ThreadView', () => {
     const { fetch } = setup(page([post(1), post(2)], ofThread(200)));
     fetch.mockRejectedValueOnce(new Error('down'));
     const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    expect(await screen.findByText('レス 120 を読み込めませんでした。')).toBeTruthy();
+    expect(await screen.findByText('Could not load post 120.')).toBeTruthy();
     expect(error).toHaveBeenCalledWith('[thread] range read', expect.any(Error));
     expect(scrolledInto).not.toHaveBeenCalled();
     expect(document.activeElement).toBe(document.body);

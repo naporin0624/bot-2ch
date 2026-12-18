@@ -16,7 +16,7 @@ describe('AttachmentList', () => {
     render(<AttachmentList attachments={[imageAttachment]} />);
     const image = screen.getByRole('img', { name: 'a cat' });
     expect([image.getAttribute('src'), image.getAttribute('width'), image.getAttribute('height'), image.getAttribute('loading')]).toEqual([`/files/${IMAGE_ID}`, '640', '480', 'lazy']);
-    expect(screen.getByRole('link', { name: '画像を開く: cat.png' }).getAttribute('href')).toBe(`/files/${IMAGE_ID}`);
+    expect(screen.getByRole('link', { name: 'Open image: cat.png' }).getAttribute('href')).toBe(`/files/${IMAGE_ID}`);
   });
 
   it('uses an empty alt for an image without one', () => {
@@ -44,12 +44,12 @@ describe('AttachmentList', () => {
       video?.getAttribute('width'),
       video?.getAttribute('height'),
       video?.getAttribute('aria-label'),
-    ]).toEqual([`/files/${VIDEO_ID}`, true, 'metadata', true, false, '1280', '720', '動画: demo.mp4']);
+    ]).toEqual([`/files/${VIDEO_ID}`, true, 'metadata', true, false, '1280', '720', 'Video: demo.mp4']);
   });
 
   it('offers the video as a download below the player, with its name and size', () => {
     render(<AttachmentList attachments={[videoAttachment]} />);
-    const link = screen.getByRole('link', { name: 'ダウンロード: demo.mp4 (38.2 MB)' });
+    const link = screen.getByRole('link', { name: 'Download: demo.mp4 (38.2 MB)' });
     expect([link.getAttribute('href'), link.getAttribute('download'), link.textContent]).toEqual([`/files/${VIDEO_ID}`, 'demo.mp4', 'demo.mp4 (38.2 MB)⬇']);
     expect(link.closest('figcaption')?.previousElementSibling?.tagName).toBe('VIDEO');
   });
@@ -62,6 +62,6 @@ describe('AttachmentList', () => {
 
   it('labels the list', () => {
     render(<AttachmentList attachments={[imageAttachment, videoAttachment, fileAttachment]} />);
-    expect(screen.getByRole('list', { name: '添付' }).children).toHaveLength(3);
+    expect(screen.getByRole('list', { name: 'Attachments' }).children).toHaveLength(3);
   });
 });

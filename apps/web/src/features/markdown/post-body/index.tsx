@@ -54,7 +54,7 @@ const createReadMore = (body: PostBodyValue, fetchChunk: FetchChunk, root: RefOb
     },
   });
 
-/** The "続きを読む" control; it exists only while there is more to read. */
+/** The "Read more" control; it exists only while there is more to read. */
 const ReadMoreButton = ({ state, onPress }: { readonly state: ReadMoreState; readonly onPress: () => void }) => {
   switch (state.kind) {
     case 'complete':
@@ -62,20 +62,20 @@ const ReadMoreButton = ({ state, onPress }: { readonly state: ReadMoreState; rea
     case 'collapsed':
     case 'partial':
       return (
-        <Button className={styles.more} onPress={onPress}>
-          続きを読む
+        <Button className={styles.more} onPress={onPress} lang="en">
+          Read more
         </Button>
       );
     case 'loading':
       return (
-        <Button className={styles.more} isPending>
-          読み込み中…
+        <Button className={styles.more} isPending lang="en">
+          Loading…
         </Button>
       );
     case 'failed':
       return (
-        <Button className={styles.more} data-failed="" onPress={onPress}>
-          読み込めませんでした。もう一度読む
+        <Button className={styles.more} data-failed="" onPress={onPress} lang="en">
+          Could not load. Try again
         </Button>
       );
     default: {
@@ -85,7 +85,7 @@ const ReadMoreButton = ({ state, onPress }: { readonly state: ReadMoreState; rea
   }
 };
 
-/** A post body within the render cap, with "続きを読む" for the rest (design spec §7). */
+/** A post body within the render cap, with "Read more" for the rest (design spec §7). */
 export const PostBody = ({ body, attachments, anchor, fetchChunk, highlightChars }: PostBodyProps) => {
   const root = useRef<HTMLDivElement>(null);
   const [driver] = useState(() => createReadMore(body, fetchChunk, root));

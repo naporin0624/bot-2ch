@@ -42,9 +42,9 @@ describe('followedBoard', () => {
 
 describe('hotWindowLabel', () => {
   it.each([
-    ['1h', '1時間'],
-    ['24h', '24時間'],
-    ['7d', '7日'],
+    ['1h', 'Past hour'],
+    ['24h', 'Past 24 hours'],
+    ['7d', 'Past 7 days'],
   ] as const)('%s → %s', (window, label) => {
     expect(hotWindowLabel(window)).toBe(label);
   });

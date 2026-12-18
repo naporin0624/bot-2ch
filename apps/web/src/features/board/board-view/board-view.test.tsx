@@ -48,9 +48,9 @@ describe('BoardHeader', () => {
 
     await act(async () => queryClient.invalidateQueries({ queryKey: boardQueryKey(SLUG), exact: true }));
 
-    expect((await screen.findByRole('status')).textContent).toContain('この板は削除されました。');
+    expect((await screen.findByRole('status')).textContent).toContain('This board was deleted.');
     expect(screen.getByRole('heading', { name: 'ニュース' })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: '板を削除' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Delete board' })).toBeNull();
   });
 
   it('keeps showing the board through a refetch that fails for another reason', async () => {

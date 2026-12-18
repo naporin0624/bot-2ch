@@ -1,7 +1,7 @@
 import { MAX_RENDER_CHARS } from '@bot-2ch/domain/markdown-policy';
 import type { PostBody } from '@bot-2ch/domain/model';
 
-// "続きを読む" for a post body over the render cap (design spec §7). Mirrors specs/read-more.qnt.
+// "Read more" for a post body over the render cap (design spec §7). Mirrors specs/read-more.qnt.
 // A `full` body over the cap is revealed locally; a `truncated` one is pulled with read_post chunks from offset 0
 // and rendered as one concatenated string. The driver runs fx(state), then dispatches `issued`. When the body is
 // complete the button disappears, so focus moves to the body once (focusBody); a partial body keeps its button.

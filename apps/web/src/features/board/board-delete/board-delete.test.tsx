@@ -49,14 +49,14 @@ const setup = (fetch: ApiFetch, { strict = false }: { readonly strict?: boolean 
 };
 
 const fill = async (slug = 'news') => {
-  fireEvent.click(await screen.findByRole('button', { name: '板を削除' }));
-  fireEvent.change(await screen.findByRole('textbox', { name: '削除の理由' }), { target: { value: 'spam' } });
-  fireEvent.change(screen.getByRole('textbox', { name: /確認のため/ }), { target: { value: slug } });
+  fireEvent.click(await screen.findByRole('button', { name: 'Delete board' }));
+  fireEvent.change(await screen.findByRole('textbox', { name: 'Reason for deletion' }), { target: { value: 'spam' } });
+  fireEvent.change(screen.getByRole('textbox', { name: /to confirm/ }), { target: { value: slug } });
 };
 
 const fillAndSubmit = async () => {
   await fill();
-  fireEvent.click(screen.getByRole('button', { name: '削除する' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
 };
 
 beforeEach(() => {
@@ -76,7 +76,7 @@ describe('BoardDeleteAction', () => {
     await waitFor(() => expect(fetch).toHaveBeenCalled());
     await act(async () => Promise.resolve());
 
-    expect(screen.queryByRole('button', { name: '板を削除' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Delete board' })).toBeNull();
   });
 
   it('deletes the board for an admin, forgets the board list and goes to /', async () => {
@@ -119,12 +119,12 @@ describe('BoardDeleteAction', () => {
 
   it('asks for the slug of the board now shown after moving from one board to another', async () => {
     const { router } = setup(fakeAPI(true, () => json({})));
-    await screen.findByRole('button', { name: '板を削除' });
+    await screen.findByRole('button', { name: 'Delete board' });
 
     await act(async () => router.navigate({ to: '/$board', params: { board: 'tech' as BoardSlug } }));
     await fill('tech');
 
-    expect(screen.getByRole('button', { name: '削除する' }).hasAttribute('disabled')).toBe(false);
+    expect(screen.getByRole('button', { name: 'Delete' }).hasAttribute('disabled')).toBe(false);
   });
 
   it('stays on the page the reader moved to when the answer comes after leaving the board', async () => {
@@ -152,7 +152,7 @@ describe('BoardDeleteAction', () => {
 
     await fillAndSubmit();
 
-    expect((await screen.findByRole('alert')).textContent).toBe('削除できるのは管理者だけです。');
+    expect((await screen.findByRole('alert')).textContent).toBe('Only admins can delete a board.');
     expect(screen.getByRole('alertdialog')).toBeTruthy();
   });
 });

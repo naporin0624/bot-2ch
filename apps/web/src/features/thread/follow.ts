@@ -1,8 +1,8 @@
 // Oldest post first (2ch order): at the end of the thread new posts are followed; above it the view holds the
-// reader's place through any layout change above and a sticky "▼ 新着 N 件" badge counts the arrivals (design spec §9).
+// reader's place through any layout change above and a sticky "▼ N new posts" badge counts the arrivals (design spec §9).
 // Mirrors specs/thread-follow.qnt. The driver dispatches userScrolled on reader input, then seesEnd / leftEnd measured
 // on the end sentinel on each scroll event and list resize. It runs fx(state), then dispatches `issued`. A jump to a
-// post not loaded (>>N's 移動, #res-N on open) waits for its read (paging `post`) before it scrolls.
+// post not loaded (>>N's Go to post, #res-N on open) waits for its read (paging `post`) before it scrolls.
 
 export type FollowScroll = 'idle' | 'requested' | 'started';
 
@@ -13,7 +13,7 @@ export type FollowFocus = { readonly kind: 'none' } | { readonly kind: 'awaiting
 export type FollowHold = { readonly kind: 'none' } | { readonly kind: 'requested' };
 
 /**
- * awaitingLatest: 最新へ is reading the tail; awaitingPost: a jump is reading the window from post `no` (load:
+ * awaitingLatest: Latest is reading the tail; awaitingPost: a jump is reading the window from post `no` (load:
  * requested until fx ran it); requested / started: our smooth scroll to a post (the badge); moveRequested: a jump's
  * instant move to a post (a smooth scroll up would read as the reader dragging, and a hold would stop it).
  */
@@ -62,7 +62,7 @@ export type FollowEvent =
   | { readonly kind: 'scrollSettled' }
   /** The badge was pressed: `no` is the first unread loaded post, `lastNo` the newest. */
   | { readonly kind: 'jumpUnread'; readonly no: number; readonly lastNo: number }
-  /** 最新へ was pressed; `loaded`: the newest post is in the cache. */
+  /** Latest was pressed; `loaded`: the newest post is in the cache. */
   | { readonly kind: 'jumpLatest'; readonly lastNo: number; readonly loaded: boolean }
   /** After the commit that made the newest post loaded (a tail read, a pull, a gap read reaching the end). */
   | { readonly kind: 'latestShown'; readonly lastNo: number }
@@ -73,7 +73,7 @@ export type FollowEvent =
   | { readonly kind: 'gapFailed' }
   /** A gap marker's top came near the viewport; fromBelow: it entered the look-ahead band below the viewport. */
   | { readonly kind: 'gapApproached'; readonly to: number; readonly fromBelow: boolean }
-  /** A jump to post `no` (>>N's 移動, #res-N on open); `where` it is now (cache.ts postPlace), `lastNo` the newest. */
+  /** A jump to post `no` (>>N's Go to post, #res-N on open); `where` it is now (cache.ts postPlace), `lastNo` the newest. */
   | { readonly kind: 'jumpPost'; readonly no: number; readonly lastNo: number; readonly where: 'loaded' | 'gap' | 'absent' }
   /** After a commit that changed the loaded posts: every loaded no. */
   | { readonly kind: 'postsShown'; readonly nos: readonly number[] }
@@ -120,7 +120,7 @@ const withHold = <S extends FollowState>(state: S): S => (state.hold.kind === 'r
 const withResidual = <S extends FollowState>(state: S, residual: number): S => (state.residual === residual ? state : { ...state, residual });
 const scrollTo = (state: Following, scroll: FollowScroll): Following => (state.scroll === scroll && state.residual === 0 ? state : { ...state, scroll, residual: 0 });
 
-/** 最新へ: follow at once with the newest post loaded, else read the tail first. */
+/** Latest: follow at once with the newest post loaded, else read the tail first. */
 const onJumpLatest = (state: FollowState, seenNo: number, event: Extract<FollowEvent, { kind: 'jumpLatest' }>): FollowState =>
   event.loaded ? followNewest(event.lastNo) : reading(seenNo, AWAIT_LATEST, state.focus);
 
@@ -173,7 +173,7 @@ const onFollowingMove = (state: Following, event: MoveEvent): FollowState => {
 
 const withJump = (state: Reading, jump: ReadingJump): FollowState => ({ ...state, jump });
 
-/** The reader scrolled: our jump (or the tail read 最新へ waits for) is cancelled; the sub-pixel belongs to no place. */
+/** The reader scrolled: our jump (or the tail read Latest waits for) is cancelled; the sub-pixel belongs to no place. */
 const readingInput = (state: Reading, input: ReaderInput): FollowState => {
   if (input === 'press' || (state.jump.kind === 'idle' && state.residual === 0)) return state;
   return { ...state, jump: IDLE, residual: 0 };
@@ -374,7 +374,7 @@ const onPostEvent = (state: FollowState, event: Extract<FollowEvent, { kind: 'ju
   }
 };
 
-/** The presses of the badge and 最新へ (and the tail read they wait on), or else the moves (scroll, resize, input). */
+/** The presses of the badge and Latest (and the tail read they wait on), or else the moves (scroll, resize, input). */
 const onJumpOrMove = (state: FollowState, event: Exclude<FollowEvent, { kind: 'issued' | 'jumpPost' | 'postsShown' | 'postFailed' | GapEvent['kind'] }>): FollowState => {
   switch (event.kind) {
     case 'jumpUnread':

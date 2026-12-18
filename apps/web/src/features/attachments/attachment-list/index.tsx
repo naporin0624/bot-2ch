@@ -11,7 +11,7 @@ const fileURL = (attachment: Attachment): string => `/files/${attachment.id}`;
 /** Inline image; width / height reserve its box before it loads (no layout shift). */
 const ImageItem = ({ image }: { readonly image: ImageAttachment }) => (
   <li className={styles.item}>
-    <Link className={styles.imageLink} href={fileURL(image)} target="_blank" rel="noopener" aria-label={`画像を開く: ${image.filename}`}>
+    <Link className={styles.imageLink} href={fileURL(image)} target="_blank" rel="noopener" aria-label={`Open image: ${image.filename}`}>
       <img className={styles.image} src={fileURL(image)} alt={image.alt ?? ''} width={image.width} height={image.height} loading="lazy" decoding="async" />
     </Link>
   </li>
@@ -32,10 +32,10 @@ const VideoItem = ({ video }: { readonly video: VideoAttachment }) => {
           playsInline
           width={video.width ?? undefined}
           height={video.height ?? undefined}
-          aria-label={`動画: ${video.filename}`}
+          aria-label={`Video: ${video.filename}`}
         />
         <figcaption className={styles.videoCaption}>
-          <Link className={styles.videoDownload} href={fileURL(video)} download={video.filename} aria-label={`ダウンロード: ${label}`}>
+          <Link className={styles.videoDownload} href={fileURL(video)} download={video.filename} aria-label={`Download: ${label}`}>
             {label}
             <span aria-hidden="true">⬇</span>
           </Link>
@@ -75,7 +75,7 @@ const AttachmentItem = ({ attachment }: { readonly attachment: Attachment }) => 
 export const AttachmentList = memo(({ attachments }: { readonly attachments: readonly Attachment[] }) => {
   if (attachments.length === 0) return null;
   return (
-    <ul className={styles.root} aria-label="添付">
+    <ul className={styles.root} aria-label="Attachments">
       {attachments.map((attachment) => (
         <AttachmentItem key={attachment.id} attachment={attachment} />
       ))}

@@ -1,5 +1,5 @@
 // The paging automaton of the thread view: range reads that fill the gaps between loaded posts (forward from a gap's
-// start, backward from its end, the tail for 最新へ, from a post for a jump to it). Mirrors specs/thread-ranges.qnt. Single flight; a reader press
+// start, backward from its end, the tail for Latest, from a post for a jump to it). Mirrors specs/thread-ranges.qnt. Single flight; a reader press
 // while loading waits as the queued request (the newest press wins); an automatic read is dropped while loading or
 // after a failure, so a failing read never retries by itself. Requests are intents: the window comes from the cache
 // when the read starts (cache.ts rangeWindow).

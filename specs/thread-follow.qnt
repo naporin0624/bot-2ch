@@ -12,22 +12,22 @@
  * (a gap page inserted above, a post above resized, the deleted notice) is compensated by one mechanism, the place
  * hold (the driver remembers the first visible post and its top; `layoutChanged` / `postsArrived`, dispatched before
  * paint, make fx scroll by how far it moved). Native scroll anchoring is off, so the hold has exactly one owner. A
- * sticky "▼ 新着 N 件" badge counts the posts after `seenNo`; it starts at S, not at the loaded max (the middle of a
+ * sticky "▼ N new posts" badge counts the posts after `seenNo`; it starts at S, not at the loaded max (the middle of a
  * long thread is not "new"). Pressing it scrolls to the first unread post and clears it.
- * 「最新へ ↓」: with the newest post loaded, follow at once; otherwise read the tail first and scroll only once the
+ * "Latest ↓": with the newest post loaded, follow at once; otherwise read the tail first and scroll only once the
  * newest post is shown (a scroll before that lands on the gap marker).
  * A jump to post N (>>N's 移動, a #res-N link on open): N loaded → move to it and focus it at once; N in a gap → ask
  * paging for the window starting at N (thread-ranges.qnt `At`) and move + focus only once N is shown. The move is
  * instant (JMove): a smooth scroll up would read as the reader dragging, end our jump, and the next hold would stop it. The wait ends
  * when N is shown, when its read fails, when the reader scrolls, or when the reader presses a gap button (that press
- * may replace the queued read, so a wait left behind would never end). Both waits (最新へ and the jump) end that way.
+ * may replace the queued read, so a wait left behind would never end). Both waits (Latest and the jump) end that way.
  *
  * The reader is told apart from our scrolls by input events, dispatched as `userScrolled(input)` before that scroll's
  * measurement: a scroll input (wheel, touch, scrolling keys, Tab) cancels our pending jump; a press (click, other
  * keys) does not, unless it drags the page up (a scrollbar drag shows as `leftEnd{up}`).
  *
  * Focus (a11y): a control the reader pressed that disappears must not drop focus to <body>: the badge → the first
- * unread post; 最新へ (it stays, but the reader asked for the newest) → the newest post; a gap button whose gap
+ * unread post; Latest (it stays, but the reader asked for the newest) → the newest post; a gap button whose gap
  * closed → the post where the marker was. Never on arrivals, never while the pressed gap button is still there.
  *
  * Mirrors apps/web/src/features/thread/follow.ts 1:1:
@@ -84,7 +84,7 @@ module threadFollow {
   const FOLLOW_ABOVE: bool
   /** true models a view that starts seenNo at the newest loaded post instead of the thread's end S. */
   const SEEN_FROM_LOADED: bool
-  /** true models 最新へ scrolling to the end before the tail is read. */
+  /** true models Latest scrolling to the end before the tail is read. */
   const JUMP_BEFORE_TAIL: bool
   /** false models a view that counts any scroll event short of the end as the reader leaving, even our scroll's. */
   const IGNORE_LEFT_WHILE_SCROLLING: bool
@@ -96,7 +96,7 @@ module threadFollow {
   const REAIM_ON_LAYOUT: bool
   /** true models a view that moves focus to the newest post whenever posts arrive. */
   const FOCUS_ON_ARRIVAL: bool
-  /** true models a view that moves focus to the newest post whenever it becomes loaded, not only after 最新へ. */
+  /** true models a view that moves focus to the newest post whenever it becomes loaded, not only after Latest. */
   const FOCUS_ANY_LATEST: bool
   /** true models a view that reads a gap forward whenever its marker is near, even during our own scroll or from above. */
   const AUTO_ANYTIME: bool
@@ -104,7 +104,7 @@ module threadFollow {
   const FOCUS_WHILE_GAP_LEFT: bool
   /** true models a jump to a post not loaded that scrolls at once (it lands on the gap marker; the post is not there). */
   const JUMP_INTO_GAP: bool
-  /** true models a gap press that leaves a waiting jump (or 最新へ) waiting for a read the press replaced. */
+  /** true models a gap press that leaves a waiting jump (or Latest) waiting for a read the press replaced. */
   const KEEP_WAIT_ON_GAP: bool
   /** true models a view that takes the end sentinel in view (a resize measured at the end) as following, dropping a jump's wait. */
   const SEES_END_DROPS_WAIT: bool
@@ -169,13 +169,13 @@ module threadFollow {
   var arrived: int
   var shifted: bool
   var missed: bool
-  /** Ghosts: an arrival scrolled a reader above; 最新へ scrolled before the tail; a press cancelled our jump. */
+  /** Ghosts: an arrival scrolled a reader above; Latest scrolled before the tail; a press cancelled our jump. */
   var yanked: bool
   var jumpedEarly: bool
   var pressCancelled: bool
   /** Ghost: height was inserted above while our scroll to the end ran, and nothing aimed it at the new end. */
   var landedShort: bool
-  /** Ghost: a forward gap read started by itself during our own scroll, a pending 最新へ, or for a marker reached from above. */
+  /** Ghost: a forward gap read started by itself during our own scroll, a pending Latest, or for a marker reached from above. */
   var autoBad: bool
   /** Ghost (witness): a forward gap read started by itself. */
   var autoRead: bool
@@ -387,7 +387,7 @@ module threadFollow {
 
   /**
    * A pull lands while the newest post was not loaded (a trailing gap): the post is appended after the gap marker and
-   * the newest post is now loaded, so the layout effect also dispatches latestShown. Only a pending 最新へ acts on it.
+   * the newest post is now loaded, so the layout effect also dispatches latestShown. Only a pending Latest acts on it.
    * (Its postsArrived only holds a reading reader's place, which an append below never moves: not modelled here.)
    */
   action postsArriveAfterGap = all {
@@ -486,7 +486,7 @@ module threadFollow {
     keepEnv,
   }
 
-  /** 最新へ: loaded says whether the newest post is in the cache; otherwise fx asks for the tail (loadLatest). */
+  /** Latest: loaded says whether the newest post is in the cache; otherwise fx asks for the tail (loadLatest). */
   action pressLatest = all {
     dispatch(JumpLatest({ last: lastNo, loaded: newestLoaded }), view, lastNo, newestLoaded),
     tailPending' = (tailPending or wantsLatest(transition(follow, JumpLatest({ last: lastNo, loaded: newestLoaded })))),
@@ -658,7 +658,7 @@ module threadFollow {
   val staysAbove = not(yanked)
   /** The badge counts exactly the posts that arrived while the reader was above the end, and 0 at the end. */
   val unreadCountsArrivals = unread(follow, lastNo) == arrived
-  /** 最新へ never scrolls before the newest post is loaded (it would land on the gap marker). */
+  /** Latest never scrolls before the newest post is loaded (it would land on the gap marker). */
   val jumpLandsAfterTail = not(jumpedEarly)
   /** A press that is not a scroll never cancels our jump. */
   val jumpNotCancelledByPress = not(pressCancelled)
@@ -675,7 +675,7 @@ module threadFollow {
   val jumpNotInterrupted = not(glideHeld)
   /** A jump scrolls to its post only once the post is loaded (never onto the gap marker where it would be). */
   val jumpLandsOnPost = not(jumpedIntoGap)
-  /** A waiting jump (or 最新へ) always has its read pending: a wait never outlives the read it waits for. */
+  /** A waiting jump (or Latest) always has its read pending: a wait never outlives the read it waits for. */
   val waitHasRead = match follow {
     | Following(_) => true
     | Reading(r) => match r.jump { | JAwaitPost(_) => postPending | JAwaitLatest(_) => tailPending | _ => true }

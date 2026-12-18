@@ -19,9 +19,9 @@ describe('formatRate (勢い per day)', () => {
 describe('HOT_WINDOW_LABELS', () => {
   it('names each window', () => {
     expect(HOT_WINDOW_LABELS).toEqual([
-      { window: '1h', label: '1時間' },
-      { window: '24h', label: '24時間' },
-      { window: '7d', label: '7日' },
+      { window: '1h', label: 'Past hour' },
+      { window: '24h', label: 'Past 24 hours' },
+      { window: '7d', label: 'Past 7 days' },
     ]);
   });
 });

@@ -27,12 +27,14 @@ export const SearchForm = ({ query, onSearch }: SearchFormProps) => {
   return (
     <search>
       <Form className={styles.form} onSubmit={handleSubmit}>
-        <SearchField className={styles.field} name="q" defaultValue={query} aria-label="キーワード">
-          <Label className={styles.label}>キーワード</Label>
+        <SearchField className={styles.field} name="q" defaultValue={query} aria-label="Keywords">
+          <Label className={styles.label} lang="en">
+            Keywords
+          </Label>
           <Input className={styles.input} />
         </SearchField>
-        <Button className={styles.submit} type="submit">
-          検索
+        <Button className={styles.submit} type="submit" lang="en">
+          Search
         </Button>
       </Form>
     </search>
@@ -61,8 +63,12 @@ export const SearchResults = ({ query, board }: { readonly query: string; readon
   const client = useApiClient();
   const { data } = useSuspenseQuery(searchQueryOptions(client, query, board));
   return (
-    <section className={styles.results} aria-label="検索結果">
-      {data.length === 0 ? <p className={styles.status}>見つかりませんでした。</p> : null}
+    <section className={styles.results} aria-label="Search results">
+      {data.length === 0 ? (
+        <p className={styles.status} lang="en">
+          No results.
+        </p>
+      ) : null}
       <ol className={styles.hits}>
         {data.map((hit) => (
           <HitItem key={`${hit.threadID}-${hit.no}`} hit={hit} />
@@ -72,4 +78,8 @@ export const SearchResults = ({ query, board }: { readonly query: string; readon
   );
 };
 
-export const SearchResultsSkeleton = () => <p className={styles.status}>検索中…</p>;
+export const SearchResultsSkeleton = () => (
+  <p className={styles.status} lang="en">
+    Searching…
+  </p>
+);

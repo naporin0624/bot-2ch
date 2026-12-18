@@ -199,7 +199,7 @@ const checkThreadPage = async (slug: string, threadID: string, { image, text }: 
 const checkMissingPages = async (slug: string): Promise<void> => {
   const missing = await get(`/${slug}/01ARZ3NDEKTSV4RRFFQ69G5FAV`);
   const missingHTML = await missing.text();
-  check(missing.status === 404 && missingHTML.includes('ページが見つかりません') && missingHTML.includes('<html lang="ja"'), 'a thread that does not exist answers the Japanese 404 page');
+  check(missing.status === 404 && missingHTML.includes('Page not found') && missingHTML.includes('<html lang="ja"'), 'a thread that does not exist answers the 404 page (lang=ja for the posts)');
   const malformed = await get(`/${slug}/not-a-thread`);
   check(malformed.status === 404, 'a malformed thread id answers 404');
 };
@@ -238,7 +238,10 @@ const checkSocialPages = async (slug: string, threadID: string, trip: string): P
   check(thread.includes(`href="/trips/${trip}"`), 'the thread page links @◆trip to the trip page');
   const top = await get('/');
   const topHTML = await top.text();
-  check(top.status === 200 && topHTML.includes('話題（24h）') && topHTML.includes('スモークのスレ') && topHTML.includes('role="tablist"'), 'the top page shows the boards, 話題 and the mobile tabs');
+  check(
+    top.status === 200 && topHTML.includes('Hot (24h)') && topHTML.includes('スモークのスレ') && topHTML.includes('role="tablist"'),
+    'the top page shows the boards, hot threads and the mobile tabs',
+  );
   const hotPage = await get(`/hot?window=1h&board=${slug}`);
   check(hotPage.status === 200 && (await hotPage.text()).includes('スモークのスレ'), 'GET /hot?window=1h&board=… lists the thread');
   const tripPage = await get(`/trips/${trip}`);

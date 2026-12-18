@@ -15,7 +15,7 @@ afterEach(cleanup);
 
 const Anchor = ({ children }: { readonly no: PostNo; readonly children: ReactNode }) => <span>{children}</span>;
 const chunk = (offset: number, text: string, nextOffset: number | null): PostChunk => ({ threadID: THREAD_ID, no: 1 as PostNo, text, offset, totalChars: 99, nextOffset });
-const more = () => screen.getByRole('button', { name: '続きを読む' });
+const more = () => screen.getByRole('button', { name: 'Read more' });
 
 describe('PostBody', () => {
   it('shows a short body without a control', () => {
@@ -79,7 +79,7 @@ describe('PostBody', () => {
     vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     const { container } = render(<PostBody body={{ kind: 'truncated', excerpt: 'ex', chars: 5 }} attachments={[]} anchor={Anchor} fetchChunk={fetchChunk} />);
     fireEvent.click(more());
-    const retry = await screen.findByRole('button', { name: '読み込めませんでした。もう一度読む' });
+    const retry = await screen.findByRole('button', { name: 'Could not load. Try again' });
     fireEvent.click(retry);
     await waitFor(() => expect(container.textContent).toContain('whole'));
   });

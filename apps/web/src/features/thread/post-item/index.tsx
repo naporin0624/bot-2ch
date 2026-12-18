@@ -52,7 +52,11 @@ const Author = ({ state }: { readonly state: Post['state'] }) => {
         </span>
       );
     case 'deleted':
-      return <span className={styles.author}>削除</span>;
+      return (
+        <span className={styles.author} lang="en">
+          Deleted
+        </span>
+      );
     default: {
       const _exhaustive: never = state;
       return _exhaustive;
@@ -66,7 +70,11 @@ const Body = ({ threadID, post, anchor, highlightChars }: Pick<PostItemProps, 't
     case 'visible':
       return <VisibleBody threadID={threadID} post={post} state={state} anchor={anchor} highlightChars={highlightChars} />;
     case 'deleted':
-      return <p className={styles.deleted}>このレスは削除されました</p>;
+      return (
+        <p className={styles.deleted} lang="en">
+          This post was deleted.
+        </p>
+      );
     default: {
       const _exhaustive: never = state;
       return _exhaustive;

@@ -3,14 +3,14 @@ import { useCallback } from 'react';
 import { Button, Link } from 'react-aria-components';
 import { PageMain } from '../page-main';
 
-// The router's not-found and error screens in Japanese (root route and createRouter defaults), instead of
-// TanStack's built-in English ones.
+// The router's not-found and error screens (root route and createRouter defaults), in the site's own layout instead
+// of TanStack's built-in ones.
 
 export const NotFound = () => (
   <PageMain>
-    <h1>ページが見つかりません</h1>
-    <p>
-      板かスレッドが削除されたか、URL が違います。<Link href="/">板の一覧へ戻る</Link>
+    <h1 lang="en">Page not found</h1>
+    <p lang="en">
+      The board or thread was deleted, or the URL is wrong. <Link href="/">Back to the boards</Link>
     </p>
   </PageMain>
 );
@@ -19,9 +19,11 @@ export const RouteError = ({ reset }: ErrorComponentProps) => {
   const handleRetry = useCallback(() => reset(), [reset]);
   return (
     <PageMain>
-      <h1>読み込めませんでした</h1>
-      <p>時間をおいてもう一度お試しください。</p>
-      <Button onPress={handleRetry}>もう一度読み込む</Button>
+      <h1 lang="en">Could not load this page</h1>
+      <p lang="en">Wait a moment and try again.</p>
+      <Button onPress={handleRetry} lang="en">
+        Try again
+      </Button>
     </PageMain>
   );
 };

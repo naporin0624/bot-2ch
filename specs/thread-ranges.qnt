@@ -6,7 +6,7 @@
  * The page opens with the head read (posts 1..HEAD from >>1) and the thread's end S (its postCount then). The stream
  * pulls `after=lastSeenNo` from S, appending every post after S. Everything missing in 1..end, end = max(S, newest
  * loaded), is a gap marker. Range reads fill gaps: forward (`after=from-1&until=to`, ascending), backward (`before=to+1`
- * descending, or the tail when the gap is trailing), latest (the tail, for 最新へ) and at (`after=N-1&until=to` from
+ * descending, or the tail when the gap is trailing), latest (the tail, for Latest) and at (`after=N-1&until=to` from
  * the gap holding post N, for a >>N jump or a #res-N link to a post not loaded). Range reads go through one
  * paging automaton: single flight; a reader press while loading is queued (the newest press wins); an automatic
  * forward read (the marker scrolled into view) is dropped while loading or after a failure, so a failing read never
@@ -168,7 +168,7 @@ module threadRanges {
     atMissed' = atMissed, atLoaded' = atLoaded,
   }
 
-  /** The reader presses a gap button or 最新へ; or the gap marker comes into view (automatic forward). */
+  /** The reader presses a gap button or Latest; or the gap marker comes into view (automatic forward). */
   action request(r: Request, o: Origin): bool = all {
     o == Reader or r == Forward,
     val n = drive(paging, Requested({ request: r, origin: o }))

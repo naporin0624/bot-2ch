@@ -18,17 +18,24 @@ const HotRow = memo(({ thread, rank }: { readonly thread: HotThread; readonly ra
         </Link>
         <span className={styles.board}>/{thread.board}/</span>
       </span>
-      <span className={styles.rate}>勢い {formatRate(thread.ratePerDay)}/日</span>
+      <span className={styles.rate} lang="en">
+        {formatRate(thread.ratePerDay)} posts/day
+      </span>
     </li>
   );
 });
 HotRow.displayName = 'HotRow';
 
-/** Threads by 勢い (posts per day over the window), the livelier first; each title goes straight to the thread. */
+/** Threads by activity (勢い: posts per day over the window), the livelier first; each title goes straight to the thread. */
 export const HotList = ({ params, label }: { readonly params: HotParams; readonly label: string }) => {
   const client = useApiClient();
   const { data } = useSuspenseQuery(hotQueryOptions(client, params));
-  if (data.threads.length === 0) return <p className={styles.empty}>この期間に書き込みのあるスレッドはありません。</p>;
+  if (data.threads.length === 0)
+    return (
+      <p className={styles.empty} lang="en">
+        No thread had posts in this window.
+      </p>
+    );
   return (
     <div className={styles.root}>
       <ol className={styles.list} aria-label={label}>
@@ -40,4 +47,8 @@ export const HotList = ({ params, label }: { readonly params: HotParams; readonl
   );
 };
 
-export const HotListSkeleton = () => <p className={styles.empty}>話題のスレッドを読み込み中…</p>;
+export const HotListSkeleton = () => (
+  <p className={styles.empty} lang="en">
+    Loading hot threads…
+  </p>
+);

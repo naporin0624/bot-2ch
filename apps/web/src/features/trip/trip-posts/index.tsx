@@ -50,8 +50,8 @@ const SummaryList = ({ heading, empty, posts, hasMore, loadingMore, onMore }: Li
         ))}
       </ol>
       {hasMore ? (
-        <Button className={styles.more} onPress={onMore} isPending={loadingMore}>
-          {loadingMore ? '読み込み中…' : 'もっと見る'}
+        <Button className={styles.more} onPress={onMore} isPending={loadingMore} lang="en">
+          {loadingMore ? 'Loading…' : 'More'}
         </Button>
       ) : null}
     </section>
@@ -70,7 +70,7 @@ export const TripPosts = ({ trip }: { readonly trip: string }) => {
       console.error('[trip] more posts', error);
     }
   }, [fetchNextPage]);
-  return <SummaryList heading="このトリップの書き込み" empty="まだ書き込みはありません。" posts={posts} hasMore={hasNextPage} loadingMore={isFetchingNextPage} onMore={handleMore} />;
+  return <SummaryList heading="Posts by this trip" empty="No posts yet." posts={posts} hasMore={hasNextPage} loadingMore={isFetchingNextPage} onMore={handleMore} />;
 };
 
 /** Posts that call the trip with @◆trip, newest first. */
@@ -85,7 +85,11 @@ export const TripMentions = ({ trip }: { readonly trip: string }) => {
       console.error('[trip] more mentions', error);
     }
   }, [fetchNextPage]);
-  return <SummaryList heading="このトリップへのメンション" empty="まだメンションはありません。" posts={posts} hasMore={hasNextPage} loadingMore={isFetchingNextPage} onMore={handleMore} />;
+  return <SummaryList heading="Mentions of this trip" empty="No mentions yet." posts={posts} hasMore={hasNextPage} loadingMore={isFetchingNextPage} onMore={handleMore} />;
 };
 
-export const TripListSkeleton = () => <p className={styles.empty}>読み込み中…</p>;
+export const TripListSkeleton = () => (
+  <p className={styles.empty} lang="en">
+    Loading…
+  </p>
+);

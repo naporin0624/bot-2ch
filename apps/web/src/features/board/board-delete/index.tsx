@@ -17,11 +17,11 @@ const REASON_MAX = 500;
 const failureMessage = (failure: DeleteFailure): string => {
   switch (failure) {
     case 'forbidden':
-      return '削除できるのは管理者だけです。';
+      return 'Only admins can delete a board.';
     case 'invalid':
-      return '理由は 1〜500 文字で書いてください。';
+      return 'Write a reason of 1 to 500 characters.';
     case 'unavailable':
-      return '削除できませんでした。少し待ってからもう一度試してください。';
+      return 'Could not delete the board. Wait a moment and try again.';
     default: {
       const _exhaustive: never = failure;
       return _exhaustive;
@@ -111,21 +111,21 @@ const DeleteControl = ({ board, title }: { readonly board: BoardSlug; readonly t
   const handleSubmit = useCallback(() => dispatch({ kind: 'submit' }), [dispatch]);
   return (
     <ConfirmDeleteDialog
-      triggerLabel="板を削除"
-      title={`板「${title}」を削除`}
-      description="板とそのスレッドをすべて削除します。添付も消え、元に戻せません。"
+      triggerLabel="Delete board"
+      title={`Delete the board “${title}”`}
+      description="Deletes the board and all its threads, attachments included. This cannot be undone."
       isOpen={isOpenIn(state)}
       onOpenChange={handleOpenChange}
-      reasonLabel="削除の理由"
+      reasonLabel="Reason for deletion"
       reason={view.input.reason}
       onReasonChange={handleReason}
       reasonMaxLength={REASON_MAX}
       confirmText={board}
-      confirmLabel={`確認のため、板の ID「${board}」を入力`}
+      confirmLabel={`Type the board ID “${board}” to confirm`}
       typed={view.input.typed}
       onTypedChange={handleTyped}
-      submitLabel="削除する"
-      cancelLabel="やめる"
+      submitLabel="Delete"
+      cancelLabel="Cancel"
       isSubmitDisabled={!canSubmit(state)}
       isPending={view.isPending}
       errorMessage={view.error}
@@ -134,7 +134,7 @@ const DeleteControl = ({ board, title }: { readonly board: BoardSlug; readonly t
   );
 };
 
-/** "板を削除" for admins only (GET /api/viewer); everyone else sees nothing, and the server checks again. */
+/** "Delete board" for admins only (GET /api/viewer); everyone else sees nothing, and the server checks again. */
 export const BoardDeleteAction = ({ board, title }: { readonly board: BoardSlug; readonly title: string }) => {
   const client = useApiClient();
   const { data } = useQuery(viewerQueryOptions(client));

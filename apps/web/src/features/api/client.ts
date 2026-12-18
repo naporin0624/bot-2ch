@@ -28,7 +28,7 @@ export type ApiClient = ReturnType<typeof createApiClient>;
 
 /**
  * The posts a read of the thread view asks for: head (the first page from >>1) and after (a forward gap read bounded
- * by `until`, or the realtime pull) ascending; tail and before (backward gap reads, 最新へ) newest first.
+ * by `until`, or the realtime pull) ascending; tail and before (backward gap reads, Latest) newest first.
  */
 export type PostsWindow =
   | { readonly kind: 'head' }

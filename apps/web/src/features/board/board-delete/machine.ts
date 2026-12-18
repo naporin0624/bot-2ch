@@ -1,7 +1,7 @@
 import type { BoardSlug } from '@bot-2ch/domain/model';
 import { reasonSchema } from '@bot-2ch/domain/schemas';
 
-// The "板を削除" dialog and its request (specs/board-delete.qnt). A 404 answer means the board is already gone
+// The "Delete board" dialog and its request (specs/board-delete.qnt). A 404 answer means the board is already gone
 // (an earlier attempt whose answer was lost, or another admin), so it ends the flow like a success. Once the control
 // unmounts (`detached`), a late answer only forgets the caches: the reader is never moved off the page they are on.
 

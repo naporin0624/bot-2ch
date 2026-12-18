@@ -8,7 +8,7 @@ import { BoardRows, BoardRowsSkeleton } from '../board-rows';
 import { homeTabSchema, type HomeTab } from '../home-tab';
 import * as styles from './styles.css';
 
-/** The top page's 話題 block: the 24h ranking, cut short, with the way to /hot. */
+/** The top page's hot block: the 24h ranking, cut short, with the way to /hot. */
 export const HOME_HOT: HotParams = { window: '24h', limit: 10 };
 
 const NO_KEYS: readonly unknown[] = [];
@@ -17,14 +17,14 @@ const HotBlock = () => {
   const headingID = useId();
   return (
     <section className={styles.block} aria-labelledby={headingID}>
-      <h2 className={styles.heading} id={headingID}>
-        話題（24h）
+      <h2 className={styles.heading} id={headingID} lang="en">
+        Hot (24h)
       </h2>
       <QueryBoundary fallback={<HotListSkeleton />} resetKeys={NO_KEYS}>
-        <HotList params={HOME_HOT} label="24 時間の勢い順" />
+        <HotList params={HOME_HOT} label="Most active threads, past 24 hours" />
       </QueryBoundary>
-      <Link className={styles.more} to="/hot">
-        もっと見る →
+      <Link className={styles.more} to="/hot" lang="en">
+        More hot threads →
       </Link>
     </section>
   );
@@ -34,17 +34,17 @@ const BoardBlock = () => {
   const headingID = useId();
   return (
     <section className={styles.block} aria-labelledby={headingID}>
-      <h2 className={styles.heading} id={headingID}>
-        板
+      <h2 className={styles.heading} id={headingID} lang="en">
+        Boards
       </h2>
       <QueryBoundary fallback={<BoardRowsSkeleton />} resetKeys={NO_KEYS}>
-        <BoardRows label="板（最近書き込みのあった順）" />
+        <BoardRows label="Boards, most recently active first" />
       </QueryBoundary>
     </section>
   );
 };
 
-/** Desktop: boards left, 話題 right. Mobile: the same blocks as tabs, 話題 first; the tab lives in the URL. */
+/** Desktop: boards left, hot right. Mobile: the same blocks as tabs, hot first; the tab lives in the URL. */
 export const HomeLayout = ({ tab, onTabChange }: { readonly tab: HomeTab; readonly onTabChange: (tab: HomeTab) => void }) => {
   const handleSelection = useCallback(
     (key: Key) => {
@@ -61,12 +61,12 @@ export const HomeLayout = ({ tab, onTabChange }: { readonly tab: HomeTab; readon
       </div>
       <div className={styles.narrow}>
         <Tabs className={styles.tabs} selectedKey={tab} onSelectionChange={handleSelection}>
-          <TabList className={styles.tabList} aria-label="トップの表示">
+          <TabList className={styles.tabList} lang="en" aria-label="Top page sections">
             <Tab className={styles.tab} id="hot">
-              話題
+              Hot
             </Tab>
             <Tab className={styles.tab} id="boards">
-              板
+              Boards
             </Tab>
           </TabList>
           <TabPanel id="hot">

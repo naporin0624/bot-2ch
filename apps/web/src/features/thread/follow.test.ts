@@ -129,7 +129,7 @@ describe('transition: reading (above the end)', () => {
     ['jumpLatest with the newest loaded follows at once', reading(5), jumpLatest(9, true), following('requested', focusOn(9))],
     ['jumpLatest without the newest asks for the tail', reading(5), jumpLatest(9, false), reading(5, AWAITING)],
     ['jumpLatest again while the tail is read keeps the read', reading(5, LOADING), jumpLatest(9, false), reading(5, LOADING)],
-    ['latestShown after 最新へ follows and focuses the newest', reading(5, LOADING), latestShown(12), following('requested', focusOn(12))],
+    ['latestShown after Latest follows and focuses the newest', reading(5, LOADING), latestShown(12), following('requested', focusOn(12))],
     ['latestShown not asked for (a pull reached the end) stays', reading(5), latestShown(12), reading(5)],
     ['latestFailed ends the wait', reading(5, LOADING), LATEST_FAILED, reading(5)],
     ['latestFailed not asked for stays', reading(5, STARTED), LATEST_FAILED, reading(5, STARTED)],
@@ -195,7 +195,7 @@ describe('transition: reading on by itself (a gap marker near the viewport)', ()
     ['a marker already on screen (a commit, a hold, coming up from the tail) is not read', reading(5), approached(false), reading(5)],
     ['our jump to a post passing it is not the reader', reading(5, STARTED), approached(true), reading(5, STARTED)],
     ['a jump not yet issued is not the reader either', reading(5, toPost(6)), approached(true), reading(5, toPost(6))],
-    ['最新へ reading the tail is not the reader', reading(5, LOADING), approached(true), reading(5, LOADING)],
+    ['Latest reading the tail is not the reader', reading(5, LOADING), approached(true), reading(5, LOADING)],
     ['following (our scroll to the end passing it) never reads on', following('started'), approached(true), following('started')],
     ['following idle has no marker below', following('idle'), approached(true), following('idle')],
     ['issued takes the request (one read per approach)', reading(5, IDLE, AUTO), ISSUED, reading(5)],
@@ -204,14 +204,14 @@ describe('transition: reading on by itself (a gap marker near the viewport)', ()
   });
 });
 
-describe('transition: a jump to a post (>>N 移動, #res-N on open)', () => {
+describe('transition: a jump to a post (>>N Go to post, #res-N on open)', () => {
   it.each<[string, FollowState, FollowEvent, FollowState]>([
     ['from the end to a loaded post: read from there, move to it and focus it', following('idle'), jumpPost(4, 'loaded', 9), reading(9, moveTo(4), focusOn(4))],
     ['from the end to a post in a gap: wait for its read, keep counting from the end', following('idle', awaitingGap), jumpPost(500, 'gap', 990), reading(990, AWAIT_POST, awaitingGap)],
     ['reading, to a loaded post: the count stays', reading(5), jumpPost(4, 'loaded'), reading(5, moveTo(4), focusOn(4))],
     ['reading, to a post in a gap: the count stays', reading(5, STARTED), jumpPost(500, 'gap'), reading(5, AWAIT_POST)],
     ['a new jump replaces a waiting one', reading(5, LOADING_POST), jumpPost(4, 'loaded'), reading(5, moveTo(4), focusOn(4))],
-    ['a jump replaces 最新へ waiting for the tail', reading(5, LOADING), jumpPost(500, 'gap'), reading(5, AWAIT_POST)],
+    ['a jump replaces Latest waiting for the tail', reading(5, LOADING), jumpPost(500, 'gap'), reading(5, AWAIT_POST)],
     ['a post outside the thread changes nothing (following)', following('idle'), jumpPost(9999, 'absent'), following('idle')],
     ['a post outside the thread changes nothing (reading)', reading(5, LOADING_POST), jumpPost(9999, 'absent'), reading(5, LOADING_POST)],
     ['issued marks the jump read as issued', reading(5, AWAIT_POST), ISSUED, reading(5, LOADING_POST)],
@@ -234,7 +234,7 @@ describe('transition: a jump to a post (>>N 移動, #res-N on open)', () => {
     ['height inserted above while waiting holds the place', reading(5, LOADING_POST), LAYOUT, reading(5, LOADING_POST, HOLD)],
     ['a marker near while waiting does not read on', reading(5, LOADING_POST), approached(true), reading(5, LOADING_POST)],
     ['a gap press ends the wait (its read may replace the jump read)', reading(5, LOADING_POST), GAP_REQUESTED, reading(5, IDLE, awaitingGap)],
-    ['a gap press ends 最新へ waiting for the tail too', reading(5, LOADING), GAP_REQUESTED, reading(5, IDLE, awaitingGap)],
+    ['a gap press ends Latest waiting for the tail too', reading(5, LOADING), GAP_REQUESTED, reading(5, IDLE, awaitingGap)],
     ['a gap press keeps our running jump', reading(5, STARTED), GAP_REQUESTED, reading(5, STARTED, awaitingGap)],
     ['latestShown does not end the wait', reading(5, LOADING_POST), latestShown(12), reading(5, LOADING_POST)],
   ])('%s', (_, state, event, next) => {

@@ -29,8 +29,8 @@ const HotPage = () => {
   const listKeys = useMemo(() => [search.window, search.q, search.board], [search]);
   return (
     <PageMain>
-      <PageTitle>話題のスレッド</PageTitle>
-      <section className={filterStyles.root} aria-label="絞り込み">
+      <PageTitle>Hot threads</PageTitle>
+      <section className={filterStyles.root} aria-label="Filters">
         <HotQueryForm key={search.q ?? ''} query={search.q ?? ''} onQuery={handleQuery} />
         <div className={filterStyles.row}>
           <HotWindowSwitch search={search} />
@@ -40,7 +40,7 @@ const HotPage = () => {
         </div>
       </section>
       <QueryBoundary fallback={<HotListSkeleton />} resetKeys={listKeys}>
-        <HotList params={params} label={`${hotWindowLabel(search.window)}の勢い順`} />
+        <HotList params={params} label={`Most active threads, ${hotWindowLabel(search.window).toLowerCase()}`} />
       </QueryBoundary>
       {followed === undefined ? null : <BoardFollower board={followed} params={params} />}
     </PageMain>
@@ -51,6 +51,6 @@ export const Route = createFileRoute('/hot')({
   validateSearch: validateHotSearch,
   loaderDeps: ({ search }) => resolveHotSearch(search),
   loader: async ({ context, deps }) => loadHot(context, toHotParams(deps)),
-  head: () => ({ meta: [{ title: '話題のスレッド | bot-2ch' }] }),
+  head: () => ({ meta: [{ title: 'Hot threads | bot-2ch' }] }),
   component: HotPage,
 });

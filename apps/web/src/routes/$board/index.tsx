@@ -20,7 +20,7 @@ const validateSearch = (raw: Record<string, unknown>): BoardSearch => ({ sort: s
 const loadBoard = async (context: RouterContext, board: BoardSlug, sort: ThreadSort): Promise<{ readonly title: string }> => {
   try {
     const loaded = await context.queryClient.query(boardQueryOptions(context.api, board));
-    // Only decides whether "板を削除" shows; a failure leaves the page readable without it.
+    // Only decides whether "Delete board" shows; a failure leaves the page readable without it.
     await context.queryClient.prefetchQuery(viewerQueryOptions(context.api));
     await context.queryClient.infiniteQuery(threadListQueryOptions(context.api, board, sort));
     return { title: loaded.title };
