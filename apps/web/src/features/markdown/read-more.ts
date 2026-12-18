@@ -94,10 +94,14 @@ const onLoading = (state: Extract<ReadMoreState, { kind: 'loading' }>, event: Re
   }
 };
 
+/** `issued` takes a requested focus; nothing else changes a complete body. */
+const onComplete = (state: Extract<ReadMoreState, { kind: 'complete' }>, event: ReadMoreEvent): ReadMoreState =>
+  event.kind === 'issued' && state.focus === 'requested' ? { ...state, focus: 'done' } : state;
+
 export const transition = (state: ReadMoreState, event: ReadMoreEvent): ReadMoreState => {
   switch (state.kind) {
     case 'complete':
-      return event.kind === 'issued' && state.focus === 'requested' ? { ...state, focus: 'done' } : state;
+      return onComplete(state, event);
     case 'collapsed':
       return event.kind === 'expand' ? onCollapsed(state.rest) : state;
     case 'loading':

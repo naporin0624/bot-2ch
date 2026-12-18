@@ -2,7 +2,6 @@
 import type { ThreadID } from '@bot-2ch/domain/model';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, renderHook } from '@testing-library/react';
-import { createElement } from 'react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FakeSocket } from '../realtime/fake-socket.fixture';
@@ -10,11 +9,21 @@ import { deletedPost, no, SLUG, THREAD_ID, thread, visiblePost } from '../server
 import type { ThreadPosts } from '../server/services/types';
 import { ApiClientProvider } from './api/api-context';
 import { createApiClient } from './api/client';
+import type { ApiClient } from './api/client';
 import { postQueryKey, threadPostsQueryOptions } from './api/queries';
 import { flattenPosts } from './thread/cache';
 import { useBoardStream, useThreadStream } from './realtime-port';
 
 const page = (ns: readonly number[]): ThreadPosts => ({ thread, posts: ns.map((n) => ({ ...visiblePost, no: no(n) })), nextAfterNo: null });
+
+/** The query client and the API client the hooks read; `api` is read on every render. */
+const providers =
+  (queryClient: QueryClient, api: () => ApiClient) =>
+  ({ children }: { readonly children: ReactNode }) => (
+    <QueryClientProvider client={queryClient}>
+      <ApiClientProvider client={api()}>{children}</ApiClientProvider>
+    </QueryClientProvider>
+  );
 
 let sockets: readonly FakeSocket[] = [];
 
@@ -52,7 +61,7 @@ describe('useThreadStream (the view seam over the real hook)', () => {
     const queryClient = new QueryClient();
     const options = threadPostsQueryOptions(api, THREAD_ID);
     queryClient.setQueryData(options.queryKey, { pages: [page([1, 2])], pageParams: [{ kind: 'tail' }] });
-    const wrapper = ({ children }: { readonly children: ReactNode }) => createElement(QueryClientProvider, { client: queryClient }, createElement(ApiClientProvider, { client: api, children }));
+    const wrapper = providers(queryClient, () => api);
     const lastNo = () => Math.max(...flattenPosts(queryClient.getQueryData(options.queryKey) ?? { pages: [], pageParams: [] }).map((p) => p.no));
 
     const { rerender } = renderHook(({ id }: { readonly id: ThreadID }) => useThreadStream(id, lastNo()), { wrapper, initialProps: { id: THREAD_ID } });
@@ -79,7 +88,7 @@ describe('useThreadStream (the view seam over the real hook)', () => {
     const queryClient = new QueryClient();
     const options = threadPostsQueryOptions(api, THREAD_ID);
     queryClient.setQueryData(options.queryKey, { pages: [page([1, 2])], pageParams: [{ kind: 'tail' }] });
-    const wrapper = ({ children }: { readonly children: ReactNode }) => createElement(QueryClientProvider, { client: queryClient }, createElement(ApiClientProvider, { client: api, children }));
+    const wrapper = providers(queryClient, () => api);
 
     renderHook(() => useThreadStream(THREAD_ID, 2), { wrapper });
     act(() => sockets[0]?.fire('message', JSON.stringify({ type: 'deleted', no: 2 })));
@@ -103,7 +112,7 @@ describe('useThreadStream (the view seam over the real hook)', () => {
     let current = first;
     const queryClient = new QueryClient();
     queryClient.setQueryData(threadPostsQueryOptions(first, THREAD_ID).queryKey, { pages: [page([1])], pageParams: [{ kind: 'tail' }] });
-    const wrapper = ({ children }: { readonly children: ReactNode }) => createElement(QueryClientProvider, { client: queryClient }, createElement(ApiClientProvider, { client: current, children }));
+    const wrapper = providers(queryClient, () => current);
 
     const { rerender } = renderHook(() => useThreadStream(THREAD_ID, 1), { wrapper });
     current = second;
@@ -126,7 +135,7 @@ describe('useThreadStream (the view seam over the real hook)', () => {
     });
     const queryClient = new QueryClient();
     for (const id of [THREAD_ID, other]) queryClient.setQueryData(threadPostsQueryOptions(api, id).queryKey, { pages: [page([1])], pageParams: [{ kind: 'tail' }] });
-    const wrapper = ({ children }: { readonly children: ReactNode }) => createElement(QueryClientProvider, { client: queryClient }, createElement(ApiClientProvider, { client: api, children }));
+    const wrapper = providers(queryClient, () => api);
 
     const { rerender } = renderHook(({ id, last }: { readonly id: ThreadID; readonly last: number }) => useThreadStream(id, last), { wrapper, initialProps: { id: THREAD_ID, last: 7 } });
     rerender({ id: other, last: 9 });
@@ -144,7 +153,7 @@ describe('useThreadStream (the view seam over the real hook)', () => {
   it('dials the board room of the list it shows and refetches that list on open', async () => {
     const queryClient = new QueryClient();
     const invalidate = vi.spyOn(queryClient, 'invalidateQueries').mockResolvedValue(undefined);
-    const wrapper = ({ children }: { readonly children: ReactNode }) => createElement(QueryClientProvider, { client: queryClient }, children);
+    const wrapper = ({ children }: { readonly children: ReactNode }) => <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>;
 
     const { rerender } = renderHook(({ sort }: { readonly sort: 'bump' | 'new' }) => useBoardStream(SLUG, sort), { wrapper, initialProps: { sort: 'new' } });
     act(() => sockets[0]?.fire('open'));
