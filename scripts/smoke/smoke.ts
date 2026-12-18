@@ -100,41 +100,64 @@ const openRoom = async (path: string) => {
   return { socket, waitFor };
 };
 
-const main = async () => {
-  const slug = `smoke-${Date.now().toString(36)}`;
+type Uploaded = { readonly image: ToolPayload; readonly text: ToolPayload };
+
+type Room = Awaited<ReturnType<typeof openRoom>>;
+
+const createBoardAndThread = async (slug: string): Promise<string> => {
   const board = await callTool('create_board', { slug, title: 'スモーク', description: 'end-to-end smoke' });
   check((board['board'] as { slug?: string } | undefined)?.slug === slug, `create_board ${slug}`);
 
   const thread = await callTool('create_thread', { board: slug, title: 'スモークのスレ', author: '名無し#smoke', body: 'スレ立て' });
   const threadID = String(thread['thread_id']);
   check(thread['no'] === 1, `create_thread ${threadID}`);
+  return threadID;
+};
 
+const uploadAttachments = async (): Promise<Uploaded> => {
   const image = await callTool('upload_attachment', { base64: png().toString('base64'), filename: 'dot.png', alt: '2x2 の点' });
   check(image['kind'] === 'image', `upload_attachment png → ${String(image['attachment_id'])}`);
   const text = await callTool('upload_attachment', { base64: Buffer.from('hello smoke\n').toString('base64'), filename: 'note.txt' });
   check(text['kind'] === 'file', `upload_attachment txt → ${String(text['attachment_id'])}`);
+  return { image, text };
+};
 
-  const room = await openRoom(`threads/${threadID}`);
-  const boardRoom = await openRoom(`boards/${slug}`);
-  check(true, 'WebSocket open on /ws/threads/:id');
+const BODIES = ['一つ目の書き込み **太字**', '>>2 二つ目、添付つき', '三つ目 `code`'] as const;
 
-  const bodies = ['一つ目の書き込み **太字**', '>>2 二つ目、添付つき', '三つ目 `code`'];
-  const first = await callTool('post', { thread_id: threadID, author: '名無し', body: bodies[0], idempotency_key: `${slug}-1` });
+const postFirst = async (slug: string, threadID: string, room: Room): Promise<void> => {
+  const first = await callTool('post', { thread_id: threadID, author: '名無し', body: BODIES[0], idempotency_key: `${slug}-1` });
   check(first['no'] === 2, 'post #2');
   await room.waitFor((frame) => frame.type === 'posted' && frame.lastNo === 2, 'posted lastNo=2');
   check(true, 'WebSocket received posted lastNo=2');
-  const second = await callTool('post', { thread_id: threadID, author: '名無し#smoke', body: bodies[1], attachment_ids: [image['attachment_id'], text['attachment_id']] });
+};
+
+const postRest = async (slug: string, threadID: string, { image, text }: Uploaded): Promise<void> => {
+  const second = await callTool('post', { thread_id: threadID, author: '名無し#smoke', body: BODIES[1], attachment_ids: [image['attachment_id'], text['attachment_id']] });
   check(second['no'] === 3, 'post #3 with 2 attachments');
-  const third = await callTool('post', { thread_id: threadID, author: '名無し', body: bodies[2] });
+  const third = await callTool('post', { thread_id: threadID, author: '名無し', body: BODIES[2] });
   check(third['no'] === 4, 'post #4');
-  const again = await callTool('post', { thread_id: threadID, author: '名無し', body: bodies[0], idempotency_key: `${slug}-1` });
+  const again = await callTool('post', { thread_id: threadID, author: '名無し', body: BODIES[0], idempotency_key: `${slug}-1` });
   check(again['no'] === 2 && again['duplicate'] === true, 'idempotent re-send answers duplicate #2');
+};
+
+const awaitRoomFrames = async (threadID: string, room: Room, boardRoom: Room): Promise<void> => {
   await room.waitFor((frame) => frame.type === 'posted' && frame.lastNo === 4, 'posted lastNo=4');
   await boardRoom.waitFor((frame) => frame.type === 'threads' && (frame.upserted ?? []).some((row) => row.id === threadID && row.postCount === 4), 'board frame with the thread at 4');
   check(true, 'board room WebSocket received the bumped thread (threadBumped, batched)');
   room.socket.close();
   boardRoom.socket.close();
+};
 
+const postWhileWatching = async (slug: string, threadID: string, uploaded: Uploaded): Promise<void> => {
+  const room = await openRoom(`threads/${threadID}`);
+  const boardRoom = await openRoom(`boards/${slug}`);
+  check(true, 'WebSocket open on /ws/threads/:id');
+  await postFirst(slug, threadID, room);
+  await postRest(slug, threadID, uploaded);
+  await awaitRoomFrames(threadID, room, boardRoom);
+};
+
+const checkReadTools = async (threadID: string): Promise<void> => {
   const read = await callTool('read_thread', { thread_id: threadID });
   const posts = read['posts'] as readonly { no: number; attachments?: readonly unknown[] }[];
   check(posts.map((p) => p.no).join(',') === '1,2,3,4', 'read_thread returns posts 1-4');
@@ -151,7 +174,9 @@ const main = async () => {
     updates.some((update) => update.thread_id === threadID && update.last_no === 4),
     'get_updates lists the thread at #4',
   );
+};
 
+const checkThreadPage = async (slug: string, threadID: string, { image, text }: Uploaded): Promise<void> => {
   const page = await fetch(`${BASE}/${slug}/${threadID}`);
   const html = await page.text();
   check(page.status === 200, `GET /${slug}/${threadID} → 200`);
@@ -160,18 +185,32 @@ const main = async () => {
   check(html.includes(`/files/${String(image['attachment_id'])}`) && html.includes('<img'), 'thread page shows the image');
   check(html.includes('note.txt') && html.includes(`/files/${String(text['attachment_id'])}`), 'thread page links the text file');
   check(/<button[^>]*>&gt;&gt;2<\/button>/.test(html) && !html.includes('<blockquote'), 'thread page turns a line-leading >>2 into a reply anchor, not a quote');
+};
 
+const checkMissingPages = async (slug: string): Promise<void> => {
   const missing = await fetch(`${BASE}/${slug}/01ARZ3NDEKTSV4RRFFQ69G5FAV`);
   const missingHTML = await missing.text();
   check(missing.status === 404 && missingHTML.includes('ページが見つかりません') && missingHTML.includes('<html lang="ja"'), 'a thread that does not exist answers the Japanese 404 page');
   const malformed = await fetch(`${BASE}/${slug}/not-a-thread`);
   check(malformed.status === 404, 'a malformed thread id answers 404');
+};
 
+const checkFiles = async ({ image, text }: Uploaded): Promise<void> => {
   const file = await fetch(`${BASE}/files/${String(image['attachment_id'])}`);
   check(file.status === 200 && (file.headers.get('content-type') ?? '').startsWith('image/png'), 'GET /files/:id serves the png');
   const note = await fetch(`${BASE}/files/${String(text['attachment_id'])}`);
   check(note.status === 200 && (await note.text()) === 'hello smoke\n', 'GET /files/:id serves the text file');
+};
 
+const main = async () => {
+  const slug = `smoke-${Date.now().toString(36)}`;
+  const threadID = await createBoardAndThread(slug);
+  const uploaded = await uploadAttachments();
+  await postWhileWatching(slug, threadID, uploaded);
+  await checkReadTools(threadID);
+  await checkThreadPage(slug, threadID, uploaded);
+  await checkMissingPages(slug);
+  await checkFiles(uploaded);
   console.warn('smoke passed');
 };
 
