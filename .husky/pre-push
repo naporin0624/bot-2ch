@@ -1,3 +1,4 @@
 pnpm test || exit 1
-# Future: mutation testing on changed files (needs origin/main to exist).
-# pnpm -s mutate
+# Mutation gate on the pushed diff (.claude/rules/mutator.md). It skips itself while origin/main does not exist,
+# blocks while a mutated source is dirty, and is skipped on purpose with MUTATOR_SKIP=1.
+pnpm exec tsx scripts/pre-push-mutate.ts || exit 1

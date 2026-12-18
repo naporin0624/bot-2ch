@@ -1,0 +1,7 @@
+# Local development values for `pnpm dev` (wrangler reads apps/web/.dev.vars). Copy this file to .dev.vars
+# (gitignored) and replace the placeholders. ENVIRONMENT=development bypasses Cloudflare Access with a fixed
+# local principal, so the Access values are only needed when you test with development switched off.
+ENVIRONMENT=development
+ACCESS_TEAM_DOMAIN=https://<your-team>.cloudflareaccess.com
+ACCESS_AUD=<your-access-application-aud>
+TRIP_PEPPER=<random-secret-for-trip-hmac>

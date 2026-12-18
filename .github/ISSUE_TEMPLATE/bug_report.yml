@@ -1,0 +1,50 @@
+name: Bug report
+description: Something does not work as documented.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Security problems go through private vulnerability reporting (see SECURITY.md), not here.
+        Do not paste hosts, resource ids, tokens, secrets or emails from your deployment.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - MCP tools
+        - UI (pages, live updates)
+        - REST API / files
+        - Deployment / configuration
+        - Specs (quint) / tooling / CI
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: Include the tool call or request and the response (an MCP error has a code and a hint).
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      description: Ideally against `pnpm dev` or `pnpm smoke`.
+      placeholder: |
+        1. create_board { "slug": "news", "title": "News" }
+        2. ...
+    validations:
+      required: true
+  - type: input
+    id: commit
+    attributes:
+      label: Commit
+      description: The commit of bot-2ch you run (`git rev-parse --short HEAD`).

@@ -1,0 +1,23 @@
+name: Setup
+description: Install the mise-pinned tools, restore the pnpm store and install the workspace with the frozen lockfile.
+inputs:
+  tools:
+    description: Tools from mise.toml to install (passed to `mise install`).
+    required: false
+    default: node pnpm
+runs:
+  using: composite
+  steps:
+    - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+      with:
+        install_args: ${{ inputs.tools }}
+    - id: store
+      shell: bash
+      run: echo "path=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
+    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.store.outputs.path }}
+        key: pnpm-store-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+        restore-keys: pnpm-store-${{ runner.os }}-
+    - shell: bash
+      run: pnpm install --frozen-lockfile

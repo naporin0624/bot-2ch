@@ -6,6 +6,6 @@ export default defineConfig({
   test: {
     environment: 'node',
     testTimeout: 60_000,
-    include: ['packages/domain/src/**/*.test.ts', 'apps/web/src/server/**/*.test.ts', 'apps/web/src/features/**/*.test.ts', 'apps/web/src/realtime/**/*.test.ts'],
+    include: ['packages/domain/src/**/*.test.ts', 'apps/web/src/server/**/*.test.ts', 'apps/web/src/features/**/*.test.ts', 'apps/web/src/realtime/**/*.test.ts', 'scripts/**/*.test.ts'],
   },
 });

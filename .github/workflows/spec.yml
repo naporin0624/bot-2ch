@@ -1,0 +1,58 @@
+name: Spec
+
+# Typechecks every quint spec, then runs each `quint run` command listed in the spec headers and checks it against
+# its `# holds` / `# violated` note (scripts/spec-run.ts). The command list comes from the headers, not from here.
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  typecheck:
+    name: Typecheck specs
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      specs: ${{ steps.list.outputs.specs }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          tools: node pnpm npm:@informalsystems/quint
+      - run: pnpm spec:typecheck
+      - id: list
+        run: echo "specs=$(pnpm -s spec:run --list)" >> "$GITHUB_OUTPUT"
+
+  run:
+    name: Run ${{ matrix.spec }}
+    needs: typecheck
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        spec: ${{ fromJSON(needs.typecheck.outputs.specs) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          tools: node pnpm npm:@informalsystems/quint
+      # quint downloads its Rust evaluator on the first run.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.quint
+          key: quint-${{ runner.os }}-${{ hashFiles('mise.toml') }}
+      - run: pnpm -s spec:run "$SPEC"
+        env:
+          SPEC: ${{ matrix.spec }}

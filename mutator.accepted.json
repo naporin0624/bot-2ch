@@ -27,6 +27,10 @@
     "reason": "never-default: the stream state, events and effects are built by the stream driver from typed callbacks (WS frames are zod-parsed first), never taken from public input; unreachable",
     "where": "packages/domain/src/thread-stream.ts:586:14 { const _exhaustive: never = life; return _exhaustive; } -> {}"
   },
+  "12eceq0e7g6": {
+    "reason": "EMAIL's capture group 1 (the domain) is mandatory, so match[1] is never undefined; the ?? '' only satisfies noUncheckedIndexedAccess",
+    "where": "scripts/lib/deployment-values.ts:27:62 '' -> 'Stryker was here!'"
+  },
   "12oeomkafm": {
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
     "where": "packages/domain/src/thread-lifecycle.ts:153:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
@@ -350,6 +354,14 @@
   "23ibtqwctve": {
     "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
     "where": "apps/web/src/server/services/attachment/url-fetch.ts:67:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
+  },
+  "23zprhwvl6m": {
+    "reason": "never-default: the message comes from decodeRoomMessage, which validates every WebSocket frame with zod; unreachable",
+    "where": "apps/web/src/realtime/stream-driver.ts:88:16 { const _exhaustive: never = message; return _exhaustive; } -> {}"
+  },
+  "245tm1k0rxm": {
+    "reason": "capture group 4 ([^#]*) always participates in a match, so rest is never undefined; the ?? '' only satisfies noUncheckedIndexedAccess",
+    "where": "scripts/lib/spec-commands.ts:36:26 '' -> 'Stryker was here!'"
   },
   "24u4ngyksou": {
     "reason": "never-default: state and events are built by the useThreadStream driver from typed callbacks (WS messages are zod-parsed into signaled{lastNo} there), not taken from public input; unreachable",

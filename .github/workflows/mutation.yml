@@ -1,0 +1,35 @@
+name: Mutation
+
+# Every mutant in the pull request's diff must be killed or accepted with a reason in mutator.accepted.json
+# (.claude/rules/mutator.md). Scope: mutator.config.json `include`.
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  mutate:
+    name: Mutation gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      # The web tests read the generated styled-system/ (and packages/ui/dist).
+      - run: pnpm -F @bot-2ch/web panda:codegen
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .mutator
+          key: mutator-${{ github.base_ref }}-${{ github.sha }}
+          restore-keys: mutator-${{ github.base_ref }}-
+      - run: pnpm exec mutator --since "origin/$BASE_REF" --threshold-break 100
+        env:
+          BASE_REF: ${{ github.base_ref }}
