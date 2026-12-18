@@ -3,15 +3,22 @@ import { check, foreignKey, index, integer, primaryKey, sqliteTable, text, uniqu
 
 // D1 schema (design spec §4). Times are epoch milliseconds. The FTS5 index lives in a custom migration.
 
-export const boards = sqliteTable('boards', {
-  slug: text('slug').primaryKey(),
-  title: text('title').notNull(),
-  description: text('description').notNull(),
-  createdByPrincipal: text('created_by_principal').notNull(),
-  createdAt: integer('created_at').notNull(),
-  deletedAt: integer('deleted_at'),
-  deletedReason: text('deleted_reason'),
-});
+export const boards = sqliteTable(
+  'boards',
+  {
+    slug: text('slug').primaryKey(),
+    title: text('title').notNull(),
+    description: text('description').notNull(),
+    createdByPrincipal: text('created_by_principal').notNull(),
+    createdAt: integer('created_at').notNull(),
+    /** The latest post on the board (created_at until then); kept by triggers on threads (0005). */
+    lastPostedAt: integer('last_posted_at').notNull().default(0),
+    deletedAt: integer('deleted_at'),
+    deletedReason: text('deleted_reason'),
+  },
+  // list_boards reads either index forwards or backwards (asc / desc), the slug breaking ties.
+  (table) => [index('boards_new_idx').on(table.createdAt, table.slug), index('boards_bump_idx').on(table.lastPostedAt, table.slug)],
+);
 
 export const threads = sqliteTable(
   'threads',
@@ -32,8 +39,9 @@ export const threads = sqliteTable(
     purgedAt: integer('purged_at'),
   },
   (table) => [
-    index('threads_board_bump_idx').on(table.boardSlug, sql`${table.lastPostedAt} DESC`, table.id),
-    index('threads_board_new_idx').on(table.boardSlug, sql`${table.createdAt} DESC`, table.id),
+    // Both columns ascending: list_threads walks the index forwards (asc) or backwards (desc) with the id as tiebreak.
+    index('threads_board_bump_idx').on(table.boardSlug, table.lastPostedAt, table.id),
+    index('threads_board_new_idx').on(table.boardSlug, table.createdAt, table.id),
     check('threads_post_count_range', sql`${table.postCount} BETWEEN 0 AND 1000`),
   ],
 );
@@ -69,6 +77,10 @@ export const posts = sqliteTable(
     index('posts_body_r2_key_idx')
       .on(table.bodyR2Key)
       .where(sql`${table.bodyR2Key} IS NOT NULL`),
+    // search's `trip` filter, in seq order.
+    index('posts_author_trip_idx')
+      .on(table.authorTrip, table.seq)
+      .where(sql`${table.authorTrip} IS NOT NULL`),
   ],
 );
 

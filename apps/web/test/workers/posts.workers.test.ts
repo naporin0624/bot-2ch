@@ -203,11 +203,14 @@ describe('reading posts', () => {
   });
 
   it('reads a range from the low end or the high end, ascending', async () => {
-    const nos = async (from: number, to: number, limit: number, fromEnd: boolean) => (await posts.range(THREAD, { from, to, limit, fromEnd })).map((records) => records.map((record) => record.no));
+    const nos = async (from: number, to: number, limit: number, fromEnd: boolean, order: 'asc' | 'desc' = 'asc') =>
+      (await posts.range(THREAD, { from, to, limit, fromEnd, order })).map((records) => records.map((record) => record.no));
 
     expect(await nos(1, 4, 2, false)).toEqual(ok([1, 2]));
     expect(await nos(1, 4, 2, true)).toEqual(ok([3, 4]));
     expect(await nos(5, 9, 2, false)).toEqual(ok([]));
+    expect(await nos(1, 4, 2, true, 'desc')).toEqual(ok([4, 3]));
+    expect(await nos(1, 4, 3, false, 'desc')).toEqual(ok([3, 2, 1]));
   });
 
   it('reads a deleted post without its body', async () => {
@@ -231,7 +234,8 @@ describe('thread repository', () => {
     await seedThread(OTHER_THREAD, { createdAt: 2, lastPostedAt: 3 });
     await seedThread('01JFZ8Y3X5K7M9N0P1Q2R3S4TC', { createdAt: 5, deletedAt: 6 });
 
-    const ids = async (sort: 'bump' | 'new', after?: { at: number; id: string }) => (await threads.list(SLUG, sort, after, 10)).map((rows) => rows.map((row) => row.id));
+    const ids = async (sort: 'bump' | 'new', after?: { at: number; id: string }) =>
+      (await threads.list(SLUG, { order: { sort, direction: 'desc' }, ...(after === undefined ? {} : { after }), limit: 10 })).map((rows) => rows.map((row) => row.id));
 
     expect(await ids('bump')).toEqual(ok([THREAD, OTHER_THREAD]));
     expect(await ids('new')).toEqual(ok([OTHER_THREAD, THREAD]));
@@ -243,7 +247,7 @@ describe('thread repository', () => {
     await seedBoard('gone', { deletedAt: 1 });
     await seedThread(THREAD, { board: 'gone' });
 
-    expect(await threads.list('gone' as typeof SLUG, 'bump', undefined, 10)).toEqual(ok([]));
+    expect(await threads.list('gone' as typeof SLUG, { order: { sort: 'bump', direction: 'desc' }, limit: 10 })).toEqual(ok([]));
   });
 
   it.each([

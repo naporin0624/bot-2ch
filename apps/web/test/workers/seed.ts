@@ -20,9 +20,9 @@ export const resetDB = async () => {
   return createDB(env.DB);
 };
 
-export const seedBoard = async (slug: string = SLUG, fields: { readonly createdAt?: number; readonly deletedAt?: number } = {}) => {
-  await env.DB.prepare('INSERT INTO boards (slug, title, description, created_by_principal, created_at, deleted_at) VALUES (?, ?, ?, ?, ?, ?)')
-    .bind(slug, slug.toUpperCase(), '', 'admin', fields.createdAt ?? NOW, fields.deletedAt ?? null)
+export const seedBoard = async (slug: string = SLUG, fields: { readonly createdAt?: number; readonly lastPostedAt?: number; readonly deletedAt?: number } = {}) => {
+  await env.DB.prepare('INSERT INTO boards (slug, title, description, created_by_principal, created_at, last_posted_at, deleted_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+    .bind(slug, slug.toUpperCase(), '', 'admin', fields.createdAt ?? NOW, fields.lastPostedAt ?? fields.createdAt ?? NOW, fields.deletedAt ?? null)
     .run();
 };
 

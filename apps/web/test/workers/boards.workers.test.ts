@@ -15,7 +15,7 @@ beforeEach(async () => {
 
 describe('board repository', () => {
   it('inserts a board and reads it back', async () => {
-    const board = { slug: slug('news'), title: 'News', description: 'd', createdAt: NOW };
+    const board = { slug: slug('news'), title: 'News', description: 'd', createdAt: NOW, lastPostedAt: NOW };
 
     expect(await boards.insert(board, ALICE)).toEqual(ok('inserted'));
     expect(await boards.require(slug('news'))).toEqual(ok(board));
@@ -23,7 +23,7 @@ describe('board repository', () => {
 
   it('reports a taken slug, deleted boards included', async () => {
     await seedBoard('gone', { deletedAt: 5 });
-    const board = { slug: slug('gone'), title: 'x', description: '', createdAt: NOW };
+    const board = { slug: slug('gone'), title: 'x', description: '', createdAt: NOW, lastPostedAt: NOW };
 
     expect(await boards.insert(board, ALICE)).toEqual(ok('taken'));
     expect(await boards.require(slug('gone'))).toEqual(err(new BoardNotFoundError(slug('gone'))));
@@ -36,11 +36,12 @@ describe('board repository', () => {
     await seedBoard('cc', { createdAt: 2 });
     await seedBoard('dd', { createdAt: 9, deletedAt: 10 });
 
-    const slugs = async (after?: { at: number; id: string }) => (await boards.list(after, 10)).map((rows) => rows.map((row) => row.slug));
+    const order = { sort: 'new', direction: 'desc' } as const;
+    const slugs = async (after?: { at: number; id: string }) => (await boards.list({ order, ...(after === undefined ? {} : { after }), limit: 10 })).map((rows) => rows.map((row) => row.slug));
 
     expect(await slugs()).toEqual(ok(['aa', 'cc', 'bb']));
     expect(await slugs({ at: 2, id: 'cc' })).toEqual(ok(['bb']));
     expect(await slugs({ at: 3, id: 'aa' })).toEqual(ok(['cc', 'bb']));
-    expect((await boards.list(undefined, 1)).map((rows) => rows.length)).toEqual(ok(1));
+    expect((await boards.list({ order, limit: 1 })).map((rows) => rows.length)).toEqual(ok(1));
   });
 });

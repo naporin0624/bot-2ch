@@ -29,6 +29,20 @@
       "when": 1797594273649,
       "tag": "0003_sweep_marks",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1797617052745,
+      "tag": "0004_order_limit_indexes",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1797617056719,
+      "tag": "0005_board_activity_title_fts",
+      "breakpoints": true
     }
   ]
 }
