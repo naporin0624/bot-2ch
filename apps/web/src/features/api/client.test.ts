@@ -1,0 +1,100 @@
+import type { PageCursor, PostNo } from '@bot-2ch/domain/model';
+import { describe, expect, it, vi } from 'vitest';
+import { CURSOR, SLUG, THREAD_ID, board, thread, visiblePost } from '../../server/domain.fixture';
+import { ApiError, type ApiFetch, createApiClient, getBoard, getPost, getThread, listBoards, listThreads, readChunk, readPosts, search } from './client';
+
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+
+const setup = (response: Response) => {
+  const fetch = vi.fn<ApiFetch>(async () => response);
+  return { client: createApiClient(fetch), url: () => String(fetch.mock.calls[0]?.[0]) };
+};
+
+describe('requests', () => {
+  it('lists boards, with and without a cursor', async () => {
+    const page = { items: [board], nextCursor: null };
+    const first = setup(json(page));
+    expect(await listBoards(first.client)).toEqual(page);
+    expect(first.url()).toBe('/api/boards');
+    const next = setup(json(page));
+    await listBoards(next.client, CURSOR);
+    expect(next.url()).toBe('/api/boards?cursor=cursor-2');
+  });
+
+  it('gets a board', async () => {
+    const { client, url } = setup(json(board));
+    expect(await getBoard(client, SLUG)).toEqual(board);
+    expect(url()).toBe('/api/boards/news');
+  });
+
+  it('lists threads in a sort order', async () => {
+    const page = { items: [thread], nextCursor: CURSOR };
+    const { client, url } = setup(json(page));
+    expect(await listThreads(client, SLUG, 'new', 'c3' as PageCursor)).toEqual(page);
+    expect(url()).toBe('/api/boards/news/threads?sort=new&cursor=c3');
+  });
+
+  it('gets a thread', async () => {
+    const { client, url } = setup(json(thread));
+    expect(await getThread(client, THREAD_ID)).toEqual(thread);
+    expect(url()).toBe(`/api/threads/${THREAD_ID}`);
+  });
+
+  it.each([
+    [{ kind: 'tail' } as const, 'limit=50&max_chars=20000&tail=1'],
+    [{ kind: 'before', before: 51 as PostNo } as const, 'limit=50&max_chars=20000&before=51'],
+    [{ kind: 'after', after: 7 as PostNo } as const, 'limit=50&max_chars=20000&after=7'],
+  ])('reads posts in window %o', async (window, query) => {
+    const posts = { thread, posts: [visiblePost], nextAfterNo: null };
+    const { client, url } = setup(json(posts));
+    expect(await readPosts(client, THREAD_ID, window, 20_000)).toEqual(posts);
+    expect(url()).toBe(`/api/threads/${THREAD_ID}/posts?${query}`);
+  });
+
+  it('gets one post', async () => {
+    const { client, url } = setup(json(visiblePost));
+    expect(await getPost(client, THREAD_ID, 3 as PostNo)).toEqual(visiblePost);
+    expect(url()).toBe(`/api/threads/${THREAD_ID}/posts/3`);
+  });
+
+  it('reads a chunk of a body', async () => {
+    const chunk = { threadID: THREAD_ID, no: 3, text: 'abc', offset: 10, totalChars: 30, nextOffset: 13 };
+    const { client, url } = setup(json(chunk));
+    expect(await readChunk(client, THREAD_ID, 3 as PostNo, 10, 3)).toEqual(chunk);
+    expect(url()).toBe(`/api/threads/${THREAD_ID}/posts/3/chunk?offset=10&length=3`);
+  });
+
+  it('searches, on every board or one', async () => {
+    const hit = { threadID: THREAD_ID, board: SLUG, no: 1, title: 't', excerpt: 'e', score: 1 };
+    const all = setup(json({ hits: [hit] }));
+    expect(await search(all.client, 'cats')).toEqual([hit]);
+    expect(all.url()).toBe('/api/search?q=cats');
+    const one = setup(json({ hits: [] }));
+    expect(await search(one.client, 'cats', SLUG)).toEqual([]);
+    expect(one.url()).toBe('/api/search?q=cats&board=news');
+  });
+});
+
+describe('failures', () => {
+  it('throw an ApiError with the body code', async () => {
+    const { client } = setup(json({ error: 'THREAD_NOT_FOUND' }, 404));
+    await expect(getThread(client, THREAD_ID)).rejects.toEqual(new ApiError(404, 'THREAD_NOT_FOUND'));
+  });
+
+  it.each([
+    ['a body without a string error', json({ error: 3 }, 500)],
+    ['a body without error', json({ message: 'x' }, 500)],
+    ['a null body', json(null, 500)],
+    ['a non-JSON body', new Response('oops', { status: 502 })],
+  ])('use UNKNOWN for %s', async (_name, response) => {
+    const { client } = setup(response);
+    await expect(getThread(client, THREAD_ID)).rejects.toEqual(new ApiError(response.status, 'UNKNOWN'));
+  });
+
+  it('name themselves and say what failed', () => {
+    const error = new ApiError(404, 'X');
+    expect(error.name).toBe('ApiError');
+    expect(error.message).toBe('API request failed: 404 X');
+    expect([error.status, error.code]).toEqual([404, 'X']);
+  });
+});
