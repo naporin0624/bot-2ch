@@ -763,10 +763,6 @@
     "reason": "never-default: the switched value (sort, direction, cursor kind, title match) is built by the service from zod-validated input or a decoded cursor before it reaches the SQL builder; unreachable",
     "where": "apps/web/src/server/repositories/sql.ts:24:14 { const _exhaustive: never = direction; return _exhaustive;… -> {}"
   },
-  "79ll7i6mr2": {
-    "reason": "never-default: the state and event are built by the UI driver (and PostBody by our own REST API); never taken from public input",
-    "where": "apps/web/src/features/thread/follow.ts:100:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
-  },
   "7dqai94re4": {
     "reason": "never-default: GateStep comes only from GATE_STEPS via gateSteps in scripts/push-gate.ts; no public input reaches fixedCommand",
     "where": "scripts/lib/push-gate.ts:63:23 `unknown gate step ${String(unknownStep)}` -> ``"
