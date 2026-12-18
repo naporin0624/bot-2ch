@@ -18,7 +18,7 @@ export default defineConfig({
       enabled: true,
       provider: playwright(),
       locators: { exact: false },
-      instances: [{ browser: 'chromium' }],
+      instances: [{ browser: 'chromium' }, { browser: 'webkit' }],
       headless: true,
       screenshotFailures: false,
       viewport: { width: 1280, height: 800 },

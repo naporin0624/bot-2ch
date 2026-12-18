@@ -1,28 +1,41 @@
 // The newest post at the top: new posts show there, or, while the reader is further down, the view holds their
-// place and a sticky "▲ 新着 N 件" badge counts them (design spec §9). Mirrors specs/thread-follow.qnt.
-// The driver dispatches userScrolled on reader input (wheel, touch, keys, pointer), then seesTop / leftTop measured
-// on the start sentinel on each scroll event and list resize. It runs fx(state), then dispatches `issued`.
+// place through any layout change above and a sticky "▲ 新着 N 件" badge counts them (design spec §9). Mirrors
+// specs/thread-follow.qnt. The driver dispatches userScrolled on reader input, then seesTop / leftTop measured on
+// the start sentinel on each scroll event and list resize. It runs fx(state), then dispatches `issued`.
 
 export type FollowScroll = 'idle' | 'requested' | 'started';
 
 /** awaitingOlder: "古いレスを読む" was pressed and its page is not shown yet; requested: focus post `no` once. */
 export type FollowFocus = { readonly kind: 'none' } | { readonly kind: 'awaitingOlder' } | { readonly kind: 'requested'; readonly no: number };
 
-/** requested: posts were inserted above `topNo` (the newest post before them); scroll down by their height once. */
-export type FollowHold = { readonly kind: 'none' } | { readonly kind: 'requested'; readonly topNo: number };
+/** requested: the height above the reader changed (posts arrived, a post above resized); keep their place once. */
+export type FollowHold = { readonly kind: 'none' } | { readonly kind: 'requested' };
+
+/** What a reader input does: scrolls (wheel, touch, scrolling keys), moves focus (Tab), or neither (a press). */
+export type ReaderInput = 'scroll' | 'focus' | 'press';
 
 export type FollowState =
   | { readonly kind: 'atTop'; readonly scroll: FollowScroll; readonly focus: FollowFocus }
-  /** residual: the sub-pixel the last hold could not scroll (the window scrolls by whole pixels); the next hold adds it. */
-  | { readonly kind: 'reading'; readonly seenNo: number; readonly hold: FollowHold; readonly residual: number; readonly focus: FollowFocus };
+  /**
+   * residual: the sub-pixel the last hold could not scroll (the window scrolls by whole pixels); the next hold adds it.
+   * movedBy focus: Tab moved the page last, so reaching the top keeps the badge for the keyboard to reach.
+   */
+  | {
+      readonly kind: 'reading';
+      readonly seenNo: number;
+      readonly hold: FollowHold;
+      readonly residual: number;
+      readonly movedBy: 'reader' | 'focus';
+      readonly focus: FollowFocus;
+    };
 
 export type FollowEvent =
   | { readonly kind: 'seesTop' }
-  /** `lastNo` is the newest loaded post when the reader left the top. */
-  | { readonly kind: 'leftTop'; readonly lastNo: number }
-  | { readonly kind: 'userScrolled' }
-  /** Dispatched after the commit that shows new posts; `topNo` was the newest post before them. */
-  | { readonly kind: 'postsArrived'; readonly topNo: number }
+  /** `lastNo` is the newest loaded post when the reader left the top; `down`: the page moved down since the last one. */
+  | { readonly kind: 'leftTop'; readonly lastNo: number; readonly down: boolean }
+  | { readonly kind: 'userScrolled'; readonly input: ReaderInput }
+  /** Dispatched before paint after a commit that adds posts and on a list resize: the height above may have changed. */
+  | { readonly kind: 'layoutChanged' }
   /** The badge was pressed; `lastNo` is the newest loaded post. */
   | { readonly kind: 'jump'; readonly lastNo: number }
   | { readonly kind: 'olderRequested' }
@@ -33,24 +46,31 @@ export type FollowEvent =
   | { readonly kind: 'held'; readonly residual: number }
   | { readonly kind: 'issued' };
 
-export type FollowEffect =
-  | { readonly kind: 'scrollToTop' }
-  | { readonly kind: 'holdPosition'; readonly topNo: number; readonly residual: number }
-  | { readonly kind: 'focusPost'; readonly no: number };
+export type FollowEffect = { readonly kind: 'scrollToTop' } | { readonly kind: 'holdPosition'; readonly residual: number } | { readonly kind: 'focusPost'; readonly no: number };
 
 const NO_FOCUS: FollowFocus = { kind: 'none' };
 const NO_HOLD: FollowHold = { kind: 'none' };
 
 /** Reading at the SSR loader's newest no until the driver's first measurement. */
-export const initialFollow = (lastNo: number): FollowState => ({ kind: 'reading', seenNo: lastNo, hold: NO_HOLD, residual: 0, focus: NO_FOCUS });
+export const initialFollow = (lastNo: number): FollowState => ({ kind: 'reading', seenNo: lastNo, hold: NO_HOLD, residual: 0, movedBy: 'reader', focus: NO_FOCUS });
+
+const SCROLL_KEYS: ReadonlySet<string> = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' ']);
+
+/** Classifies a DOM input event (wheel, touchstart, keydown, pointerdown) for `userScrolled`. */
+export const readerInputOf = (event: { readonly type: string; readonly key?: string }): ReaderInput => {
+  if (event.type === 'wheel' || event.type === 'touchstart') return 'scroll';
+  if (event.key === 'Tab') return 'focus';
+  return SCROLL_KEYS.has(event.key ?? '') ? 'scroll' : 'press';
+};
 
 type AtTop = Extract<FollowState, { kind: 'atTop' }>;
 type Reading = Extract<FollowState, { kind: 'reading' }>;
 
 const atTop = (scroll: FollowScroll, focus: FollowFocus): FollowState => ({ kind: 'atTop', scroll, focus });
 
-/** A scroll event short of the top while our jump runs is that scroll moving, not the reader leaving. */
-const onLeftTop = (state: AtTop, lastNo: number): FollowState => (state.scroll === 'idle' ? { kind: 'reading', seenNo: lastNo, hold: NO_HOLD, residual: 0, focus: state.focus } : state);
+/** A scroll event short of the top moving up while our jump runs is that scroll, not the reader leaving. */
+const onLeftTop = (state: AtTop, event: Extract<FollowEvent, { kind: 'leftTop' }>): FollowState =>
+  state.scroll === 'idle' || event.down ? { kind: 'reading', seenNo: event.lastNo, hold: NO_HOLD, residual: 0, movedBy: 'reader', focus: state.focus } : state;
 
 /** Steps that change nothing return the same object, so scroll events do not re-render the view. */
 const scrollTo = (state: AtTop, scroll: FollowScroll): FollowState => (state.scroll === scroll ? state : atTop(scroll, state.focus));
@@ -62,10 +82,11 @@ const onAtTop = (state: AtTop, event: ScrollEvent): FollowState => {
     case 'seesTop':
       return state.scroll === 'started' ? atTop('idle', state.focus) : state;
     case 'leftTop':
-      return onLeftTop(state, event.lastNo);
+      return onLeftTop(state, event);
     case 'userScrolled':
-      return scrollTo(state, 'idle');
-    case 'postsArrived':
+      // A press (a click, an unrelated key) does not scroll: our jump goes on.
+      return event.input === 'press' ? state : scrollTo(state, 'idle');
+    case 'layoutChanged':
     case 'held':
       return state;
     case 'issued':
@@ -79,19 +100,24 @@ const onAtTop = (state: AtTop, event: ScrollEvent): FollowState => {
 
 const withResidual = (state: Reading, residual: number): FollowState => (state.residual === residual ? state : { ...state, residual });
 
+/** The reader moved the page: the left-over sub-pixel no longer belongs to any place. */
+const movedByReader = (state: Reading, input: ReaderInput): FollowState => {
+  const movedBy = input === 'focus' ? 'focus' : 'reader';
+  return state.movedBy === movedBy && state.residual === 0 ? state : { ...state, movedBy, residual: 0 };
+};
+
 const onReading = (state: Reading, event: ScrollEvent): FollowState => {
   switch (event.kind) {
     case 'seesTop':
-      return atTop('idle', state.focus);
-    case 'postsArrived':
-      return { ...state, hold: { kind: 'requested', topNo: event.topNo } };
+      return state.movedBy === 'focus' ? state : atTop('idle', state.focus);
+    case 'layoutChanged':
+      return state.hold.kind === 'requested' ? state : { ...state, hold: { kind: 'requested' } };
     case 'issued':
       return state.hold.kind === 'none' ? state : { ...state, hold: NO_HOLD };
     case 'held':
       return withResidual(state, event.residual);
     case 'userScrolled':
-      // The reader moved the page: the left-over sub-pixel no longer belongs to any place.
-      return withResidual(state, 0);
+      return movedByReader(state, event.input);
     case 'leftTop':
       return state;
     default: {
@@ -165,7 +191,7 @@ const scrollFx = (state: FollowState): readonly FollowEffect[] => {
     case 'atTop':
       return state.scroll === 'requested' ? [{ kind: 'scrollToTop' }] : [];
     case 'reading':
-      return state.hold.kind === 'requested' ? [{ kind: 'holdPosition', topNo: state.hold.topNo, residual: state.residual }] : [];
+      return state.hold.kind === 'requested' ? [{ kind: 'holdPosition', residual: state.residual }] : [];
     default: {
       const _exhaustive: never = state;
       return _exhaustive;

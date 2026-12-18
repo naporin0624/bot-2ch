@@ -2,7 +2,7 @@ import type { Post, PostNo } from '@bot-2ch/domain/model';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Suspense } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
-import { page as browser } from 'vitest/browser';
+import { page as browser, server, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-react';
 import { THREAD_ID, thread, visiblePost } from '../../../server/domain.fixture';
 import type { ThreadPosts } from '../../../server/services/types';
@@ -14,7 +14,7 @@ import { ThreadView } from './index';
 
 // The real layout (Panda stylesheet, Chromium): the reader's place while posts arrive above it, and the sticky badge.
 
-const lines = (no: number): string => Array.from({ length: 1 + (no % 4) }, (_, line) => `post ${no} line ${line}`).join('\n\n');
+const lines = (no: number): string => [...Array.from({ length: 1 + (no % 4) }, (_, line) => `post ${no} line ${line}`), ...(no % 5 === 0 && no > 1 ? [`>>${no - 1}`] : [])].join('\n\n');
 const post = (no: number): Post => ({
   ...visiblePost,
   no: no as PostNo,
@@ -43,6 +43,30 @@ const setup = async (newest: number) => {
 
 const arrive = (queryClient: QueryClient, nos: readonly number[]) =>
   queryClient.setQueryData<ThreadPostsData>(threadPostsKey(THREAD_ID), (data) => (data === undefined ? data : appendPosts(data, page(nos))));
+
+/** Replaces a loaded post in the cache, as a deleted signal's pull or an edit of the cache would. */
+const replacePost = (queryClient: QueryClient, no: number, next: (post: Post) => Post) =>
+  queryClient.setQueryData<ThreadPostsData>(threadPostsKey(THREAD_ID), (data) =>
+    data === undefined ? data : { ...data, pages: data.pages.map((loaded) => ({ ...loaded, posts: loaded.posts.map((one) => (one.no === no ? next(one) : one)) })) },
+  );
+
+const deleted = (one: Post): Post => ({ ...one, state: { kind: 'deleted', deletedAt: 1, reason: 'spam' } });
+/** Grows the post in place, as "続きを読む" opening or late content would. */
+const grow = (_queryClient: QueryClient, no: number): void => {
+  const filler = document.createElement('div');
+  filler.style.height = '300px';
+  article(no).appendChild(filler);
+};
+
+/** Safari on macOS moves focus to links and buttons with Option+Tab (Tab alone skips them unless the user turns it on). */
+const SHIFT_TAB = server.browser === 'webkit' && navigator.userAgent.includes('Mac') ? '{Shift>}{Alt>}{Tab}{/Alt}{/Shift}' : '{Shift>}{Tab}{/Shift}';
+
+/** A post wholly above the viewport, a few posts above the one being read. */
+const postAbove = (reading: HTMLElement): number => {
+  const no = Number(reading.id.replace('res-', '')) + 3;
+  expect(article(no).getBoundingClientRect().bottom).toBeLessThan(0);
+  return no;
+};
 
 const nextFrame = async (): Promise<void> => new Promise((resolve) => requestAnimationFrame(() => resolve()));
 
@@ -138,6 +162,25 @@ describe('ThreadView in a browser', () => {
     expectInPlace(anchor, before);
   });
 
+  it.each([
+    ['replaced by the deleted notice (shrinks)', (queryClient: QueryClient, no: number) => replacePost(queryClient, no, deleted)],
+    ['growing in place (read-more opening, late content)', grow],
+  ])('keeps what the reader is looking at in place when a post above is %s', async (_case, change) => {
+    const queryClient = await setup(40);
+    await scrollToY(2400);
+    const anchor = readingPost();
+    const before = anchor.getBoundingClientRect().top;
+    const above = postAbove(anchor);
+    const height = article(above).getBoundingClientRect().height;
+
+    change(queryClient, above);
+    await expect.poll(() => article(above).getBoundingClientRect().height).not.toBe(height);
+    await nextFrame();
+
+    expectInPlace(anchor, before);
+    expect(browser.getByRole('button', { name: /新着/ }).query()).toBeNull();
+  });
+
   it('shows a new post at the top to a reader who is there', async () => {
     const queryClient = await setup(40);
     await scrollToY(0);
@@ -162,6 +205,30 @@ describe('ThreadView in a browser', () => {
     await expect.poll(() => window.scrollY, { timeout: 5000 }).toBe(0);
     expect(document.activeElement?.id).toBe('res-42');
     expect(browser.getByRole('button', { name: /新着/ }).query()).toBeNull();
+  });
+
+  it('reaches the badge with Shift+Tab from where the reader is, then jumps from it', async () => {
+    const queryClient = await setup(40);
+    await scrollToY(1500);
+    arrive(queryClient, [41]);
+    const badge = browser.getByRole('button', { name: '新着 1 件' });
+    await expect.element(badge).toBeVisible();
+    // A reply link on screen: where a keyboard reader would be.
+    const reply = [...document.querySelectorAll<HTMLElement>('ol button, ol a[href]')].find((link) => link.getBoundingClientRect().top >= 0);
+    expect(reply).toBeInstanceOf(HTMLElement);
+    reply?.focus();
+
+    const presses = async (left: number): Promise<number> => {
+      if (document.activeElement === badge.element() || left === 0) return left;
+      await userEvent.keyboard(SHIFT_TAB);
+      await nextFrame();
+      return presses(left - 1);
+    };
+    expect(await presses(30)).toBeGreaterThan(0);
+
+    await userEvent.keyboard('{Enter}');
+    await expect.poll(() => window.scrollY, { timeout: 5000 }).toBe(0);
+    expect(document.activeElement?.id).toBe('res-41');
   });
 
   it('reaches the badge from the keyboard before the posts', async () => {

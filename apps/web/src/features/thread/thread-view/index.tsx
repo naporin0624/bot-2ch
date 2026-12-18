@@ -8,44 +8,31 @@ import { type Driver, createDriver } from '../../automaton/driver';
 import { useThreadStream } from '../../realtime-port';
 import { postElementID } from '../../markdown/reply-anchor';
 import { flattenPosts, highlightAllowances, lastLoadedNo, latestThread, olderPageTop } from '../cache';
-import { type FollowEffect, type FollowEvent, type FollowState, fx, initialFollow, transition, unreadCount } from '../follow';
+import { type FollowEffect, type FollowEvent, type FollowState, fx, initialFollow, readerInputOf, transition, unreadCount } from '../follow';
 import { PostItem } from '../post-item';
 import { ReplyAnchor } from '../reply-anchor';
 import { ThreadProvider } from '../thread-context';
+import { type Place, createPlace } from './place';
 import * as styles from './styles.css';
 
 /** The start sentinel this many pixels above the viewport top still counts as "at the top". */
 const AT_TOP_PX = 48;
 const ISSUED: FollowEvent = { kind: 'issued' };
+const LAYOUT_CHANGED: FollowEvent = { kind: 'layoutChanged' };
 /** Reader input: a scroll after one of these is the reader's, not ours (ours go both ways). */
 const READER_INPUTS = ['wheel', 'touchstart', 'keydown', 'pointerdown'] as const;
-
-type Anchors = { readonly start: RefObject<HTMLDivElement | null>; readonly list: RefObject<HTMLOListElement | null> };
 
 const isAtTop = (start: HTMLElement | null): boolean => start !== null && start.getBoundingClientRect().top >= -AT_TOP_PX;
 
 const scrollBehavior = (): ScrollBehavior => (window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth');
 
-/**
- * Posts went in above `topNo`, the newest post before them: scroll down by their height (plus the sub-pixel the last
- * hold left), before paint. Returns what the window could not take, so holds do not drift.
- */
-const holdPosition = (topNo: number, residual: number, list: HTMLOListElement | null): number => {
-  const item = document.getElementById(postElementID(topNo))?.closest('li');
-  if (item == null || list === null) return residual;
-  const wanted = item.getBoundingClientRect().top - list.getBoundingClientRect().top + residual;
-  const before = window.scrollY;
-  window.scrollBy({ top: wanted, behavior: 'instant' });
-  return wanted - (window.scrollY - before);
-};
-
-const runFollow = (effect: FollowEffect, anchors: Anchors, dispatch: (event: FollowEvent) => void): void => {
+const runFollow = (effect: FollowEffect, place: Place, dispatch: (event: FollowEvent) => void): void => {
   switch (effect.kind) {
     case 'scrollToTop':
       window.scrollTo({ top: 0, behavior: scrollBehavior() });
       return;
     case 'holdPosition':
-      dispatch({ kind: 'held', residual: holdPosition(effect.topNo, effect.residual, anchors.list.current) });
+      dispatch({ kind: 'held', residual: place.hold(effect.residual) });
       return;
     case 'focusPost':
       // The pressed control is gone: the reader goes on from that post. Our own scroll (if any) does the moving.
@@ -58,12 +45,12 @@ const runFollow = (effect: FollowEffect, anchors: Anchors, dispatch: (event: Fol
   }
 };
 
-const createFollow = (lastNo: number, anchors: Anchors): Driver<FollowState, FollowEvent> =>
+const createFollow = (lastNo: number, place: Place): Driver<FollowState, FollowEvent> =>
   createDriver<FollowState, FollowEvent, FollowEffect>(initialFollow(lastNo), {
     transition,
     fx,
     issued: ISSUED,
-    run: (effect, dispatch) => runFollow(effect, anchors, dispatch),
+    run: (effect, dispatch) => runFollow(effect, place, dispatch),
   });
 
 /** Calls back when the element resizes; returns the stop. A no-op where ResizeObserver is missing. */
@@ -74,39 +61,52 @@ const observeResize = (element: HTMLElement | undefined, callback: () => void): 
   return () => observer.disconnect();
 };
 
+type Measure = { readonly driver: Driver<FollowState, FollowEvent>; readonly place: Place; readonly start: RefObject<HTMLDivElement | null>; readonly lastNo: RefObject<number> };
+
 /** Window scroll, list resizes and reader input in; the automaton decides. */
-const useFollowMeasure = (driver: Driver<FollowState, FollowEvent>, start: RefObject<HTMLDivElement | null>, lastNo: RefObject<number>): void => {
+const useFollowMeasure = ({ driver, place, start, lastNo }: Measure): void => {
   useEffect(() => {
     // USEEFFECT_JUSTIFICATION: subscribes to window scroll, list resizes and reader input (external events) and only dispatches into the follow automaton
-    const measure = () => driver.dispatch(isAtTop(start.current) ? { kind: 'seesTop' } : { kind: 'leftTop', lastNo: lastNo.current });
-    const userScrolled = () => driver.dispatch({ kind: 'userScrolled' });
+    let lastY = window.scrollY;
+    const measure = () => {
+      const down = window.scrollY > lastY;
+      lastY = window.scrollY;
+      place.remember();
+      driver.dispatch(isAtTop(start.current) ? { kind: 'seesTop' } : { kind: 'leftTop', lastNo: lastNo.current, down });
+    };
+    const resized = () => {
+      driver.dispatch(LAYOUT_CHANGED);
+      measure();
+    };
+    const userScrolled = (event: Event) => driver.dispatch({ kind: 'userScrolled', input: readerInputOf({ type: event.type, key: event instanceof KeyboardEvent ? event.key : undefined }) });
     window.addEventListener('scroll', measure, { passive: true });
     for (const input of READER_INPUTS) window.addEventListener(input, userScrolled, { passive: true });
-    const stopResize = observeResize(start.current?.parentElement ?? undefined, measure);
+    const stopResize = observeResize(start.current?.parentElement ?? undefined, resized);
     measure();
     return () => {
       window.removeEventListener('scroll', measure);
       for (const input of READER_INPUTS) window.removeEventListener(input, userScrolled);
       stopResize();
     };
-  }, [driver, start, lastNo]);
+  }, [driver, place, start, lastNo]);
 };
 
 /** Driver of the follow automaton: measurements and the reader's presses in; scrolls and focus out. */
 const useFollow = (lastNo: number, olderTop: number | undefined, hasOlder: boolean) => {
   const start = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLOListElement>(null);
-  const [driver] = useState(() => createFollow(lastNo, { start, list }));
+  const [place] = useState(() => createPlace(list));
+  const [driver] = useState(() => createFollow(lastNo, place));
   const state = useSyncExternalStore(driver.subscribe, driver.getState, driver.getState);
-  // The newest loaded no as of the last commit: for leftTop events between renders and the next arrival's topNo.
+  // The newest loaded no as of the last commit: for leftTop events between renders and the badge's jump.
   const lastNoRef = useRef(lastNo);
-  useFollowMeasure(driver, start, lastNoRef);
+  useFollowMeasure({ driver, place, start, lastNo: lastNoRef });
 
   useLayoutEffect(() => {
     // USEEFFECT_JUSTIFICATION: new posts are in the DOM only after this commit; the automaton decides whether to hold the reader's place before paint
-    const topNo = lastNoRef.current;
+    const previous = lastNoRef.current;
     lastNoRef.current = lastNo;
-    if (lastNo > topNo) driver.dispatch({ kind: 'postsArrived', topNo });
+    if (lastNo > previous) driver.dispatch(LAYOUT_CHANGED);
   }, [driver, lastNo]);
 
   useLayoutEffect(() => {

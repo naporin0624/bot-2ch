@@ -19,6 +19,10 @@
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
     "where": "packages/domain/src/attachment-lifecycle.ts:72:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
+  "11lnp4z2ve1": {
+    "reason": "equivalent: any fallback string that is not a scrolling key name gives 'press', as '' does",
+    "where": "apps/web/src/features/thread/follow.ts:63:39 '' -> 'Stryker was here!'"
+  },
   "11yqp8lzwf8": {
     "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
     "where": "apps/web/src/server/services/moderation/purge.ts:74:16 { const _exhaustive: never = effect; return _exhaustive; } -> {}"
@@ -570,6 +574,10 @@
   "30ofgvvfjz": {
     "reason": "equivalent: the error is swallowed by the driver's settle (pullFailed); its message is never shown",
     "where": "apps/web/src/realtime/use-thread-stream.ts:27:11 'the thread posts query is not in the cache' -> ''"
+  },
+  "31dsy0azfx": {
+    "reason": "equivalent: the bisection only reads indices below items.length, so items[middle] is always defined; ?. only satisfies noUncheckedIndexedAccess",
+    "where": "apps/web/src/features/thread/thread-view/place.ts:20:26 ?. -> ."
   },
   "32nb9jrkpi": {
     "reason": "never-default: the pre-parser's fence state and line reading are built only by its own classify / step, never taken from input; unreachable",
