@@ -83,10 +83,6 @@
     "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
     "where": "packages/domain/src/thread-stream.ts:173:10 'inflight' -> ''"
   },
-  "197u3kke7di": {
-    "reason": "equivalent: without the check appendPosts(undefined) throws a TypeError, which the driver turns into the same pullFailed",
-    "where": "apps/web/src/realtime/use-thread-stream.ts:63:15 cached === undefined -> false"
-  },
   "19csgxv1nyb": {
     "reason": "equivalent: a fence run is all one character (OPENER_HEAD / CLOSER_RUN match `{3,} or ~{3,}), so its first and last characters are the same",
     "where": "apps/web/src/features/markdown/pre-parse.ts:51:52 startsWith -> endsWith"
@@ -315,6 +311,10 @@
     "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
     "where": "apps/web/src/server/services/post/index.ts:77:16 { const _exhaustive: never = decision; return _exhaustive; } -> {}"
   },
+  "1v4ra5ea4e5": {
+    "reason": "equivalent: a missing Content-Type falls back to a string the JSON pattern cannot match whatever its value, so the fallback text does not matter",
+    "where": "apps/web/src/server/middleware/csrf.ts:15:87 '' -> 'Stryker was here!'"
+  },
   "1w1jlbjiww5": {
     "reason": "never-default: the stream state, events and effects are built by the stream driver from typed callbacks (WS frames are zod-parsed first), never taken from public input; unreachable",
     "where": "packages/domain/src/thread-stream.ts:257:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
@@ -358,6 +358,10 @@
   "20lhxmr7fwl": {
     "reason": "never-default: state and events are built by the useThreadStream driver from typed callbacks (WS messages are zod-parsed into signaled{lastNo} there), not taken from public input; unreachable",
     "where": "packages/domain/src/thread-stream.ts:104:14 { const _exhaustive: never = phase; return _exhaustive; } -> {}"
+  },
+  "20p1hlnuf8x": {
+    "reason": "never-default: the board-delete state and events are built only by its own driver and the dialog's typed callbacks, never taken from public input; unreachable",
+    "where": "apps/web/src/features/board/board-delete/machine.ts:97:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
   "21bbml6djlc": {
     "reason": "never-default: the heartbeat is built by the stream automaton (quietFrom / heartbeatOnFrame / onHeartbeatDue), never taken from public input; unreachable",
@@ -451,6 +455,10 @@
     "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
     "where": "apps/web/src/server/services/post/body-object.ts:56:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
   },
+  "293lz6afrou": {
+    "reason": "never-default: the effects come only from fx(state) of the board-delete automaton; unreachable",
+    "where": "apps/web/src/features/board/board-delete/run.ts:56:14 { const _exhaustive: never = effect; return _exhaustive; } -> {}"
+  },
   "298upc02fu9": {
     "reason": "never-default: attachments, post bodies and post states are domain values returned by services (repositories parse D1 rows), not public input",
     "where": "apps/web/src/server/mcp/wire.ts:138:14 { const _exhaustive: never = post.state; return _exhaustive… -> {}"
@@ -463,13 +471,13 @@
     "reason": "unreachable: drive() returns only when fx(state) is empty, i.e. fetched or failed; checking / fetching never come back",
     "where": "apps/web/src/server/services/attachment/fetcher.ts:155:51 'fetch-failed' -> ''"
   },
+  "2a49zz3iesq": {
+    "reason": "never-default: the board-delete state and events are built only by its own driver and the dialog's typed callbacks, never taken from public input; unreachable",
+    "where": "apps/web/src/features/board/board-delete/machine.ts:135:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
+  },
   "2aa4fez4m5g": {
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
     "where": "packages/domain/src/thread-lifecycle.ts:103:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
-  },
-  "2aqfg045eyp": {
-    "reason": "never-default: RealtimeSignal is built by the write services from typed results, never from public input; unreachable",
-    "where": "apps/web/src/server/services/realtime/route-signal.ts:34:14 { const _exhaustive: never = signal; return _exhaustive; } -> {}"
   },
   "2ayshosdjm8": {
     "reason": "equivalent: the prefix is padded with zeros, so [] and [0] are both 0.0.0.0/8",
@@ -478,10 +486,6 @@
   "2b59wvx231y": {
     "reason": "equivalent: rehype-sanitize's defaultSchema always defines tagNames and attributes.a; the ?? / ?. fallbacks only satisfy its optional types",
     "where": "apps/web/src/features/markdown/sanitize-schema.ts:14:40 [] -> [\"Stryker was here!\"]"
-  },
-  "2b8r8izrdsi": {
-    "reason": "never-default: the message comes from decodeRoomMessage, which validates every WebSocket frame with zod; unreachable",
-    "where": "apps/web/src/realtime/stream-driver.ts:77:14 { const _exhaustive: never = message; return _exhaustive; } -> {}"
   },
   "2bein4qd991": {
     "reason": "equivalent: the ?? '' fallback of a required capture group (match[1] of ACCESS_TEAM / ROUTE_HOST / EMAIL is always set when the regex matched); it only satisfies noUncheckedIndexedAccess",
@@ -510,6 +514,14 @@
   "2c8t6ip616q": {
     "reason": "never-default: the state and event are built by the UI driver (and PostBody by our own REST API); never taken from public input",
     "where": "apps/web/src/features/thread/follow.ts:128:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
+  },
+  "2c9rr0jqd08": {
+    "reason": "equivalent: invalidateQueries without throwOnError never rejects, so dropping the await inside the try changes nothing observable",
+    "where": "apps/web/src/realtime/use-board-stream.ts:28:5 await queryClient.invalidateQueries({ queryKey: boardKey, e… -> queryClient.invalidateQueries({ queryKey: boardKey, exact: …"
+  },
+  "2dgrpomhodw": {
+    "reason": "never-default: the frame comes from decodeRoomMessage, which validates every WebSocket frame with zod; unreachable",
+    "where": "apps/web/src/realtime/use-board-stream.ts:48:14 { const _exhaustive: never = frame; return _exhaustive; } -> {}"
   },
   "2duvhbhg10k": {
     "reason": "equivalent: a dropped case label falls into the never-default branch, which returns the same value (the state / phase) that the case returns",
@@ -643,6 +655,10 @@
     "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
     "where": "apps/web/src/server/services/realtime/board-batch.ts:100:10 'queued' -> ''"
   },
+  "ekjkpg3ado": {
+    "reason": "never-default: the board-delete state and events are built only by its own driver and the dialog's typed callbacks, never taken from public input; unreachable",
+    "where": "apps/web/src/features/board/board-delete/machine.ts:73:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
+  },
   "fc5vv0a13r": {
     "reason": "equivalent: past the end head[at] is undefined !== 0xff, so the walk returns undefined either way",
     "where": "apps/web/src/server/services/attachment/image-size.ts:66:10 at + 1 -> at - 1"
@@ -694,6 +710,10 @@
   "m0cr19by03": {
     "reason": "never-default: the once slot's state, event and effect are built only by its own driver (once), never taken from public input; unreachable",
     "where": "apps/web/src/features/markdown/highlight/once.ts:55:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
+  },
+  "m6cm34ila4": {
+    "reason": "equivalent: the stream automaton reads a missing hasMore as false (a deleted thread has nothing more to pull)",
+    "where": "apps/web/src/realtime/use-thread-stream.ts:50:14 { hasMore: false } -> {}"
   },
   "m8d3c0bxyo": {
     "reason": "never-default: the state and event are built by the UI driver (and PostBody by our own REST API); never taken from public input",
@@ -763,6 +783,10 @@
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
     "where": "packages/domain/src/attachment-lifecycle.ts:117:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
   },
+  "skp8dedk3u": {
+    "reason": "never-default: the board-delete state and events are built only by its own driver and the dialog's typed callbacks, never taken from public input; unreachable",
+    "where": "apps/web/src/features/board/board-delete/machine.ts:116:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
+  },
   "sl6bul0t8v": {
     "reason": "never-default: the walk / file-object state, event and effect are built by the sweep drivers (prefix-walk run(), fromListing, fx) and the upload path, never taken raw from public input; unreachable",
     "where": "apps/web/src/server/services/sweep/prefix-walk.ts:75:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
@@ -803,6 +827,14 @@
     "reason": "never-default: the pre-parser's fence state and line reading are built only by its own classify / step, never taken from input; unreachable",
     "where": "apps/web/src/features/markdown/pre-parse.ts:133:14 { const _exhaustive: never = read; return _exhaustive; } -> {}"
   },
+  "vh00446wkw": {
+    "reason": "never-default: the board-delete state and events are built only by its own driver and the dialog's typed callbacks, never taken from public input; unreachable",
+    "where": "apps/web/src/features/board/board-delete/machine.ts:170:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
+  },
+  "vknm2r8nq5": {
+    "reason": "never-default: the board-delete state and events are built only by its own driver and the dialog's typed callbacks, never taken from public input; unreachable",
+    "where": "apps/web/src/features/board/board-delete/machine.ts:50:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
+  },
   "vvc2lms0h9": {
     "reason": "equivalent: formatToParts of the fixed ja-JP formatter always yields every requested part; the ?. / ?? '' fallback is unreachable",
     "where": "apps/web/src/features/format.ts:41:150 '' -> 'Stryker was here!'"
@@ -835,13 +867,13 @@
     "reason": "never-default: attachments, post bodies and post states are domain values returned by services (repositories parse D1 rows), not public input",
     "where": "apps/web/src/server/files/headers.ts:13:14 { const _exhaustive: never = attachment; return _exhaustive… -> {}"
   },
-  "y0i8b8pjah": {
-    "reason": "equivalent: the stream automaton reads a missing hasMore as false (the board list is never cut)",
-    "where": "apps/web/src/realtime/use-board-stream.ts:45:18 { hasMore: false } -> {}"
-  },
   "y7f4ms8yyx": {
     "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
     "where": "apps/web/src/server/services/attachment/index.ts:55:14 { const _exhaustive: never = source; return _exhaustive; } -> {}"
+  },
+  "zfknmar0m9": {
+    "reason": "never-default: the board-delete state and events are built only by its own driver and the dialog's typed callbacks, never taken from public input; unreachable",
+    "where": "apps/web/src/features/board/board-delete/machine.ts:153:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
   },
   "zhob079o0n": {
     "reason": "never-default: errors and denial reasons come from service ResultAsync error channels (typed classes), not from MCP or HTTP input",
