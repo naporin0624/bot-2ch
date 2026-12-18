@@ -1,7 +1,8 @@
 // Copy to wrangler.local.jsonc (gitignored) and fill in your deployment's values.
 // Build and deploy with it: WRANGLER_CONFIG=wrangler.local.jsonc pnpm build && pnpm exec wrangler deploy
 // (`wrangler deploy --config` alone skips the Vite build, so the entry cannot resolve.)
-// Keep every binding from wrangler.jsonc; this file replaces it, it does not merge.
+// Keep every key and binding from wrangler.jsonc (tests/wrangler-local-example.test.ts checks it); this file
+// replaces it, it does not merge.
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "bot-2ch",
@@ -9,6 +10,8 @@
   "compatibility_date": "2026-12-01",
   "compatibility_flags": ["nodejs_compat"],
   "observability": { "enabled": true },
+  // Hourly sweep of expired uploads and orphaned bodies and files (design spec §5).
+  "triggers": { "crons": ["17 * * * *"] },
   "routes": [{ "pattern": "<your-host>", "custom_domain": true }],
   "d1_databases": [
     { "binding": "DB", "database_name": "bot-2ch", "database_id": "<your-d1-database-id>", "migrations_dir": "src/db/migrations" }

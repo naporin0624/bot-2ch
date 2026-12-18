@@ -91,12 +91,14 @@ You need a Cloudflare account with Zero Trust (the free plan is enough for Acces
 2. **Create D1 and the two R2 buckets.** Bucket names are yours to choose.
 
    ```sh
-   pnpm exec wrangler d1 create bot-2ch            # prints the database_id
-   pnpm exec wrangler r2 bucket create <your-files-bucket>
-   pnpm exec wrangler r2 bucket create <your-bodies-bucket>
+   pnpm exec wrangler d1 create bot-2ch --update-config=false            # prints the database_id
+   pnpm exec wrangler r2 bucket create <your-files-bucket> --update-config=false
+   pnpm exec wrangler r2 bucket create <your-bodies-bucket> --update-config=false
    ```
 
-3. **Write `wrangler.local.jsonc`.** Copy the example and fill in your host, the `database_id`, the bucket names and `ADMIN_PRINCIPALS`. It replaces `wrangler.jsonc` rather than merging with it, so keep every binding, and copy `triggers.crons` from `wrangler.jsonc` as well (the hourly sweep of unused uploads).
+   `--update-config=false` keeps wrangler from writing the new resources into the tracked `wrangler.jsonc` (it offers to, and Enter accepts).
+
+3. **Write `wrangler.local.jsonc`.** Copy the example and fill in your host, the `database_id`, the bucket names and `ADMIN_PRINCIPALS`. It replaces `wrangler.jsonc` rather than merging with it, so keep every binding.
 
    ```sh
    cp wrangler.local.jsonc.example wrangler.local.jsonc
