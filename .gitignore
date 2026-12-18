@@ -39,3 +39,6 @@ _apalache-out/
 
 ## Personal Claude Code instructions
 CLAUDE.local.md
+
+# deployment-specific Cloudflare config (never commit)
+wrangler.local.jsonc

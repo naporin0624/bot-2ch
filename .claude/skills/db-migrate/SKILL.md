@@ -42,7 +42,7 @@ Read the newly generated migration file and verify:
 3. Foreign keys and indexes are present (e.g. `threads(board_slug, last_posted_at DESC, id)`)
 4. No destructive operations (DROP TABLE/COLUMN) unless intended
 5. **SQLite limits:** no `ALTER` that SQLite cannot do in place (changing a column's type, adding a constraint or FK to an existing column, dropping a PK / UNIQUE column). drizzle-kit turns those into a table rebuild (`__new_<table>` + copy + drop + rename): hand-edit it and wrap it with `PRAGMA defer_foreign_keys = on` (design spec §4).
-6. **Keys intact:** `posts` keeps `PRIMARY KEY (thread_id, no)` and `UNIQUE (principal, idempotency_key)`; `post_images` keeps `PRIMARY KEY (thread_id, no, idx)`. Numbering correctness depends on them.
+6. **Keys intact:** `posts` keeps `PRIMARY KEY (thread_id, no)` and `UNIQUE (principal, idempotency_key)`; `post_attachments` keeps `PRIMARY KEY (thread_id, no, idx)`. Numbering correctness depends on them.
 7. **FTS5:** drizzle-kit does not generate FTS5 virtual tables or their triggers. They live in hand-written custom SQL migrations (`drizzle-kit generate --custom`); check that a schema change to `posts` did not leave those triggers out of date.
 
 Display the generated SQL to the user for review.

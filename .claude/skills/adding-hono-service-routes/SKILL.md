@@ -34,7 +34,7 @@ export interface Services {
   post: PostService;
   search: SearchService;
   realtime: RealtimeService;
-  image: ImageService;
+  attachment: AttachmentService;
   moderation: ModerationService;
 }
 

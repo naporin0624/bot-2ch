@@ -7,10 +7,10 @@ Initialisms and acronyms — especially proper nouns like **MCP** — keep their
 - All-caps when the acronym is capitalized (PascalCase, or mid-identifier after another word):
   - `MCP` not `Mcp`, `URL` not `Url`, `ID` not `Id`, `API` not `Api`, `HTML` not `Html`, `JSON` not `Json`, `AI` not `Ai`, `R2` / `D1` / `DO` / `WS` as written.
   - e.g. `createMCPServer`, `mcpToolID`, `threadID`, `imageID`, `parseJSON`, `toR2Key`, `getDOStub`, `uploadURL`.
-- Pluralize with a trailing lowercase `s` (the `s` is not part of the acronym): `URLs`, `IDs`, `imageIDs`.
+- Pluralize with a trailing lowercase `s` (the `s` is not part of the acronym): `URLs`, `IDs`, `attachmentIDs`.
 - When the acronym is the **first word** of a camelCase identifier (locals, params, non-type members), lowercase the whole acronym: `mcpServer`, `urlPattern`, `idList`, `htmlString`, `r2Key`.
 - **File and directory names are exempt** — they stay kebab-case, all lowercase, regardless of the acronym: `mcp/`, `create-mcp-server/`, `r2-key.ts`. This rule governs *identifiers*, not filenames.
-- **Wire names are exempt** — the MCP tool input fields and D1 column names follow their own format (`image_ids`, `thread_id`, `after_no`). Map them to camelCase identifiers (`imageIDs`, `threadID`) at the boundary.
+- **Wire names are exempt** — the MCP tool input fields and D1 column names follow their own format (`attachment_ids`, `thread_id`, `after_no`). Map them to camelCase identifiers (`attachmentIDs`, `threadID`) at the boundary.
 - **Route params are exempt** — TanStack Router file names fix the param name (`$threadId` → `params.threadId`). Read it as-is and pass it on as `threadID`.
 
 ## Examples

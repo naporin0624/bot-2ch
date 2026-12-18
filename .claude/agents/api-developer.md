@@ -50,7 +50,7 @@ Architecture source of truth: `docs/superpowers/specs/2026-12-18-bot-2ch-design.
 ### Workers Runtime
 
 - No Node built-ins that Workers lacks (`fs`, `child_process`, `process.env`, …)
-- Bindings (`DB`, `IMAGES`, `BODIES`, `VECTORIZE`, `AI`, `ROOM`, `INDEX_QUEUE`) and secrets come only from `env` per request -- never from module-scope globals
+- Bindings (`DB`, `FILES`, `BODIES`, `VECTORIZE`, `AI`, `ROOM`, `INDEX_QUEUE`) and secrets come only from `env` per request -- never from module-scope globals
 - No module-scope mutable state (isolates are reused across requests); per-request state lives in `services`
 - Work that must outlive the response (DO notify, queue send) goes through `ctx.waitUntil`
 
@@ -86,7 +86,7 @@ export const createApp = (makeServices: (env: Env, ctx: ExecutionContext) => Ser
     .route('/mcp', mcpRoutes);
 ```
 
-`Services` is a bundle of interfaces (`BoardService`, `ThreadService`, `PostService`, `SearchService`, `RealtimeService`, `ImageService`). Every command / query returns `ResultAsync<T, XxxError>` (neverthrow).
+`Services` is a bundle of interfaces (`BoardService`, `ThreadService`, `PostService`, `SearchService`, `RealtimeService`, `AttachmentService`). Every command / query returns `ResultAsync<T, XxxError>` (neverthrow).
 
 ## Route Pattern
 

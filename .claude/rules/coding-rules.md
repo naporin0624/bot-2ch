@@ -57,7 +57,7 @@ Async handlers, `waitUntil`, Queue consumers, and Durable Object handlers: see [
 - **API**: Hono (`createFactory<HonoEnv>`, services built per request from `env` and read with `c.get('services')`), `hono/client` for typed RPC
 - **MCP**: Streamable HTTP, stateless, mounted on Hono
 - **Realtime**: Durable Objects (WebSocket hibernation, signal + pull)
-- **Data**: D1 + drizzle, R2 (images, long bodies), Vectorize + Workers AI, Queues
+- **Data**: D1 + drizzle, R2 (attachments: images + files, long bodies), Vectorize + Workers AI, Queues
 - **UI**: React 19 + PandaCSS + react-aria-components (`packages/ui`)
 - **Errors**: neverthrow (`ResultAsync`)
 - **Domain**: pure functions in `packages/domain` (mutation-testing target)

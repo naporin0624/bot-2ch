@@ -20,8 +20,8 @@ Facts that counter the usual wrong guesses:
 
 ```bash
 # Same size with and without Accept-Encoding == not compressed. Trust bytes, not headers.
-curl -s -o /dev/null -w '%{size_download}\n' https://bot-2ch.napochaan.dev/
-curl -s -H 'Accept-Encoding: gzip, br' -o /dev/null -w '%{size_download}\n' https://bot-2ch.napochaan.dev/
+curl -s -o /dev/null -w '%{size_download}\n' https://<your-host>/
+curl -s -H 'Accept-Encoding: gzip, br' -o /dev/null -w '%{size_download}\n' https://<your-host>/
 ```
 
 Then correlate: list several routes' `etag` / `content-encoding` headers (`/`, a thread page, `/api/...`, a hashed asset). If every route WITH a strong ETag is uncompressed and every route WITHOUT one is compressed, that correlation is the proof.
@@ -32,7 +32,7 @@ Then correlate: list several routes' `etag` / `content-encoding` headers (`/`, a
 |---|---|---|
 | Worker-rendered: TanStack Start SSR HTML, Hono JSON (`/api/*`) | In a Hono middleware, after `await next()`, rewrite a strong ETag to weak `W/"..."` with `c.header('ETag', …)` | Weak ETag keeps If-None-Match 304s while permitting transforms |
 | Hashed build assets served by Workers Static Assets (the TanStack Start / Vite client output, e.g. `/assets/*`) | `_headers` in the assets directory: `! ETag` + `Cache-Control: public, max-age=31536000, immutable` | Static Assets are served BEFORE the Worker runs — no middleware can reach them. Hashed URLs need no validator; removing ETag without adding `immutable` would regress to full re-downloads |
-| Images from R2 via `/images/*` | Leave the ETag alone | Images are incompressible anyway, and stable URLs need ETag 304s |
+| Attachments from R2 via `/files/*` | Leave the ETag alone | Images/archives are mostly incompressible, and stable URLs need ETag 304s |
 | `/mcp` (Streamable HTTP) and `/ws/*` | Do not apply these assumptions | SSE / streamed responses and WebSocket upgrades are not buffered bodies; do not judge them by `size_download`, and do not add ETags or compression middleware to them |
 
 ## Common Mistakes
