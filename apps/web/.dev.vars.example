@@ -1,7 +1,8 @@
-# Local development values for `pnpm dev` (wrangler reads apps/web/.dev.vars). Copy this file to .dev.vars
-# (gitignored) and replace the placeholders. ENVIRONMENT=development bypasses Cloudflare Access with a fixed
-# local principal, so the Access values are only needed when you test with development switched off.
-ENVIRONMENT=development
+# Local secrets for `pnpm dev` and `pnpm smoke` (the Cloudflare Vite plugin reads apps/web/.dev.vars). Copy this file
+# to .dev.vars (gitignored) and replace the placeholders. When .dev.vars exists it is the only source of local secrets
+# (process environment values are then ignored). `pnpm dev` runs in the development mode, which sets
+# ENVIRONMENT=development and bypasses Cloudflare Access with a fixed local principal, so the Access values are only
+# read by a production-mode build (`vite build` + `vite preview`).
 ACCESS_TEAM_DOMAIN=https://<your-team>.cloudflareaccess.com
 ACCESS_AUD=<your-access-application-aud>
 TRIP_PEPPER=<random-secret-for-trip-hmac>

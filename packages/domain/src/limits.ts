@@ -50,7 +50,7 @@ export const checkBody = (body: string, maxBytes: number): Result<BodyPlacement,
 /** The first EXCERPT_CHARS code points (never half a surrogate pair). */
 export const excerptOf = (body: string): string => Array.from(body).slice(0, EXCERPT_CHARS).join('');
 
-/** The wrangler vars of design spec §14; unset or empty means the default. */
+/** The Worker vars of design spec §14; unset or empty means the default. */
 export type LimitVars = {
   readonly MAX_BODY_BYTES?: string;
   readonly MAX_IMAGE_BYTES?: string;

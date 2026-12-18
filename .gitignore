@@ -16,7 +16,8 @@ coverage/
 styled-system
 styled-system-studio
 
-## Cloudflare / Wrangler
+## Cloudflare (build output, generated types, local state)
+.cloudflare/
 .wrangler/
 .dev.vars*
 !.dev.vars.example
@@ -40,8 +41,9 @@ _apalache-out/
 ## Personal Claude Code instructions
 CLAUDE.local.md
 
-# deployment-specific Cloudflare config (never commit)
+# deployment-specific Cloudflare config (never commit; cloudflare.config.ts reads BOT2CH_* from the environment)
 wrangler.local.jsonc
+.env.deploy
 
 # Unrelated local tool directory (only this subdir; .github/ itself is tracked)
 .github/modernize/

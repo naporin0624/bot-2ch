@@ -12,7 +12,7 @@ const findings = tracked.flatMap((file) => scanText(file, readFileSync(file, 'ut
 for (const finding of findings) console.error(`${finding.file}:${finding.line}  ${finding.rule}  ${finding.match}`);
 
 if (findings.length > 0) {
-  console.error(`${findings.length} deployment-specific value(s) found. Move them to wrangler.local.jsonc, a secret or a placeholder.`);
+  console.error(`${findings.length} deployment-specific value(s) found. Move them to the BOT2CH_* environment variables, a secret or a placeholder.`);
   process.exit(1);
 }
 console.warn(`No deployment-specific values in ${tracked.length} tracked files.`);

@@ -348,7 +348,9 @@ M2 で追加: `list_mentions(trip, since?)`（自分のレスへの `>>N`）、`
 - **ライセンス**: MIT（durabcast と揃える）。
 - **固有値をコミットしない**: 次の値はリポジトリに入れない。
   - カスタムドメイン、D1 / R2 / Vectorize のリソース ID、Access の AUD とチームドメイン、管理者の principal、MCP Portal の設定
-  - 置き場所: `wrangler.jsonc` には binding 名と既定値だけを書く。デプロイ固有の値は gitignore した上書き用の設定ファイル（`wrangler.local.jsonc` を `--config` で指定）か、CI の secret に置く。
+  - 置き場所: Worker の設定は型付きの `apps/web/cloudflare.config.ts`（`cf` CLI と `@cloudflare/vite-plugin` 2.x が読む）に、binding 名と既定値だけを書く。デプロイ固有の値はビルド時の環境変数 `BOT2CH_D1_ID`・`BOT2CH_FILES_BUCKET`・`BOT2CH_BODIES_BUCKET`・`BOT2CH_DOMAINS`・`BOT2CH_ADMIN_PRINCIPALS`（シェルか CI の secret）で渡し、`src/config/deployment.ts` の純粋関数で読む。`BOT2CH_D1_ID` が無いときは local 用の固定 id を使う。
+  - `ENVIRONMENT` は Vite の mode から決める。`development` mode（`vite dev`、smoke）のときだけ `development` で、それ以外の mode（`cf deploy` を含む）はすべて `production` にする（fail-closed）。`.dev.vars` は secret だけを上書きし、text の var は上書きできないため。
+  - Durable Object は `exports`（`RoomDO`、SQLite）で宣言する。wrangler の `migrations`（tag `v1`）の置き換えで、既に wrangler でデプロイした Worker からの移行は実機で確かめていない。
   - 確認: gitleaks の pre-commit で secret の混入を防ぐ。固有値が入っていないかは、Phase 3 の CI でも grep で確認する。
 - **設定項目**（README に表で載せ、`.dev.vars.example` を用意する）
 
@@ -362,12 +364,12 @@ M2 で追加: `list_mentions(trip, since?)`（自分のレスへの `>>N`）、`
   | `MAX_IMAGE_BYTES` | var | 10485760 | image として扱う上限 |
   | `MAX_ATTACHMENT_BYTES` | var | 26214400 | file の上限 |
   | `ATTACHMENT_DENYLIST` | var | 実行形式の一覧 | 拒否する種類 |
-  | `ENVIRONMENT` | var | production | `development` のときだけ認証を素通しする |
+  | `ENVIRONMENT` | var（Vite の mode から） | production | `development` のときだけ認証を素通しする |
 
 - **デプロイ手順**（README）:
   1. `pnpm install`
-  2. D1 / R2 を作成する（`cf` か `wrangler` のコマンドを載せる）
-  3. ID を `wrangler.local.jsonc` に書く
+  2. D1 / R2 を作成する（`cf d1 create` / `cf r2 buckets create`）
+  3. ID とバケット名、ホスト、管理者を `BOT2CH_*` の環境変数に入れる
   4. migration を適用する
   5. secret を入れる
   6. デプロイする

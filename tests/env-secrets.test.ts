@@ -16,20 +16,21 @@ describe('hookify block-env-secrets', () => {
     expect((await blockPattern()).test(path)).toBe(true);
   });
 
-  it.each(['apps/web/.dev.vars.example', '.env.example', 'README.md', 'apps/web/wrangler.local.jsonc.example'])('allows %s', async (path) => {
+  it.each(['apps/web/.dev.vars.example', '.env.example', 'README.md'])('allows %s', async (path) => {
     expect((await blockPattern()).test(path)).toBe(false);
   });
 });
 
 describe('apps/web/.dev.vars.example', () => {
-  it('holds placeholders only (plus the development switch)', async () => {
+  // ENVIRONMENT is not a secret: cloudflare.config.ts derives it from the Vite mode, so .dev.vars cannot set it.
+  it('holds placeholders for the secrets only', async () => {
     const entries = (await readRoot('apps/web/.dev.vars.example'))
       .split('\n')
       .filter((line) => line.trim() !== '' && !line.startsWith('#'))
       .map((line) => line.split('='));
-    expect(entries.map(([name]) => name)).toEqual(['ENVIRONMENT', 'ACCESS_TEAM_DOMAIN', 'ACCESS_AUD', 'TRIP_PEPPER']);
+    expect(entries.map(([name]) => name)).toEqual(['ACCESS_TEAM_DOMAIN', 'ACCESS_AUD', 'TRIP_PEPPER']);
     for (const [name, value] of entries) {
-      expect(name === 'ENVIRONMENT' ? value === 'development' : /<[^<>]+>/.test(value ?? ''), `${name}=${value}`).toBe(true);
+      expect(/<[^<>]+>/.test(value ?? ''), `${name}=${value}`).toBe(true);
     }
   });
 });

@@ -4,5 +4,5 @@
     "lib": ["ES2023", "DOM", "DOM.Iterable"],
     "types": ["vite/client", "@cloudflare/vitest-plugin/types"]
   },
-  "include": ["src/**/*", "test/**/*", "worker-configuration.d.ts", "*.config.ts"]
+  "include": ["src/**/*", "test/**/*", "*.config.ts", ".cloudflare/types"]
 }

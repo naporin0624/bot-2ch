@@ -6,7 +6,7 @@ import { DEFAULT_READ_MAX_CHARS, MAX_ATTACHMENTS_PER_POST, MAX_BASE64_ATTACHMENT
 import type { PostNo, ThreadID } from './model';
 
 // Wire schemas: REST params / queries and MCP tool inputs (design spec §8.1, snake_case wire names) share these.
-// Size limits that depend on wrangler vars (body bytes, attachment bytes) are checked later with limits.ts.
+// Size limits that depend on Worker vars (body bytes, attachment bytes) are checked later with limits.ts.
 
 const ULID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
 const PRINTABLE_ASCII = /^[!-~]+$/;

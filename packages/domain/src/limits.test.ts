@@ -90,7 +90,7 @@ describe('excerptOf', () => {
   });
 });
 
-describe('parseLimits (wrangler vars, design spec §14)', () => {
+describe('parseLimits (Worker vars, design spec §14)', () => {
   it('uses the defaults when nothing is set', () => {
     expect(parseLimits({})).toEqual(ok(DEFAULT_LIMITS));
   });

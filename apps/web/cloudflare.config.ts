@@ -1,0 +1,52 @@
+import { bindings, defineConfig, exports, triggers } from 'cf/config';
+
+import { environmentForMode, readDeployment } from './src/config/deployment.ts';
+import * as entrypoint from './src/server.ts' with { type: 'cf-worker' };
+
+// Generic config: binding names and defaults only. Deployment-specific values (custom domain, D1 id, bucket
+// names, admin principals) come from BOT2CH_* environment variables at build time (src/config/deployment.ts).
+// Design spec §14.
+
+// The Worker's identity, shared with the ROOM binding so the stub is typed as RoomDO.
+const self = {
+  name: 'bot-2ch',
+  compatibilityDate: '2026-12-01',
+  entrypoint,
+  // Replaces the wrangler `migrations` history (v1: new_sqlite_classes RoomDO).
+  exports: { RoomDO: exports.durableObject({ storage: 'sqlite' }) },
+} as const;
+
+export default defineConfig(({ mode }) => {
+  const deployment = readDeployment(process.env);
+  return {
+    worker: {
+      ...self,
+      compatibilityFlags: ['nodejs_compat'],
+      observability: { enabled: true },
+      domains: [...deployment.domains],
+      // Hourly sweep of expired uploads and orphaned bodies (design spec §5).
+      triggers: [triggers.scheduled({ schedule: '17 * * * *' })],
+      env: {
+        ENVIRONMENT: bindings.text(environmentForMode(mode)),
+        ADMIN_PRINCIPALS: bindings.text<string>(deployment.adminPrincipals),
+        MAX_BODY_BYTES: bindings.text<string>('1048576'),
+        MAX_IMAGE_BYTES: bindings.text<string>('10485760'),
+        MAX_ATTACHMENT_BYTES: bindings.text<string>('26214400'),
+        ATTACHMENT_DENYLIST: bindings.text<string>('exe,dll,msi,bat,cmd,com,scr,ps1,sh,jar,apk,dmg,app'),
+        ACCESS_TEAM_DOMAIN: bindings.secret(),
+        ACCESS_AUD: bindings.secret(),
+        TRIP_PEPPER: bindings.secret(),
+        DB: bindings.d1(deployment.d1),
+        FILES: bindings.r2({ name: deployment.filesBucket }),
+        BODIES: bindings.r2({ name: deployment.bodiesBucket }),
+        ROOM: bindings.durableObject({ worker: self, exportName: 'RoomDO' }),
+        // namespace is a user-chosen number scoped to the account, not a resource ID.
+        RATE_LIMITER: bindings.rateLimit({ namespace: '1001', simple: { limit: 30, period: 60 } }),
+        // WebSocket upgrade attempts per client IP across all rooms (reconnects back off, so this is generous).
+        WS_RATE_LIMITER: bindings.rateLimit({ namespace: '1002', simple: { limit: 60, period: 60 } }),
+        // Searches per client IP (design spec §6).
+        SEARCH_RATE_LIMITER: bindings.rateLimit({ namespace: '1003', simple: { limit: 30, period: 60 } }),
+      },
+    },
+  };
+});

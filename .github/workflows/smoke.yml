@@ -14,6 +14,7 @@ concurrency:
 
 env:
   WRANGLER_SEND_METRICS: 'false'
+  CF_SEND_TELEMETRY: 'false'
 
 jobs:
   smoke:
@@ -27,4 +28,4 @@ jobs:
       - uses: ./.github/actions/setup
       - run: pnpm smoke
       - if: failure()
-        run: cat apps/web/.wrangler/smoke.log || true
+        run: cat apps/web/.cloudflare/smoke.log || true

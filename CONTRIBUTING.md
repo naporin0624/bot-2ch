@@ -10,7 +10,7 @@ Tool versions (Node, pnpm, quint, Java, gitleaks) are pinned in `mise.toml`.
 mise install
 pnpm install            # also installs the husky hooks
 cp apps/web/.dev.vars.example apps/web/.dev.vars
-pnpm -F @bot-2ch/web exec wrangler d1 migrations apply DB --local
+pnpm -F @bot-2ch/web exec cf d1 migrations apply 00000000-0000-4000-8000-000000000000 --local --dir src/db/migrations
 pnpm -F @bot-2ch/web dev
 ```
 
@@ -59,7 +59,7 @@ pnpm mutate                     # = mutator --since origin/main
 
 ### 5. No deployment-specific values
 
-Never commit a host, account or resource id, Access AUD or team domain, admin principal or personal email. They go in the gitignored `apps/web/wrangler.local.jsonc`, in Worker secrets or in CI secrets. `pnpm check:deployment-values` and gitleaks check this in CI. Use placeholders such as `<your-host>` and the reserved `example.com` / `example.test` domains in docs and tests.
+Never commit a host, account or resource id, Access AUD or team domain, admin principal or personal email. They go in the `BOT2CH_*` environment variables read by `apps/web/cloudflare.config.ts` (your shell or CI secrets) and in Worker secrets. `pnpm check:deployment-values` and gitleaks check this in CI. Use placeholders such as `<your-host>` and the reserved `example.com` / `example.test` domains in docs and tests.
 
 ## Before you commit
 
