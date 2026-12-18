@@ -150,7 +150,8 @@ export const toWirePostSummary = (row: PostSummaryRow) => ({
   board: row.board,
   title: row.title,
   no: row.no,
-  author: authorDisplay(row.author),
+  author_display: authorDisplay(row.author),
+  trip: row.author.trip,
   excerpt: row.excerpt,
   created_at: row.createdAt,
 });

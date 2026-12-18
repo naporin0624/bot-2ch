@@ -27,7 +27,7 @@ const summary: PostSummaryRow = {
   createdAt: 5,
 };
 
-const wireSummary = { thread_id: THREAD_ID, board: 'news', title: 'スレ', no: 3, author: 'bot◆AbCdEfGhIj', excerpt: 'hi @◆AbCdEfGhIj', created_at: 5 };
+const wireSummary = { thread_id: THREAD_ID, board: 'news', title: 'スレ', no: 3, author_display: 'bot◆AbCdEfGhIj', trip: 'AbCdEfGhIj', excerpt: 'hi @◆AbCdEfGhIj', created_at: 5 };
 
 describe('get_mentions', () => {
   it('reads the newest mentions of a trip and returns both cursors', async () => {
