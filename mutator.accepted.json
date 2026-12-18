@@ -271,6 +271,10 @@
     "reason": "never-default: the message comes from decodeRoomMessage, which validates every WebSocket frame with zod; unreachable",
     "where": "apps/web/src/realtime/stream-driver.ts:88:16 { const _exhaustive: never = message; return _exhaustive; } -> {}"
   },
+  "245tm1k0rxm": {
+    "reason": "capture group 4 ([^#]*) always participates in a match, so rest is never undefined; the ?? '' only satisfies noUncheckedIndexedAccess",
+    "where": "scripts/lib/spec-commands.ts:36:26 '' -> 'Stryker was here!'"
+  },
   "24u4ngyksou": {
     "reason": "never-default: state and events are built by the useThreadStream driver from typed callbacks (WS messages are zod-parsed into signaled{lastNo} there), not taken from public input; unreachable",
     "where": "packages/domain/src/thread-stream.ts:228:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"

@@ -1,0 +1,108 @@
+import { describe, expect, it } from 'vitest';
+import { judge, parseSpecCommands, type SpecCommand } from './spec-commands';
+
+const header = (...lines: readonly string[]): string =>
+  ['// -*- mode: Bluespec; -*-', '/**', ' * Something.', ' *', ' * Commands (from the repo root):', ...lines.map((line) => ` *   ${line}`), ' */', 'module m {}'].join('\n');
+
+const typecheck = 'mise exec -- quint typecheck specs/m.qnt';
+const holds = 'mise exec -- quint run specs/m.qnt --main=correct --invariant=safety --max-samples 10000 --max-steps 30   # holds';
+const violated = 'mise exec -- quint run specs/m.qnt --main=bug --invariant=safety --max-samples 10000 # violated (bug instance)';
+
+describe('parseSpecCommands', () => {
+  it('turns each quint command line into its arguments and the expected outcome', () => {
+    expect(parseSpecCommands('specs/m.qnt', header(typecheck, holds, violated))).toEqual({
+      kind: 'parsed',
+      commands: [
+        { file: 'specs/m.qnt', mode: 'typecheck', args: ['typecheck', 'specs/m.qnt'], expect: 'holds' },
+        { file: 'specs/m.qnt', mode: 'run', args: ['run', 'specs/m.qnt', '--main=correct', '--invariant=safety', '--max-samples', '10000', '--max-steps', '30'], expect: 'holds' },
+        { file: 'specs/m.qnt', mode: 'run', args: ['run', 'specs/m.qnt', '--main=bug', '--invariant=safety', '--max-samples', '10000'], expect: 'violated' },
+      ],
+    });
+  });
+
+  it('reads a witness as an expected violation', () => {
+    const witness = 'mise exec -- quint run specs/m.qnt --main=correct --invariant=neverX # violated by design (witness)';
+    expect(parseSpecCommands('specs/m.qnt', header(witness))).toMatchObject({ kind: 'parsed', commands: [{ expect: 'violated' }] });
+  });
+
+  it('ignores lines outside the comment and prose that mentions quint', () => {
+    const text = `${header(holds)}\n// mise exec -- quint run specs/m.qnt --invariant=x # holds\nquint run is mentioned here`;
+    expect(parseSpecCommands('specs/m.qnt', text)).toMatchObject({ kind: 'parsed', commands: [{ mode: 'run' }] });
+  });
+
+  it('accepts a line without indentation, a note without a space and words after the outcome', () => {
+    const text = ['/**', '* mise exec -- quint run specs/m.qnt --invariant=a #holds', ' *   mise exec -- quint run specs/m.qnt --invariant=b   # holds once the fix lands', ' */'].join('\n');
+    expect(parseSpecCommands('specs/m.qnt', text)).toEqual({
+      kind: 'parsed',
+      commands: [
+        { file: 'specs/m.qnt', mode: 'run', args: ['run', 'specs/m.qnt', '--invariant=a'], expect: 'holds' },
+        { file: 'specs/m.qnt', mode: 'run', args: ['run', 'specs/m.qnt', '--invariant=b'], expect: 'holds' },
+      ],
+    });
+  });
+
+  it('ignores a command that does not start the comment line', () => {
+    const text = `${header(holds)}\n * see also x * mise exec -- quint run specs/m.qnt --invariant=c # maybe`;
+    expect(parseSpecCommands('specs/m.qnt', text)).toMatchObject({ kind: 'parsed', commands: [{ mode: 'run' }] });
+  });
+
+  it('refuses a run line without an expected outcome', () => {
+    const bare = 'mise exec -- quint run specs/m.qnt --invariant=safety';
+    expect(parseSpecCommands('specs/m.qnt', header(holds, bare))).toEqual({ kind: 'invalid', problems: [`specs/m.qnt: no "# holds" or "# violated" on: ${bare}`] });
+  });
+
+  it('refuses an annotation that is neither holds nor violated', () => {
+    const odd = 'mise exec -- quint run specs/m.qnt --invariant=safety # maybe';
+    expect(parseSpecCommands('specs/m.qnt', header(holds, odd))).toEqual({ kind: 'invalid', problems: [`specs/m.qnt: no "# holds" or "# violated" on: ${odd}`] });
+  });
+
+  it('refuses a command for another spec file', () => {
+    const other = 'mise exec -- quint run specs/other.qnt --invariant=safety # holds';
+    expect(parseSpecCommands('specs/m.qnt', header(holds, other))).toEqual({ kind: 'invalid', problems: [`specs/m.qnt: the command checks another file: ${other}`] });
+  });
+
+  it('refuses a spec without a run command', () => {
+    expect(parseSpecCommands('specs/m.qnt', header(typecheck))).toEqual({ kind: 'invalid', problems: ['specs/m.qnt: no `quint run` command in the header'] });
+    expect(parseSpecCommands('specs/m.qnt', 'module m {}')).toEqual({ kind: 'invalid', problems: ['specs/m.qnt: no `quint run` command in the header'] });
+  });
+
+  it('lists every problem at once', () => {
+    const bare = 'mise exec -- quint run specs/m.qnt --invariant=a';
+    const other = 'mise exec -- quint run specs/n.qnt --invariant=b # holds';
+    expect(parseSpecCommands('specs/m.qnt', header(bare, other))).toMatchObject({ kind: 'invalid', problems: [expect.stringContaining('no "# holds"'), expect.stringContaining('another file')] });
+  });
+});
+
+describe('judge', () => {
+  const run = (expectation: 'holds' | 'violated'): SpecCommand => ({ file: 'specs/m.qnt', mode: 'run', args: ['run', 'specs/m.qnt'], expect: expectation });
+  const check: SpecCommand = { file: 'specs/m.qnt', mode: 'typecheck', args: ['typecheck', 'specs/m.qnt'], expect: 'holds' };
+  const ok = { exitCode: 0, output: '[State 0]\n[ok] No violation found (17ms).' };
+  const violation = { exitCode: 1, output: '[violation] Found an issue (12ms).\nerror: Invariant violated' };
+  const argumentError = { exitCode: 1, output: "error: [QNT404] Name 'nope' not found\nerror: Argument error" };
+
+  it('passes a run whose outcome matches the annotation', () => {
+    expect(judge(run('holds'), ok)).toEqual({ kind: 'pass' });
+    expect(judge(run('violated'), violation)).toEqual({ kind: 'pass' });
+  });
+
+  it('reports a run whose outcome is the opposite of the annotation', () => {
+    expect(judge(run('holds'), violation)).toEqual({ kind: 'mismatch', actual: 'violated' });
+    expect(judge(run('violated'), ok)).toEqual({ kind: 'mismatch', actual: 'holds' });
+  });
+
+  it('treats a failure without a violation as an error, not as the expected violation', () => {
+    expect(judge(run('violated'), argumentError)).toEqual({ kind: 'error' });
+  });
+
+  it('needs both the exit code and the marker', () => {
+    expect(judge(run('holds'), { exitCode: 0, output: 'no marker' })).toEqual({ kind: 'error' });
+    expect(judge(run('holds'), { exitCode: 1, output: '[ok] No violation found' })).toEqual({ kind: 'error' });
+    expect(judge(run('violated'), { exitCode: 0, output: '[violation] Found an issue' })).toEqual({ kind: 'error' });
+    expect(judge(run('violated'), { exitCode: 2, output: '[violation] Found an issue' })).toEqual({ kind: 'error' });
+  });
+
+  it('passes a typecheck that exits 0 and reports any other exit as an error', () => {
+    expect(judge(check, { exitCode: 0, output: '' })).toEqual({ kind: 'pass' });
+    expect(judge(check, { exitCode: 1, output: 'error: type mismatch' })).toEqual({ kind: 'error' });
+  });
+});

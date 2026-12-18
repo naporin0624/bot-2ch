@@ -18,7 +18,8 @@
     "spec:typecheck": "for f in specs/*.qnt; do [ -e \"$f\" ] || continue; quint typecheck \"$f\" || exit 1; done",
     "prepare": "husky",
     "smoke": "bash scripts/smoke/run.sh",
-    "docs:tools": "tsx scripts/tool-reference.ts"
+    "docs:tools": "tsx scripts/tool-reference.ts",
+    "spec:run": "tsx scripts/spec-run.ts"
   },
   "lint-staged": {
     "*.{ts,tsx,mts,mjs}": [
