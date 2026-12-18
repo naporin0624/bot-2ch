@@ -91,6 +91,10 @@ describe('toAttachment (video)', () => {
     expect(toAttachment(A1, { kind: 'video', mime: 'video/mp4' }, { sha256: 'h', head: faststart }, upload)).toEqual({ ...base, kind: 'video', mime: 'video/mp4', width: 640, height: 360 });
   });
 
+  it('keeps any other file as a file, without a size', () => {
+    expect(toAttachment(A1, { kind: 'file', mime: 'application/pdf' }, { sha256: 'h', head: faststart }, upload)).toEqual({ ...base, kind: 'file', mime: 'application/pdf' });
+  });
+
   it('leaves the size unknown when the head does not hold it', () => {
     expect(toAttachment(A1, { kind: 'video', mime: 'video/webm' }, { sha256: 'h', head: faststart }, upload)).toEqual({ ...base, kind: 'video', mime: 'video/webm', width: null, height: null });
   });

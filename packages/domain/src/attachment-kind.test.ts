@@ -46,6 +46,11 @@ describe('detectKind', () => {
     { name: 'mp4 (dash) is a video', head: ftyp('dash', 'iso6'), expected: ok({ kind: 'video', mime: 'video/mp4' }) },
     { name: 'm4v is a video', head: ftyp('M4V ', 'M4V ', 'mp42'), expected: ok({ kind: 'video', mime: 'video/mp4' }) },
     { name: 'webm is a video', head: ebml('webm'), expected: ok({ kind: 'video', mime: 'video/webm' }) },
+    {
+      name: 'webm after another element ending in 0x82',
+      head: bytesOf([0x1a, 0x45, 0xdf, 0xa3, 0x42, 0x87, 0x82, 0x00, 0x42, 0x82, 0x84], 'webm'),
+      expected: ok({ kind: 'video', mime: 'video/webm' }),
+    },
     { name: 'quicktime downloads (Safari only)', head: ftyp('qt  ', 'qt  '), filename: 'clip.mov', expected: ok({ kind: 'file', mime: 'video/quicktime' }) },
     { name: 'matroska downloads', head: ebml('matroska'), filename: 'clip.mkv', expected: ok({ kind: 'file', mime: 'video/x-matroska' }) },
     { name: 'heic is not a video', head: ftyp('heic', 'mif1', 'heic'), expected: ok({ kind: 'file', mime: 'application/octet-stream' }) },

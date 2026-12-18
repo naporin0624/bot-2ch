@@ -45,7 +45,22 @@ describe('videoSize', () => {
     { name: 'ignores a trak outside moov', head: head(ftyp, largeHeader('moov', 16), box('trak', tkhd(0, 640, 480))), expected: undefined },
     { name: 'ignores a tkhd outside a trak', head: head(ftyp, box('moov', box('udta', tkhd(0, 1, 1)), box('trak', tkhd(0, 640, 480)))), expected: { width: 640, height: 480 } },
     { name: 'skips a trak without tkhd', head: head(ftyp, box('moov', box('trak', box('edts', zeros(4))), box('trak', tkhd(0, 640, 480)))), expected: { width: 640, height: 480 } },
-    { name: 'does not read past a tkhd cut short by its own size', head: head(ftyp, box('moov', box('trak', box('tkhd', [0, 0, 0, 7], zeros(20))), box('trak', zeros(80)))), expected: undefined },
+    {
+      name: 'does not read past a tkhd cut short by its own size',
+      head: head(
+        ftyp,
+        box(
+          'moov',
+          box('trak', box('tkhd', [0, 0, 0, 7], zeros(20))),
+          box(
+            'free',
+            Array.from({ length: 100 }, () => 0x11),
+          ),
+        ),
+      ),
+      expected: undefined,
+    },
+    { name: 'a 64-bit header cut by the end of the head', head: head(ftyp, [...u32(1), ...ascii('moov'), ...u32(0)]), expected: undefined },
   ])('$name', ({ head: bytes, expected }) => {
     expect(videoSize('video/mp4', bytes)).toEqual(expected);
   });
