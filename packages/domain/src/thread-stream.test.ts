@@ -1,5 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { HEARTBEAT_IDLE_MS, HEARTBEAT_TIMEOUT_MS, PERIODIC_PULL_MS, RECONNECT_BASE_MS, RECONNECT_CAP_MS, backoffDelay, fx, initialStream, isVisible, transition } from './thread-stream';
+import {
+  HEARTBEAT_IDLE_MS,
+  HEARTBEAT_TIMEOUT_MS,
+  MAX_REREAD_RETRIES,
+  PERIODIC_PULL_MS,
+  RECONNECT_BASE_MS,
+  RECONNECT_CAP_MS,
+  backoffDelay,
+  fx,
+  initialStream,
+  isVisible,
+  transition,
+} from './thread-stream';
 import type { Heartbeat, Life, Reread, StreamEffect, StreamEvent, StreamPhase, StreamPull, StreamState, Ticker } from './thread-stream';
 
 type Sock = { readonly id: number };
@@ -412,7 +424,27 @@ describe('transition: postDeleted / reread / rereadFailed / rereadRetry', () => 
       expected: with_([entry(2, reqd, 3), entry(4, flying)]),
     },
     { name: 'rereadRetry: only a waiting entry', state: with_([entry(2, flying)]), event: { kind: 'rereadRetry', no: 2 }, expected: with_([entry(2, flying)]) },
+    {
+      name: 'a failure one short of the cap still waits',
+      state: with_([entry(2, flying, MAX_REREAD_RETRIES - 1)]),
+      event: { kind: 'rereadFailed', no: 2, jitter: 0 },
+      expected: with_([entry(2, waiting(0, 'requested'), MAX_REREAD_RETRIES)]),
+    },
+    {
+      name: 'a failure at the cap gives the re-read up',
+      state: with_([entry(3, reqd), entry(2, flying, MAX_REREAD_RETRIES)]),
+      event: { kind: 'rereadFailed', no: 2, jitter: 0.5 },
+      expected: with_([entry(3, reqd)]),
+    },
+    { name: 'a 404 (post or thread gone) gives the re-read up', state: with_([entry(2, flying, 1), entry(3, reqd)]), event: { kind: 'rereadGone', no: 2 }, expected: with_([entry(3, reqd)]) },
+    { name: 'rereadGone: a requested entry has not been sent', state: with_([entry(2, reqd)]), event: { kind: 'rereadGone', no: 2 }, expected: with_([entry(2, reqd)]) },
+    { name: 'rereadGone: a waiting entry', state: with_([entry(2, waiting(5))]), event: { kind: 'rereadGone', no: 2 }, expected: with_([entry(2, waiting(5))]) },
+    { name: 'rereadGone: an unknown no', state: with_([entry(2, flying)]), event: { kind: 'rereadGone', no: 9 }, expected: with_([entry(2, flying)]) },
   ]);
+
+  it('retries a failed re-read five times before giving it up', () => {
+    expect(MAX_REREAD_RETRIES).toBe(5);
+  });
 });
 
 describe('transition: terminateRequested / terminateCancelled / teardownDue (StrictMode)', () => {
@@ -479,6 +511,7 @@ describe('transition: terminateRequested / terminateCancelled / teardownDue (Str
     { kind: 'framed', frame: 'a' },
     { kind: 'postDeleted', no: 2 },
     { kind: 'reread', no: 2 },
+    { kind: 'rereadGone', no: 2 },
     { kind: 'rereadFailed', no: 2, jitter: 0 },
     { kind: 'rereadRetry', no: 2 },
     { kind: 'terminateRequested' },

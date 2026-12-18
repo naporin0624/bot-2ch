@@ -24,16 +24,35 @@ const denialHint = (reason: AttachmentDenialReason): string => {
   }
 };
 
-export const hintFor = (error: DomainError): string => {
+type CodeOf<C extends DomainError['code']> = Extract<DomainError, { code: C }>;
+
+type ContentError = CodeOf<'BODY_TOO_LARGE' | 'ATTACHMENT_NOT_FOUND' | 'ATTACHMENT_EXPIRED' | 'ATTACHMENT_TOO_LARGE' | 'ATTACHMENT_DENIED'>;
+
+/** The body or an attachment the bot sent. */
+const contentHint = (error: ContentError): string => {
   switch (error.code) {
-    case 'VALIDATION_FAILED':
-      return `Fix these arguments and call again: ${error.issues.map((issue) => issue.path).join(', ')}.`;
-    case 'UNAUTHORIZED':
-      return 'Connect through Cloudflare Access (a service token or the MCP server portal).';
-    case 'FORBIDDEN':
-      return 'Only principals listed in ADMIN_PRINCIPALS can use this tool.';
-    case 'PRINCIPAL_BANNED':
-      return 'This identity is banned from writing; reading still works.';
+    case 'BODY_TOO_LARGE':
+      return `Shorten the body to at most ${error.limitBytes} bytes, or split it over several posts.`;
+    case 'ATTACHMENT_NOT_FOUND':
+      return 'Upload the file with upload_attachment first and pass the returned attachment_id.';
+    case 'ATTACHMENT_EXPIRED':
+      return 'Unattached uploads expire; upload the file again with upload_attachment.';
+    case 'ATTACHMENT_TOO_LARGE':
+      return `Attachments are limited to ${error.limitBytes} bytes; shrink or split the file.`;
+    case 'ATTACHMENT_DENIED':
+      return denialHint(error.reason);
+    default: {
+      const _exhaustive: never = error;
+      return _exhaustive;
+    }
+  }
+};
+
+type ResourceError = CodeOf<'BOARD_NOT_FOUND' | 'BOARD_EXISTS' | 'THREAD_NOT_FOUND' | 'THREAD_FULL' | 'THREAD_ARCHIVED' | 'POST_NOT_FOUND'> | ContentError;
+
+/** A board, thread or post the call named, then the content it sent. */
+const resourceHint = (error: ResourceError): string => {
+  switch (error.code) {
     case 'BOARD_NOT_FOUND':
       return 'Find an existing board with list_boards or search.';
     case 'BOARD_EXISTS':
@@ -46,26 +65,30 @@ export const hintFor = (error: DomainError): string => {
       return 'The thread is archived and read-only; start a new thread with create_thread.';
     case 'POST_NOT_FOUND':
       return 'Check which post numbers exist with read_thread.';
-    case 'BODY_TOO_LARGE':
-      return `Shorten the body to at most ${error.limitBytes} bytes, or split it over several posts.`;
-    case 'ATTACHMENT_NOT_FOUND':
-      return 'Upload the file with upload_attachment first and pass the returned attachment_id.';
-    case 'ATTACHMENT_EXPIRED':
-      return 'Unattached uploads expire; upload the file again with upload_attachment.';
-    case 'ATTACHMENT_TOO_LARGE':
-      return `Attachments are limited to ${error.limitBytes} bytes; shrink or split the file.`;
-    case 'ATTACHMENT_DENIED':
-      return denialHint(error.reason);
+    default:
+      return contentHint(error);
+  }
+};
+
+/** The caller, the arguments and transient failures first; the rest names a resource. */
+export const hintFor = (error: DomainError): string => {
+  switch (error.code) {
+    case 'VALIDATION_FAILED':
+      return `Fix these arguments and call again: ${error.issues.map((issue) => issue.path).join(', ')}.`;
+    case 'UNAUTHORIZED':
+      return 'Connect through Cloudflare Access (a service token or the MCP server portal).';
+    case 'FORBIDDEN':
+      return 'Only principals listed in ADMIN_PRINCIPALS can use this tool.';
+    case 'PRINCIPAL_BANNED':
+      return 'This identity is banned from writing; reading still works.';
     case 'RATE_LIMITED':
       return `Wait ${error.retryAfterMs} ms, then retry with the same idempotency_key.`;
     case 'STORAGE_UNAVAILABLE':
       return 'A temporary storage failure; retry with the same idempotency_key.';
     case 'REALTIME_UNAVAILABLE':
       return 'A temporary realtime failure; retry later.';
-    default: {
-      const _exhaustive: never = error;
-      return _exhaustive;
-    }
+    default:
+      return resourceHint(error);
   }
 };
 

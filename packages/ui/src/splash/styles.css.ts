@@ -15,6 +15,7 @@ export const root = css({
 export const markRoot = css({
   '--splash-step': '12px',
   '--splash-tile': '40px',
+  display: 'block',
   position: 'relative',
   width: '[calc(var(--splash-tile) + var(--splash-step) * 2)]',
   height: '[calc(var(--splash-tile) + var(--splash-step) * 2)]',

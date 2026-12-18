@@ -105,17 +105,31 @@ const onOlderShown = (focus: FollowFocus, event: Extract<FollowEvent, { kind: 'o
 /** `issued` takes a requested focus (one focus per press). */
 const focusOnIssued = (focus: FollowFocus): FollowFocus => (focus.kind === 'requested' ? NO_FOCUS : focus);
 
-export const transition = (state: FollowState, event: FollowEvent): FollowState => {
+/** Events about the "older posts" button. */
+const onOlderEvent = (state: FollowState, event: Extract<FollowEvent, { kind: 'olderRequested' | 'olderShown' | 'olderFailed' }>): FollowState => {
   switch (event.kind) {
-    case 'jump':
-      // The badge disappears once pressed: the newest post takes focus.
-      return { ...following('requested', state.focus), focus: { kind: 'requested', no: event.lastNo } };
     case 'olderRequested':
       return state.focus.kind === 'awaitingOlder' ? state : { ...state, focus: { kind: 'awaitingOlder' } };
     case 'olderShown':
       return withFocus(state, onOlderShown(state.focus, event));
     case 'olderFailed':
       return withFocus(state, state.focus.kind === 'awaitingOlder' ? NO_FOCUS : state.focus);
+    default: {
+      const _exhaustive: never = event;
+      return _exhaustive;
+    }
+  }
+};
+
+export const transition = (state: FollowState, event: FollowEvent): FollowState => {
+  switch (event.kind) {
+    case 'jump':
+      // The badge disappears once pressed: the newest post takes focus.
+      return { ...following('requested', state.focus), focus: { kind: 'requested', no: event.lastNo } };
+    case 'olderRequested':
+    case 'olderShown':
+    case 'olderFailed':
+      return onOlderEvent(state, event);
     case 'issued': {
       const scrolled = onScroll(state, event);
       return withFocus(scrolled, focusOnIssued(scrolled.focus));

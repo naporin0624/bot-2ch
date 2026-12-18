@@ -66,25 +66,25 @@ export type AttachmentSeed = {
   readonly objectDeletedAt?: number;
 };
 
+/** mime, width, height of the seeded bytes: a 4x3 png, or an opaque file. */
+const contentColumns = (kind: 'image' | 'file'): readonly [string, number | null, number | null] => (kind === 'image' ? ['image/png', 4, 3] : ['application/octet-stream', null, null]);
+
+/** uploaded_by_principal, created_at, attached_at, swept_at, deleted_at, object_deleted_at. */
+const lifecycleColumns = (fields: AttachmentSeed): readonly [string, number, number | null, number | null, number | null, number | null] => [
+  fields.by ?? ALICE,
+  fields.createdAt ?? NOW,
+  fields.attachedAt ?? null,
+  fields.sweptAt ?? null,
+  fields.deletedAt ?? null,
+  fields.objectDeletedAt ?? null,
+];
+
 export const seedAttachment = async (id: string, fields: AttachmentSeed = {}) => {
   const kind = fields.kind ?? 'file';
   await env.DB.prepare(
     `INSERT INTO attachments (id, kind, r2_key, filename, mime, bytes, sha256, width, height, alt, uploaded_by_principal, created_at, attached_at, swept_at, deleted_at, object_deleted_at)
      VALUES (?, ?, ?, 'f.bin', ?, 3, 'abc', ?, ?, NULL, ?, ?, ?, ?, ?, ?)`,
   )
-    .bind(
-      id,
-      kind,
-      `files/${id}`,
-      kind === 'image' ? 'image/png' : 'application/octet-stream',
-      kind === 'image' ? 4 : null,
-      kind === 'image' ? 3 : null,
-      fields.by ?? ALICE,
-      fields.createdAt ?? NOW,
-      fields.attachedAt ?? null,
-      fields.sweptAt ?? null,
-      fields.deletedAt ?? null,
-      fields.objectDeletedAt ?? null,
-    )
+    .bind(id, kind, `files/${id}`, ...contentColumns(kind), ...lifecycleColumns(fields))
     .run();
 };

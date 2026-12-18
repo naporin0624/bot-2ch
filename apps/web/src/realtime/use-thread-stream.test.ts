@@ -1,11 +1,13 @@
 // @vitest-environment jsdom
 import type { ThreadID } from '@bot-2ch/domain/model';
+import { RECONNECT_BASE_MS } from '@bot-2ch/domain/thread-stream';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { StrictMode, createElement } from 'react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { THREAD_ID, deletedPost, no, thread, visiblePost } from '../server/domain.fixture';
+import { ApiError } from '../features/api/client';
 import type { ThreadPostsData } from '../features/thread/cache';
 import { flattenPosts } from '../features/thread/cache';
 import type { ThreadPosts } from '../server/services/types';
@@ -206,6 +208,26 @@ describe('useThreadStream', () => {
     expect(client.getQueryData(key)).toBeUndefined();
     expect(client.getQueryData(['thread', THREAD_ID, 'post', 2])).toEqual({ ...deletedPost, no: no(2) });
     expect(fetchPost).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    { name: 'a 404 (the post or its thread is gone) is not asked again', error: new ApiError(404, 'POST_NOT_FOUND'), calls: 1 },
+    { name: 'a 503 is retried after the backoff', error: new ApiError(503, 'STORAGE_UNAVAILABLE'), calls: 2 },
+    { name: 'a network failure is retried after the backoff', error: new TypeError('Failed to fetch'), calls: 2 },
+  ])('re-reading a deleted post: $name', async ({ error, calls }) => {
+    const client = new QueryClient();
+    const fetchPost = vi.fn<ThreadStreamOptions['fetchPost']>(async () => Promise.reject(error));
+
+    renderHook(() => useThreadStream({ ...deleting, fetchPost, threadID: THREAD_ID, initialLastNo: 2, queryKey: key, fetchPage: async () => posts([]), openSocket }), { wrapper: wrapper(client) });
+    act(() => sockets()[0]?.fire('message', '{"type":"deleted","no":2}'));
+    await flush();
+    act(() => {
+      vi.advanceTimersByTime(RECONNECT_BASE_MS);
+    });
+    await flush();
+
+    expect(fetchPost).toHaveBeenCalledTimes(calls);
+    expect(client.getQueryCache().getAll()).toEqual([]);
   });
 
   it('keeps one socket through the StrictMode mount / unmount / mount', async () => {
