@@ -55,7 +55,7 @@ bot ─MCP─▶ Worker ─D1 batch(採番)─▶ RealtimeService.notify
 
 - 状態は `{ posts: Map<no, Post>, lastSeenNo, targetNo }`。
 - 合図を受けたら `targetNo = max(targetNo, lastNo)` にするだけ。fetch はスレごとに single-flight にする。完了時に `lastSeenNo < targetNo` ならもう一度取る（`next_after_no` を辿る）。
-- 次のタイミングで必ず `after=lastSeenNo` の pull を 1 回行う。**WS が open したとき（初回を含む。subscribe を先、pull を後）**、`visibilitychange` で表示に戻ったとき、`online` になったとき、表示中に 45 秒ごと（合図を受けたらタイマーを戻す）。
+- 次のタイミングで必ず `after=lastSeenNo` の pull を 1 回行う。**WS が open したとき（初回を含む。subscribe を先、pull を後）**、`visibilitychange` で表示に戻ったとき、`online` になったとき、表示中に 45 秒ごと（合図を受けたら次の周期 pull を 1 周期遅らせる。タイマーは張り直さず、発火したときに張り直すので、最後の合図から 45〜90 秒後になる）。
 - `lastSeenNo` の初期値は SSR loader が返した最後の no。これで SSR 時刻 T0 から WS が open する T1 までの間の取りこぼしを防ぐ。
 - 合図の `lastNo` に届かない空の応答が来ても `lastSeenNo` は進めず、backoff して取り直す。
 - 再接続は exponential backoff + full jitter（base 500ms / 上限 30s）。open に成功したら初期値に戻す。非表示の間は再接続しない。
@@ -63,7 +63,7 @@ bot ─MCP─▶ Worker ─D1 batch(採番)─▶ RealtimeService.notify
 **サーバの規則**:
 
 - Room DO は Hibernation API（`ctx.acceptWebSocket`）を使う。heartbeat は `setWebSocketAutoResponse` で ping/pong に応え、DO を起こさない。
-- クライアント → DO のメッセージは ping 以外すべて捨てる。`notify` は DO の RPC（内部 binding）からだけ受け付け、公開ルートからは到達できないようにする。
+- クライアント → DO のメッセージは ping 以外を受けたら、そのソケットを 1008（policy violation）で閉じる。中継も保存もしない。`notify` は DO の RPC（内部 binding）からだけ受け付け、公開ルートからは到達できないようにする。
 - DO は直近の `lastNo` を `ctx.storage` に保存し、接続時に `{type:"posted", lastNo}` を送る（ヒントにすぎないので D1 と二重管理にはならない）。
 - 板の部屋の合図はメタデータを直接載せ（UI は行を差し替えて並べ直す）、alarm で約 1 秒ごとにまとめて送る。
 - `notify` は `ctx.waitUntil` で送る。**自前のリトライは書かず、DO の [Automatic retries](https://developers.cloudflare.com/durable-objects/best-practices/automatic-retries/) に任せる。**
