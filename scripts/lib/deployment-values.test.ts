@@ -6,6 +6,9 @@ const AUTHOR = ['napo', 'chaan'].join('');
 const hex32 = '0123456789abcdef'.repeat(2);
 const uuid = ['01234567', '89ab', 'cdef', '0123', '456789abcdef'].join('-');
 const at = '@';
+const ACCESS = ['cloudflare', 'access'].join('');
+const WORKERS = ['workers', 'dev'].join('.');
+const PATTERN = ['"pat', 'tern"'].join('');
 
 describe('scanText', () => {
   it('finds nothing in generic text', () => {
@@ -73,6 +76,57 @@ describe('scanText', () => {
   it('reports every finding on a line, in order', () => {
     expect(scanText('x', `${hex32} and alice${at}gmail.com`).map((finding) => finding.rule)).toEqual(['hex-id', 'email']);
     expect(scanText('x', `alice${at}gmail.com ${hex32} x.${AUTHOR}.dev`).map((finding) => finding.rule)).toEqual(['email', 'hex-id', 'author-host']);
+  });
+
+  it.each([
+    ['an id glued after an underscore', `acct_${hex32}`, hex32],
+    ['an id glued before an underscore', `${hex32}_x`, hex32],
+  ])('finds a 32-hex id: %s', (_name, line, match) => {
+    expect(scanText('x', line)).toEqual([{ file: 'x', line: 1, rule: 'hex-id', match }]);
+  });
+
+  it('ignores a 32-hex run inside a longer word', () => {
+    expect(scanText('x', `g${hex32} ${hex32}g`)).toEqual([]);
+  });
+
+  it.each([`ACCESS_AUD=${hex32}${hex32}`, `"ACCESS_AUD": "${hex32}${hex32}"`, `access_aud: '${hex32}${hex32}'`])('finds an Access AUD tag in %s', (line) => {
+    expect(scanText('x', line)).toEqual([{ file: 'x', line: 1, rule: 'access-aud', match: `${hex32}${hex32}` }]);
+  });
+
+  it('ignores a placeholder AUD and a sha256 that is no AUD', () => {
+    expect(
+      scanText(
+        'x',
+        `ACCESS_AUD=<your-aud>
+sha256 ${hex32}${hex32}`,
+      ),
+    ).toEqual([]);
+  });
+
+  it.each([
+    ['access-team', `https://acme-corp.${ACCESS}.com/cdn-cgi`, `acme-corp.${ACCESS}.com`],
+    ['workers-dev', `https://bot-2ch.acme.${WORKERS}/mcp`, `bot-2ch.acme.${WORKERS}`],
+    ['route-host', `"routes": [{ ${PATTERN}: "bbs.acme.dev", "custom_domain": true }]`, 'bbs.acme.dev'],
+    ['route-host', `{ ${PATTERN}: "*.acme.dev/*", "zone_name": "x" }`, '*.acme.dev/*'],
+  ] as const)('finds a %s in %s', (rule, line, match) => {
+    expect(scanText('x', line)).toEqual([{ file: 'x', line: 1, rule, match }]);
+  });
+
+  it.each([
+    'https://<your-team>.cloudflareaccess.com',
+    'https://example.cloudflareaccess.com',
+    'https://test.cloudflareaccess.com',
+    '<worker>.<your-subdomain>.workers.dev',
+    'bot-2ch.<your-subdomain>.workers.dev',
+    '"pattern": "<your-host>"',
+    '"pattern": "^[a-z0-9-]{2,32}$"',
+    '"pattern": "bbs.example.com"',
+  ])('allows the placeholder %s', (line) => {
+    expect(scanText('x', line)).toEqual([]);
+  });
+
+  it.each([`--database-id ${uuid}`, `"databaseId": "${uuid}"`, `DATABASE-ID=${uuid}`, `accountId: '${uuid}'`, `zoneid ${uuid}`])('finds a resource UUID in %s', (line) => {
+    expect(scanText('x', line)).toEqual([{ file: 'x', line: 1, rule: 'resource-uuid', match: uuid }]);
   });
 
   it('skips binary content', () => {
