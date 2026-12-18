@@ -28,6 +28,8 @@ export const threads = sqliteTable(
     isArchived: integer('is_archived', { mode: 'boolean' }).notNull().default(false),
     deletedAt: integer('deleted_at'),
     deletedReason: text('deleted_reason'),
+    /** Set once R2 dropped the attachments of a deleted thread (thread-lifecycle `purge: done`). */
+    purgedAt: integer('purged_at'),
   },
   (table) => [
     index('threads_board_bump_idx').on(table.boardSlug, sql`${table.lastPostedAt} DESC`, table.id),
@@ -82,9 +84,16 @@ export const attachments = sqliteTable(
     uploadedByPrincipal: text('uploaded_by_principal').notNull(),
     createdAt: integer('created_at').notNull(),
     attachedAt: integer('attached_at'),
+    /** The Cron swept the expired upload (attachment-lifecycle `swept`). */
+    sweptAt: integer('swept_at'),
+    /** Moderation deleted the upload (attachment-lifecycle `deleted`). */
+    deletedAt: integer('deleted_at'),
+    /** R2 dropped the object of a swept or deleted upload (`object: done`). */
+    objectDeletedAt: integer('object_deleted_at'),
   },
   (table) => [
     index('attachments_pending_idx').on(table.attachedAt, table.createdAt),
+    index('attachments_object_idx').on(table.objectDeletedAt, table.sweptAt, table.deletedAt),
     check('attachments_kind', sql`${table.kind} IN ('image', 'file')`),
     check('attachments_image_size', sql`${table.kind} = 'file' OR (${table.width} IS NOT NULL AND ${table.height} IS NOT NULL)`),
   ],
