@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { followedBoard, HOT_PAGE_LIMIT, hotWindowLabel, resolveHotSearch, toHotParams, validateHotSearch } from './hot-search';
+import type { BoardSlug } from '@bot-2ch/domain/model';
+import { boardOptions, followedBoard, HOT_PAGE_LIMIT, hotWindowLabel, resolveHotSearch, toHotParams, validateHotSearch } from './hot-search';
 
 describe('validateHotSearch (/hot URL search params)', () => {
   it.each<{ name: string; raw: Record<string, unknown>; expected: unknown }>([
@@ -46,5 +47,19 @@ describe('hotWindowLabel', () => {
     ['7d', '7日'],
   ] as const)('%s → %s', (window, label) => {
     expect(hotWindowLabel(window)).toBe(label);
+  });
+});
+
+describe('boardOptions (the board select)', () => {
+  const news = { slug: 'news' as BoardSlug, title: 'ニュース' };
+  const tech = { slug: 'tech' as BoardSlug, title: '技術' };
+
+  it.each<{ name: string; listed: readonly { slug: BoardSlug; title: string }[]; selected?: BoardSlug; expected: unknown }>([
+    { name: 'no board selected', listed: [news, tech], expected: [news, tech] },
+    { name: 'a listed board', listed: [news, tech], selected: 'tech' as BoardSlug, expected: [news, tech] },
+    { name: 'a board past the listed ones still shows as selected (by its slug)', listed: [news], selected: 'old' as BoardSlug, expected: [news, { slug: 'old', title: 'old' }] },
+    { name: 'nothing listed', listed: [], selected: 'old' as BoardSlug, expected: [{ slug: 'old', title: 'old' }] },
+  ])('$name', ({ listed, selected, expected }) => {
+    expect(boardOptions(listed, selected)).toEqual(expected);
   });
 });

@@ -36,3 +36,9 @@ export const toHotParams = (search: HotSearch): HotParams => ({
 export const followedBoard = (search: HotSearch): BoardSlug | undefined => (search.q === undefined ? search.board : undefined);
 
 export const hotWindowLabel = (window: HotWindow): string => HOT_WINDOW_LABELS.find((entry) => entry.window === window)?.label ?? '';
+
+export type BoardOption = { readonly slug: BoardSlug; readonly title: string };
+
+/** The select's boards: the listed ones, plus the selected board by its slug when it is past them (the list is capped). */
+export const boardOptions = (listed: readonly BoardOption[], selected: BoardSlug | undefined): readonly BoardOption[] =>
+  selected === undefined || listed.some((option) => option.slug === selected) ? listed : [...listed, { slug: selected, title: selected }];

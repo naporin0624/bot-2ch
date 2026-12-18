@@ -7,6 +7,7 @@ import { Button, Form, Input, type Key, Label, ListBox, ListBoxItem, Popover, Se
 import { useApiClient } from '../../api/api-context';
 import { boardActivityQueryOptions } from '../../api/social';
 import { HOT_WINDOW_LABELS } from '../format-rate';
+import { boardOptions } from '../hot-search';
 import type { HotSearch } from '../hot-search';
 import * as styles from './styles.css';
 
@@ -60,6 +61,14 @@ const ALL_BOARDS = '*';
 export const HotBoardFilter = ({ board, onBoard }: { readonly board?: BoardSlug; readonly onBoard: (board: BoardSlug | undefined) => void }) => {
   const client = useApiClient();
   const { data } = useSuspenseQuery(boardActivityQueryOptions(client));
+  const options = useMemo(
+    () =>
+      boardOptions(
+        data.map((activity) => activity.board),
+        board,
+      ),
+    [data, board],
+  );
   const handleChange = useCallback((key: Key | null) => onBoard(key === null || key === ALL_BOARDS ? undefined : (String(key) as BoardSlug)), [onBoard]);
   return (
     <Select className={styles.select} selectedKey={board ?? ALL_BOARDS} onSelectionChange={handleChange}>
@@ -73,9 +82,9 @@ export const HotBoardFilter = ({ board, onBoard }: { readonly board?: BoardSlug;
           <ListBoxItem className={styles.option} id={ALL_BOARDS}>
             すべての板
           </ListBoxItem>
-          {data.map((activity) => (
-            <ListBoxItem key={activity.board.slug} className={styles.option} id={activity.board.slug}>
-              {activity.board.title}
+          {options.map((option) => (
+            <ListBoxItem key={option.slug} className={styles.option} id={option.slug}>
+              {option.title}
             </ListBoxItem>
           ))}
         </ListBox>
