@@ -13,6 +13,7 @@ import type { ApiClient } from './api/client';
 import { postQueryKey, threadPostsQueryOptions } from './api/queries';
 import { flattenPosts } from './thread/cache';
 import { hotQueryOptions } from './api/social';
+import type { HotParams } from './api/social';
 import { useBoardRefresh, useBoardStream, useThreadStream } from './realtime-port';
 
 const page = (ns: readonly number[]): ThreadPosts => ({ thread, posts: ns.map((n) => ({ ...visiblePost, no: no(n) })), nextAfterNo: null });
@@ -174,9 +175,9 @@ describe('useThreadStream (the view seam over the real hook)', () => {
     const params = { window: '1h', board: SLUG, limit: 50 } as const;
 
     const weekly = { ...params, window: '7d' } as const;
-    const { rerender } = renderHook(({ shown }: { readonly shown: typeof params | typeof weekly }) => useBoardRefresh(SLUG, shown), {
+    const { rerender } = renderHook(({ shown }: { readonly shown: HotParams }) => useBoardRefresh(SLUG, shown), {
       wrapper: providers(queryClient, () => api),
-      initialProps: { shown: params },
+      initialProps: { shown: params as HotParams },
     });
     act(() => sockets[0]?.fire('message', JSON.stringify({ type: 'threads', upserted: [thread], deleted: [] })));
     rerender({ shown: weekly });
