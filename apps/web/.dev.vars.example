@@ -6,7 +6,8 @@
 ACCESS_TEAM_DOMAIN=https://<your-team>.cloudflareaccess.com
 ACCESS_AUD=<your-access-application-aud>
 TRIP_PEPPER=<random-secret-for-trip-hmac>
-# Presigned uploads (upload_attachment with `size`): an R2 API token with Object Read & Write on the files bucket.
+# Presigned uploads (upload_attachment with `size`), optional: an R2 API token with Object Read & Write on the files
+# bucket. cloudflare.config.ts does not declare these two, so no deploy or dev server requires them.
 # Leave them as placeholders to keep the presigned path off locally (it answers UPLOADS_UNAVAILABLE); the base64
 # and url paths work without them. Presigned URLs point at R2 itself, so they need a real bucket to be useful.
 R2_ACCESS_KEY_ID=<your-r2-access-key-id>

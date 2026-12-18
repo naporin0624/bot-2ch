@@ -9,7 +9,7 @@
 | 上限 | 全種 52428800 bytes（`MAX_IMAGE_BYTES` = `MAX_ATTACHMENT_BYTES`） | user の決定 |
 | part size | `max(8 MiB, ceil(size / 10000) を MiB に切り上げ)`。50 MiB なら 8 MiB × 7 本以下 | R2 の最小 5 MiB（最後の part を除く）を満たし、URL の本数を少なくする |
 | upload session の期限 | 発行から 15 分（part URL の `X-Amz-Expires` も 900 秒） | 「短い期限」。curl のループで 50 MiB を送るのに足りる |
-| complete の lease | 120 秒 | 同時の complete を 1 本にする。死んだ complete は lease 後に取り直せる |
+| complete の lease | 120 秒 | 同時の complete を 1 本にする。死んだ complete は lease 後、期限より前なら取り直せる |
 | 動画 | MP4（ftyp の動画 brand）→ `video/mp4`、WebM（EBML DocType `webm`）→ `video/webm` を inline 再生。QuickTime（brand `qt  `）と Matroska は download | MDN の container 表: MP4 / WebM は全ブラウザ、QuickTime は Safari のみ、Matroska は記載なし |
 | sha256 | 完了後の検証で R2 の object を DigestStream に流して計算（バッファしない） | `sha256` は NOT NULL で `/files` の ETag の元。multipart の etag は内容の hash ではない |
 | 動画の幅・高さ | MP4 は先頭 64 KiB に `moov/trak/tkhd` があれば読む。無ければ null | faststart の MP4 なら先頭にある |
@@ -20,14 +20,14 @@
 
 ```
 issued{expiresAt, by} --claim(now<expiresAt, by)--> completing{since, expiresAt, by}
-completing --claim(now-since>=LEASE)--> completing{since: now}          (死んだ complete を取り直す)
+completing --claim(now<expiresAt, now-since>=LEASE)--> completing{since: now} (死んだ complete を取り直す)
 completing --released--> issued                                          (R2 の一時障害 / part の不備: bot が直して再送できる)
 completing --verdict(ok)--> verified{attachmentID}                       (attachments 行の INSERT と同じ batch)
 completing --verdict(rejected r)--> rejected{r, cleanup: requested}
 issued --sweep(now>=expiresAt)--> expired{cleanup: requested}
 completing --sweep(now>=expiresAt && now-since>=LEASE)--> expired{cleanup: requested}
 rejected|expired{requested} --cleaned--> {done}
-fx: completing → [finish]; rejected|expired{requested} → [abortMultipart, deleteObject]; ほか []
+fx: completing → [finish]; rejected|expired{requested} → [abortMultipart, deleteObject]（abort が失敗しても delete する。両方成功で cleaned）; ほか []
 ```
 
 不変条件（quint）: 検証済みのものだけが添付できる / complete の再送は同じ結果 / 期限切れ・中止の upload は cleanup 後に object も multipart も残さない / part URL は自分の key の multipart にしか届かない。bug instance と到達 witness を付ける。
