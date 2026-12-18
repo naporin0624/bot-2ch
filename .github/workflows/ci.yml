@@ -26,7 +26,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
-      # typecheck also generates worker-configuration.d.ts, styled-system/ and packages/ui/dist, which type-aware lint reads.
+      # typecheck also generates .cloudflare/types (cf workers types), styled-system/ and packages/ui/dist, which type-aware lint reads.
       - run: pnpm typecheck
       - run: pnpm lint
       - run: pnpm test

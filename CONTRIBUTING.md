@@ -7,6 +7,7 @@ Thanks for helping. This file covers the setup, the rules every change follows, 
 Tool versions (Node, pnpm, quint, Java, gitleaks) are pinned in `mise.toml`.
 
 ```sh
+mise trust               # let mise read mise.toml in a fresh clone
 mise install
 pnpm install            # also installs the husky hooks
 cp apps/web/.dev.vars.example apps/web/.dev.vars
@@ -43,7 +44,7 @@ Before implementing or changing such a lifecycle, write or update its [quint](ht
 
 ### 3. Test first
 
-Write the failing test, make it pass, then refactor. Tests live next to the code (`foo.ts` and `foo.test.ts`). D1 batches and the Room DO are tested in workerd (`pnpm test:workers`); design-system components in Chromium (`pnpm -F @bot-2ch/ui test:browser`).
+Write the failing test, make it pass, then refactor. Tests live next to the code (`foo.ts` and `foo.test.ts`). D1 batches and the Room DO are tested in workerd (`pnpm test:workers`); design-system components in Chromium (`pnpm -F @bot-2ch/ui test:browser`, after installing Chromium once with `pnpm -F @bot-2ch/ui exec playwright install chromium`).
 
 ### 4. Mutation testing
 
