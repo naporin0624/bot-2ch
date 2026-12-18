@@ -53,12 +53,9 @@ export const readThread = defineTool({
   }),
   run: async ({ services }, { thread_id: threadID, after_no: afterNo, before_no: before, around_no: around, tail, max_chars: maxChars, limit }) =>
     respond(
-      toPostWindow({
-        ...(afterNo === undefined || afterNo === 0 ? {} : { after: afterNo }),
-        ...(before === undefined ? {} : { before }),
-        ...(around === undefined ? {} : { around }),
-        ...(tail === undefined ? {} : { tail }),
-      }).asyncAndThen((window) => services.thread.read({ threadID, window, maxChars, ...(limit === undefined ? {} : { limit }) })),
+      toPostWindow({ after: afterNo === 0 ? undefined : afterNo, before, around, tail }).asyncAndThen((window) =>
+        services.thread.read({ threadID, window, maxChars, ...(limit === undefined ? {} : { limit }) }),
+      ),
       toWireThreadPosts,
     ),
 });

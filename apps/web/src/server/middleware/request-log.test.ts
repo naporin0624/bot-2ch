@@ -63,6 +63,28 @@ describe('requestLog', () => {
     expect(print.mock.calls[0]?.[0]).toMatch(/^POST \/mcp -> 200 \d+ms$/);
   });
 
+  it.each([
+    ['PUT', '/mcp'],
+    ['POST', '/api/boards'],
+  ])('only summarizes POST /mcp, not %s %s', async (method, path) => {
+    const print = vi.fn<(line: string) => void>();
+    const app = new Hono().use(requestLog(print)).all('*', (c) => c.text('ok'));
+
+    await app.request(path, { method, body: callPost, headers: { 'content-type': 'application/json', 'content-length': String(new TextEncoder().encode(callPost).length) } });
+
+    expect(print.mock.calls[0]?.[0]).toMatch(new RegExp(`^${method} ${path} -> 200 \\d+ms$`));
+  });
+
+  it('logs the elapsed time', async () => {
+    const { app, print } = setup();
+    vi.spyOn(Date, 'now').mockReturnValueOnce(1000).mockReturnValueOnce(1012);
+
+    await app.request('/api/boards');
+    vi.restoreAllMocks();
+
+    expect(print.mock.calls[0]?.[0]).toBe('GET /api/boards -> 200 12ms');
+  });
+
   it('parses a body exactly at the summary size', async () => {
     const { app, print } = setup();
     const padded = callPost.replace('"hi"', `"${'x'.repeat(262_144 - new TextEncoder().encode(callPost).length + 2)}"`);

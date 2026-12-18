@@ -86,6 +86,13 @@ describe('GET /api/boards/:slug/threads', () => {
     expect(list).toHaveBeenCalledWith({ board: SLUG, sort: 'new', cursor: CURSOR });
   });
 
+  it('maps BoardNotFoundError from the thread list to 404', async () => {
+    const res = await requestApp('/api/boards/news/threads', { thread: { list: (input) => errAsync(new BoardNotFoundError(input.board)) } });
+
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ error: 'BOARD_NOT_FOUND' });
+  });
+
   it('rejects an unknown sort', async () => {
     const res = await requestApp('/api/boards/news/threads?sort=hot');
 

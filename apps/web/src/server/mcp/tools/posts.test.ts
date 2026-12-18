@@ -65,7 +65,7 @@ describe('read_post', () => {
 
     await callTool('read_post', { thread_id: THREAD_ID, no: 2 }, { post: { readChunk } });
 
-    expect(readChunk).toHaveBeenCalledWith({ threadID: THREAD_ID, no: no(2) });
+    expect(readChunk.mock.calls[0]?.[0]).toStrictEqual({ threadID: THREAD_ID, no: no(2) });
   });
 
   it.each([{ no: 0 }, { no: 2, offset: -1 }, { no: 2, length: 0 }, { no: 2, length: 200_001 }])('rejects %j', async (args) => {

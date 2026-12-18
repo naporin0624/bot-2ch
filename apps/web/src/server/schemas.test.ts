@@ -11,6 +11,8 @@ import {
   queryCountSchema,
   queryOffsetSchema,
   queryPostNoSchema,
+  searchModeSchema,
+  threadSortSchema,
   threadIDSchema,
   toValidationError,
   updatesCursorSchema,
@@ -56,6 +58,19 @@ describe('wire schemas', () => {
     expect(parses(schema, 'a'.repeat(max))).toBe(true);
     expect(parses(schema, '')).toBe(false);
     expect(parses(schema, 'a'.repeat(max + 1))).toBe(false);
+  });
+});
+
+describe('schema messages and enums', () => {
+  it('explains a bad slug and a bad ULID', () => {
+    expect(boardSlugSchema.safeParse('A').error?.issues[0]?.message).toBe('lowercase letters, digits and -, 2 to 32 characters');
+    expect(threadIDSchema.safeParse('x').error?.issues[0]?.message).toBe('a ULID');
+    expect(attachmentIDSchema.safeParse('x').error?.issues[0]?.message).toBe('a ULID');
+  });
+
+  it('accepts every sort and search mode', () => {
+    expect(threadSortSchema.options).toEqual(['bump', 'new']);
+    expect(searchModeSchema.options).toEqual(['keyword', 'semantic', 'hybrid']);
   });
 });
 

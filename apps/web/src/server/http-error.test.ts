@@ -16,7 +16,7 @@ describe('errorBody', () => {
     [new StorageUnavailableError(), 'STORAGE_UNAVAILABLE'],
     [new RateLimitedError(1000), 'RATE_LIMITED'],
   ])('is only the code for %s', (error, code) => {
-    expect(errorBody(error)).toEqual({ error: code });
+    expect(errorBody(error)).toStrictEqual({ error: code });
   });
 });
 

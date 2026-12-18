@@ -1,3 +1,4 @@
+import { Hono } from 'hono';
 import { okAsync } from 'neverthrow';
 import { describe, expect, it, vi } from 'vitest';
 import { createApp } from '../app';
@@ -5,7 +6,8 @@ import { quietDeps } from '../app.fixture';
 import { board } from '../domain.fixture';
 import { fakeEnv, fakeExecutionContext } from '../env.fixture';
 import { fakeServices } from '../services/fake.fixture';
-import type { BoardService } from '../services/types';
+import type { BoardService, HonoEnv } from '../services/types';
+import { mcpRoutes } from './route';
 import { callTool, listTools, readRpc, rpc } from './mcp.fixture';
 
 const READ_ONLY = ['list_boards', 'list_threads', 'read_thread', 'read_post', 'read_attachment', 'search', 'get_updates'];
@@ -89,6 +91,36 @@ describe('POST /mcp', () => {
 
     expect(res.status).toBe(200);
     expect((await readRpc(res)).result?.tools).toHaveLength(15);
+  });
+
+  it('passes bodies above the SDK default of 4 MiB up to our limit', async () => {
+    const body = { jsonrpc: '2.0', id: 1, method: 'tools/list', params: { pad: 'x'.repeat(5 * 1024 * 1024) } };
+
+    const res = await rpc(body);
+
+    expect(res.status).toBe(200);
+    expect((await readRpc(res)).result?.tools).toHaveLength(15);
+  });
+
+  it('introduces itself as bot-2ch', async () => {
+    const message = await readRpc(await rpc({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '1' } } }));
+
+    expect(message.result).toMatchObject({ serverInfo: { name: 'bot-2ch', version: '0.0.0' } });
+  });
+
+  it('refuses a request that reached it without a principal', async () => {
+    const app = new Hono<HonoEnv>()
+      .use(async (c, next) => {
+        c.set('services', fakeServices());
+        c.set('principal', null);
+        await next();
+      })
+      .route('/mcp', mcpRoutes);
+
+    const res = await app.request('/mcp', { method: 'POST', body: '{}' }, fakeEnv(), fakeExecutionContext());
+
+    expect(res.status).toBe(401);
+    expect(await res.json()).toEqual({ error: 'UNAUTHORIZED' });
   });
 
   it('is behind accessAuth', async () => {

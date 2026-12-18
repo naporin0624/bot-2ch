@@ -93,6 +93,15 @@ describe('accessAuth', () => {
   });
 });
 
+describe('createJoseVerifier', () => {
+  it('keeps the jose failure as the cause', async () => {
+    const result = await createJoseVerifier(getKeySet)('not-a-jwt', { issuer: TEST_TEAM_DOMAIN, audience: TEST_AUD, certsURL: 'https://example.cloudflareaccess.com/cdn-cgi/access/certs' });
+
+    expect(result._unsafeUnwrapErr().cause).toBeInstanceOf(Error);
+    expect((result._unsafeUnwrapErr().cause as Error).name).toBe('JWSInvalid');
+  });
+});
+
 describe('cachedRemoteKeySets', () => {
   it('reuses the key set of a certs URL and keeps URLs apart', () => {
     const keySets = cachedRemoteKeySets();

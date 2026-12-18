@@ -25,6 +25,6 @@ describe('toPostWindow', () => {
     ['before with tail conflicts', { before: no(1), tail: true }, conflict],
     ['after with tail conflicts', { after: no(1), tail: true }, conflict],
   ] as const)('%s', (_name, input, expected) => {
-    expect(toPostWindow(input)).toEqual(expected);
+    expect(toPostWindow(input)).toStrictEqual(expected);
   });
 });

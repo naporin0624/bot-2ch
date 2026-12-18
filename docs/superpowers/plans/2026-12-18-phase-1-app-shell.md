@@ -108,4 +108,35 @@ MCP（`createMcpHandler`、ステートレス、素の Hono の `/mcp` に置く
 
 ## spike の結果
 
-（実行後に追記）
+### (a) `@cloudflare/vitest-plugin` 1.13.0 + vitest 5.1.2
+
+- 動いた。設定は `apps/web/vitest.workers.config.ts`（`cloudflareTest({ main, miniflare })`）。`main` は `test/workers/entry.ts`（`RoomDO` だけを export する test Worker）にして、TanStack Start の virtual module を読み込ませない
+- 実行: `cd apps/web && mise exec -- pnpm exec vitest run --config vitest.workers.config.ts`（17 件すべて通過）。`pnpm test` には入れていない（root の projects は `apps/*/vitest.config.ts` だけを見る）
+- **RoomDO**: workers-sdk#16850（DO の on-demand import の失敗）は再現しなかった。`runInDurableObject` で stub の中に入り、storage を読み書きできた。SQLite の DO にするには miniflare 側でも `durableObjects: { ROOM: { className: 'RoomDO', useSQLite: true } }` が要る（wrangler.jsonc の `new_sqlite_classes` は読まれない）
+- **採番 batch**（設計書 §4 の SQL そのまま）:
+  - 隙間なく 1, 2, 3 と採番する。1000 で止まる（999 から 2 回書くと 1000 だけが入る）
+  - full / archived / deleted のスレには、直前に別スレへの batch が成功していても何も入らない（`changes()` は同じ batch の文 1 を見ていて、前の batch の値を引きずらない）
+  - `(principal, idempotency_key)` が衝突すると batch 全体が巻き戻り、`post_count` も戻る。エラー文は `UNIQUE constraint failed: posts.principal, posts.idempotency_key`（`isIdempotencyKeyViolation` はこの文面で判定できる）。別の principal なら同じ key を使える。key なし（NULL）は何件でも入る
+  - 995 から 10 本を `Promise.all` で同時に書くと、ちょうど 5 本が成功し、番号は 996〜1000 で連続する
+  - `posts.seq = (SELECT COALESCE(MAX(seq), 0) + 1 FROM posts)` を同じ INSERT で振ると、スレをまたいで単調に増える
+- **注意（write path 向け）**: D1 の `meta.changes` は trigger の書き込み（FTS への INSERT）も数える。1 レスの INSERT で 4 になった。INSERT が入ったかは `RETURNING no` の行数で判定する
+- **FTS5 trigram**: 3 文字（`雑談ス`）で当たり、2 文字（`雑談`）は 0 件（LIKE に落とす）。論理削除と物理削除で索引から消える。物理削除の trigger が無いと rowid が再利用されて FTS 側で衝突したので、`posts_fts_after_delete` を足した
+
+### (b) `wrangler deploy --dry-run`
+
+- `pnpm build` のあと `CI=1 pnpm exec wrangler deploy --dry-run` が通った。出力の `dist/server/index.js` は `export { RoomDO, worker_entry_default as default }` で、default に `fetch` と `scheduled` がある
+- bindings: ROOM（DO）、DB（D1）、FILES / BODIES（R2）、RATE_LIMITER と vars がすべて出た。cron（`17 * * * *`）を `wrangler.jsonc` の `triggers` に足し、`dist/server/wrangler.json` に入ることを確かめた
+
+## mutator
+
+- 実行: `mise exec -- pnpm exec mutator --since phase-1 --include 'apps/web/src/server/**' --exclude '**/*.fixture.ts' --exclude '**/*.test.ts' --threshold-break 100`（config の `include` は services だけなので、server 全体は CLI で広げる）
+- 結果: 1084 mutant 中 Killed 1036、RuntimeError 17、accepted 16（ignored 31 にはこれを含む）、生き残り 0。score 100%
+- `mutator.accepted.json` に理由付きで 16 件: Hono の route path `''` と `'/'`（4）、`legacy` の `'stateless'` と `''`（SDK は `'reject'` 以外を stateless として扱う）、`readByteLimit` の `?? ''`、`parseJSON` の空 catch、never-default（9。値は services / `decideAccess` が作る内部の union で、公開入力から届かない）
+- tool の title / description / annotations / input schema は `src/server/mcp/__snapshots__/tools-list.json` に固定した。bot 向けの契約なので、差分は API の変更としてレビューする
+
+## integrator への報告
+
+- 設計書 §4 に無いものを足した: `posts.seq`（get_updates のカーソル）、`banned_principals`（ban_principal）、`deleted_reason` 列
+- 契約で足りないもの: moderation の method が `void` を返すので、`delete_thread` / `delete_board` の後に板の部屋へ合図を送れない（板の slug が分からない）。`post` の後の `threadBumped` も `Thread` が返らないので送れない。今は `posted` / `threadCreated` / `postDeleted` だけを送る
+- wire の zod schema（`src/server/schemas.ts`）は DOMAIN の schema ができたら差し替える。slug の規則（`^[a-z0-9-]{2,32}$`）は仮
+- base64 アップロードの上限 `BASE64_UPLOAD_MAX_BYTES`（8 MiB）を `src/server/limits.ts` に置いた。DOMAIN の limits と揃える

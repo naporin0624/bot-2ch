@@ -32,9 +32,7 @@ export const uploadAttachment = defineTool({
   }),
   run: async ({ services, principal }, { url, base64, filename, alt }) =>
     respond(
-      toAttachmentSource({ ...(url === undefined ? {} : { url }), ...(base64 === undefined ? {} : { base64 }) }).asyncAndThen((source) =>
-        services.attachment.upload(principal, { source, filename, ...(alt === undefined ? {} : { alt }) }),
-      ),
+      toAttachmentSource({ url, base64 }).asyncAndThen((source) => services.attachment.upload(principal, { source, filename, ...(alt === undefined ? {} : { alt }) })),
       toWireAttachment,
     ),
 });

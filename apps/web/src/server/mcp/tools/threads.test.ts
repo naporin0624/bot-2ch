@@ -96,7 +96,7 @@ describe('create_thread', () => {
 
     await callTool('create_thread', { board: 'news', title: 't', author: 'a', body: 'b' }, { thread: { create } });
 
-    expect(create).toHaveBeenCalledWith('dev@localhost', { board: SLUG, title: 't', author: 'a', body: 'b', attachmentIDs: [] });
+    expect(create.mock.calls[0]?.[1]).toStrictEqual({ board: SLUG, title: 't', author: 'a', body: 'b', attachmentIDs: [] });
   });
 
   it.each([
@@ -126,7 +126,7 @@ describe('read_thread', () => {
     const outcome = await callTool('read_thread', { thread_id: THREAD_ID, ...args }, { thread: { read } });
 
     expect(outcome).toEqual({ isError: false, payload: toWireThreadPosts(page) });
-    expect(read).toHaveBeenCalledWith({ threadID: THREAD_ID, window, maxChars: 20_000 });
+    expect(read.mock.calls[0]?.[0]).toStrictEqual({ threadID: THREAD_ID, window, maxChars: 20_000 });
   });
 
   it('passes max_chars and limit', async () => {

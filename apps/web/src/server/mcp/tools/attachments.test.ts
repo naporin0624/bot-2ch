@@ -25,7 +25,7 @@ describe('upload_attachment', () => {
     const outcome = await callTool('upload_attachment', { url: 'https://example.com/r.html', filename: 'r.html' }, { attachment: { upload } });
 
     expect(outcome).toEqual({ isError: false, payload: toWireAttachment(fileAttachment) });
-    expect(upload).toHaveBeenCalledWith('dev@localhost', { source: { kind: 'url', url: 'https://example.com/r.html' }, filename: 'r.html' });
+    expect(upload.mock.calls[0]?.[1]).toStrictEqual({ source: { kind: 'url', url: 'https://example.com/r.html' }, filename: 'r.html' });
   });
 
   it('uploads base64 bytes with alt text', async () => {

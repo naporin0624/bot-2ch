@@ -1,0 +1,66 @@
+{
+  "10oj29uk68o": {
+    "reason": "equivalent: an empty catch block also makes parseJSON return undefined",
+    "where": "apps/web/src/server/middleware/request-log.ts:10:11 { return undefined; } -> {}"
+  },
+  "16etoy5bz0n": {
+    "reason": "equivalent: Hono registers a sub-app route path of empty string the same as slash, so the mounted path is unchanged",
+    "where": "apps/web/src/server/mcp/route.ts:11:8 '/' -> ''"
+  },
+  "1gxz0u2wy7i": {
+    "reason": "equivalent: an undefined var becomes the fallback either way, since any non-digit string fails the digits-only check just like the empty string",
+    "where": "apps/web/src/server/limits.ts:17:34 '' -> 'Stryker was here!'"
+  },
+  "1qb4v0w0buz": {
+    "reason": "equivalent: Hono registers a sub-app route path of empty string the same as slash, so the mounted path is unchanged",
+    "where": "apps/web/src/server/routes/search.ts:12:53 '/' -> ''"
+  },
+  "1telmmtaq8t": {
+    "reason": "never-default: attachments, post bodies and post states are domain values returned by services (repositories parse D1 rows), not public input",
+    "where": "apps/web/src/server/mcp/wire.ts:89:14 { const _exhaustive: never = post.state; return _exhaustive… -> {}"
+  },
+  "1tjo9quc1e5": {
+    "reason": "never-default: errors and denial reasons come from service ResultAsync error channels (typed classes), not from MCP or HTTP input",
+    "where": "apps/web/src/server/mcp/tool-result.ts:65:14 { const _exhaustive: never = error; return _exhaustive; } -> {}"
+  },
+  "1tr00j34bkp": {
+    "reason": "never-default: decision is built only by decideAccess (pure, internal); not reachable from public input",
+    "where": "apps/web/src/server/middleware/access-auth.ts:45:14 { const _exhaustive: never = decision; return _exhaustive; } -> {}"
+  },
+  "1z5dhhsiplw": {
+    "reason": "equivalent: createMcpHandler treats every legacy value except reject as the stateless fallback (server dist index.mjs)",
+    "where": "apps/web/src/server/mcp/route.ts:15:15 'stateless' -> ''"
+  },
+  "22lny6iogi3": {
+    "reason": "equivalent: Hono registers a sub-app route path of empty string the same as slash, so the mounted path is unchanged",
+    "where": "apps/web/src/server/routes/boards.ts:11:8 '/' -> ''"
+  },
+  "26j4025noxk": {
+    "reason": "equivalent: Hono registers a sub-app route path of empty string the same as slash, so the mounted path is unchanged",
+    "where": "apps/web/src/server/routes/search.ts:20:54 '/' -> ''"
+  },
+  "28lvvyi1gwj": {
+    "reason": "never-default: attachments, post bodies and post states are domain values returned by services (repositories parse D1 rows), not public input",
+    "where": "apps/web/src/server/mcp/wire.ts:33:14 { const _exhaustive: never = attachment.state; return _exha… -> {}"
+  },
+  "298upc02fu9": {
+    "reason": "never-default: attachments, post bodies and post states are domain values returned by services (repositories parse D1 rows), not public input",
+    "where": "apps/web/src/server/mcp/wire.ts:138:14 { const _exhaustive: never = post.state; return _exhaustive… -> {}"
+  },
+  "pvn4r9ekdh": {
+    "reason": "never-default: attachments, post bodies and post states are domain values returned by services (repositories parse D1 rows), not public input",
+    "where": "apps/web/src/server/mcp/wire.ts:55:14 { const _exhaustive: never = attachment; return _exhaustive… -> {}"
+  },
+  "xof3p1ycn7": {
+    "reason": "never-default: attachments, post bodies and post states are domain values returned by services (repositories parse D1 rows), not public input",
+    "where": "apps/web/src/server/files/headers.ts:13:14 { const _exhaustive: never = attachment; return _exhaustive… -> {}"
+  },
+  "zhob079o0n": {
+    "reason": "never-default: errors and denial reasons come from service ResultAsync error channels (typed classes), not from MCP or HTTP input",
+    "where": "apps/web/src/server/mcp/tool-result.ts:20:14 { const _exhaustive: never = reason; return _exhaustive; } -> {}"
+  },
+  "zw79rr94ye": {
+    "reason": "never-default: attachments, post bodies and post states are domain values returned by services (repositories parse D1 rows), not public input",
+    "where": "apps/web/src/server/mcp/wire.ts:68:14 { const _exhaustive: never = body; return _exhaustive; } -> {}"
+  }
+}
