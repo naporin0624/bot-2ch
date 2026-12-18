@@ -17,8 +17,8 @@
  *                          terminateCancelled{visibility} / teardownDue (a microtask), runInPage's order
  *                          (hidden, cancelTerminate, start) and the tab's visibility
  *   module boardFrames <-> StreamPull inflight{since}, StreamState.frames; events framed / pulled
- *   module reread      <-> StreamState.rereads {retries, step}; events postDeleted / reread / rereadGone /
- *                          rereadFailed / rereadRetry
+ *   module reread      <-> StreamState.rereads {retries, step}; events postDeleted / reread (200 or 404: the
+ *                          read answered) / rereadFailed / rereadRetry
  *
  * Commands (from the repo root, MISE_EXEC_AUTO_INSTALL=0):
  *   mise exec -- quint typecheck specs/stream-lifecycle.qnt
@@ -41,9 +41,9 @@
  *   mise exec -- quint run specs/stream-lifecycle.qnt --main=rereadBugForgetOnFail --invariant=heardIsShownWhenSettled --max-samples 10000 --max-steps 30 # violated (bug instance)
  *   mise exec -- quint run specs/stream-lifecycle.qnt --main=rereadCorrect --invariant=alwaysShowsDeleted --max-samples 10000 --max-steps 30 # violated by design (a dropped signal is not recovered until a reload)
  *   mise exec -- quint run specs/stream-lifecycle.qnt --main=rereadBugRetryGone --invariant=noEntryAfterGone --max-samples 10000 --max-steps 30 # violated (bug instance)
- *   mise exec -- quint run specs/stream-lifecycle.qnt --main=rereadBugNoCap --invariant=boundedRetries --max-samples 10000 --max-steps 30 # violated (bug instance)
+ *   mise exec -- quint run specs/stream-lifecycle.qnt --main=rereadBugGiveUpAtCap --invariant=heardIsShownWhenSettled --max-samples 10000 --max-steps 30 # violated (bug instance)
  *   mise exec -- quint run specs/stream-lifecycle.qnt --main=rereadCorrect --invariant=neverGaveUpOnGone --max-samples 10000 --max-steps 30 # violated by design (witness)
- *   mise exec -- quint run specs/stream-lifecycle.qnt --main=rereadCorrect --invariant=neverGaveUpAtCap --max-samples 10000 --max-steps 30 # violated by design (witness)
+ *   mise exec -- quint run specs/stream-lifecycle.qnt --main=rereadCorrect --invariant=neverRetriedPastCap --max-samples 10000 --max-steps 30 # violated by design (witness)
  */
 module heartbeat {
   /** false models a transition that takes any heartbeat timer as the current one. */
@@ -393,19 +393,19 @@ module boardFrames {
 
 /**
  * StreamState.rereads: a `deleted` signal asks for GET /api/threads/:id/posts/:no. A transient failure waits and
- * retries, up to MAX_RETRIES retries; the next failure gives the entry up. A 404 (the post or its thread is gone)
- * gives it up at once: asking again can only 404 again.
+ * retries without a cap (the backoff tops out at 30 s), so the deletion is shown once an outage ends. A 404 (the
+ * post or its thread is gone) ends the entry at once: asking again can only 404 again.
  */
 module reread {
   /** true models a failed re-read that is forgotten instead of retried. */
   const FORGET_ON_FAIL: bool
   /** false models a 404 taken as a transient failure (retried). */
   const DROP_ON_GONE: bool
-  /** false models transient failures retried without a cap. */
+  /** true models transient failures given up after MAX_RETRIES retries (the deletion then stays hidden until a reload). */
   const CAP_RETRIES: bool
 
   pure val POSTS = Set(1, 2, 3)
-  /** MAX_REREAD_RETRIES in thread-stream.ts, scaled down: the same rule (retries == cap → the next failure drops). */
+  /** The cap the bug instance gives up at (the correct instance has none). */
   pure val MAX_RETRIES = 2
 
   type Step = Requested | Inflight | Waiting
@@ -419,20 +419,22 @@ module reread {
   var rereads: int -> Entry
   /** What the page shows: the posts shown as deleted. */
   var shown: Set[int]
-  /** Ghosts: deletions this client heard; entries given up on a 404 / at the cap; entries whose GET answered 404. */
+  /** Ghosts: deletions this client heard; entries ended by a 404 (or, in the bug instance, at the cap); entries whose GET answered 404. */
   var heard: Set[int]
   var droppedGone: Set[int]
-  var droppedCap: Set[int]
   var told404: Set[int]
+  /** Ghost: the most retries any entry reached. */
+  var maxRetries: int
 
   // --- transition() ---
   pure def onPostDeleted(r: int -> Entry, no: int): int -> Entry = if (r.keys().contains(no)) r else r.put(no, { step: Requested, retries: 0 })
   pure def without(r: int -> Entry, no: int): int -> Entry = r.keys().exclude(Set(no)).mapBy(k => r.get(k))
   pure def waiting(e: Entry): Entry = { step: Waiting, retries: e.retries + 1 }
+  pure def max(a: int, b: int): int = if (a > b) a else b
 
   action init = all {
     deleted' = Set(), gone' = Set(), signals' = Set(), rereads' = Map(), shown' = Set(), heard' = Set(),
-    droppedGone' = Set(), droppedCap' = Set(), told404' = Set(),
+    droppedGone' = Set(), told404' = Set(), maxRetries' = 0,
   }
 
   action deletePost = {
@@ -440,7 +442,7 @@ module reread {
     all {
       not(deleted.contains(no)),
       deleted' = deleted.union(Set(no)), signals' = signals.union(Set(no)),
-      gone' = gone, rereads' = rereads, shown' = shown, heard' = heard, droppedGone' = droppedGone, droppedCap' = droppedCap, told404' = told404,
+      gone' = gone, rereads' = rereads, shown' = shown, heard' = heard, droppedGone' = droppedGone, told404' = told404, maxRetries' = maxRetries,
     }
   }
 
@@ -450,20 +452,23 @@ module reread {
     all {
       not(gone.contains(no)),
       gone' = gone.union(Set(no)),
-      deleted' = deleted, signals' = signals, rereads' = rereads, shown' = shown, heard' = heard, droppedGone' = droppedGone, droppedCap' = droppedCap, told404' = told404,
+      deleted' = deleted, signals' = signals, rereads' = rereads, shown' = shown, heard' = heard, droppedGone' = droppedGone, told404' = told404, maxRetries' = maxRetries,
     }
   }
 
   action deliverSignal = {
     nondet no = signals.oneOf()
     nondet keep = Set(true, false).oneOf()
+    val fresh = not(rereads.keys().contains(no))
     all {
       signals.size() > 0,
       rereads' = onPostDeleted(rereads, no),
-      told404' = if (rereads.keys().contains(no)) told404 else told404.exclude(Set(no)),
+      // A fresh entry starts a new read: how an earlier read of this no ended no longer speaks for it.
+      told404' = if (fresh) told404.exclude(Set(no)) else told404,
+      droppedGone' = if (fresh) droppedGone.exclude(Set(no)) else droppedGone,
       heard' = heard.union(Set(no)),
       signals' = if (keep) signals else signals.exclude(Set(no)),
-      deleted' = deleted, gone' = gone, shown' = shown, droppedGone' = droppedGone, droppedCap' = droppedCap,
+      deleted' = deleted, gone' = gone, shown' = shown, maxRetries' = maxRetries,
     }
   }
 
@@ -471,7 +476,7 @@ module reread {
     nondet no = signals.oneOf()
     all {
       signals.size() > 0, signals' = signals.exclude(Set(no)),
-      deleted' = deleted, gone' = gone, rereads' = rereads, shown' = shown, heard' = heard, droppedGone' = droppedGone, droppedCap' = droppedCap, told404' = told404,
+      deleted' = deleted, gone' = gone, rereads' = rereads, shown' = shown, heard' = heard, droppedGone' = droppedGone, told404' = told404, maxRetries' = maxRetries,
     }
   }
 
@@ -482,11 +487,11 @@ module reread {
       rereads.keys().size() > 0,
       rereads.get(no).step == Requested,
       rereads' = rereads.set(no, { ...rereads.get(no), step: Inflight }),
-      deleted' = deleted, gone' = gone, signals' = signals, shown' = shown, heard' = heard, droppedGone' = droppedGone, droppedCap' = droppedCap, told404' = told404,
+      deleted' = deleted, gone' = gone, signals' = signals, shown' = shown, heard' = heard, droppedGone' = droppedGone, told404' = told404, maxRetries' = maxRetries,
     }
   }
 
-  /** GET the post succeeds (`reread`): the cache gets the server's version (deleted), and the entry is done. */
+  /** GET the post answers 200 (`reread`): the cache gets the server's version (deleted), and the entry is done. */
   action respond = {
     nondet no = rereads.keys().oneOf()
     all {
@@ -495,11 +500,11 @@ module reread {
       not(gone.contains(no)),
       shown' = if (deleted.contains(no)) shown.union(Set(no)) else shown,
       rereads' = without(rereads, no),
-      deleted' = deleted, gone' = gone, signals' = signals, heard' = heard, droppedGone' = droppedGone, droppedCap' = droppedCap, told404' = told404,
+      deleted' = deleted, gone' = gone, signals' = signals, heard' = heard, droppedGone' = droppedGone, told404' = told404, maxRetries' = maxRetries,
     }
   }
 
-  /** GET answers 404 (`rereadGone`): nothing left to show; the entry is given up. */
+  /** GET answers 404 (also `reread`: the hook settles a 404): nothing left to show, and the entry is done. */
   action respondGone = {
     nondet no = rereads.keys().oneOf()
     all {
@@ -509,20 +514,21 @@ module reread {
       rereads' = if (DROP_ON_GONE) without(rereads, no) else rereads.set(no, waiting(rereads.get(no))),
       droppedGone' = if (DROP_ON_GONE) droppedGone.union(Set(no)) else droppedGone,
       told404' = told404.union(Set(no)),
-      deleted' = deleted, gone' = gone, signals' = signals, shown' = shown, heard' = heard, droppedCap' = droppedCap,
+      maxRetries' = if (DROP_ON_GONE) maxRetries else max(maxRetries, rereads.get(no).retries + 1),
+      deleted' = deleted, gone' = gone, signals' = signals, shown' = shown, heard' = heard,
     }
   }
 
-  /** A transient failure (`rereadFailed`): wait and retry, or give up once the retries reached the cap. */
+  /** A transient failure (`rereadFailed`): wait with backoff and retry. The bug instances forget it, or give it up at the cap. */
   action rereadFails = {
     nondet no = rereads.keys().oneOf()
     val entry = rereads.get(no)
-    val capped = CAP_RETRIES and entry.retries >= MAX_RETRIES
+    val givenUp = FORGET_ON_FAIL or (CAP_RETRIES and entry.retries >= MAX_RETRIES)
     all {
       rereads.keys().size() > 0,
       entry.step == Inflight,
-      rereads' = if (FORGET_ON_FAIL or capped) without(rereads, no) else rereads.set(no, waiting(entry)),
-      droppedCap' = if (not(FORGET_ON_FAIL) and capped) droppedCap.union(Set(no)) else droppedCap,
+      rereads' = if (givenUp) without(rereads, no) else rereads.set(no, waiting(entry)),
+      maxRetries' = if (givenUp) maxRetries else max(maxRetries, entry.retries + 1),
       deleted' = deleted, gone' = gone, signals' = signals, shown' = shown, heard' = heard, droppedGone' = droppedGone, told404' = told404,
     }
   }
@@ -533,27 +539,25 @@ module reread {
       rereads.keys().size() > 0,
       rereads.get(no).step == Waiting,
       rereads' = rereads.set(no, { ...rereads.get(no), step: Requested }),
-      deleted' = deleted, gone' = gone, signals' = signals, shown' = shown, heard' = heard, droppedGone' = droppedGone, droppedCap' = droppedCap, told404' = told404,
+      deleted' = deleted, gone' = gone, signals' = signals, shown' = shown, heard' = heard, droppedGone' = droppedGone, told404' = told404, maxRetries' = maxRetries,
     }
   }
 
   action step = any { deletePost, goGone, deliverSignal, dropSignal, driverRun, respond, respondGone, rereadFails, retry }
 
-  /** A deletion this client heard is shown once its re-read settles, unless the read was given up (404 or the cap). */
-  val heardIsShownWhenSettled = heard.forall(no => rereads.keys().contains(no) or shown.contains(no) or droppedGone.contains(no) or droppedCap.contains(no))
+  /** A deletion this client heard is shown once its re-read settles, unless the read answered 404 (nothing to show). */
+  val heardIsShownWhenSettled = heard.forall(no => rereads.keys().contains(no) or shown.contains(no) or droppedGone.contains(no))
   /** Nothing is shown deleted that was not. */
   val shownOnlyDeleted = shown.subseteq(deleted)
   /** A re-read that answered 404 is never asked again: its entry is gone with the answer. */
   val noEntryAfterGone = rereads.keys().forall(no => not(told404.contains(no)))
-  /** Transient failures are retried a bounded number of times. */
-  val boundedRetries = rereads.keys().forall(no => rereads.get(no).retries <= MAX_RETRIES)
-  val safety = heardIsShownWhenSettled and shownOnlyDeleted and noEntryAfterGone and boundedRetries
+  val safety = heardIsShownWhenSettled and shownOnlyDeleted and noEntryAfterGone
 
   /** Not claimed: a dropped signal leaves the post until the page is read again (violated by design). */
   val alwaysShowsDeleted = (signals.size() == 0 and rereads.keys().size() == 0) implies deleted.subseteq(shown)
-  /** Witnesses: a 404 gives the entry up; so does a failure at the cap. */
+  /** Witnesses: a 404 ends the entry; a transient failure is retried past the bug instance's cap. */
   val neverGaveUpOnGone = droppedGone.size() == 0
-  val neverGaveUpAtCap = droppedCap.size() == 0
+  val neverRetriedPastCap = maxRetries <= MAX_RETRIES
 }
 
 module heartbeatCorrect {
@@ -601,17 +605,17 @@ module framesBugNoReapply {
 }
 
 module rereadCorrect {
-  import reread(FORGET_ON_FAIL = false, DROP_ON_GONE = true, CAP_RETRIES = true).*
+  import reread(FORGET_ON_FAIL = false, DROP_ON_GONE = true, CAP_RETRIES = false).*
 }
 
 module rereadBugForgetOnFail {
-  import reread(FORGET_ON_FAIL = true, DROP_ON_GONE = true, CAP_RETRIES = true).*
+  import reread(FORGET_ON_FAIL = true, DROP_ON_GONE = true, CAP_RETRIES = false).*
 }
 
 module rereadBugRetryGone {
-  import reread(FORGET_ON_FAIL = false, DROP_ON_GONE = false, CAP_RETRIES = true).*
+  import reread(FORGET_ON_FAIL = false, DROP_ON_GONE = false, CAP_RETRIES = false).*
 }
 
-module rereadBugNoCap {
-  import reread(FORGET_ON_FAIL = false, DROP_ON_GONE = true, CAP_RETRIES = false).*
+module rereadBugGiveUpAtCap {
+  import reread(FORGET_ON_FAIL = false, DROP_ON_GONE = true, CAP_RETRIES = true).*
 }
