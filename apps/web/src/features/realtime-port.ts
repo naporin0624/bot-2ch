@@ -1,14 +1,33 @@
-import type { BoardSlug, ThreadID } from '@bot-2ch/domain/model';
+import { MAX_RENDER_CHARS } from '@bot-2ch/domain/markdown-policy';
+import type { BoardSlug, PostNo, ThreadID, ThreadSort } from '@bot-2ch/domain/model';
+import { useCallback, useMemo, useState } from 'react';
+import { useBoardStream as useBoardRoom } from '../realtime/use-board-stream';
+import { useThreadStream as useThreadRoom } from '../realtime/use-thread-stream';
+import { useApiClient } from './api/api-context';
+import { readPosts } from './api/client';
+import { threadListKey } from './board/cache';
+import { threadPostsKey } from './thread/cache';
 
-// Seam to the realtime stream (apps/web/src/realtime/). The UI only calls these two hooks and never reads their
-// return value. The contract is the cache: the hooks write into
-//   - threadPostsKey(threadID)  (features/thread/cache.ts): appendPosts after an `after=lastSeenNo` pull
-//     (initial lastSeenNo = lastLoadedNo), replacePost after a postDeleted signal;
-//   - threadListKey(board, sort) for both sorts (features/board/cache.ts): applyBoardSignal per board signal.
-// Until the stream is merged they do nothing; the integrator points these exports at the real hooks.
+// The views' seam to the realtime stream (apps/web/src/realtime/): the hooks write into the views' caches,
+// threadPostsKey (appendPosts after an `after=lastSeenNo` pull) and threadListKey (board-room frames).
 
-export type UseThreadStream = (threadID: ThreadID) => unknown;
-export type UseBoardStream = (board: BoardSlug) => unknown;
+/** The last loaded no when this thread was first shown: later appends must not redial the socket. */
+const useInitialLastNo = (threadID: ThreadID, lastNo: number): number => {
+  const [initial, setInitial] = useState({ threadID, lastNo });
+  if (initial.threadID === threadID) return initial.lastNo;
+  setInitial({ threadID, lastNo });
+  return lastNo;
+};
 
-export const useThreadStream: UseThreadStream = () => undefined;
-export const useBoardStream: UseBoardStream = () => undefined;
+export const useThreadStream = (threadID: ThreadID, lastLoadedNo: number): void => {
+  const client = useApiClient();
+  const initialLastNo = useInitialLastNo(threadID, lastLoadedNo);
+  const queryKey = useMemo(() => threadPostsKey(threadID), [threadID]);
+  const fetchPage = useCallback(async (id: ThreadID, afterNo: number) => readPosts(client, id, { kind: 'after', after: afterNo as PostNo }, MAX_RENDER_CHARS), [client]);
+  useThreadRoom({ threadID, initialLastNo, queryKey, fetchPage });
+};
+
+export const useBoardStream = (board: BoardSlug, sort: ThreadSort): void => {
+  const queryKey = useMemo(() => threadListKey(board, sort), [board, sort]);
+  useBoardRoom({ board, sort, queryKey });
+};

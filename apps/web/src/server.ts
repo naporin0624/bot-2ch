@@ -1,19 +1,29 @@
 import handler from '@tanstack/react-start/server-entry';
+import type { ApiFetch } from './features/api/client';
+import { createInProcessApiFetch } from './features/api/server-fetch';
 import { createApp, createPagesApp, defaultAppDeps } from './server/app';
 import { routeOf } from './server/routing';
 import { runScheduled } from './server/scheduled';
+import { makeRealtimeService } from './server/services/realtime';
 import type { MakeServices } from './server/services/types';
-import { unimplementedServices } from './server/services/unimplemented';
+import { makeWriteServices } from './server/write-services';
 
 export { RoomDO } from './realtime/room';
 
-// Phase 2 replaces this with the D1 / R2 / Room DO services built from env and ctx.
-const makeServices: MakeServices = () => unimplementedServices;
+// Built per request: env and ctx arrive with each request on Workers (design spec §3.2).
+const makeServices: MakeServices = (env, ctx) => {
+  const realtime = makeRealtimeService({ room: env.ROOM, waitUntil: (promise) => ctx.waitUntil(promise) });
+  return { ...makeWriteServices(env, ctx, realtime), realtime };
+};
 
 // Once per isolate: the Access JWKS cache lives as long as the isolate.
 const deps = defaultAppDeps();
 const app = createApp(makeServices, deps);
-const pages = createPagesApp(async (request) => handler.fetch(request), deps);
+// SSR loaders reach the API in process (a Worker cannot fetch its own route); see features/api/server-fetch.ts.
+const pages = createPagesApp(
+  async (request, env, ctx) => handler.fetch(request, { context: { apiFetch: createInProcessApiFetch(request, async (apiRequest) => app.fetch(apiRequest, env, ctx)) } }),
+  deps,
+);
 
 export default {
   fetch: async (request, env, ctx) => {
@@ -28,3 +38,9 @@ export default {
     ctx.waitUntil(runScheduled(makeServices(env, ctx), controller.scheduledTime));
   },
 } satisfies ExportedHandler<Env>;
+
+declare module '@tanstack/react-start' {
+  interface Register {
+    server: { requestContext: { readonly apiFetch: ApiFetch } };
+  }
+}

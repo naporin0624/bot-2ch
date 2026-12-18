@@ -5,7 +5,7 @@ import type { PostsWindow } from '../api/client';
 
 // The thread view's cache entry (the contract with the realtime stream): an infinite query keyed by
 // threadPostsKey(threadID), pages of ThreadPosts in ascending order, the first read from the tail and older
-// ones prepended with `before`. The realtime hook appends with appendPosts and swaps a post with replacePost.
+// ones prepended with `before`. useThreadStream appends with appendPosts; replacePost waits for a postDeleted signal.
 
 export type ThreadPostsData = InfiniteData<ThreadPosts>;
 

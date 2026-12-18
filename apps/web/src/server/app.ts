@@ -55,8 +55,9 @@ export const createApp = (makeServices: MakeServices, deps: AppDeps = defaultApp
 export type AppType = ReturnType<typeof createApp>;
 
 /** TanStack Start pages sit behind the same Access check as the API (design spec §8.4, Q6). */
-export const createPagesApp = (render: (request: Request) => Response | Promise<Response>, deps: AppDeps = defaultAppDeps()) =>
+export const createPagesApp = (render: (request: Request, env: Env, ctx: ExecutionContext) => Response | Promise<Response>, deps: AppDeps = defaultAppDeps()) =>
   new Hono<HonoEnv>()
     .use(requestLog(deps.print))
     .use(accessAuth(deps.verifyAccessToken))
-    .all('*', async (c) => render(c.req.raw));
+    // Hono types its own ExecutionContext; on Workers it is the runtime's ctx.
+    .all('*', async (c) => render(c.req.raw, c.env, c.executionCtx as ExecutionContext));

@@ -53,7 +53,7 @@ ThreadRow.displayName = 'ThreadRow';
 export const ThreadList = ({ board, sort }: { readonly board: BoardSlug; readonly sort: ThreadSort }) => {
   const client = useApiClient();
   const { data, hasNextPage, fetchNextPage, isFetchingNextPage } = useSuspenseInfiniteQuery(threadListQueryOptions(client, board, sort));
-  useBoardStream(board);
+  useBoardStream(board, sort);
   const threads = useMemo(() => data.pages.flatMap((page) => page.items), [data]);
   const handleMore = useCallback(async () => {
     try {

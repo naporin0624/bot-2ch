@@ -1,4 +1,5 @@
 import type { Page, Thread, ThreadSort } from '@bot-2ch/domain/model';
+import type { InfiniteData } from '@tanstack/react-query';
 import type { BoardFrame } from './wire';
 
 // useBoardStream's cache update: a board room frame replaces rows in the cached first page and re-sorts it
@@ -38,10 +39,25 @@ const upsert = (items: readonly Thread[], hasNext: boolean, sort: ThreadSort, it
   return belongs(items, hasNext, sort, item) ? [...items, item] : items;
 };
 
-export const applyBoardFrame = (cached: Page<Thread> | undefined, frame: BoardFrame, sort: ThreadSort): Page<Thread> | undefined => {
-  if (cached === undefined) return undefined;
+const applyToPage = (cached: Page<Thread>, frame: BoardFrame, sort: ThreadSort): Page<Thread> => {
   const hasNext = cached.nextCursor !== null;
   const kept = cached.items.filter((item) => !frame.deleted.includes(item.id));
   const items = frame.upserted.reduce<readonly Thread[]>((acc, item) => upsert(acc, hasNext, sort, item), kept).toSorted(compareThreads(sort));
   return { items, nextCursor: cached.nextCursor };
+};
+
+export const applyBoardFrame = (cached: Page<Thread> | undefined, frame: BoardFrame, sort: ThreadSort): Page<Thread> | undefined =>
+  cached === undefined ? undefined : applyToPage(cached, frame, sort);
+
+/**
+ * The board view's infinite list: the frame lands in the first page (an upsert is at least as new as anything
+ * loaded); later pages lose the deleted rows and any row the first page now holds.
+ */
+export const applyBoardFrameToList = (cached: InfiniteData<Page<Thread>> | undefined, frame: BoardFrame, sort: ThreadSort): InfiniteData<Page<Thread>> | undefined => {
+  const [first, ...rest] = cached?.pages ?? [];
+  if (cached === undefined || first === undefined) return cached;
+  const head = applyToPage(first, frame, sort);
+  const taken = new Set<string>([...frame.deleted, ...head.items.map((item) => item.id)]);
+  const later = rest.map((page) => ({ ...page, items: page.items.filter((item) => !taken.has(item.id)) }));
+  return { ...cached, pages: [head, ...later] };
 };

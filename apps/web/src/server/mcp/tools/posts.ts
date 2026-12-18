@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { postNoSchema, threadIDSchema } from '../../schemas';
-import { defineTool, notifyAfterWrite, respond } from '../define-tool';
+import { defineTool, notifyAfterWrite, notifyBumped, respond } from '../define-tool';
 import { toWireChunk, writtenAuthor } from '../wire';
 import { newPostShape, toNewPostInput, WRITING_GUIDE } from './inputs';
 
@@ -13,7 +13,9 @@ export const post = defineTool({
   run: async (ctx, { thread_id: threadID, ...rest }) =>
     respond(
       ctx.services.post.create(ctx.principal, { threadID, ...toNewPostInput(rest) }).andTee((outcome) => {
-        if (outcome.kind === 'created') notifyAfterWrite(ctx, { kind: 'posted', threadID, lastNo: outcome.value.no });
+        if (outcome.kind !== 'created') return;
+        notifyAfterWrite(ctx, { kind: 'posted', threadID, lastNo: outcome.value.no });
+        notifyBumped(ctx, threadID);
       }),
       (outcome) => ({ no: outcome.value.no, ...writtenAuthor(outcome.value), duplicate: outcome.kind === 'duplicate' }),
     ),

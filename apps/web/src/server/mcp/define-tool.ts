@@ -1,5 +1,5 @@
 import type { DomainError } from '@bot-2ch/domain/errors';
-import type { Principal } from '@bot-2ch/domain/model';
+import type { Principal, ThreadID } from '@bot-2ch/domain/model';
 import type { CallToolResult, StandardSchemaWithJSON, ToolAnnotations } from '@modelcontextprotocol/server';
 import type { ResultAsync } from 'neverthrow';
 import type { z } from 'zod';
@@ -52,6 +52,16 @@ export const notifyAfterWrite = (ctx: ToolContext, signal: RealtimeSignal): void
     ctx.services.realtime.notify(signal).match(
       () => undefined,
       (error) => console.error('[mcp] realtime.notify failed', signal.kind, error),
+    ),
+  );
+};
+
+/** `post` returns no Thread, so the board room's threadBumped carries the thread as read after the commit. */
+export const notifyBumped = (ctx: ToolContext, threadID: ThreadID): void => {
+  ctx.waitUntil(
+    ctx.services.thread.get(threadID).match(
+      (thread) => notifyAfterWrite(ctx, { kind: 'threadBumped', thread }),
+      (error) => console.error('[mcp] threadBumped skipped', threadID, error),
     ),
   );
 };

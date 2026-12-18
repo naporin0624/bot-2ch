@@ -95,10 +95,11 @@ const NewPostsBadge = ({ unread, onJump }: { readonly unread: number; readonly o
 export const ThreadView = ({ threadID }: { readonly threadID: ThreadID }) => {
   const client = useApiClient();
   const { data, hasPreviousPage, fetchPreviousPage, isFetchingPreviousPage } = useSuspenseInfiniteQuery(threadPostsQueryOptions(client, threadID));
-  useThreadStream(threadID);
+  const lastNo = lastLoadedNo(data);
+  useThreadStream(threadID, lastNo);
   const posts = useMemo(() => flattenPosts(data), [data]);
   const thread = latestThread(data);
-  const { end, unread, jump } = useFollow(lastLoadedNo(data));
+  const { end, unread, jump } = useFollow(lastNo);
   const handleOlder = useCallback(async () => {
     try {
       await fetchPreviousPage();

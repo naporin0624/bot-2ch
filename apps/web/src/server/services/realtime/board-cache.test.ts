@@ -1,7 +1,8 @@
 import type { Page, PageCursor, Thread, ThreadID, ThreadSort } from '@bot-2ch/domain/model';
+import type { InfiniteData } from '@tanstack/react-query';
 import { describe, expect, it } from 'vitest';
 import { thread } from '../../domain.fixture';
-import { applyBoardFrame, compareThreads } from './board-cache';
+import { applyBoardFrame, applyBoardFrameToList, compareThreads } from './board-cache';
 import type { BoardFrame } from './wire';
 
 const id = (n: number) => `01JFZ8Y3X5K7M9N0P1Q2R3S4T${String.fromCharCode(64 + n)}` as ThreadID;
@@ -62,5 +63,32 @@ describe('applyBoardFrame (board room metadata goes straight into the cached lis
 
   it('adds an unknown thread to an empty cut page', () => {
     expect(applyBoardFrame(page([], 'next'), frame([row(3, 25)]), 'bump')).toEqual(page([row(3, 25)], 'next'));
+  });
+});
+
+describe('applyBoardFrameToList (the infinite list: the frame lands in the first page)', () => {
+  const list = (...pages: readonly Page<Thread>[]): InfiniteData<Page<Thread>> => ({ pages: [...pages], pageParams: pages.map((_, i) => i) });
+
+  it('leaves an unloaded list alone', () => {
+    expect(applyBoardFrameToList(undefined, frame([row(1, 1)]), 'bump')).toBeUndefined();
+  });
+
+  it('moves a bumped row from a later page into the first page', () => {
+    const before = list(page([row(1, 30)], 'c'), page([row(2, 20)]));
+    expect(applyBoardFrameToList(before, frame([row(2, 40, 2)]), 'bump')).toEqual(list(page([row(2, 40, 2), row(1, 30)], 'c'), page([])));
+  });
+
+  it('drops a deleted row from every page', () => {
+    const before = list(page([row(1, 30)], 'c'), page([row(2, 20), row(3, 10)]));
+    expect(applyBoardFrameToList(before, frame([], [id(1), id(3)]), 'bump')).toEqual(list(page([], 'c'), page([row(2, 20)])));
+  });
+
+  it('keeps a later page as is when the upsert does not land in the first page', () => {
+    const before = list(page([row(1, 30)], 'c'), page([row(2, 20)]));
+    expect(applyBoardFrameToList(before, frame([row(2, 21, 2)]), 'bump')).toEqual(list(page([row(1, 30)], 'c'), page([row(2, 20)])));
+  });
+
+  it('keeps an empty list empty', () => {
+    expect(applyBoardFrameToList(list(), frame([row(1, 1)]), 'bump')).toEqual(list());
   });
 });

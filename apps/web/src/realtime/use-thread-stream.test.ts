@@ -6,6 +6,8 @@ import { createElement } from 'react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { THREAD_ID, no, thread, visiblePost } from '../server/domain.fixture';
+import type { ThreadPostsData } from '../features/thread/cache';
+import { flattenPosts } from '../features/thread/cache';
 import type { ThreadPosts } from '../server/services/types';
 import { FakeSocket, socketFactory } from './fake-socket.fixture';
 import { useThreadStream } from './use-thread-stream';
@@ -21,6 +23,12 @@ const wrapper = (client: QueryClient) =>
 
 const post = (n: number) => ({ ...visiblePost, no: no(n) });
 const posts = (ns: readonly number[], nextAfterNo: number | null = null): ThreadPosts => ({ thread, posts: ns.map(post), nextAfterNo: nextAfterNo === null ? null : no(nextAfterNo) });
+
+const loaded = (page: ThreadPosts): ThreadPostsData => ({ pages: [page], pageParams: [{ kind: 'tail' }] });
+const loadedNos = (client: QueryClient, key: readonly unknown[]) => {
+  const data = client.getQueryData<ThreadPostsData>(key);
+  return data === undefined ? undefined : flattenPosts(data).map((p) => p.no);
+};
 
 const flush = async () =>
   act(async () => {
@@ -42,7 +50,7 @@ describe('useThreadStream', () => {
 
   it('dials the thread room on the page host, pulls on open and appends to the cache', async () => {
     const client = new QueryClient();
-    client.setQueryData(key, posts([1, 2]));
+    client.setQueryData(key, loaded(posts([1, 2])));
     const fetchPage = vi.fn<ThreadStreamOptions['fetchPage']>(async (_id: ThreadID, afterNo: number) => (afterNo === 2 ? posts([3]) : posts([])));
 
     renderHook(() => useThreadStream({ threadID: THREAD_ID, initialLastNo: 2, queryKey: key, fetchPage, openSocket }), { wrapper: wrapper(client) });
@@ -52,12 +60,12 @@ describe('useThreadStream', () => {
     await flush();
 
     expect(fetchPage).toHaveBeenCalledWith(THREAD_ID, 2, expect.any(AbortSignal));
-    expect(client.getQueryData<ThreadPosts>(key)?.posts.map((p) => p.no)).toEqual([1, 2, 3]);
+    expect(loadedNos(client, key)).toEqual([1, 2, 3]);
   });
 
   it('pulls the posts a signal announces, following nextAfterNo', async () => {
     const client = new QueryClient();
-    client.setQueryData(key, posts([1]));
+    client.setQueryData(key, loaded(posts([1])));
     const pages = new Map<number, ThreadPosts>([
       [1, posts([2], 2)],
       [2, posts([3])],
@@ -70,7 +78,25 @@ describe('useThreadStream', () => {
     act(() => sockets()[0]?.fire('message', '{"type":"posted","lastNo":3}'));
     await flush();
 
-    expect(client.getQueryData<ThreadPosts>(key)?.posts.map((p) => p.no)).toEqual([1, 2, 3]);
+    expect(loadedNos(client, key)).toEqual([1, 2, 3]);
+  });
+
+  it('fails the pull while the posts are not cached, so the range is pulled again once they are', async () => {
+    const client = new QueryClient();
+    const fetchPage = vi.fn<ThreadStreamOptions['fetchPage']>(async (_id: ThreadID, afterNo: number) => (afterNo === 1 ? posts([2]) : posts([])));
+
+    renderHook(() => useThreadStream({ threadID: THREAD_ID, initialLastNo: 1, queryKey: key, fetchPage, openSocket }), { wrapper: wrapper(client) });
+    act(() => sockets()[0]?.fire('open'));
+    await flush();
+    expect(loadedNos(client, key)).toBeUndefined();
+
+    client.setQueryData(key, loaded(posts([1])));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000);
+    });
+
+    expect(fetchPage.mock.calls.slice(0, 2).map(([, afterNo]) => afterNo)).toEqual([1, 1]);
+    expect(loadedNos(client, key)).toEqual([1, 2]);
   });
 
   it('reconnects after a drop with backoff, and closes on unmount', () => {

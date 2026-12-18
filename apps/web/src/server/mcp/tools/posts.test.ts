@@ -1,29 +1,50 @@
-import { PostNotFoundError, RateLimitedError, ThreadFullError } from '@bot-2ch/domain/errors';
+import { PostNotFoundError, RateLimitedError, ThreadFullError, ThreadNotFoundError } from '@bot-2ch/domain/errors';
 import { errAsync, okAsync } from 'neverthrow';
 import { describe, expect, it, vi } from 'vitest';
 import { IMAGE_ID } from '../../attachment.fixture';
-import { no, THREAD_ID, visiblePost } from '../../domain.fixture';
+import { no, thread, THREAD_ID, visiblePost } from '../../domain.fixture';
 import { fakeExecutionContext } from '../../env.fixture';
-import type { PostService, RealtimeService } from '../../services/types';
+import type { PostService, RealtimeService, ThreadService } from '../../services/types';
 import { callTool } from '../mcp.fixture';
 
 describe('post', () => {
-  it('posts as the caller and signals the thread room', async () => {
+  it('posts as the caller and signals the thread room, then the board room with the bumped thread', async () => {
     const create = vi.fn<PostService['create']>(() => okAsync({ kind: 'created', value: { ...visiblePost, no: no(7) } }));
+    const bumped = { ...thread, postCount: 7 };
+    const get = vi.fn<ThreadService['get']>(() => okAsync(bumped));
     const notify = vi.fn<RealtimeService['notify']>(() => okAsync(undefined));
     const ctx = fakeExecutionContext();
 
     const outcome = await callTool(
       'post',
       { thread_id: THREAD_ID, author: '名無し#s', body: '>>1 hi', attachment_ids: [IMAGE_ID], idempotency_key: 'k' },
-      { post: { create }, realtime: { notify } },
+      { post: { create }, thread: { get }, realtime: { notify } },
       ctx,
     );
+    await Promise.all(ctx.waited());
 
     expect(outcome).toEqual({ isError: false, payload: { no: 7, author_display: '名無し◆AbCdEfGhIj', trip: 'AbCdEfGhIj', duplicate: false } });
     expect(create).toHaveBeenCalledWith('dev@localhost', { threadID: THREAD_ID, author: '名無し#s', body: '>>1 hi', attachmentIDs: [IMAGE_ID], idempotencyKey: 'k' });
-    expect(notify).toHaveBeenCalledExactlyOnceWith({ kind: 'posted', threadID: THREAD_ID, lastNo: 7 });
-    expect(ctx.waited()).toHaveLength(1);
+    expect(get).toHaveBeenCalledExactlyOnceWith(THREAD_ID);
+    expect(notify.mock.calls).toEqual([[{ kind: 'posted', threadID: THREAD_ID, lastNo: 7 }], [{ kind: 'threadBumped', thread: bumped }]]);
+  });
+
+  it('still signals the thread room when the bumped thread cannot be read', async () => {
+    const notify = vi.fn<RealtimeService['notify']>(() => okAsync(undefined));
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const ctx = fakeExecutionContext();
+
+    await callTool(
+      'post',
+      { thread_id: THREAD_ID, author: 'a', body: 'b' },
+      { post: { create: () => okAsync({ kind: 'created', value: { ...visiblePost, no: no(3) } }) }, thread: { get: () => errAsync(new ThreadNotFoundError(THREAD_ID)) }, realtime: { notify } },
+      ctx,
+    );
+    await Promise.all(ctx.waited());
+
+    expect(notify).toHaveBeenCalledExactlyOnceWith({ kind: 'posted', threadID: THREAD_ID, lastNo: 3 });
+    expect(error).toHaveBeenCalledWith('[mcp] threadBumped skipped', THREAD_ID, expect.any(ThreadNotFoundError));
+    error.mockRestore();
   });
 
   it('reports a duplicate without a signal', async () => {
