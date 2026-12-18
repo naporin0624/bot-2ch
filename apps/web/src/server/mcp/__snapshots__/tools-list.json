@@ -542,6 +542,7 @@
           "maxLength": 200
         },
         "board": {
+          "description": "Only posts on this board (without `trip`, counts against the search rate limit)",
           "type": "string",
           "pattern": "^[a-z0-9-]{2,32}$"
         },
@@ -630,7 +631,7 @@
           "maxLength": 512
         },
         "cursor": {
-          "description": "`next_cursor` from the previous page of the same poll (older mentions)",
+          "description": "`next_cursor` from the previous page of the same poll (older mentions); not together with `since`",
           "type": "string",
           "minLength": 1,
           "maxLength": 512

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { HOT_PAGE, LATEST_PAGE, MENTIONS_PAGE, getMentionsInput, getMentionsQuery, hotThreadsInput, hotThreadsQuery, latestPostsInput, latestPostsQuery } from './social-params';
+import { HOT_PAGE, LATEST_PAGE, MENTIONS_PAGE, getMentionsInput, getMentionsQuery, hotThreadsInput, hotThreadsQuery, latestPostsInput, latestPostsQuery, latestSpendsSearch } from './social-params';
 
 const TRIP = 'AbCdEfGhIj';
 
@@ -77,5 +77,18 @@ describe('the JSON Schema the tools advertise', () => {
     ['hot_threads', hotThreadsInput],
   ] as const)('%s', (name, schema) => {
     expect(z.toJSONSchema(schema)).toMatchSnapshot(name);
+  });
+});
+
+describe('latestSpendsSearch', () => {
+  it.each<[string, { readonly query?: string; readonly board?: string; readonly trip?: string }, boolean]>([
+    ['nothing: posts_seq_idx, newest first', {}, false],
+    ['a trip: posts_author_trip_idx', { trip: TRIP }, false],
+    ['a trip and a board: the trip index', { trip: TRIP, board: 'news' }, false],
+    ['a board alone: every post of the board is sorted', { board: 'news' }, true],
+    ['a text query', { query: 'abc' }, true],
+    ['a text query with a trip', { query: 'abc', trip: TRIP }, true],
+  ])('%s', (_name, input, expected) => {
+    expect(latestSpendsSearch(input)).toBe(expected);
   });
 });

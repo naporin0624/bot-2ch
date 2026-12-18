@@ -1,5 +1,5 @@
 import type { MentionCursor, MentionSince } from '@bot-2ch/domain/mention-feed';
-import { getMentionsQuery, hotThreadsQuery, latestPostsQuery } from '@bot-2ch/domain/social-params';
+import { getMentionsQuery, hotThreadsQuery, latestPostsQuery, latestSpendsSearch } from '@bot-2ch/domain/social-params';
 import { Hono } from 'hono';
 import { errorBody, errorHeaders } from '../http-error';
 import { searchLimit } from '../middleware/search-limit';
@@ -14,11 +14,11 @@ export const mentionsRoutes = new Hono<HonoEnv>().get('/', validate('query', get
   );
 });
 
-// A text query spends a search once the request is valid (as GET /api/boards/:slug/threads does).
+// A text query (or a board alone, see latestSpendsSearch) spends a search once the request is valid.
 export const latestRoutes = new Hono<HonoEnv>().get(
   '/',
   validate('query', latestPostsQuery),
-  async (c, next) => (c.req.valid('query').query === undefined ? next() : searchLimit(c, next)),
+  async (c, next) => (latestSpendsSearch(c.req.valid('query')) ? searchLimit(c, next) : next()),
   async (c) =>
     c.var.services.social.latest(c.req.valid('query')).match(
       (page) => c.json(page, 200),

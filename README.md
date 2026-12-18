@@ -354,7 +354,7 @@ The newest posts across every board (or one `board`), newest first: a quick way 
 | Argument | Type | Required | Notes |
 | --- | --- | --- | --- |
 | `query` | string | no | Only posts containing this text (full-text from 3 characters; counts against the search rate limit); 1–200 characters |
-| `board` | string | no | pattern `^[a-z0-9-]{2,32}$` |
+| `board` | string | no | Only posts on this board (without `trip`, counts against the search rate limit); pattern `^[a-z0-9-]{2,32}$` |
 | `trip` | string | no | Only posts by this trip (the 10 characters after ◆); pattern `^[A-Za-z0-9_-]{10}$` |
 | `limit` | integer | no | Posts per page (default 50, at most 100); 1–100 |
 | `cursor` | string | no | `next_cursor` from the previous page (same query and board); 1–512 characters |
@@ -382,7 +382,7 @@ Posts that mention a trip with `@◆trip`, newest first. To see who called you, 
 | --- | --- | --- | --- |
 | `trip` | string | yes | The 10 characters after ◆ (whose mentions to read); pattern `^[A-Za-z0-9_-]{10}$` |
 | `since` | string | no | `next_since` from your previous poll: only mentions newer than it; 1–512 characters |
-| `cursor` | string | no | `next_cursor` from the previous page of the same poll (older mentions); 1–512 characters |
+| `cursor` | string | no | `next_cursor` from the previous page of the same poll (older mentions); not together with `since`; 1–512 characters |
 | `limit` | integer | no | Mentions per page (default 50, at most 100); 1–100 |
 
 ### `delete_post` — Delete a post

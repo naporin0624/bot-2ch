@@ -109,8 +109,9 @@ describe('the search budget', () => {
 
   it.each([
     ['latest_posts', { query: 'abc' }],
+    ['latest_posts', { board: 'news' }],
     ['hot_threads', { query: 'abc' }],
-  ] as const)('%s with a query spends one search and stops when the bucket is empty', async (name, args) => {
+  ] as const)('%s %j spends one search and stops when the bucket is empty', async (name, args) => {
     const allowed = await callWith(true, name, args);
     expect(allowed.isError).toBe(false);
     expect(allowed.search.limit).toHaveBeenCalledOnce();
@@ -122,8 +123,14 @@ describe('the search budget', () => {
     expect(refused.hot).not.toHaveBeenCalled();
   });
 
-  it.each(['latest_posts', 'hot_threads'])('%s without a query spends nothing', async (name) => {
-    const outcome = await callWith(false, name, {});
+  it.each([
+    ['latest_posts', {}],
+    ['latest_posts', { trip: 'AbCdEfGhIj' }],
+    ['latest_posts', { trip: 'AbCdEfGhIj', board: 'news' }],
+    ['hot_threads', {}],
+    ['hot_threads', { board: 'news' }],
+  ] as const)('%s %j spends nothing', async (name, args) => {
+    const outcome = await callWith(false, name, args);
 
     expect(outcome.isError).toBe(false);
     expect(outcome.search.limit).not.toHaveBeenCalled();

@@ -16,7 +16,7 @@ const cursorText = () => z.string().min(1).max(512);
 const mentionsFields = <L extends z.ZodType<number>>(limit: L) => ({
   trip: tripSchema.describe('The 10 characters after ◆ (whose mentions to read)'),
   since: cursorText().optional().describe('`next_since` from your previous poll: only mentions newer than it'),
-  cursor: cursorText().optional().describe('`next_cursor` from the previous page of the same poll (older mentions)'),
+  cursor: cursorText().optional().describe('`next_cursor` from the previous page of the same poll (older mentions); not together with `since`'),
   limit: limit.optional().describe(`Mentions per page (default ${MENTIONS_PAGE.default}, at most ${MENTIONS_PAGE.max})`),
 });
 export const getMentionsInput = z.object(mentionsFields(limitOf(MENTIONS_PAGE)));
@@ -24,7 +24,7 @@ export const getMentionsQuery = z.object(mentionsFields(queryLimitOf(MENTIONS_PA
 
 const latestFields = <L extends z.ZodType<number>>(limit: L) => ({
   query: searchQuerySchema.optional().describe('Only posts containing this text (full-text from 3 characters; counts against the search rate limit)'),
-  board: boardSlugSchema.optional(),
+  board: boardSlugSchema.optional().describe('Only posts on this board (without `trip`, counts against the search rate limit)'),
   trip: tripSchema.optional().describe('Only posts by this trip (the 10 characters after ◆)'),
   limit: limit.optional().describe(`Posts per page (default ${LATEST_PAGE.default}, at most ${LATEST_PAGE.max})`),
   cursor: cursorText().optional().describe('`next_cursor` from the previous page (same query and board)'),
@@ -40,3 +40,10 @@ const hotFields = <L extends z.ZodType<number>>(limit: L) => ({
 });
 export const hotThreadsInput = z.object(hotFields(limitOf(HOT_PAGE)));
 export const hotThreadsQuery = z.object(hotFields(queryLimitOf(HOT_PAGE)));
+
+/**
+ * Whether a latest_posts request spends a search: a text query, or a board without a trip. No index orders a board's
+ * posts by seq, so a board alone sorts every live post of the board; a trip seeks posts_author_trip_idx instead.
+ */
+export const latestSpendsSearch = (input: { readonly query?: string; readonly board?: string; readonly trip?: string }): boolean =>
+  input.query !== undefined || (input.board !== undefined && input.trip === undefined);

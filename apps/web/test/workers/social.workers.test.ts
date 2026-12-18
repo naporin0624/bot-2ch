@@ -97,14 +97,18 @@ describe('latest posts: the query plans of the SQL the repository runs', () => {
     return plan.results.map((row) => row.detail).join('\n');
   };
 
-  it.each<[string, LatestFilter, RegExp]>([
-    ['no filter walks posts newest first', {}, /SEARCH p USING INDEX posts_seq_idx \(seq<\?\)/],
-    ['a trip filter seeks posts_author_trip_idx', { trip: 'AbCdEfGhIj' as Trip }, /SEARCH p USING INDEX posts_author_trip_idx \(author_trip=\? AND seq<\?\)/],
-    ['a trip and a board still seek the trip', { trip: 'AbCdEfGhIj' as Trip, board: SLUG }, /SEARCH p USING INDEX posts_author_trip_idx \(author_trip=\? AND seq<\?\)/],
-    ['a board filter reads the board threads first', { board: SLUG }, /SEARCH t USING (COVERING )?INDEX threads_board_\w+ \(board_slug=\?\)/],
-    ['full text seeks the FTS index', { text: { kind: 'fullText', phrase: '"雑談ス"' } }, /SCAN f VIRTUAL TABLE INDEX/],
-  ])('%s', async (_name, filter, expected) => {
-    expect(await planOf(filter)).toMatch(expected);
+  it.each<[string, LatestFilter, RegExp, boolean]>([
+    ['no filter walks posts newest first', {}, /SEARCH p USING INDEX posts_seq_idx \(seq<\?\)/, false],
+    ['a trip filter seeks posts_author_trip_idx', { trip: 'AbCdEfGhIj' as Trip }, /SEARCH p USING INDEX posts_author_trip_idx \(author_trip=\? AND seq<\?\)/, false],
+    ['a trip and a board still seek the trip', { trip: 'AbCdEfGhIj' as Trip, board: SLUG }, /SEARCH p USING INDEX posts_author_trip_idx \(author_trip=\? AND seq<\?\)/, false],
+    // No index orders a board's posts by seq: the board's posts are sorted, so a board alone spends a search.
+    ['a board alone sorts the board posts', { board: SLUG }, /SEARCH t USING (COVERING )?INDEX threads_board_\w+ \(board_slug=\?\)/, true],
+    ['full text sorts the matches (rate limited)', { text: { kind: 'fullText', phrase: '"雑談ス"' } }, /SCAN f VIRTUAL TABLE INDEX/, true],
+  ])('%s', async (_name, filter, expected, sorts) => {
+    const plan = await planOf(filter);
+
+    expect(plan).toMatch(expected);
+    expect(plan.includes('USE TEMP B-TREE FOR ORDER BY')).toBe(sorts);
   });
 });
 

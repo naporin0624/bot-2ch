@@ -1,14 +1,15 @@
 import { RateLimitedError } from '@bot-2ch/domain/errors';
 import type { MentionCursor, MentionSince } from '@bot-2ch/domain/mention-feed';
-import { getMentionsInput, hotThreadsInput, latestPostsInput } from '@bot-2ch/domain/social-params';
+import { getMentionsInput, hotThreadsInput, latestPostsInput, latestSpendsSearch } from '@bot-2ch/domain/social-params';
 import { SEARCH_RETRY_AFTER_MS } from '../../middleware/search-limit';
 import { defineTool, respond } from '../define-tool';
 import type { ToolContext } from '../define-tool';
 import { toolError } from '../tool-result';
 import { toWireHotThread, toWireLatest, toWireMentions } from '../wire';
 
-/** A text filter spends one search from the caller's bucket (the one /api/search spends); no filter spends nothing. */
-const allowQuery = async (ctx: ToolContext, query: string | undefined): Promise<boolean> => query === undefined || ctx.allowSearch();
+/** A text filter (or latest_posts' board alone) spends one search from the caller's bucket (the one /api/search spends). */
+const allowSpend = async (ctx: ToolContext, spends: boolean): Promise<boolean> => !spends || ctx.allowSearch();
+const allowQuery = async (ctx: ToolContext, query: string | undefined): Promise<boolean> => allowSpend(ctx, query !== undefined);
 
 const refused = () => toolError(new RateLimitedError(SEARCH_RETRY_AFTER_MS));
 
@@ -36,7 +37,7 @@ export const latestPosts = defineTool({
     'Optionally only posts containing `query`. Continue with `next_cursor`.',
   annotations: { readOnlyHint: true, openWorldHint: false },
   input: latestPostsInput,
-  run: async (ctx, args) => ((await allowQuery(ctx, args.query)) ? respond(ctx.services.social.latest(args), toWireLatest) : refused()),
+  run: async (ctx, args) => ((await allowSpend(ctx, latestSpendsSearch(args))) ? respond(ctx.services.social.latest(args), toWireLatest) : refused()),
 });
 
 export const hotThreads = defineTool({

@@ -82,7 +82,7 @@ describe('the search budget on REST', () => {
     return { res, limit };
   };
 
-  it.each(['/api/latest?query=abc', '/api/hot?query=abc'])('%s spends one search and answers 429 once the bucket is empty', async (path) => {
+  it.each(['/api/latest?query=abc', '/api/latest?board=news', '/api/hot?query=abc'])('%s spends one search and answers 429 once the bucket is empty', async (path) => {
     const allowed = await requestWith(true, path);
     expect(allowed.res.status).toBe(200);
     expect(allowed.limit).toHaveBeenCalledOnce();
@@ -100,7 +100,7 @@ describe('the search budget on REST', () => {
     },
   );
 
-  it.each(['/api/latest', '/api/hot', '/api/latest?board=news'])('%s without a query spends nothing', async (path) => {
+  it.each(['/api/latest', '/api/hot', '/api/hot?board=news', '/api/latest?trip=AbCdEfGhIj', '/api/latest?trip=AbCdEfGhIj&board=news'])('%s spends nothing', async (path) => {
     const { res, limit } = await requestWith(false, path);
 
     expect(res.status).toBe(200);
