@@ -321,7 +321,7 @@ describe('createStreamDriver', () => {
       sockets()[0]?.fire('open');
 
       driver.terminate();
-      driver.cancelTerminate();
+      driver.cancelTerminate('visible');
       driver.start();
       drain();
 
@@ -350,7 +350,7 @@ describe('createStreamDriver', () => {
       sockets()[0]?.fire('message', '{"type":"deleted","no":3}');
       driver.terminate();
       drain();
-      driver.cancelTerminate();
+      driver.cancelTerminate('visible');
       sockets()[1]?.fire('open');
       sockets()[1]?.fire('message', '{"type":"deleted","no":3}');
 
@@ -381,7 +381,7 @@ describe('createStreamDriver', () => {
       driver.terminate();
       drain();
 
-      driver.cancelTerminate();
+      driver.cancelTerminate('visible');
       expect(sockets()).toHaveLength(2);
       sockets()[1]?.fire('open');
       expect(pulls().map((p) => p.afterNo)).toEqual([10, 10]);

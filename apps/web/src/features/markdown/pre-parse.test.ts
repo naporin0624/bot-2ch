@@ -1,6 +1,6 @@
 import { MAX_RENDER_DEPTH } from '@bot-2ch/domain/markdown-policy';
 import { describe, expect, it } from 'vitest';
-import { MAX_DELIMITER_RUN, MAX_DELIMITERS, initialPreParse, lineKinds, prepareMarkdown, step } from './pre-parse';
+import { FENCED_MAX_DEPTH, FENCED_MAX_RUN, MAX_DELIMITER_RUN, MAX_DELIMITERS, initialPreParse, lineKinds, prepareMarkdown, step } from './pre-parse';
 
 describe('prepareMarkdown: a line-leading >>N stays a reply, not a nested quote', () => {
   it.each([
@@ -102,16 +102,24 @@ describe('prepareMarkdown: long emphasis delimiter runs are cut before parsing',
     expect(prepareMarkdown(`a${char.repeat(MAX_DELIMITER_RUN + 2)}b`)).toBe(`a${char.repeat(MAX_DELIMITER_RUN)}\\${char}\\${char}b`);
   });
 
-  it('cuts every run on a line, inside fenced code too (a fence the parser reads differently must not let one through)', () => {
+  it('cuts every run on a line', () => {
     const run = '*'.repeat(MAX_DELIMITER_RUN + 1);
     const cut = `${'*'.repeat(MAX_DELIMITER_RUN)}\\*`;
     expect(prepareMarkdown(`${run}x${run}`)).toBe(`${cut}x${cut}`);
+  });
+
+  it('leaves real code runs alone but cuts one past FENCED_MAX_RUN (a fence the parser reads differently must not let it through)', () => {
+    const banner = `/${'*'.repeat(80)}/ ${'_'.repeat(40)} ${'~'.repeat(FENCED_MAX_RUN)}`;
+    expect(prepareMarkdown(['```', banner, '```'].join('\n'))).toBe(['```', banner, '```'].join('\n'));
+    const run = '*'.repeat(FENCED_MAX_RUN + 1);
+    const cut = `${'*'.repeat(FENCED_MAX_RUN)}\\*`;
     expect(prepareMarkdown(['```', run, '```'].join('\n'))).toBe(['```', cut, '```'].join('\n'));
   });
 
-  it('cuts a run in an info string but keeps the fence run itself', () => {
-    const run = '*'.repeat(MAX_DELIMITER_RUN + 1);
-    const cut = `${'*'.repeat(MAX_DELIMITER_RUN)}\\*`;
+  it('cuts a run in an info string past FENCED_MAX_RUN but keeps the fence run itself', () => {
+    const run = '*'.repeat(FENCED_MAX_RUN + 1);
+    const cut = `${'*'.repeat(FENCED_MAX_RUN)}\\*`;
+    expect(prepareMarkdown([`  ~~~ ${'*'.repeat(FENCED_MAX_RUN)}`, '~~~'].join('\n'))).toBe([`  ~~~ ${'*'.repeat(FENCED_MAX_RUN)}`, '~~~'].join('\n'));
     expect(prepareMarkdown([`  ~~~ ${run}`, '>>1', '~~~', '>>2'].join('\n'))).toBe([`  ~~~ ${cut}`, '>>1', '~~~', '\\>\\>2'].join('\n'));
   });
 
@@ -173,8 +181,18 @@ describe('prepareMarkdown: the pre-parser agrees with the parser on where fenced
     expect(prepareMarkdown([spent, '~~~', '>>1', '~~~', deep].join('\n'))).toBe([spent, '~~~', '>>1', '~~~', capped].join('\n'));
   });
 
-  it('caps deep containers even inside what it takes for fenced code', () => {
-    expect(prepareMarkdown(['~~~', deep, '~~~'].join('\n'))).toBe(['~~~', capped, '~~~'].join('\n'));
+  it('leaves real quoted code alone but caps containers past FENCED_MAX_DEPTH in what it takes for fenced code', () => {
+    expect(prepareMarkdown(['~~~', deep, `${'> '.repeat(FENCED_MAX_DEPTH)}x`, '~~~'].join('\n'))).toBe(['~~~', deep, `${'> '.repeat(FENCED_MAX_DEPTH)}x`, '~~~'].join('\n'));
+    const tooDeep = `${'>'.repeat(FENCED_MAX_DEPTH + 2)} x`;
+    expect(prepareMarkdown(['~~~', tooDeep, '~~~'].join('\n'))).toBe(['~~~', `${'>'.repeat(FENCED_MAX_DEPTH)}\\>> x`, '~~~'].join('\n'));
+  });
+
+  it('keeps a line-leading >>N in code as written', () => {
+    expect(prepareMarkdown(['~~~', '>>1', '>>>>>>>>>>>>1', '~~~'].join('\n'))).toBe(['~~~', '>>1', '>>>>>>>>>>>>1', '~~~'].join('\n'));
+  });
+
+  it('is looser in code than outside (64 containers, 256 delimiters in a run)', () => {
+    expect([FENCED_MAX_DEPTH, FENCED_MAX_RUN]).toEqual([64, 256]);
   });
 
   it.each([

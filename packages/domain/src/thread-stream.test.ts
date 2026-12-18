@@ -393,8 +393,8 @@ describe('transition: terminateRequested / terminateCancelled / teardownDue (Str
   run([
     { name: 'terminate schedules the teardown', state: life(running), event: { kind: 'terminateRequested' }, expected: life(terminating('requested')) },
     { name: 'terminate twice keeps the first', state: life(terminating()), event: { kind: 'terminateRequested' }, expected: life(terminating()) },
-    { name: 'cancel (the remount) keeps the socket', state: life(terminating()), event: { kind: 'terminateCancelled' }, expected: life(running) },
-    { name: 'cancel while running changes nothing', state: life(running), event: { kind: 'terminateCancelled' }, expected: life(running) },
+    { name: 'cancel (the remount) keeps the socket', state: life(terminating()), event: { kind: 'terminateCancelled', visibility: 'visible' }, expected: life(running) },
+    { name: 'cancel while running changes nothing', state: life(running), event: { kind: 'terminateCancelled', visibility: 'visible' }, expected: life(running) },
     { name: 'the teardown releases everything', state: life(terminating()), event: { kind: 'teardownDue' }, expected: life(terminated('requested')) },
     { name: 'a teardown after the remount is ignored', state: life(running), event: { kind: 'teardownDue' }, expected: life(running) },
     {
@@ -407,14 +407,26 @@ describe('transition: terminateRequested / terminateCancelled / teardownDue (Str
     {
       name: 'a remount after the teardown starts over from what was seen',
       state: st(backoff(), inflight(), 7, 9, [], { life: terminated(), ticker: ticking(4), rereads: [{ no: 2, retries: 0, step: { kind: 'inflight' } }] }),
-      event: { kind: 'terminateCancelled' },
+      event: { kind: 'terminateCancelled', visibility: 'visible' },
       expected: st(requestedDial(0), idle, 7, 9, [], { ticker: ticking(5, 'requested') }),
+    },
+    {
+      name: 'a remount after the teardown in a background tab starts over hidden (no dial)',
+      state: st(backoff(), inflight(), 7, 9, [], { life: terminated(), ticker: ticking(4) }),
+      event: { kind: 'terminateCancelled', visibility: 'hidden' },
+      expected: st(hidden, idle, 7, 9, [], { ticker: ticking(5, 'requested') }),
+    },
+    {
+      name: 'cancel in a background tab keeps the phase (hidden came first)',
+      state: life(terminating(), hidden),
+      event: { kind: 'terminateCancelled', visibility: 'hidden' },
+      expected: life(running, hidden),
     },
   ]);
 
   it.each<{ name: string; state: State; event: Event }>([
     { name: 'terminate while terminating', state: life(terminating()), event: { kind: 'terminateRequested' } },
-    { name: 'cancel while running', state: life(running), event: { kind: 'terminateCancelled' } },
+    { name: 'cancel while running', state: life(running), event: { kind: 'terminateCancelled', visibility: 'visible' } },
     { name: 'teardown while running', state: life(running), event: { kind: 'teardownDue' } },
   ])('returns the same state', ({ state, event }) => {
     expect(transition(state, event)).toBe(state);

@@ -8,12 +8,15 @@ import { MAX_RENDER_DEPTH } from '@bot-2ch/domain/markdown-policy';
 //   as deeply; and past MAX_DELIMITERS in a body every delimiter is escaped, since resolving thousands of
 //   them (`*a*a*a…`) takes seconds.
 // The pre-parser is an automaton over lines (outside | inFence) that must agree with the parser on fences, so a
-// fence's run is never rewritten. The two depth caps run on every line, fenced or not: a fence the parser reads
-// differently (inside a list item or an HTML block) cannot let a deep line through.
+// fence's run is never rewritten. Lines it takes for code get looser depth caps (far above real code, far below
+// where the parser's recursion overflows): a fence the parser reads differently (inside a list item or an HTML
+// block) cannot let a 19 000-deep line through. The delimiter budget is not spent in fenced code.
 
 /** Emphasis delimiters in a row kept as they are; a longer run would only nest emphasis past the cap. */
 export const MAX_DELIMITER_RUN = MAX_RENDER_DEPTH * 2;
-const DELIMITER_RUN = new RegExp(`[*_~]{${MAX_DELIMITER_RUN + 1},}`, 'g');
+/** The caps on lines taken for fenced code: measured overflow is ~1600 nested list items and ~6000 `*` in a run. */
+export const FENCED_MAX_DEPTH = 64;
+export const FENCED_MAX_RUN = 256;
 
 /** Emphasis delimiters a body may use at all; later ones are shown as written. */
 export const MAX_DELIMITERS = 256;
@@ -93,7 +96,8 @@ const spendDelimiters = (line: string, left: number): { readonly line: string; r
   return { line: spent, left: budget };
 };
 
-const capDelimiterRuns = (line: string): string => line.replace(DELIMITER_RUN, (run) => run.slice(0, MAX_DELIMITER_RUN) + run.slice(MAX_DELIMITER_RUN).replace(/./g, '\\$&'));
+/** Keeps `limit` emphasis delimiters of each run and escapes the rest. */
+const capDelimiterRuns = (line: string, limit: number): string => line.replace(new RegExp(`[*_~]{${limit + 1},}`, 'g'), (run) => run.slice(0, limit) + run.slice(limit).replace(/./g, '\\$&'));
 
 const escapeReply = (rest: string): string => rest.replace('>>', '\\>\\>');
 
@@ -120,14 +124,14 @@ export const step = (state: PreParseState, line: string, max: number = MAX_RENDE
   const read = classify(state, line);
   switch (read.kind) {
     case 'text': {
-      const spent = spendDelimiters(capDelimiterRuns(capContainers(line, max, true)), state.left);
+      const spent = spendDelimiters(capDelimiterRuns(capContainers(line, max, true), MAX_DELIMITER_RUN), state.left);
       return { state: { ...state, left: spent.left }, line: spent.line };
     }
     case 'open':
       // The head (indent and run) stays as written; only the info string has its delimiter runs cut.
-      return { state: { ...state, fence: read.fence }, line: read.head + capDelimiterRuns(line.slice(read.head.length)) };
+      return { state: { ...state, fence: read.fence }, line: read.head + capDelimiterRuns(line.slice(read.head.length), FENCED_MAX_RUN) };
     case 'code':
-      return { state, line: capDelimiterRuns(capContainers(line, max, false)) };
+      return { state, line: capDelimiterRuns(capContainers(line, FENCED_MAX_DEPTH, false), FENCED_MAX_RUN) };
     case 'close':
       return { state: { ...state, fence: OUTSIDE }, line };
     default: {

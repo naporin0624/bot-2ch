@@ -196,8 +196,8 @@ export const createStreamDriver = <S extends StreamSocket>(deps: StreamDeps<S>) 
     dispatch,
     /** The effect cleanup: a teardown in a microtask, unless the next mount cancels it (StrictMode). */
     terminate: (): void => dispatch({ kind: 'terminateRequested' }),
-    /** The next mount: keep the socket of a pending teardown, or start over after one. */
-    cancelTerminate: (): void => dispatch({ kind: 'terminateCancelled' }),
+    /** The next mount: keep the socket of a pending teardown, or start over after one (hidden: without dialling). */
+    cancelTerminate: (visibility: 'visible' | 'hidden'): void => dispatch({ kind: 'terminateCancelled', visibility }),
     /** Releases sockets, timers and pulls now; results that arrive later are dropped. */
     dispose: (): void => {
       dispatch({ kind: 'terminateRequested' });

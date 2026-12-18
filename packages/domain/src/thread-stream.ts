@@ -88,7 +88,8 @@ export type StreamEvent<S, F = never> =
   | { readonly kind: 'rereadFailed'; readonly no: number; readonly jitter: number }
   | { readonly kind: 'rereadRetry'; readonly no: number }
   | { readonly kind: 'terminateRequested' }
-  | { readonly kind: 'terminateCancelled' }
+  /** The next mount; `visibility` is the page's, so a restart in a background tab does not dial. */
+  | { readonly kind: 'terminateCancelled'; readonly visibility: 'visible' | 'hidden' }
   | { readonly kind: 'teardownDue' }
   | { readonly kind: 'issued' };
 
@@ -462,23 +463,49 @@ const onLive = <S, F>(state: State<S, F>, event: Event<S, F>): State<S, F> => {
   }
 };
 
-/** A remount after the teardown (React Activity) starts over from what the page already shows. */
-const restart = <S, F>(state: State<S, F>): State<S, F> => ({
+/** A remount after the teardown (React Activity) starts over from what the page already shows; hidden, it waits. */
+const restart = <S, F>(state: State<S, F>, visibility: 'visible' | 'hidden'): State<S, F> => ({
   ...initialStream<S, F>(state.lastSeenNo),
+  phase: visibility === 'hidden' ? { kind: 'hidden' } : requestDial(0),
   targetNo: state.targetNo,
   ticker: { seq: state.ticker.seq + 1, timer: 'requested' },
 });
 
 /** Everything is released: only the release mark and a remount change anything. */
+// oxlint-disable-next-line complexity -- one case label per event kind
 const onTerminated = <S, F>(state: State<S, F>, release: Mark, event: Event<S, F>): State<S, F> => {
   switch (event.kind) {
     case 'issued':
       return release === 'requested' ? { ...state, life: { kind: 'terminated', release: 'started' } } : state;
     case 'terminateCancelled':
-      return restart(state);
-    default:
-      // Late socket events, timers and responses of a released stream.
+      return restart(state, event.visibility);
+    // Late socket events, timers and responses of a released stream, and a second terminate.
+    case 'dialed':
+    case 'opened':
+    case 'dropped':
+    case 'retry':
+    case 'signaled':
+    case 'pulled':
+    case 'pullFailed':
+    case 'lagRetry':
+    case 'visible':
+    case 'hidden':
+    case 'online':
+    case 'tick':
+    case 'frame':
+    case 'heartbeatDue':
+    case 'framed':
+    case 'postDeleted':
+    case 'reread':
+    case 'rereadFailed':
+    case 'rereadRetry':
+    case 'terminateRequested':
+    case 'teardownDue':
       return state;
+    default: {
+      const _exhaustive: never = event;
+      return _exhaustive;
+    }
   }
 };
 

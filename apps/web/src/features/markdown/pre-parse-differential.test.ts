@@ -4,7 +4,7 @@ import { renderToString } from 'react-dom/server';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { describe, expect, it } from 'vitest';
-import { MAX_DELIMITER_RUN, lineKinds, prepareMarkdown } from './pre-parse';
+import { FENCED_MAX_DEPTH, FENCED_MAX_RUN, MAX_DELIMITER_RUN, lineKinds, prepareMarkdown } from './pre-parse';
 
 // Differential tests: the pre-parser against the parser react-markdown runs (remark + GFM). A remark plugin
 // placed first sees the raw mdast, before any transform (and before the depth cap).
@@ -96,8 +96,8 @@ describe('the pre-parser and the parser agree on fenced code', () => {
 });
 
 describe('whatever the parser makes of the fences, the prepared body stays within the caps', () => {
-  /** root + 2 per container level (list + item) + paragraph + emphasis runs + slack: thousands without the caps. */
-  const BOUND = 64;
+  /** root + 2 per container level (list + item) + paragraph + nested emphasis + slack, at the looser code caps; thousands without them. */
+  const BOUND = 2 * FENCED_MAX_DEPTH + FENCED_MAX_RUN / 2 + 8;
 
   it.each([1, 2, 3, 4])('raw mdast depth (seed %i)', (seed) => {
     for (const markdown of documents(seed, anyLine, 100)) {

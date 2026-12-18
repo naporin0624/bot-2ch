@@ -11,7 +11,8 @@
  *
  *   module heartbeat   <-> StreamPhase open{socket, heartbeat: quiet|pinging{seq}}; events frame / heartbeatDue
  *   module life        <-> StreamState.life running | terminating | terminated; terminateRequested /
- *                          terminateCancelled / teardownDue (a microtask) and the driver's start
+ *                          terminateCancelled{visibility} / teardownDue (a microtask), runInPage's order
+ *                          (hidden, cancelTerminate, start) and the tab's visibility
  *   module boardFrames <-> StreamPull inflight{since}, StreamState.frames; events framed / pulled
  *   module reread      <-> StreamState.rereads; events postDeleted / reread / rereadFailed / rereadRetry
  *
@@ -22,7 +23,8 @@
  *   mise exec -- quint run specs/stream-lifecycle.qnt --main=heartbeatCorrect --invariant=neverDropped --max-samples 10000 --max-steps 30  # violated by design (witness)
  *   mise exec -- quint run specs/stream-lifecycle.qnt --main=lifeCorrect --invariant=safety --max-samples 10000 --max-steps 30             # holds
  *   mise exec -- quint run specs/stream-lifecycle.qnt --main=lifeBugTeardownIgnoresCancel --invariant=mountedIsLive --max-samples 10000 --max-steps 30 # violated (bug instance)
- *   mise exec -- quint run specs/stream-lifecycle.qnt --main=lifeBugStartDials --invariant=oneDialPerLife --max-samples 10000 --max-steps 30 # violated (bug instance)
+ *   mise exec -- quint run specs/stream-lifecycle.qnt --main=lifeBugStartDials --invariant=noRedial --max-samples 10000 --max-steps 30     # violated (bug instance)
+ *   mise exec -- quint run specs/stream-lifecycle.qnt --main=lifeBugCancelBeforeHidden --invariant=hiddenNeverDials --max-samples 10000 --max-steps 30 # violated (bug instance)
  *   mise exec -- quint run specs/stream-lifecycle.qnt --main=lifeCorrect --invariant=neverRestarted --max-samples 10000 --max-steps 30     # violated by design (witness)
  *   mise exec -- quint run specs/stream-lifecycle.qnt --main=framesCorrect --invariant=safety --max-samples 10000 --max-steps 30           # holds
  *   mise exec -- quint run specs/stream-lifecycle.qnt --main=framesBugNoReapply --invariant=viewCoversDelivered --max-samples 10000 --max-steps 30 # violated (bug instance)
@@ -106,6 +108,8 @@ module life {
   const TEARDOWN_CHECKS: bool
   /** true models start() dialling every time it is called. */
   const START_DIALS: bool
+  /** true models the first runInPage: cancelTerminate (which runs fx, so the requested dial) before `hidden`. */
+  const CANCEL_BEFORE_HIDDEN: bool
 
   type Life = Running | Terminating | Terminated
 
@@ -113,9 +117,16 @@ module life {
   var mounted: bool
   /** Teardown microtasks scheduled and not run yet. */
   var microtasks: int
-  /** Dials since the stream last (re)started; a dial is requested by the automaton, not by start(). */
-  var dials: int
+  var tabVisible: bool
+  /** The automaton still asks for a dial no fx has run yet (a fresh driver, a restart). */
+  var dialRequested: bool
+  /** A socket or dial of this driver is alive. */
+  var connected: bool
+  /** Ghosts: a dial while a socket was alive (StrictMode must reuse it), a dial from a hidden tab, a restart. */
+  var redialed: bool
+  var dialedHidden: bool
   var restarted: bool
+  var everMounted: bool
 
   // --- transition() ---
   pure def onTerminateRequested(l: Life): Life = if (l == Running) Terminating else l
@@ -123,44 +134,98 @@ module life {
   pure def onTerminateCancelled(_l: Life): Life = Running
   pure def onTeardownDue(l: Life): Life = if (l == Terminating or not(TEARDOWN_CHECKS)) Terminated else l
 
-  action init = all { life' = Running, mounted' = true, microtasks' = 0, dials' = 1, restarted' = false }
+  /** The driver runs fx: a requested dial dials (and `dialed` marks it taken). */
+  type Run = { dialed: bool, connected: bool }
+  pure def runFx(requested: bool, wasConnected: bool): Run = { dialed: requested, connected: wasConnected or requested }
+
+  action init = all {
+    nondet visible = Set(true, false).oneOf()
+    all {
+      life' = Running, mounted' = false, microtasks' = 0, tabVisible' = visible,
+      dialRequested' = true, connected' = false, redialed' = false, dialedHidden' = false, restarted' = false,
+      everMounted' = false,
+    },
+  }
+
+  /**
+   * runInPage: `hidden` first when the tab is hidden (it drops a requested dial and closes the socket), then
+   * cancelTerminate(visibility) (a restart after the teardown starts hidden in a hidden tab), then start().
+   * Every dispatch runs fx; start() runs it once more.
+   */
+  action mount = all {
+    not(mounted),
+    val restart = life == Terminated
+    // hidden (correct order): nothing to dial, no socket
+    val hiddenReq = if (tabVisible) dialRequested else false
+    val hiddenConn = if (tabVisible) connected else false
+    // the bug: cancelTerminate first, whose fx dials before `hidden` arrives
+    val early = if (CANCEL_BEFORE_HIDDEN) runFx(if (restart) true else dialRequested, connected) else { dialed: false, connected: connected }
+    val req = if (CANCEL_BEFORE_HIDDEN) false else if (restart) tabVisible else hiddenReq
+    val conn = if (CANCEL_BEFORE_HIDDEN) (if (tabVisible) early.connected else false) else hiddenConn
+    val started = runFx(req or START_DIALS, conn)
+    all {
+      life' = onTerminateCancelled(life),
+      dialRequested' = false,
+      connected' = started.connected,
+      redialed' = (redialed or (started.dialed and conn) or (early.dialed and connected)),
+      dialedHidden' = (dialedHidden or ((started.dialed or early.dialed) and not(tabVisible))),
+      restarted' = (restarted or restart),
+      mounted' = true, microtasks' = microtasks, tabVisible' = tabVisible, everMounted' = true,
+    },
+  }
 
   /** The effect cleanup: terminate(); fx(terminating) schedules teardownDue in a microtask. */
   action unmount = all {
     mounted,
     val after = onTerminateRequested(life)
     all { life' = after, microtasks' = if (after != life) microtasks + 1 else microtasks },
-    mounted' = false, dials' = dials, restarted' = restarted,
-  }
-
-  /** The effect again (StrictMode, Activity): cancelTerminate() then start(). */
-  action mount = all {
-    not(mounted),
-    val after = onTerminateCancelled(life)
-    all {
-      life' = after,
-      dials' = if (life == Terminated) 1 else if (START_DIALS) dials + 1 else dials,
-      restarted' = (restarted or life == Terminated),
-    },
-    mounted' = true, microtasks' = microtasks,
+    mounted' = false, tabVisible' = tabVisible, dialRequested' = dialRequested, connected' = connected,
+    redialed' = redialed, dialedHidden' = dialedHidden, restarted' = restarted, everMounted' = everMounted,
   }
 
   action runMicrotask = all {
     microtasks > 0,
-    life' = onTeardownDue(life),
+    val after = onTeardownDue(life)
+    all { life' = after, connected' = if (after == Terminated) false else connected },
     microtasks' = microtasks - 1,
-    mounted' = mounted, dials' = dials, restarted' = restarted,
+    mounted' = mounted, tabVisible' = tabVisible, dialRequested' = dialRequested,
+    redialed' = redialed, dialedHidden' = dialedHidden, restarted' = restarted, everMounted' = everMounted,
   }
 
-  action step = any { unmount, mount, runMicrotask }
+  /** visibilitychange while mounted (the listener exists only then): hidden closes, visible dials. */
+  action hide = all {
+    mounted, tabVisible,
+    tabVisible' = false, connected' = false,
+    life' = life, mounted' = mounted, microtasks' = microtasks, dialRequested' = dialRequested,
+    redialed' = redialed, dialedHidden' = dialedHidden, restarted' = restarted, everMounted' = everMounted,
+  }
+
+  action show = all {
+    mounted, not(tabVisible), life != Terminated,
+    tabVisible' = true, connected' = true,
+    life' = life, mounted' = mounted, microtasks' = microtasks, dialRequested' = dialRequested,
+    redialed' = redialed, dialedHidden' = dialedHidden, restarted' = restarted, everMounted' = everMounted,
+  }
+
+  /** A tab can be hidden or shown while unmounted too; nothing listens then. */
+  action flipUnmounted = all {
+    not(mounted),
+    tabVisible' = not(tabVisible),
+    life' = life, mounted' = mounted, microtasks' = microtasks, dialRequested' = dialRequested, connected' = connected,
+    redialed' = redialed, dialedHidden' = dialedHidden, restarted' = restarted, everMounted' = everMounted,
+  }
+
+  action step = any { mount, unmount, runMicrotask, hide, show, flipUnmounted }
 
   /** A mounted view always has a live stream. */
   val mountedIsLive = mounted implies life != Terminated
   /** Unmounted with nothing pending means released. */
-  val unmountedSettles = (not(mounted) and microtasks == 0) implies life == Terminated
-  /** StrictMode's mount / unmount / mount reuses the socket: one dial per life. */
-  val oneDialPerLife = dials <= 1
-  val safety = mountedIsLive and unmountedSettles and oneDialPerLife
+  val unmountedSettles = (everMounted and not(mounted) and microtasks == 0) implies (life == Terminated and not(connected))
+  /** StrictMode's mount / unmount / mount reuses the socket: no second dial while one is alive. */
+  val noRedial = not(redialed)
+  /** A background tab never dials (design spec §2.3: no reconnect while hidden). */
+  val hiddenNeverDials = not(dialedHidden)
+  val safety = mountedIsLive and unmountedSettles and noRedial and hiddenNeverDials
 
   val neverRestarted = not(restarted)
 }
@@ -341,15 +406,19 @@ module heartbeatBugNoSeq {
 }
 
 module lifeCorrect {
-  import life(TEARDOWN_CHECKS = true, START_DIALS = false).*
+  import life(TEARDOWN_CHECKS = true, START_DIALS = false, CANCEL_BEFORE_HIDDEN = false).*
 }
 
 module lifeBugTeardownIgnoresCancel {
-  import life(TEARDOWN_CHECKS = false, START_DIALS = false).*
+  import life(TEARDOWN_CHECKS = false, START_DIALS = false, CANCEL_BEFORE_HIDDEN = false).*
 }
 
 module lifeBugStartDials {
-  import life(TEARDOWN_CHECKS = true, START_DIALS = true).*
+  import life(TEARDOWN_CHECKS = true, START_DIALS = true, CANCEL_BEFORE_HIDDEN = false).*
+}
+
+module lifeBugCancelBeforeHidden {
+  import life(TEARDOWN_CHECKS = true, START_DIALS = false, CANCEL_BEFORE_HIDDEN = true).*
 }
 
 module framesCorrect {

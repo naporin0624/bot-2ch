@@ -19,10 +19,12 @@ const pageVisibility = (): 'visible' | 'hidden' => (document.visibilityState ===
 export const runInPage = <S extends StreamSocket>(driver: StreamDriver<S>): (() => void) => {
   const onVisibility = () => driver.dispatch({ kind: pageVisibility() });
   const onOnline = () => driver.dispatch({ kind: 'online' });
-  driver.cancelTerminate();
+  // Hidden first: a fresh driver's requested dial is dropped before any dispatch runs fx.
+  const visibility = pageVisibility();
+  if (visibility === 'hidden') driver.dispatch({ kind: 'hidden' });
+  driver.cancelTerminate(visibility);
   document.addEventListener('visibilitychange', onVisibility);
   window.addEventListener('online', onOnline);
-  if (pageVisibility() === 'hidden') driver.dispatch({ kind: 'hidden' });
   driver.start();
   return () => {
     document.removeEventListener('visibilitychange', onVisibility);
