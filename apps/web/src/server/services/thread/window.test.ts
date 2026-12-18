@@ -2,7 +2,9 @@ import type { BoardSlug, PostNo, ThreadID } from '@bot-2ch/domain/model';
 import { describe, expect, it } from 'vitest';
 import type { ChangeRow, PostRecord } from '../../repositories/ports';
 import { visibleRecord } from '../write.fixture';
-import { DEFAULT_WINDOW_POSTS, groupChanges, MAX_WINDOW_POSTS, nextAfterOf, nextSeqOf, planBodies, toRange } from './window';
+import { ValidationError } from '@bot-2ch/domain/errors';
+import { err, ok } from 'neverthrow';
+import { cutToThreads, DEFAULT_WINDOW_POSTS, groupChanges, MAX_WINDOW_POSTS, nextAfterOf, nextBeforeOf, nextSeqOf, nextSinceOf, planBodies, planRead, toRange } from './window';
 
 const no = (n: number) => n as PostNo;
 
@@ -85,5 +87,65 @@ describe('nextSeqOf', () => {
     [[row(3, 'A', 1), row(5, 'A', 2), row(6, 'B', 1)], 3, 9, 6],
   ])('%#', (rows, limit, maxSeq, next) => {
     expect(nextSeqOf(rows, limit, maxSeq)).toBe(next);
+  });
+});
+
+const tooForward = err(new ValidationError([{ path: 'order', message: 'order desc pages backwards: use before_no (after_no / after / until read forwards)' }]));
+
+describe('planRead (window × order)', () => {
+  it.each([
+    [{ kind: 'after' }, 'asc', 5, ok({ from: 1, to: 1000, limit: 5, fromEnd: false, order: 'asc' })],
+    [{ kind: 'after', after: no(10) }, 'asc', 5, ok({ from: 11, to: 1000, limit: 5, fromEnd: false, order: 'asc' })],
+    [{ kind: 'before', before: no(10) }, 'asc', 5, ok({ from: 1, to: 9, limit: 5, fromEnd: true, order: 'asc' })],
+    [{ kind: 'tail' }, 'asc', undefined, ok({ from: 1, to: 1000, limit: 50, fromEnd: true, order: 'asc' })],
+    [{ kind: 'after' }, 'desc', 5, ok({ from: 1, to: 1000, limit: 5, fromEnd: true, order: 'desc' })],
+    [{ kind: 'tail' }, 'desc', 5, ok({ from: 1, to: 1000, limit: 5, fromEnd: true, order: 'desc' })],
+    [{ kind: 'before', before: no(10) }, 'desc', 5, ok({ from: 1, to: 9, limit: 5, fromEnd: true, order: 'desc' })],
+    [{ kind: 'around', around: no(10) }, 'desc', 5, ok({ from: 8, to: 1000, limit: 5, fromEnd: false, order: 'desc' })],
+    [{ kind: 'after', after: no(10) }, 'desc', 5, tooForward],
+    [{ kind: 'after', until: no(10) }, 'desc', 5, tooForward],
+    [{ kind: 'after', after: no(1), until: no(10) }, 'desc', 5, tooForward],
+  ] as const)('%j %s limit %s', (window, order, limit, expected) => {
+    expect(planRead(window, order, limit)).toEqual(expected);
+  });
+});
+
+describe('nextAfterOf / nextBeforeOf take the highest and lowest number, whatever the order', () => {
+  it.each([
+    [[], 5, null, null],
+    [[visibleRecord(3)], 5, 3, 3],
+    [[visibleRecord(1)], 5, 1, null],
+    [[visibleRecord(5)], 5, null, 5],
+    [[visibleRecord(2), visibleRecord(3)], 5, 3, 2],
+    [[visibleRecord(3), visibleRecord(2)], 5, 3, 2],
+    [[visibleRecord(4), visibleRecord(1)], 4, null, null],
+  ])('%#', (records, postCount, after, before) => {
+    expect(nextAfterOf(records, postCount)).toBe(after);
+    expect(nextBeforeOf(records)).toBe(before);
+  });
+});
+
+describe('cutToThreads (get_updates limit counts threads)', () => {
+  const rows = [row(1, 'A', 1), row(2, 'B', 1), row(3, 'A', 2), row(4, 'C', 1), row(5, 'B', 2)];
+
+  it.each([
+    [rows, 3, { rows, cut: false }],
+    [rows, 5, { rows, cut: false }],
+    [rows, 2, { rows: rows.slice(0, 3), cut: true }],
+    [rows, 1, { rows: rows.slice(0, 1), cut: true }],
+    [[], 1, { rows: [], cut: false }],
+  ])('%#', (input, limit, expected) => {
+    expect(cutToThreads(input, limit)).toEqual(expected);
+  });
+});
+
+describe('nextSinceOf', () => {
+  it.each([
+    [{ rows: [row(3, 'A', 1)], cut: true }, 2, 9, 3],
+    [{ rows: [row(3, 'A', 1)], cut: false }, 2, 9, 9],
+    [{ rows: [row(3, 'A', 1), row(5, 'A', 2)], cut: false }, 2, 9, 5],
+    [{ rows: [], cut: true }, 2, 9, 9],
+  ])('%#', (cut, pagePosts, maxSeq, next) => {
+    expect(nextSinceOf(cut, pagePosts, maxSeq)).toBe(next);
   });
 });

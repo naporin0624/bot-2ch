@@ -75,7 +75,7 @@ export const appendPosts = (data: ThreadPostsData, pulled: ThreadPosts): ThreadP
   if (last === undefined) return data;
   const loaded = lastLoadedNo(data);
   const fresh = pulled.posts.filter((post) => post.no > loaded);
-  const newest: ThreadPosts = { thread: pulled.thread, posts: [...last.posts, ...fresh], nextAfterNo: pulled.nextAfterNo };
+  const newest: ThreadPosts = { thread: pulled.thread, posts: [...last.posts, ...fresh], nextAfterNo: pulled.nextAfterNo, nextBeforeNo: last.nextBeforeNo };
   return { ...data, pages: [...data.pages.slice(0, -1), newest] };
 };
 

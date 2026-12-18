@@ -12,6 +12,7 @@ export const toWireBoard = (board: Board) => ({
   title: board.title,
   description: board.description,
   created_at: board.createdAt,
+  last_posted_at: board.lastPostedAt,
 });
 
 export const toWireThread = (thread: Thread) => ({
@@ -97,6 +98,7 @@ export const toWireThreadPosts = (posts: ThreadPosts) => ({
   thread: toWireThread(posts.thread),
   posts: posts.posts.map(toWirePost),
   next_after_no: posts.nextAfterNo,
+  next_before_no: posts.nextBeforeNo,
 });
 
 export const toWireChunk = (chunk: PostChunk) => ({

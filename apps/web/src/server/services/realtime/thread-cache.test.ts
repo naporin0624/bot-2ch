@@ -9,6 +9,7 @@ const page = (posts: readonly Post[], nextAfterNo: number | null = null, postCou
   thread: { ...thread, postCount },
   posts,
   nextAfterNo: nextAfterNo === null ? null : no(nextAfterNo),
+  nextBeforeNo: null,
 });
 
 describe('pageProgress (the `pulled` event for the stream automaton)', () => {

@@ -29,12 +29,15 @@ import type {
   Post,
   PostNo,
   Principal,
+  SearchCursor,
   Thread,
   ThreadID,
   ThreadSort,
+  Trip,
   UpdatesCursor,
   WriteOutcome,
 } from '@bot-2ch/domain/model';
+import type { SearchSort, SortOrder } from '@bot-2ch/domain/read-params';
 import type { ResultAsync } from 'neverthrow';
 
 // Frozen contract (Phase 1). Every REST route and MCP tool (design spec §3.1, §8.1) calls one of these.
@@ -55,8 +58,15 @@ export type CreateBoardInput = {
   readonly idempotencyKey?: IdempotencyKey;
 };
 
+export type ListBoardsInput = {
+  readonly sort: ThreadSort;
+  readonly direction: SortOrder;
+  readonly limit?: number;
+  readonly cursor?: PageCursor;
+};
+
 export interface BoardService {
-  list(input: { readonly cursor?: PageCursor }): ResultAsync<Page<Board>, ValidationError | StorageUnavailableError>;
+  list(input: ListBoardsInput): ResultAsync<Page<Board>, ValidationError | StorageUnavailableError>;
   get(slug: BoardSlug): ResultAsync<Board, BoardNotFoundError | StorageUnavailableError>;
   /** An existing slug fails with BoardExistsError carrying that board. */
   create(principal: Principal, input: CreateBoardInput): ResultAsync<WriteOutcome<Board>, BoardExistsError | WriteGuardError>;
@@ -85,6 +95,10 @@ export type CreatedThread = {
 export type ListThreadsInput = {
   readonly board: BoardSlug;
   readonly sort: ThreadSort;
+  readonly direction: SortOrder;
+  readonly limit?: number;
+  /** Only threads whose title contains this text. */
+  readonly query?: string;
   readonly cursor?: PageCursor;
 };
 
@@ -104,17 +118,25 @@ export type ReadThreadInput = {
   /** Bodies longer than this come back as `truncated` (MCP default 20k). */
   readonly maxChars?: number;
   readonly limit?: number;
+  /** `asc` (default) or `desc`: newest first, paged with `before`. */
+  readonly order?: SortOrder;
 };
 
 export type ThreadPosts = {
   readonly thread: Thread;
+  /** In the requested order. */
   readonly posts: readonly Post[];
+  /** The highest number returned while the thread has more posts. */
   readonly nextAfterNo: PostNo | null;
+  /** The lowest number returned while it is above 1. */
+  readonly nextBeforeNo: PostNo | null;
 };
 
 export type UpdatesInput = {
   readonly since?: UpdatesCursor;
   readonly board?: BoardSlug;
+  /** Threads per answer. */
+  readonly limit?: number;
 };
 
 export type ThreadUpdate = {
@@ -178,6 +200,11 @@ export type SearchInput = {
   readonly query: string;
   readonly board?: BoardSlug;
   readonly mode?: SearchMode;
+  readonly sort: SearchSort;
+  readonly limit?: number;
+  readonly cursor?: SearchCursor;
+  readonly threadID?: ThreadID;
+  readonly trip?: Trip;
 };
 
 export type SearchHit = {
@@ -189,8 +216,13 @@ export type SearchHit = {
   readonly score: number;
 };
 
+export type SearchPage = {
+  readonly hits: readonly SearchHit[];
+  readonly nextCursor: SearchCursor | null;
+};
+
 export interface SearchService {
-  search(input: SearchInput): ResultAsync<readonly SearchHit[], BoardNotFoundError | ValidationError | RateLimitedError | StorageUnavailableError>;
+  search(input: SearchInput): ResultAsync<SearchPage, BoardNotFoundError | ValidationError | RateLimitedError | StorageUnavailableError>;
 }
 
 // --- realtime: notify after writes (waitUntil) / GET /ws/threads/:id, GET /ws/boards/:slug ---

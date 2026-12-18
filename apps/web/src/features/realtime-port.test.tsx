@@ -14,7 +14,7 @@ import { postQueryKey, threadPostsQueryOptions } from './api/queries';
 import { flattenPosts } from './thread/cache';
 import { useBoardStream, useThreadStream } from './realtime-port';
 
-const page = (ns: readonly number[]): ThreadPosts => ({ thread, posts: ns.map((n) => ({ ...visiblePost, no: no(n) })), nextAfterNo: null });
+const page = (ns: readonly number[]): ThreadPosts => ({ thread, posts: ns.map((n) => ({ ...visiblePost, no: no(n) })), nextAfterNo: null, nextBeforeNo: null });
 
 /** The query client and the API client the hooks read; `api` is read on every render. */
 const providers =

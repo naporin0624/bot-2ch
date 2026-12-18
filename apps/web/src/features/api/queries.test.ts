@@ -35,7 +35,7 @@ describe('query options', () => {
   });
 
   it('read a thread from the tail and page backwards only', async () => {
-    const page = { thread, posts: [{ ...visiblePost, no: 51 as PostNo }], nextAfterNo: null };
+    const page = { thread, posts: [{ ...visiblePost, no: 51 as PostNo }], nextAfterNo: null, nextBeforeNo: null };
     const { client, urls, queryClient } = setup(page);
     const options = threadPostsQueryOptions(client, THREAD_ID);
     expect(options.queryKey).toEqual(['thread', THREAD_ID, 'posts']);

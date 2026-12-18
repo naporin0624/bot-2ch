@@ -24,7 +24,12 @@ const wrapper = (client: QueryClient) =>
   };
 
 const post = (n: number) => ({ ...visiblePost, no: no(n) });
-const posts = (ns: readonly number[], nextAfterNo: number | null = null): ThreadPosts => ({ thread, posts: ns.map(post), nextAfterNo: nextAfterNo === null ? null : no(nextAfterNo) });
+const posts = (ns: readonly number[], nextAfterNo: number | null = null): ThreadPosts => ({
+  thread,
+  posts: ns.map(post),
+  nextAfterNo: nextAfterNo === null ? null : no(nextAfterNo),
+  nextBeforeNo: null,
+});
 
 /** No deletion in these tests unless one sets fetchPost. */
 const deleting: Pick<ThreadStreamOptions, 'fetchPost' | 'postKey'> = {

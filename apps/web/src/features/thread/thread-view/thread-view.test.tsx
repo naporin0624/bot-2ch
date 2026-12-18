@@ -18,7 +18,7 @@ const post = (no: number, markdown = `post ${no}`): Post => ({
   no: no as PostNo,
   state: { kind: 'visible', author: { name: '名無し', trip: null }, body: { kind: 'full', markdown, chars: markdown.length }, attachments: [], replyTo: [] },
 });
-const page = (posts: readonly Post[], current: Thread = thread): ThreadPosts => ({ thread: current, posts, nextAfterNo: null });
+const page = (posts: readonly Post[], current: Thread = thread): ThreadPosts => ({ thread: current, posts, nextAfterNo: null, nextBeforeNo: null });
 
 const ids = () => [...document.querySelectorAll('article[id]')].map((article) => article.id);
 

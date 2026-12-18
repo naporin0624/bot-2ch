@@ -14,10 +14,10 @@ const request = new Request('http://localhost/ws/boards/news');
 type Call = readonly [name: string, run: () => ResultAsync<unknown, Error>];
 
 const storageCalls: readonly Call[] = [
-  ['board.list', () => unimplementedServices.board.list({})],
+  ['board.list', () => unimplementedServices.board.list({ sort: 'new', direction: 'desc' })],
   ['board.get', () => unimplementedServices.board.get(slug)],
   ['board.create', () => unimplementedServices.board.create(principal, { slug, title: 't', description: 'd' })],
-  ['thread.list', () => unimplementedServices.thread.list({ board: slug, sort: 'bump' })],
+  ['thread.list', () => unimplementedServices.thread.list({ board: slug, sort: 'bump', direction: 'desc' })],
   ['thread.get', () => unimplementedServices.thread.get(threadID)],
   ['thread.create', () => unimplementedServices.thread.create(principal, { board: slug, title: 't', author: 'a', body: 'b', attachmentIDs: [] })],
   ['thread.read', () => unimplementedServices.thread.read({ threadID, window: { kind: 'tail' } })],
@@ -25,7 +25,7 @@ const storageCalls: readonly Call[] = [
   ['post.create', () => unimplementedServices.post.create(principal, { threadID, author: 'a', body: 'b', attachmentIDs: [] })],
   ['post.get', () => unimplementedServices.post.get(threadID, no)],
   ['post.readChunk', () => unimplementedServices.post.readChunk({ threadID, no })],
-  ['search.search', () => unimplementedServices.search.search({ query: 'abc' })],
+  ['search.search', () => unimplementedServices.search.search({ query: 'abc', sort: 'relevance' })],
   ['attachment.upload', () => unimplementedServices.attachment.upload(principal, { source: { kind: 'base64', data: '' }, filename: 'a' })],
   ['attachment.get', () => unimplementedServices.attachment.get(attachmentID)],
   ['attachment.open', () => unimplementedServices.attachment.open(attachmentID)],

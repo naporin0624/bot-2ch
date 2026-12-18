@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import { errorBody, errorHeaders } from '../http-error';
 import { toPostWindow } from '../post-window';
+import { POSTS_PAGE, queryLimitSchema, readOrderSchema } from '@bot-2ch/domain/read-params';
 import { queryCountSchema, queryOffsetSchema, queryPostNoSchema, threadIDSchema } from '@bot-2ch/domain/schemas';
 import type { HonoEnv } from '../services/types';
 import { validate } from './validate';
@@ -16,7 +17,8 @@ const postsQuery = z.object({
   around: queryPostNoSchema.optional(),
   tail: z.enum(['1', 'true']).optional(),
   max_chars: queryCountSchema.optional(),
-  limit: queryCountSchema.optional(),
+  limit: queryLimitSchema(POSTS_PAGE).optional(),
+  order: readOrderSchema,
 });
 
 export const threadRoutes = new Hono<HonoEnv>()
@@ -27,9 +29,9 @@ export const threadRoutes = new Hono<HonoEnv>()
     ),
   )
   .get('/:id/posts', validate('param', idParam), validate('query', postsQuery), async (c) => {
-    const { max_chars: maxChars, limit, tail, ...window } = c.req.valid('query');
+    const { max_chars: maxChars, limit, order, tail, ...window } = c.req.valid('query');
     return toPostWindow({ ...window, tail: tail !== undefined })
-      .asyncAndThen((postWindow) => c.var.services.thread.read({ threadID: c.req.valid('param').id, window: postWindow, maxChars, limit }))
+      .asyncAndThen((postWindow) => c.var.services.thread.read({ threadID: c.req.valid('param').id, window: postWindow, maxChars, limit, order }))
       .match(
         (posts) => c.json(posts, 200),
         (error) => c.json(errorBody(error), error.statusCode, errorHeaders(error)),

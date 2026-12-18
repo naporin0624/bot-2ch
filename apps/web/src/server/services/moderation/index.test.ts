@@ -26,7 +26,7 @@ const setup = () => {
       deferred = [...deferred, promise];
     },
   };
-  deps.boards.require.mockImplementation((slug) => (slug === SLUG ? okAsync({ slug, title: '', description: '', createdAt: 0 }) : errAsync(new BoardNotFoundError(slug))));
+  deps.boards.require.mockImplementation((slug) => (slug === SLUG ? okAsync({ slug, title: '', description: '', createdAt: 0, lastPostedAt: 0 }) : errAsync(new BoardNotFoundError(slug))));
   return { deps, service: createModerationService(deps), settle: async () => Promise.allSettled(deferred) };
 };
 

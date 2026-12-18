@@ -21,7 +21,7 @@ describe('authorDisplay', () => {
 
 describe('wire shapes', () => {
   it('board', () => {
-    expect(toWireBoard(board)).toEqual({ slug: 'news', title: 'ニュース', description: 'news board', created_at: 1_700_000_000_000 });
+    expect(toWireBoard(board)).toEqual({ slug: 'news', title: 'ニュース', description: 'news board', created_at: 1_700_000_000_000, last_posted_at: 1_700_000_100_000 });
   });
 
   it('thread: last_no is the post count, state is its kind', () => {
@@ -99,10 +99,11 @@ describe('wire shapes', () => {
   });
 
   it('thread posts', () => {
-    expect(toWireThreadPosts({ thread, posts: [visiblePost, deletedPost], nextAfterNo: no(2) })).toEqual({
+    expect(toWireThreadPosts({ thread, posts: [visiblePost, deletedPost], nextAfterNo: no(2), nextBeforeNo: no(1) })).toEqual({
       thread: toWireThread(thread),
       posts: [toWirePost(visiblePost), toWirePost(deletedPost)],
       next_after_no: 2,
+      next_before_no: 1,
     });
   });
 

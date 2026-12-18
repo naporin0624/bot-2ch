@@ -7,7 +7,7 @@ import { MAX_PAGE_CHARS } from '../markdown/highlight/page-budget';
 import { type ThreadPostsData, appendPosts, findLoadedPost, flattenPosts, highlightAllowances, lastLoadedNo, latestThread, olderWindow, replacePost, threadPostsKey } from './cache';
 
 const post = (no: number): Post => ({ ...visiblePost, no: no as PostNo });
-const page = (...nos: number[]): ThreadPosts => ({ thread, posts: nos.map(post), nextAfterNo: null });
+const page = (...nos: number[]): ThreadPosts => ({ thread, posts: nos.map(post), nextAfterNo: null, nextBeforeNo: null });
 const data = (...pages: ThreadPosts[]): ThreadPostsData => ({ pages, pageParams: pages.map(() => ({ kind: 'tail' })) });
 
 describe('threadPostsKey', () => {
@@ -61,8 +61,8 @@ describe('olderWindow', () => {
 describe('appendPosts', () => {
   it('adds newer posts to the newest page and takes its thread and cursor', () => {
     const newer = { ...thread, postCount: 5 };
-    const result = appendPosts(data(page(1), page(2), page(3)), { thread: newer, posts: [post(3), post(4), post(5)], nextAfterNo: 5 as PostNo });
-    expect(result.pages).toEqual([page(1), page(2), { thread: newer, posts: [post(3), post(4), post(5)], nextAfterNo: 5 }]);
+    const result = appendPosts(data(page(1), page(2), page(3)), { thread: newer, posts: [post(3), post(4), post(5)], nextAfterNo: 5 as PostNo, nextBeforeNo: null });
+    expect(result.pages).toEqual([page(1), page(2), { thread: newer, posts: [post(3), post(4), post(5)], nextAfterNo: 5, nextBeforeNo: null }]);
     expect(result.pageParams).toEqual([{ kind: 'tail' }, { kind: 'tail' }, { kind: 'tail' }]);
   });
 

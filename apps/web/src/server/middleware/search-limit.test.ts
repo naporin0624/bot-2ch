@@ -6,7 +6,7 @@ import { createApp, type AppDeps } from '../app';
 import { quietDeps } from '../app.fixture';
 import { fakeEnv, fakeExecutionContext } from '../env.fixture';
 import { fakeServices } from '../services/fake.fixture';
-import type { SearchService } from '../services/types';
+import type { SearchService, ThreadService } from '../services/types';
 import { SEARCH_RETRY_AFTER_MS } from './search-limit';
 
 const JWT = 'header.payload.signature';
@@ -23,7 +23,7 @@ const productionDeps: AppDeps = {
 };
 
 const searchApp = (deps: AppDeps = quietDeps) => {
-  const run = vi.fn<SearchService['search']>(() => okAsync([]));
+  const run = vi.fn<SearchService['search']>(() => okAsync({ hits: [], nextCursor: null }));
   return { app: createApp(() => fakeServices({ search: { search: run } }), deps), run };
 };
 
@@ -116,5 +116,46 @@ describe('GET /api/search: per-principal rate limit (design spec §6)', () => {
     const res = await createApp(() => fakeServices(), quietDeps).request('/api/search?q=', {}, env, fakeExecutionContext());
 
     expect(res.status).toBe(429);
+  });
+});
+
+describe('GET /api/boards/:slug/threads?query=: a title query spends the same bucket', () => {
+  const threadsApp = () => {
+    const list = vi.fn<ThreadService['list']>(() => okAsync({ items: [], nextCursor: null }));
+    return { app: createApp(() => fakeServices({ thread: { list } }), quietDeps), list };
+  };
+  const devEnv = (limit: RateLimit) => fakeEnv({ ENVIRONMENT: 'development', SEARCH_RATE_LIMITER: limit });
+
+  it('refuses a title query over the limit without listing', async () => {
+    const limit = limiter(false);
+    const { app, list } = threadsApp();
+
+    const res = await app.request('/api/boards/news/threads?query=abc', {}, devEnv(limit), fakeExecutionContext());
+
+    expect(res.status).toBe(429);
+    expect(limit.limit).toHaveBeenCalledExactlyOnceWith({ key: 'search:dev' });
+    expect(list).not.toHaveBeenCalled();
+  });
+
+  it('spends one search for a title query under the limit', async () => {
+    const limit = limiter(true);
+    const { app, list } = threadsApp();
+
+    const res = await app.request('/api/boards/news/threads?query=abc', {}, devEnv(limit), fakeExecutionContext());
+
+    expect(res.status).toBe(200);
+    expect(limit.limit).toHaveBeenCalledOnce();
+    expect(list).toHaveBeenCalledOnce();
+  });
+
+  it('leaves the bucket alone without a query', async () => {
+    const limit = limiter(false);
+    const { app, list } = threadsApp();
+
+    const res = await app.request('/api/boards/news/threads?sort=new', {}, devEnv(limit), fakeExecutionContext());
+
+    expect(res.status).toBe(200);
+    expect(limit.limit).not.toHaveBeenCalled();
+    expect(list).toHaveBeenCalledOnce();
   });
 });

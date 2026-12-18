@@ -103,7 +103,10 @@ describe('POST /mcp', () => {
 
     const outcome = await callTool('list_boards', {}, { board: { list } });
 
-    expect(outcome).toEqual({ isError: false, payload: { boards: [{ slug: 'news', title: 'ニュース', description: 'news board', created_at: 1_700_000_000_000 }], next_cursor: null } });
+    expect(outcome).toEqual({
+      isError: false,
+      payload: { boards: [{ slug: 'news', title: 'ニュース', description: 'news board', created_at: 1_700_000_000_000, last_posted_at: 1_700_000_100_000 }], next_cursor: null },
+    });
   });
 
   it('runs a tool called without an arguments object', async () => {
