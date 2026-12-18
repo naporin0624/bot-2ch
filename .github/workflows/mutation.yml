@@ -1,15 +1,18 @@
 name: Mutation
 
-# Every mutant in the pull request's diff must be killed or accepted with a reason in mutator.accepted.json
-# (.claude/rules/mutator.md). Scope: mutator.config.json `include`.
+# Every mutant in the diff must be killed or accepted with a reason in mutator.accepted.json
+# (.claude/rules/mutator.md). Scope: mutator.config.json `include`. A pull request is measured against its base
+# branch, a push to main against the commit before the push; a diff without mutated source passes with 0 mutants.
 on:
   pull_request:
+  push:
+    branches: [main]
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -28,8 +31,21 @@ jobs:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .mutator
-          key: mutator-${{ github.base_ref }}-${{ github.sha }}
-          restore-keys: mutator-${{ github.base_ref }}-
-      - run: pnpm exec mutator --since "origin/$BASE_REF" --threshold-break 100
+          key: mutator-${{ github.base_ref || github.ref_name }}-${{ github.sha }}
+          restore-keys: mutator-${{ github.base_ref || github.ref_name }}-
+      - id: base
+        run: |
+          case "$EVENT" in
+            pull_request) echo "since=origin/$BASE_REF" ;;
+            *) [ "$BEFORE" = 0000000000000000000000000000000000000000 ] || echo "since=$BEFORE" ;;
+          esac >> "$GITHUB_OUTPUT"
         env:
+          EVENT: ${{ github.event_name }}
           BASE_REF: ${{ github.base_ref }}
+          BEFORE: ${{ github.event.before }}
+      - if: steps.base.outputs.since == ''
+        run: echo "mutation gate skipped: the push created the branch, so there is no commit before it to diff against."
+      - if: steps.base.outputs.since != ''
+        run: pnpm exec mutator --since "$SINCE" --threshold-break 100
+        env:
+          SINCE: ${{ steps.base.outputs.since }}
