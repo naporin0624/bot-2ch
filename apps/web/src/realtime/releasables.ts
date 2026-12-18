@@ -1,26 +1,13 @@
 // Resources the stream driver acquires and must release (rules/idempotent-cleanup.md): socket listeners,
-// timers, the periodic tick and in-flight pulls. Each list is a readonly array, emptied before it is released.
+// timers and in-flight requests. Each list is a readonly array, emptied before it is released. Which timer still
+// counts is the automaton's business (its seq); this only makes sure none outlives the driver.
 
 type SetTimer = (ms: number, run: () => void) => () => void;
 
 export const createReleasables = <S extends { close(): void }>() => {
   let sockets: readonly { readonly socket: S; readonly release: () => void }[] = [];
   let timers: readonly (() => void)[] = [];
-  let tick: readonly (() => void)[] = [];
   let pulls: readonly AbortController[] = [];
-  let watch: readonly (() => void)[] = [];
-
-  const stopTick = (): void => {
-    const stopping = tick;
-    tick = [];
-    for (const stop of stopping) stop();
-  };
-
-  const stopWatch = (): void => {
-    const stopping = watch;
-    watch = [];
-    for (const stop of stopping) stop();
-  };
 
   return {
     socket: (socket: S, release: () => void): void => {
@@ -39,17 +26,6 @@ export const createReleasables = <S extends { close(): void }>() => {
       });
       timers = [...timers, cancel];
     },
-    /** One periodic timer at a time: starting it again cancels the previous one. */
-    ticker: (setTimer: SetTimer, ms: number, run: () => void): void => {
-      stopTick();
-      tick = [setTimer(ms, run)];
-    },
-    /** One liveness timer at a time (the heartbeat's idle or pong deadline): setting it cancels the previous one. */
-    watch: (setTimer: SetTimer, ms: number, run: () => void): void => {
-      stopWatch();
-      watch = [setTimer(ms, run)];
-    },
-    stopWatch,
     pull: (): AbortController => {
       const controller = new AbortController();
       pulls = [...pulls, controller];
@@ -65,8 +41,6 @@ export const createReleasables = <S extends { close(): void }>() => {
       sockets = [];
       timers = [];
       pulls = [];
-      stopTick();
-      stopWatch();
       for (const cancel of cancelling) cancel();
       for (const controller of aborting) controller.abort();
       for (const { socket, release } of closing) {

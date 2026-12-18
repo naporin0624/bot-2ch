@@ -11,6 +11,8 @@
  *   transition() / fx()                                            <-> transition() / fx()
  *   handle()                                                       <-> the DO driver: restoreRoom(stored), transition, fx if changed
  *   actions accept / message / close / deliverNotify               <-> fetch (upgrade) / webSocketMessage / webSocketClose / notify RPC
+ *   deliverDeleted                                                 <-> notify RPC with a deletion: relayed as {type:"deleted", no} and
+ *                                                                      never stored (a deletion is no lastNo; the client re-reads the post)
  * Notifies are sent through waitUntil and retried by the runtime: in flight they are delivered in any order,
  * duplicated (a retry after the DO already ran it) or dropped (final failure; the client's periodic pull recovers).
  * A client can send any frame. Ping is answered by the auto-response and normally never reaches the handler; if it
@@ -38,6 +40,8 @@
  *   mise exec -- quint run specs/room.qnt --main=threadCorrect --invariant=neverHello --max-samples 10000                     # violated by design (witness)
  *   mise exec -- quint run specs/room.qnt --main=threadCorrect --invariant=neverStaleNotify --max-samples 10000               # violated by design (witness)
  *   mise exec -- quint run specs/room.qnt --main=threadCorrect --invariant=neverPolicyClose --max-samples 10000               # violated by design (witness)
+ *   mise exec -- quint run specs/room.qnt --main=threadBugStoreDeleted --invariant=storedIsMaxDelivered --max-samples 10000   # violated (bug instance)
+ *   mise exec -- quint run specs/room.qnt --main=threadCorrect --invariant=neverRelayed --max-samples 10000                   # violated by design (witness)
  *   mise exec -- quint run specs/room.qnt --main=boardCorrect --invariant=safety --max-samples 10000 --max-steps 30           # holds
  *   mise exec -- quint run specs/room.qnt --main=boardBugPendingInMemory --invariant=caughtUpWhenQuiet --max-samples 10000    # violated (bug instance)
  *   mise exec -- quint run specs/room.qnt --main=boardBugClientReplaces --invariant=viewMonotone --max-samples 10000          # violated (bug instance)
@@ -53,6 +57,8 @@ module threadRoom {
   const RELAY: bool
   /** false models accept without the hello {type:"posted", lastNo}. */
   const HELLO: bool
+  /** true models a deletion notify that stores its post no as the room's lastNo. */
+  const STORE_DELETED: bool
 
   pure val MAX_COMMITS = 4
   pure val MAX_SOCKETS = 4
@@ -64,10 +70,11 @@ module threadRoom {
     | Greeting({ lastNo: int, socket: int })
     | Broadcasting(int)
     | Closing({ lastNo: int, socket: int, code: int })
+    | Relaying({ lastNo: int, no: int })
   /** A client frame as the DO sees it: the ping text, or anything else. */
   type Frame = Ping | Other
-  type RoomEvent = Accept(int) | Message({ socket: int, lastNo: int, frame: Frame }) | Closed({ socket: int, code: int }) | Errored(int) | Notify(int)
-  type RoomEffect = Send({ socket: int, lastNo: int }) | Broadcast(int) | StoreLastNo(int) | CloseSocket({ socket: int, code: int })
+  type RoomEvent = Accept(int) | Message({ socket: int, lastNo: int, frame: Frame }) | Closed({ socket: int, code: int }) | Errored(int) | Notify(int) | NotifyDeleted(int)
+  type RoomEffect = Send({ socket: int, lastNo: int }) | Broadcast(int) | StoreLastNo(int) | CloseSocket({ socket: int, code: int }) | BroadcastDeleted(int)
 
   pure def max(a: int, b: int): int = if (a > b) a else b
 
@@ -85,6 +92,7 @@ module threadRoom {
     | Notify(n) =>
       if (STORE_MAX) { if (n > lastNo) Broadcasting(n) else Idle(lastNo) }
       else { if (n != lastNo) Broadcasting(n) else Idle(lastNo) }
+    | NotifyDeleted(no) => Relaying({ lastNo: lastNo, no: no })
   }
 
   /** A rebuilt state handles one event; every later event is a no-op. */
@@ -99,6 +107,7 @@ module threadRoom {
     | Greeting(g) => if (HELLO and g.lastNo > 0) [Send({ socket: g.socket, lastNo: g.lastNo })] else []
     | Broadcasting(n) => [StoreLastNo(n), Broadcast(n)]
     | Closing(c) => [CloseSocket({ socket: c.socket, code: c.code })]
+    | Relaying(r) => if (STORE_DELETED) [StoreLastNo(r.no), BroadcastDeleted(r.no)] else [BroadcastDeleted(r.no)]
   }
 
   /** Signals already received by each socket's client (it keeps the max: targetNo in thread-stream.ts). */
@@ -114,11 +123,16 @@ module threadRoom {
   var sawHello: bool
   var sawPolicyClose: bool
   var sawStaleNotify: bool
+  /** Posts deleted so far, deletion notifies in flight, and the deletions each socket heard. */
+  var deleted: Set[int]
+  var deletedInflight: Set[int]
+  var heardDeleted: int -> Set[int]
+  var sawRelay: bool
 
   pure def receive(seen: int -> int, s: int, n: int): int -> int = seen.set(s, max(seen.get(s), n))
 
   /** Runs the effects against the environment. */
-  type RoomEnv = { stored: int, sockets: Set[int], seen: int -> int }
+  type RoomEnv = { stored: int, sockets: Set[int], seen: int -> int, heard: int -> Set[int] }
 
   pure def runEffects(effects: List[RoomEffect], st: RoomEnv): RoomEnv =
     effects.foldl(st, (acc, eff) => match eff {
@@ -126,6 +140,7 @@ module threadRoom {
       | Broadcast(n) => { ...acc, seen: acc.sockets.fold(acc.seen, (m, s) => receive(m, s, n)) }
       | StoreLastNo(n) => { ...acc, stored: n }
       | CloseSocket(c) => { ...acc, sockets: acc.sockets.exclude(Set(c.socket)) }
+      | BroadcastDeleted(no) => { ...acc, heard: acc.sockets.fold(acc.heard, (m, s) => m.set(s, m.get(s).union(Set(no)))) }
     })
 
   /** The DO driver: rebuild from storage, one transition, fx when the state changed. */
@@ -133,11 +148,14 @@ module threadRoom {
     val before = Idle(stored)
     val after = transition(before, e)
     val effects = if (after == before) [] else fx(after)
-    val env = runEffects(effects, { stored: stored, sockets: socketsBefore, seen: seenBefore })
+    val heardBefore = socketsBefore.mapBy(s => if (heardDeleted.keys().contains(s)) heardDeleted.get(s) else Set())
+    val env = runEffects(effects, { stored: stored, sockets: socketsBefore, seen: seenBefore, heard: heardBefore })
     all {
       stored' = env.stored,
       sockets' = env.sockets,
       seen' = env.seen,
+      heardDeleted' = env.heard,
+      sawRelay' = (sawRelay or effects.select(x => match x { | BroadcastDeleted(_) => true | _ => false }).length() > 0),
       sawBroadcast' = (sawBroadcast or effects.select(x => match x { | Broadcast(_) => true | _ => false }).length() > 0),
       sawHello' = (sawHello or effects.select(x => match x { | Send(_) => true | _ => false }).length() > 0),
       sawPolicyClose' = (sawPolicyClose or effects.select(x => match x { | CloseSocket(c) => c.code == POLICY_VIOLATION | _ => false }).length() > 0),
@@ -156,7 +174,13 @@ module threadRoom {
     sawHello' = false,
     sawPolicyClose' = false,
     sawStaleNotify' = false,
+    deleted' = Set(),
+    deletedInflight' = Set(),
+    heardDeleted' = Map(),
+    sawRelay' = false,
   }
+
+  action keepDeletions = all { deleted' = deleted, deletedInflight' = deletedInflight }
 
   action commit = all {
     committed < MAX_COMMITS,
@@ -164,6 +188,7 @@ module threadRoom {
     inflight' = inflight.union(Set(committed + 1)),
     stored' = stored, sockets' = sockets, seen' = seen, nextSock' = nextSock, maxDelivered' = maxDelivered,
     sawBroadcast' = sawBroadcast, sawHello' = sawHello, sawPolicyClose' = sawPolicyClose, sawStaleNotify' = sawStaleNotify,
+    keepDeletions, heardDeleted' = heardDeleted, sawRelay' = sawRelay,
   }
 
   /** A notify reaches the DO; a duplicate (runtime retry after it already ran) stays in flight. */
@@ -176,6 +201,7 @@ module threadRoom {
       committed' = committed, nextSock' = nextSock,
       maxDelivered' = max(maxDelivered, n),
       sawStaleNotify' = (sawStaleNotify or n <= stored),
+      keepDeletions,
     }
   }
 
@@ -186,6 +212,7 @@ module threadRoom {
       inflight' = inflight.exclude(Set(n)),
       committed' = committed, stored' = stored, sockets' = sockets, seen' = seen, nextSock' = nextSock, maxDelivered' = maxDelivered,
       sawBroadcast' = sawBroadcast, sawHello' = sawHello, sawPolicyClose' = sawPolicyClose, sawStaleNotify' = sawStaleNotify,
+      keepDeletions, heardDeleted' = heardDeleted, sawRelay' = sawRelay,
     }
   }
 
@@ -195,6 +222,7 @@ module threadRoom {
     handle(Accept(nextSock), sockets.union(Set(nextSock)), seen.put(nextSock, 0)),
     nextSock' = nextSock + 1,
     committed' = committed, inflight' = inflight, maxDelivered' = maxDelivered, sawStaleNotify' = sawStaleNotify,
+    keepDeletions,
   }
 
   /** A client frame reaching the handler: a stray ping, or anything else (e.g. a forged lastNo). */
@@ -206,6 +234,7 @@ module threadRoom {
       sockets.size() > 0,
       handle(Message({ socket: s, lastNo: forged, frame: frame }), sockets, seen),
       committed' = committed, inflight' = inflight, nextSock' = nextSock, maxDelivered' = maxDelivered, sawStaleNotify' = sawStaleNotify,
+      keepDeletions,
     }
   }
 
@@ -216,6 +245,7 @@ module threadRoom {
       sockets.size() > 0,
       handle(Closed({ socket: s, code: code }), sockets, seen),
       committed' = committed, inflight' = inflight, nextSock' = nextSock, maxDelivered' = maxDelivered, sawStaleNotify' = sawStaleNotify,
+      keepDeletions,
     }
   }
 
@@ -225,10 +255,51 @@ module threadRoom {
       sockets.size() > 0,
       handle(Errored(s), sockets, seen),
       committed' = committed, inflight' = inflight, nextSock' = nextSock, maxDelivered' = maxDelivered, sawStaleNotify' = sawStaleNotify,
+      keepDeletions,
     }
   }
 
-  action step = any { commit, deliverNotify, dropNotify, accept, message, close, errored }
+  /** A moderator deletes a committed post (delete_post); its notify goes out through waitUntil. */
+  action deletePost = {
+    nondet no = 1.to(MAX_COMMITS).oneOf()
+    all {
+      no <= committed,
+      deleted' = deleted.union(Set(no)),
+      deletedInflight' = deletedInflight.union(Set(no)),
+      committed' = committed, stored' = stored, sockets' = sockets, seen' = seen, inflight' = inflight, nextSock' = nextSock,
+      maxDelivered' = maxDelivered, sawBroadcast' = sawBroadcast, sawHello' = sawHello, sawPolicyClose' = sawPolicyClose, sawStaleNotify' = sawStaleNotify,
+      heardDeleted' = heardDeleted, sawRelay' = sawRelay,
+    }
+  }
+
+  /** A deletion notify reaches the DO (a runtime retry may deliver it again). */
+  action deliverDeleted = {
+    nondet no = deletedInflight.oneOf()
+    nondet keep = Set(true, false).oneOf()
+    all {
+      handle(NotifyDeleted(no), sockets, seen),
+      deletedInflight' = if (keep) deletedInflight else deletedInflight.exclude(Set(no)),
+      deleted' = deleted,
+      committed' = committed, inflight' = inflight, nextSock' = nextSock, maxDelivered' = maxDelivered, sawStaleNotify' = sawStaleNotify,
+    }
+  }
+
+  /** The runtime gave up on a deletion notify. */
+  action dropDeleted = {
+    nondet no = deletedInflight.oneOf()
+    all {
+      deletedInflight' = deletedInflight.exclude(Set(no)),
+      deleted' = deleted,
+      committed' = committed, stored' = stored, sockets' = sockets, seen' = seen, inflight' = inflight, nextSock' = nextSock,
+      maxDelivered' = maxDelivered, sawBroadcast' = sawBroadcast, sawHello' = sawHello, sawPolicyClose' = sawPolicyClose, sawStaleNotify' = sawStaleNotify,
+      heardDeleted' = heardDeleted, sawRelay' = sawRelay,
+    }
+  }
+
+  action step = any {
+    commit, deliverNotify, dropNotify, accept, message, close, errored, deletePost,
+    all { deletedInflight.size() > 0, any { deliverDeleted, dropDeleted } },
+  }
 
   // --- invariants ---
   /** The stored hint only moves forward: a late or duplicated notify never rolls it back. */
@@ -238,13 +309,16 @@ module threadRoom {
   val seenWithinCommitted = sockets.forall(s => seen.get(s) <= committed)
   /** Every connected socket knows the stored lastNo: by the hello when it joined late, by the broadcast otherwise. */
   val everySocketKnowsStored = sockets.forall(s => seen.get(s) >= stored)
-  val safety = storedIsMaxDelivered and storedWithinCommitted and seenWithinCommitted and everySocketKnowsStored
+  /** A socket only hears that a post was deleted when it was. */
+  val heardOnlyDeleted = heardDeleted.keys().forall(s => heardDeleted.get(s).subseteq(deleted))
+  val safety = storedIsMaxDelivered and storedWithinCommitted and seenWithinCommitted and everySocketKnowsStored and heardOnlyDeleted
 
   // --- reachability witnesses (violated by design) ---
   val neverBroadcast = not(sawBroadcast)
   val neverHello = not(sawHello)
   val neverPolicyClose = not(sawPolicyClose)
   val neverStaleNotify = not(sawStaleNotify)
+  val neverRelayed = not(sawRelay)
 }
 
 module boardBatch {
@@ -452,19 +526,23 @@ module boardBatch {
 }
 
 module threadCorrect {
-  import threadRoom(STORE_MAX = true, RELAY = false, HELLO = true).*
+  import threadRoom(STORE_MAX = true, RELAY = false, HELLO = true, STORE_DELETED = false).*
 }
 
 module threadBugStoreLatest {
-  import threadRoom(STORE_MAX = false, RELAY = false, HELLO = true).*
+  import threadRoom(STORE_MAX = false, RELAY = false, HELLO = true, STORE_DELETED = false).*
 }
 
 module threadBugRelay {
-  import threadRoom(STORE_MAX = true, RELAY = true, HELLO = true).*
+  import threadRoom(STORE_MAX = true, RELAY = true, HELLO = true, STORE_DELETED = false).*
 }
 
 module threadBugNoHello {
-  import threadRoom(STORE_MAX = true, RELAY = false, HELLO = false).*
+  import threadRoom(STORE_MAX = true, RELAY = false, HELLO = false, STORE_DELETED = false).*
+}
+
+module threadBugStoreDeleted {
+  import threadRoom(STORE_MAX = true, RELAY = false, HELLO = true, STORE_DELETED = true).*
 }
 
 module boardCorrect {

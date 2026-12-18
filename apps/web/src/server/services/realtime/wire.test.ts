@@ -31,6 +31,11 @@ describe('decodeRoomMessage (frames from the room, parsed in the browser)', () =
     expect(decodeRoomMessage('{"type":"posted","lastNo":7}')).toEqual({ type: 'posted', lastNo: 7 });
   });
 
+  it('reads a deleted signal round trip', () => {
+    expect(encodeRoomSignal({ type: 'deleted', no: 3 })).toBe('{"type":"deleted","no":3}');
+    expect(decodeRoomMessage('{"type":"deleted","no":3}')).toEqual({ type: 'deleted', no: 3 });
+  });
+
   it('reads a board batch round trip', () => {
     const frame = encodeBoardBatch([
       { kind: 'upsert', thread: { ...thread, state: { kind: 'deleted', deletedAt: 5 } } },
@@ -53,6 +58,9 @@ describe('decodeRoomMessage (frames from the room, parsed in the browser)', () =
     { name: 'an unknown thread state', data: JSON.stringify({ type: 'threads', upserted: [{ ...thread, state: { kind: 'hidden' } }], deleted: [] }) },
     { name: 'a negative lastNo', data: '{"type":"posted","lastNo":-1}' },
     { name: 'a fractional lastNo', data: '{"type":"posted","lastNo":1.5}' },
+    { name: 'a deleted no of 0', data: '{"type":"deleted","no":0}' },
+    { name: 'a fractional deleted no', data: '{"type":"deleted","no":1.5}' },
+    { name: 'a deleted signal without its no', data: '{"type":"deleted"}' },
     { name: 'a malformed thread', data: '{"type":"threads","upserted":[{"id":"x"}],"deleted":[]}' },
     { name: 'a malformed deleted id', data: '{"type":"threads","upserted":[],"deleted":["x"]}' },
   ])('ignores $name', ({ data }) => {

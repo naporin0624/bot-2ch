@@ -1,23 +1,24 @@
 // @vitest-environment jsdom
 import type { StreamEvent } from '@bot-2ch/domain/thread-stream';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { browserTimer, runInPage } from './run-in-page';
+import type { BoardFrame } from '../server/services/realtime/wire';
+import { browserDefer, browserTimer, runInPage } from './run-in-page';
+import { createStreamDriver } from './stream-driver';
 import type { StreamDriver } from './stream-driver';
+import { socketFactory } from './fake-socket.fixture';
 import type { FakeSocket } from './fake-socket.fixture';
 
 const fakeDriver = () => {
   let steps: readonly string[] = [];
+  const step = (name: string) => {
+    steps = [...steps, name];
+  };
   const driver = {
-    start: () => {
-      steps = [...steps, 'start'];
-    },
-    dispatch: (event: StreamEvent<FakeSocket>) => {
-      steps = [...steps, event.kind];
-    },
-    dispose: () => {
-      steps = [...steps, 'dispose'];
-    },
-    subscribe: () => () => undefined,
+    start: () => step('start'),
+    dispatch: (event: StreamEvent<FakeSocket, BoardFrame>) => step(event.kind),
+    terminate: () => step('terminate'),
+    cancelTerminate: (visibility: 'visible' | 'hidden') => step(`cancelTerminate ${visibility}`),
+    dispose: () => step('dispose'),
     getState: () => {
       throw new Error('not used');
     },
@@ -33,12 +34,12 @@ afterEach(() => {
 });
 
 describe('runInPage', () => {
-  it('starts a visible page at once', () => {
+  it('cancels a pending teardown, starts a visible page at once, and asks for a deferred teardown on cleanup', () => {
     const { driver, steps } = fakeDriver();
 
     runInPage(driver)();
 
-    expect(steps()).toEqual(['start', 'dispose']);
+    expect(steps()).toEqual(['cancelTerminate visible', 'start', 'terminate']);
   });
 
   it('starts a background page hidden, so it does not dial', () => {
@@ -47,7 +48,7 @@ describe('runInPage', () => {
 
     runInPage(driver);
 
-    expect(steps()).toEqual(['hidden', 'start']);
+    expect(steps()).toEqual(['hidden', 'cancelTerminate hidden', 'start']);
   });
 
   it('turns visibilitychange and online into events until cleaned up', () => {
@@ -63,7 +64,56 @@ describe('runInPage', () => {
     document.dispatchEvent(new Event('visibilitychange'));
     window.dispatchEvent(new Event('online'));
 
-    expect(steps()).toEqual(['start', 'hidden', 'visible', 'online', 'dispose']);
+    expect(steps()).toEqual(['cancelTerminate visible', 'start', 'hidden', 'visible', 'online', 'terminate']);
+  });
+});
+
+describe('runInPage with the real driver', () => {
+  const real = () => {
+    const { openSocket, sockets } = socketFactory();
+    let microtasks: readonly (() => void)[] = [];
+    const driver = createStreamDriver<FakeSocket>({
+      url: () => 'wss://bbs.example/ws/threads/x',
+      initialLastNo: 0,
+      openSocket,
+      setTimer: () => () => undefined,
+      defer: (run) => {
+        microtasks = [...microtasks, run];
+      },
+      jitter: () => 0,
+      pull: async () => ({ hasMore: false }),
+      applyFrame: () => undefined,
+      reread: async () => undefined,
+    });
+    const drain = () => {
+      const running = microtasks;
+      microtasks = [];
+      for (const run of running) run();
+    };
+    return { driver, sockets, drain };
+  };
+
+  it('never dials from a background tab, on the first mount or after a teardown', () => {
+    setVisibility('hidden');
+    const { driver, sockets, drain } = real();
+
+    runInPage(driver)();
+    expect(sockets()).toEqual([]);
+    drain();
+    runInPage(driver);
+
+    expect(sockets()).toEqual([]);
+    expect(driver.getState().phase.kind).toBe('hidden');
+  });
+
+  it('dials once from a visible tab through mount / unmount / mount', () => {
+    const { driver, sockets, drain } = real();
+
+    runInPage(driver)();
+    runInPage(driver);
+    drain();
+
+    expect(sockets().map((s) => s.closed)).toEqual([false]);
   });
 });
 
@@ -79,5 +129,18 @@ describe('browserTimer', () => {
 
     expect(ran).toHaveBeenCalledOnce();
     expect(cancelled).not.toHaveBeenCalled();
+  });
+});
+
+describe('browserDefer', () => {
+  it('runs after the current task, before any timer', async () => {
+    let order: readonly string[] = [];
+    browserDefer(() => {
+      order = [...order, 'microtask'];
+    });
+    order = [...order, 'sync'];
+    await Promise.resolve();
+
+    expect(order).toEqual(['sync', 'microtask']);
   });
 });

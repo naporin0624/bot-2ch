@@ -2,10 +2,10 @@
 import type { ThreadID } from '@bot-2ch/domain/model';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, renderHook } from '@testing-library/react';
-import { createElement } from 'react';
+import { StrictMode, createElement } from 'react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { THREAD_ID, no, thread, visiblePost } from '../server/domain.fixture';
+import { THREAD_ID, deletedPost, no, thread, visiblePost } from '../server/domain.fixture';
 import type { ThreadPostsData } from '../features/thread/cache';
 import { flattenPosts } from '../features/thread/cache';
 import type { ThreadPosts } from '../server/services/types';
@@ -23,6 +23,12 @@ const wrapper = (client: QueryClient) =>
 
 const post = (n: number) => ({ ...visiblePost, no: no(n) });
 const posts = (ns: readonly number[], nextAfterNo: number | null = null): ThreadPosts => ({ thread, posts: ns.map(post), nextAfterNo: nextAfterNo === null ? null : no(nextAfterNo) });
+
+/** No deletion in these tests unless one sets fetchPost. */
+const deleting: Pick<ThreadStreamOptions, 'fetchPost' | 'postKey'> = {
+  fetchPost: async () => Promise.reject(new Error('not used')),
+  postKey: (threadID, n) => ['thread', threadID, 'post', n],
+};
 
 const loaded = (page: ThreadPosts): ThreadPostsData => ({ pages: [page], pageParams: [{ kind: 'tail' }] });
 const loadedNos = (client: QueryClient, key: readonly unknown[]) => {
@@ -53,7 +59,7 @@ describe('useThreadStream', () => {
     client.setQueryData(key, loaded(posts([1, 2])));
     const fetchPage = vi.fn<ThreadStreamOptions['fetchPage']>(async (_id: ThreadID, afterNo: number) => (afterNo === 2 ? posts([3]) : posts([])));
 
-    renderHook(() => useThreadStream({ threadID: THREAD_ID, initialLastNo: 2, queryKey: key, fetchPage, openSocket }), { wrapper: wrapper(client) });
+    renderHook(() => useThreadStream({ ...deleting, threadID: THREAD_ID, initialLastNo: 2, queryKey: key, fetchPage, openSocket }), { wrapper: wrapper(client) });
     expect(sockets().map((s) => s.url)).toEqual([`ws://localhost:3000/ws/threads/${THREAD_ID}`]);
 
     act(() => sockets()[0]?.fire('open'));
@@ -72,7 +78,7 @@ describe('useThreadStream', () => {
     ]);
     const fetchPage = vi.fn<ThreadStreamOptions['fetchPage']>(async (_id: ThreadID, afterNo: number) => pages.get(afterNo) ?? posts([]));
 
-    renderHook(() => useThreadStream({ threadID: THREAD_ID, initialLastNo: 1, queryKey: key, fetchPage, openSocket }), { wrapper: wrapper(client) });
+    renderHook(() => useThreadStream({ ...deleting, threadID: THREAD_ID, initialLastNo: 1, queryKey: key, fetchPage, openSocket }), { wrapper: wrapper(client) });
     act(() => sockets()[0]?.fire('open'));
     await flush();
     act(() => sockets()[0]?.fire('message', '{"type":"posted","lastNo":3}'));
@@ -85,7 +91,7 @@ describe('useThreadStream', () => {
     const client = new QueryClient();
     const fetchPage = vi.fn<ThreadStreamOptions['fetchPage']>(async (_id: ThreadID, afterNo: number) => (afterNo === 1 ? posts([2]) : posts([])));
 
-    renderHook(() => useThreadStream({ threadID: THREAD_ID, initialLastNo: 1, queryKey: key, fetchPage, openSocket }), { wrapper: wrapper(client) });
+    renderHook(() => useThreadStream({ ...deleting, threadID: THREAD_ID, initialLastNo: 1, queryKey: key, fetchPage, openSocket }), { wrapper: wrapper(client) });
     act(() => sockets()[0]?.fire('open'));
     await flush();
     expect(loadedNos(client, key)).toBeUndefined();
@@ -99,9 +105,9 @@ describe('useThreadStream', () => {
     expect(loadedNos(client, key)).toEqual([1, 2]);
   });
 
-  it('reconnects after a drop with backoff, and closes on unmount', () => {
+  it('reconnects after a drop with backoff, and closes on unmount (in the next microtask)', async () => {
     const client = new QueryClient();
-    const { unmount } = renderHook(() => useThreadStream({ threadID: THREAD_ID, initialLastNo: 0, queryKey: key, fetchPage: async () => posts([]), openSocket }), {
+    const { unmount } = renderHook(() => useThreadStream({ ...deleting, threadID: THREAD_ID, initialLastNo: 0, queryKey: key, fetchPage: async () => posts([]), openSocket }), {
       wrapper: wrapper(client),
     });
     act(() => sockets()[0]?.fire('open'));
@@ -113,12 +119,14 @@ describe('useThreadStream', () => {
     expect(sockets()).toHaveLength(2);
 
     unmount();
+    expect(sockets()[1]?.closed).toBe(false);
+    await flush();
     expect(sockets()[1]?.closed).toBe(true);
   });
 
   it('closes while the tab is hidden and dials again when shown', () => {
     const client = new QueryClient();
-    renderHook(() => useThreadStream({ threadID: THREAD_ID, initialLastNo: 0, queryKey: key, fetchPage: async () => posts([]), openSocket }), { wrapper: wrapper(client) });
+    renderHook(() => useThreadStream({ ...deleting, threadID: THREAD_ID, initialLastNo: 0, queryKey: key, fetchPage: async () => posts([]), openSocket }), { wrapper: wrapper(client) });
     act(() => sockets()[0]?.fire('open'));
 
     const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
@@ -146,25 +154,67 @@ describe('useThreadStream', () => {
         }
       },
     );
-    renderHook(() => useThreadStream({ threadID: THREAD_ID, initialLastNo: 0, queryKey: key, fetchPage: async () => posts([]) }), { wrapper: wrapper(new QueryClient()) });
+    renderHook(() => useThreadStream({ ...deleting, threadID: THREAD_ID, initialLastNo: 0, queryKey: key, fetchPage: async () => posts([]) }), { wrapper: wrapper(new QueryClient()) });
     vi.unstubAllGlobals();
 
     expect(made.map((s) => s.url)).toEqual([`ws://localhost:3000/ws/threads/${THREAD_ID}`]);
   });
 
-  it('moves to another thread when the threadID changes', () => {
+  it('moves to another thread when the threadID changes', async () => {
     const other = '01JFZ8Y3X5K7M9N0P1Q2R3S4TZ' as ThreadID;
     const fetchPage = async () => posts([]);
-    const { rerender } = renderHook(({ threadID }: { readonly threadID: ThreadID }) => useThreadStream({ threadID, initialLastNo: 0, queryKey: key, fetchPage, openSocket }), {
+    const { rerender } = renderHook(({ threadID }: { readonly threadID: ThreadID }) => useThreadStream({ ...deleting, threadID, initialLastNo: 0, queryKey: key, fetchPage, openSocket }), {
       wrapper: wrapper(new QueryClient()),
       initialProps: { threadID: THREAD_ID },
     });
 
     rerender({ threadID: other });
+    await flush();
 
     expect(sockets().map((s) => [s.url.endsWith(other), s.closed])).toEqual([
       [false, true],
       [true, false],
     ]);
+  });
+
+  it('swaps a deleted post into the thread and its preview query when the room says so', async () => {
+    const client = new QueryClient();
+    client.setQueryData(key, loaded(posts([1, 2])));
+    const previewKey = ['thread', THREAD_ID, 'post', 2];
+    client.setQueryData(previewKey, post(2));
+    const fetchPost = vi.fn<ThreadStreamOptions['fetchPost']>(async () => ({ ...deletedPost, no: no(2) }));
+
+    renderHook(() => useThreadStream({ ...deleting, fetchPost, threadID: THREAD_ID, initialLastNo: 2, queryKey: key, fetchPage: async () => posts([]), openSocket }), { wrapper: wrapper(client) });
+    act(() => sockets()[0]?.fire('open'));
+    act(() => sockets()[0]?.fire('message', '{"type":"deleted","no":2}'));
+    await flush();
+
+    expect(fetchPost).toHaveBeenCalledWith(THREAD_ID, 2, expect.any(AbortSignal));
+    const data = client.getQueryData<ThreadPostsData>(key);
+    expect(data === undefined ? [] : flattenPosts(data).map((p) => p.state.kind)).toEqual(['visible', 'deleted']);
+    expect(client.getQueryData(previewKey)).toEqual({ ...deletedPost, no: no(2) });
+  });
+
+  it('updates the preview even when the thread pages are not cached', async () => {
+    const client = new QueryClient();
+    const fetchPost = vi.fn<ThreadStreamOptions['fetchPost']>(async () => ({ ...deletedPost, no: no(2) }));
+
+    renderHook(() => useThreadStream({ ...deleting, fetchPost, threadID: THREAD_ID, initialLastNo: 2, queryKey: key, fetchPage: async () => posts([]), openSocket }), { wrapper: wrapper(client) });
+    act(() => sockets()[0]?.fire('message', '{"type":"deleted","no":2}'));
+    await flush();
+
+    expect(client.getQueryData(key)).toBeUndefined();
+    expect(client.getQueryData(['thread', THREAD_ID, 'post', 2])).toEqual({ ...deletedPost, no: no(2) });
+    expect(fetchPost).toHaveBeenCalledOnce();
+  });
+
+  it('keeps one socket through the StrictMode mount / unmount / mount', async () => {
+    const client = new QueryClient();
+    const strict = ({ children }: { readonly children: ReactNode }) => createElement(StrictMode, null, createElement(QueryClientProvider, { client }, children));
+
+    renderHook(() => useThreadStream({ ...deleting, threadID: THREAD_ID, initialLastNo: 0, queryKey: key, fetchPage: async () => posts([]), openSocket }), { wrapper: strict });
+    await flush();
+
+    expect(sockets().map((s) => s.closed)).toEqual([false]);
   });
 });

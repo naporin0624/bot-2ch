@@ -1,4 +1,4 @@
-import { PERIODIC_PULL_MS, fx, initialStream, transition } from '@bot-2ch/domain/thread-stream';
+import { fx, initialStream, transition } from '@bot-2ch/domain/thread-stream';
 import type { StreamEffect, StreamEvent, StreamState } from '@bot-2ch/domain/thread-stream';
 import { decodeRoomMessage } from '../server/services/realtime/wire';
 import type { BoardFrame, RoomMessage } from '../server/services/realtime/wire';
@@ -6,7 +6,8 @@ import { createReleasables } from './releasables';
 
 // The long-lived driver of packages/domain/src/thread-stream.ts (headless, no React). dispatch(event) runs
 // transition, takes fx(state), dispatches `issued`, then runs the effects in order; `connect` dispatches
-// `dialed` with the new socket before it returns. All I/O (socket, timers, jitter, pull) is injected.
+// `dialed` with the new socket before it returns. All I/O (socket, timers, microtasks, jitter, pulls) is injected,
+// and every timer, heartbeat and teardown decision is the automaton's: the driver keeps no state of its own.
 
 type SocketListener = (event: { readonly data?: unknown }) => void;
 
@@ -18,35 +19,37 @@ export interface StreamSocket {
   send(data: string): void;
 }
 
-/** Quiet time on an open socket before the driver pings; the room answers `pong` without waking (auto-response). */
-export const HEARTBEAT_IDLE_MS = 30_000;
-/** How long a ping may go unanswered before the socket counts as half-open and is redialled. */
-export const HEARTBEAT_TIMEOUT_MS = 10_000;
-
 /** What one pull tells the automaton: the highest no it got (none when empty) and whether the page was cut. */
 export type PullOutcome = { readonly lastNo?: number; readonly hasMore: boolean };
 
 export type StreamDeps<S extends StreamSocket> = {
-  readonly url: string;
+  /** The room's WebSocket URL; read when dialling (it needs `window.location`, which SSR has not). */
+  readonly url: () => string;
   /** The last no the page already shows (the SSR loader's); 0 for a board. */
   readonly initialLastNo: number;
   readonly openSocket: (url: string) => S;
   /** Runs `run` after `ms`; returns a canceller. */
   readonly setTimer: (ms: number, run: () => void) => () => void;
+  /** Runs `run` once the current task is done (queueMicrotask): the StrictMode teardown. */
+  readonly defer: (run: () => void) => void;
   /** A sample from [0, 1) for full jitter. */
   readonly jitter: () => number;
   readonly pull: (afterNo: number, signal: AbortSignal) => Promise<PullOutcome>;
+  /** Writes a board frame (row metadata) into the cache. */
+  readonly applyFrame: (frame: BoardFrame) => void;
+  /** Reads post `no` again (a moderator deleted it) and writes it into the cache. */
+  readonly reread: (no: number, signal: AbortSignal) => Promise<void>;
 };
 
-/** Board frames carry row metadata; subscribers write them into the cache. */
-export type StreamListener = (frame: BoardFrame) => void;
+type State<S> = StreamState<S, BoardFrame>;
+type Event<S> = StreamEvent<S, BoardFrame>;
 
-/** A pull's outcome, or undefined when it failed (the automaton backs off). */
-const settle = async (pending: Promise<PullOutcome>): Promise<PullOutcome | undefined> => {
+/** The event a request ends with: `done` with its value, or `failed` (the automaton backs off). */
+const settle = async <T, E>(pending: Promise<T>, done: (value: T) => E, failed: () => E): Promise<E> => {
   try {
-    return await pending;
+    return done(await pending);
   } catch {
-    return undefined;
+    return failed();
   }
 };
 
@@ -62,82 +65,73 @@ const listen = (socket: StreamSocket, handlers: { readonly open: SocketListener;
   };
 };
 
+/** The event a decoded room frame stands for. */
+const eventOf = <S>(message: RoomMessage): Event<S> => {
+  switch (message.type) {
+    case 'posted':
+      return { kind: 'signaled', lastNo: message.lastNo };
+    case 'deleted':
+      return { kind: 'postDeleted', no: message.no };
+    case 'threads':
+      return { kind: 'framed', frame: message };
+    default: {
+      const _exhaustive: never = message;
+      return _exhaustive;
+    }
+  }
+};
+
 export const createStreamDriver = <S extends StreamSocket>(deps: StreamDeps<S>) => {
-  let state: StreamState<S> = initialStream<S>(deps.initialLastNo);
-  let listeners: readonly StreamListener[] = [];
+  let state: State<S> = initialStream<S, BoardFrame>(deps.initialLastNo);
   const held = createReleasables<S>();
 
-  const later = (ms: number, event: StreamEvent<S>): void => held.timer(deps.setTimer, ms, () => dispatch(event));
-
-  /** The 45 s periodic pull; every signal restarts it (design spec §2.3). */
-  const restartTick = (): void =>
-    held.ticker(deps.setTimer, PERIODIC_PULL_MS, () => {
-      restartTick();
-      dispatch({ kind: 'tick' });
-    });
-
-  const onMessage = (message: RoomMessage): void => {
-    restartTick();
-    switch (message.type) {
-      case 'posted':
-        dispatch({ kind: 'signaled', lastNo: message.lastNo });
-        return;
-      case 'threads':
-        for (const listener of listeners) listener(message);
-        return;
-      default: {
-        const _exhaustive: never = message;
-        return _exhaustive;
-      }
-    }
-  };
-
-  const drop = (socket: S): void => {
-    held.stopWatch();
-    held.forget(socket);
-    dispatch({ kind: 'dropped', socket, jitter: deps.jitter() });
-  };
-
-  /** Any frame proves the socket alive: wait HEARTBEAT_IDLE_MS, ping, and drop it if nothing answers in time. */
-  const alive = (socket: S): void =>
-    held.watch(deps.setTimer, HEARTBEAT_IDLE_MS, () => {
-      socket.send('ping');
-      held.watch(deps.setTimer, HEARTBEAT_TIMEOUT_MS, () => {
-        socket.close();
-        drop(socket);
-      });
-    });
+  const later = (ms: number, event: () => Event<S>): void => held.timer(deps.setTimer, ms, () => dispatch(event()));
 
   const connect = (): void => {
-    const socket = deps.openSocket(deps.url);
+    const socket = deps.openSocket(deps.url());
     const release = listen(socket, {
-      open: () => {
-        alive(socket);
-        dispatch({ kind: 'opened', socket });
+      open: () => dispatch({ kind: 'opened', socket }),
+      close: () => {
+        held.forget(socket);
+        dispatch({ kind: 'dropped', socket, jitter: deps.jitter() });
       },
-      close: () => drop(socket),
       message: (event) => {
-        alive(socket);
+        dispatch({ kind: 'frame', socket });
         const message = decodeRoomMessage(event.data);
-        if (message !== undefined) onMessage(message);
+        if (message !== undefined) dispatch(eventOf<S>(message));
       },
     });
     held.socket(socket, release);
     dispatch({ kind: 'dialed', socket });
   };
 
-  const pull = async (afterNo: number): Promise<void> => {
+  /** Runs one request; its result is dropped once the driver released it (a restarted stream must not see it). */
+  const request = async <T>(send: (signal: AbortSignal) => Promise<T>, done: (value: T) => Event<S>, failed: () => Event<S>): Promise<void> => {
     const controller = held.pull();
-    const outcome = await settle(deps.pull(afterNo, controller.signal));
+    const event = await settle(send(controller.signal), done, failed);
     held.pullDone(controller);
     if (controller.signal.aborted) return;
-    dispatch(outcome === undefined ? { kind: 'pullFailed', jitter: deps.jitter() } : { kind: 'pulled', ...outcome, jitter: deps.jitter() });
+    dispatch(event);
   };
 
-  const run = (effect: StreamEffect<S>): void => {
+  const pull = async (afterNo: number): Promise<void> =>
+    request(
+      async (signal) => deps.pull(afterNo, signal),
+      (outcome) => ({ kind: 'pulled', ...outcome, jitter: deps.jitter() }),
+      () => ({ kind: 'pullFailed', jitter: deps.jitter() }),
+    );
+
+  const reread = async (no: number): Promise<void> =>
+    request(
+      async (signal) => deps.reread(no, signal),
+      () => ({ kind: 'reread', no }),
+      () => ({ kind: 'rereadFailed', no, jitter: deps.jitter() }),
+    );
+
+  // oxlint-disable-next-line complexity -- one case per effect kind, each a single call
+  const run = (effect: StreamEffect<S, BoardFrame>): void => {
     switch (effect.kind) {
       case 'closeSocket':
-        held.stopWatch();
         held.forget(effect.socket);
         effect.socket.close();
         return;
@@ -145,13 +139,37 @@ export const createStreamDriver = <S extends StreamSocket>(deps: StreamDeps<S>) 
         connect();
         return;
       case 'scheduleRetry':
-        later(effect.delayMs, { kind: 'retry' });
+        later(effect.delayMs, () => ({ kind: 'retry' }));
+        return;
+      case 'sendPing':
+        effect.socket.send('ping');
+        return;
+      case 'scheduleHeartbeat':
+        later(effect.delayMs, () => ({ kind: 'heartbeatDue', socket: effect.socket, seq: effect.seq, jitter: deps.jitter() }));
+        return;
+      case 'scheduleTick':
+        later(effect.delayMs, () => ({ kind: 'tick', seq: effect.seq }));
+        return;
+      case 'applyFrame':
+        deps.applyFrame(effect.frame);
         return;
       case 'pull':
         void pull(effect.afterNo);
         return;
       case 'schedulePullRetry':
-        later(effect.delayMs, { kind: 'lagRetry' });
+        later(effect.delayMs, () => ({ kind: 'lagRetry' }));
+        return;
+      case 'rereadPost':
+        void reread(effect.no);
+        return;
+      case 'scheduleRereadRetry':
+        later(effect.delayMs, () => ({ kind: 'rereadRetry', no: effect.no }));
+        return;
+      case 'scheduleTeardown':
+        deps.defer(() => dispatch({ kind: 'teardownDue' }));
+        return;
+      case 'release':
+        held.releaseAll();
         return;
       default: {
         const _exhaustive: never = effect;
@@ -167,27 +185,25 @@ export const createStreamDriver = <S extends StreamSocket>(deps: StreamDeps<S>) 
     for (const effect of effects) run(effect);
   };
 
-  const dispatch = (event: StreamEvent<S>): void => {
+  const dispatch = (event: Event<S>): void => {
     state = transition(state, event);
     issue();
   };
 
   return {
-    /** Dials the initial connection and starts the periodic pull. */
-    start: (): void => {
-      restartTick();
-      issue();
-    },
+    /** Runs what the automaton asks for (the first dial and tick); calling it again asks for nothing new. */
+    start: issue,
     dispatch,
-    subscribe: (listener: StreamListener): (() => void) => {
-      listeners = [...listeners, listener];
-      return () => {
-        listeners = listeners.filter((l) => l !== listener);
-      };
+    /** The effect cleanup: a teardown in a microtask, unless the next mount cancels it (StrictMode). */
+    terminate: (): void => dispatch({ kind: 'terminateRequested' }),
+    /** The next mount: keep the socket of a pending teardown, or start over after one (hidden: without dialling). */
+    cancelTerminate: (visibility: 'visible' | 'hidden'): void => dispatch({ kind: 'terminateCancelled', visibility }),
+    /** Releases sockets, timers and pulls now; results that arrive later are dropped. */
+    dispose: (): void => {
+      dispatch({ kind: 'terminateRequested' });
+      dispatch({ kind: 'teardownDue' });
     },
-    /** Releases sockets, timers and pulls; results that arrive later are dropped. */
-    dispose: (): void => held.releaseAll(),
-    getState: (): StreamState<S> => state,
+    getState: (): State<S> => state,
   };
 };
 

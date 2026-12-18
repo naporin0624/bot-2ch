@@ -17,7 +17,9 @@
  *   Event constructors            <-> StreamEvent kinds; transition() <-> transition(); fx() <-> fx()
  *   drive()                       <-> the driver: transition, fx, `issued`, then the effects (connect
  *                                     creates a socket and dispatches `dialed` at once)
- * Retry counts and delays are left out (timing only). The room's notify / accept mirror
+ * Retry counts and delays are left out (timing only). The heartbeat (abstracted here as halfOpenCloses), the
+ * tick and timer sequence numbers, the StrictMode lifecycle, board frames and post re-reads are in
+ * specs/stream-lifecycle.qnt. The room's notify / accept mirror
  * packages/domain/src/room.ts (notify keeps the max lastNo and broadcasts; accept sends hello lastNo).
  *
  * quiescent = pull idle, the tab visible, and a tick processed after the last commit (the fairness

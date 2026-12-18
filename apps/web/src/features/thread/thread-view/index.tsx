@@ -6,6 +6,7 @@ import { useApiClient } from '../../api/api-context';
 import { threadPostsQueryOptions } from '../../api/queries';
 import { type Driver, createDriver } from '../../automaton/driver';
 import { useThreadStream } from '../../realtime-port';
+import { postElementID } from '../../markdown/reply-anchor';
 import { flattenPosts, lastLoadedNo, latestThread } from '../cache';
 import { type FollowEffect, type FollowEvent, type FollowState, fx, initialFollow, transition, unreadCount } from '../follow';
 import { PostItem } from '../post-item';
@@ -22,16 +23,32 @@ const isAtEnd = (end: HTMLElement | null): boolean => end !== null && end.getBou
 
 const scrollBehavior = (): ScrollBehavior => (window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth');
 
+const runFollow = (effect: FollowEffect, end: RefObject<HTMLElement | null>): void => {
+  switch (effect.kind) {
+    case 'scrollToBottom':
+      end.current?.scrollIntoView({ block: 'end', behavior: scrollBehavior() });
+      return;
+    case 'focusPost':
+      // The pressed control is gone: the reader goes on from that post. Our own scroll (if any) does the moving.
+      document.getElementById(postElementID(effect.no))?.focus({ preventScroll: true });
+      return;
+    default: {
+      const _exhaustive: never = effect;
+      return _exhaustive;
+    }
+  }
+};
+
 const createFollow = (lastNo: number, end: RefObject<HTMLElement | null>): Driver<FollowState, FollowEvent> =>
   createDriver<FollowState, FollowEvent, FollowEffect>(initialFollow(lastNo), {
     transition,
     fx,
     issued: ISSUED,
-    run: () => end.current?.scrollIntoView({ block: 'end', behavior: scrollBehavior() }),
+    run: (effect) => runFollow(effect, end),
   });
 
-/** Driver of the follow automaton: window scroll events in, scrollIntoView out. */
-const useFollow = (lastNo: number) => {
+/** Driver of the follow automaton: window scroll events and the reader's presses in; scrollIntoView and focus out. */
+const useFollow = (lastNo: number, firstNo: number, hasOlder: boolean) => {
   const end = useRef<HTMLDivElement>(null);
   const [driver] = useState(() => createFollow(lastNo, end));
   const state = useSyncExternalStore(driver.subscribe, driver.getState, driver.getState);
@@ -67,8 +84,15 @@ const useFollow = (lastNo: number) => {
     driver.dispatch({ kind: 'postsArrived' });
   }, [driver, lastNo]);
 
-  const jump = useCallback(() => driver.dispatch({ kind: 'jump' }), [driver]);
-  return { end, unread: unreadCount(state, lastNo), jump };
+  useLayoutEffect(() => {
+    // USEEFFECT_JUSTIFICATION: an older page is in the DOM only after this commit; the automaton decides whether its first post takes focus
+    driver.dispatch({ kind: 'olderShown', firstNo, hasMore: hasOlder });
+  }, [driver, firstNo, hasOlder]);
+
+  const jump = useCallback(() => driver.dispatch({ kind: 'jump', lastNo: lastNoRef.current }), [driver]);
+  const olderRequested = useCallback(() => driver.dispatch({ kind: 'olderRequested' }), [driver]);
+  const olderFailed = useCallback(() => driver.dispatch({ kind: 'olderFailed' }), [driver]);
+  return { end, unread: unreadCount(state, lastNo), jump, olderRequested, olderFailed };
 };
 
 const ThreadNotice = ({ thread }: { readonly thread: Thread }) => {
@@ -106,14 +130,16 @@ export const ThreadView = ({ threadID }: { readonly threadID: ThreadID }) => {
   useThreadStream(threadID, lastNo);
   const posts = useMemo(() => flattenPosts(data), [data]);
   const thread = latestThread(data);
-  const { end, unread, jump } = useFollow(lastNo);
+  const { end, unread, jump, olderRequested, olderFailed } = useFollow(lastNo, posts[0]?.no ?? 0, hasPreviousPage);
   const handleOlder = useCallback(async () => {
+    olderRequested();
     try {
-      await fetchPreviousPage();
+      await fetchPreviousPage({ throwOnError: true });
     } catch (error) {
+      olderFailed();
       console.error('[thread] older posts', error);
     }
-  }, [fetchPreviousPage]);
+  }, [fetchPreviousPage, olderRequested, olderFailed]);
 
   return (
     <ThreadProvider threadID={threadID}>

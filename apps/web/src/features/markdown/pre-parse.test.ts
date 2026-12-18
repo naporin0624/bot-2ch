@@ -1,6 +1,6 @@
 import { MAX_RENDER_DEPTH } from '@bot-2ch/domain/markdown-policy';
 import { describe, expect, it } from 'vitest';
-import { MAX_DELIMITER_RUN, MAX_DELIMITERS, prepareMarkdown } from './pre-parse';
+import { FENCED_MAX_DEPTH, FENCED_MAX_RUN, MAX_DELIMITER_RUN, MAX_DELIMITERS, initialPreParse, lineKinds, prepareMarkdown, step } from './pre-parse';
 
 describe('prepareMarkdown: a line-leading >>N stays a reply, not a nested quote', () => {
   it.each([
@@ -102,10 +102,25 @@ describe('prepareMarkdown: long emphasis delimiter runs are cut before parsing',
     expect(prepareMarkdown(`a${char.repeat(MAX_DELIMITER_RUN + 2)}b`)).toBe(`a${char.repeat(MAX_DELIMITER_RUN)}\\${char}\\${char}b`);
   });
 
-  it('cuts every run on a line, and leaves fenced code alone', () => {
+  it('cuts every run on a line', () => {
     const run = '*'.repeat(MAX_DELIMITER_RUN + 1);
-    expect(prepareMarkdown(`${run}x${run}`)).toBe(`${'*'.repeat(MAX_DELIMITER_RUN)}\\*x${'*'.repeat(MAX_DELIMITER_RUN)}\\*`);
-    expect(prepareMarkdown(['```', run, '```'].join('\n'))).toBe(['```', run, '```'].join('\n'));
+    const cut = `${'*'.repeat(MAX_DELIMITER_RUN)}\\*`;
+    expect(prepareMarkdown(`${run}x${run}`)).toBe(`${cut}x${cut}`);
+  });
+
+  it('leaves real code runs alone but cuts one past FENCED_MAX_RUN (a fence the parser reads differently must not let it through)', () => {
+    const banner = `/${'*'.repeat(80)}/ ${'_'.repeat(40)} ${'~'.repeat(FENCED_MAX_RUN)}`;
+    expect(prepareMarkdown(['```', banner, '```'].join('\n'))).toBe(['```', banner, '```'].join('\n'));
+    const run = '*'.repeat(FENCED_MAX_RUN + 1);
+    const cut = `${'*'.repeat(FENCED_MAX_RUN)}\\*`;
+    expect(prepareMarkdown(['```', run, '```'].join('\n'))).toBe(['```', cut, '```'].join('\n'));
+  });
+
+  it('cuts a run in an info string past FENCED_MAX_RUN but keeps the fence run itself', () => {
+    const run = '*'.repeat(FENCED_MAX_RUN + 1);
+    const cut = `${'*'.repeat(FENCED_MAX_RUN)}\\*`;
+    expect(prepareMarkdown([`  ~~~ ${'*'.repeat(FENCED_MAX_RUN)}`, '~~~'].join('\n'))).toBe([`  ~~~ ${'*'.repeat(FENCED_MAX_RUN)}`, '~~~'].join('\n'));
+    expect(prepareMarkdown([`  ~~~ ${run}`, '>>1', '~~~', '>>2'].join('\n'))).toBe([`  ~~~ ${cut}`, '>>1', '~~~', '\\>\\>2'].join('\n'));
   });
 
   it('cuts a mixed run like *_*_ too', () => {
@@ -135,11 +150,91 @@ describe('prepareMarkdown: a body has a budget of emphasis delimiters', () => {
   });
 
   it('does not spend the budget inside fenced code', () => {
-    const fenced = ['```', '*'.repeat(MAX_DELIMITERS + 5), '```'];
+    const fenced = ['```', '*a'.repeat(MAX_DELIMITERS + 5), '```'];
     expect(prepareMarkdown([...fenced, '**x**'].join('\n'))).toBe([...fenced, '**x**'].join('\n'));
   });
 
   it('is 256', () => {
     expect(MAX_DELIMITERS).toBe(256);
+  });
+});
+
+describe('prepareMarkdown: the pre-parser agrees with the parser on where fenced code is', () => {
+  const max = MAX_RENDER_DEPTH;
+  const deep = `${'>'.repeat(max + 3)} x`;
+  const capped = `${'>'.repeat(max)}\\>${'>'.repeat(2)} x`;
+
+  it('leaves a tilde fence longer than MAX_DELIMITER_RUN as it is, so a shorter fence does not close it', () => {
+    const open = '~'.repeat(MAX_DELIMITER_RUN + 5);
+    const shorter = '~'.repeat(MAX_DELIMITER_RUN);
+    expect(prepareMarkdown([open, shorter, '>>1'].join('\n'))).toBe([open, shorter, '>>1'].join('\n'));
+    expect(prepareMarkdown([open, 'code', open, deep].join('\n'))).toBe([open, 'code', open, capped].join('\n'));
+  });
+
+  it('leaves a backtick fence longer than MAX_DELIMITER_RUN as it is', () => {
+    const open = '`'.repeat(MAX_DELIMITER_RUN + 5);
+    expect(prepareMarkdown([open, '>>1', open, '>>2'].join('\n'))).toBe([open, '>>1', open, '\\>\\>2'].join('\n'));
+  });
+
+  it('opens a fence after the delimiter budget is spent, without escaping it', () => {
+    const spent = '*a'.repeat(MAX_DELIMITERS);
+    expect(prepareMarkdown([spent, '~~~', '>>1', '~~~', deep].join('\n'))).toBe([spent, '~~~', '>>1', '~~~', capped].join('\n'));
+  });
+
+  it('leaves real quoted code alone but caps containers past FENCED_MAX_DEPTH in what it takes for fenced code', () => {
+    expect(prepareMarkdown(['~~~', deep, `${'> '.repeat(FENCED_MAX_DEPTH)}x`, '~~~'].join('\n'))).toBe(['~~~', deep, `${'> '.repeat(FENCED_MAX_DEPTH)}x`, '~~~'].join('\n'));
+    const tooDeep = `${'>'.repeat(FENCED_MAX_DEPTH + 2)} x`;
+    expect(prepareMarkdown(['~~~', tooDeep, '~~~'].join('\n'))).toBe(['~~~', `${'>'.repeat(FENCED_MAX_DEPTH)}\\>> x`, '~~~'].join('\n'));
+  });
+
+  it('keeps a line-leading >>N in code as written', () => {
+    expect(prepareMarkdown(['~~~', '>>1', '>>>>>>>>>>>>1', '~~~'].join('\n'))).toBe(['~~~', '>>1', '>>>>>>>>>>>>1', '~~~'].join('\n'));
+  });
+
+  it('is looser in code than outside (64 containers, 256 delimiters in a run)', () => {
+    expect([FENCED_MAX_DEPTH, FENCED_MAX_RUN]).toEqual([64, 256]);
+  });
+
+  it.each([
+    ['a backtick in a backtick info string is no fence', ['``` a`b', '>>1'], ['``` a`b', '\\>\\>1']],
+    ['a backtick in a tilde info string still opens', ['~~~ a`b', '>>1', '~~~', '>>2'], ['~~~ a`b', '>>1', '~~~', '\\>\\>2']],
+    ['a closing fence with text after it is code', ['```', '``` x', '>>1', '```', '>>2'], ['```', '``` x', '>>1', '```', '\\>\\>2']],
+    ['a closing fence may end with spaces and tabs', ['~~~', '~~~ \t', '>>1'], ['~~~', '~~~ \t', '\\>\\>1']],
+    ['a closing fence may be indented up to 3 spaces', ['~~~', '   ~~~', '>>1'], ['~~~', '   ~~~', '\\>\\>1']],
+    ['a closing fence indented 4 spaces is code', ['~~~', '    ~~~', '>>1', '~~~', '>>2'], ['~~~', '    ~~~', '>>1', '~~~', '\\>\\>2']],
+    ['the other fence char does not close', ['~~~', '```', '>>1', '~~~', '>>2'], ['~~~', '```', '>>1', '~~~', '\\>\\>2']],
+    ['an opening fence with an info string keeps it', ['``` ts', '*x*', '```'], ['``` ts', '*x*', '```']],
+    ['a fence is 3 chars at least', ['~~', '>>1'], ['~~', '\\>\\>1']],
+    ['an info string may hold any character, a line separator too', ['~~~ a b', '>>1', '~~~', '>>2'], ['~~~ a b', '>>1', '~~~', '\\>\\>2']],
+    ['a backtick after the info string is no fence either', ['```a ` b', '>>1'], ['```a ` b', '\\>\\>1']],
+    ['a closing fence may be longer', ['~~~', '~~~~~', '>>1'], ['~~~', '~~~~~', '\\>\\>1']],
+  ])('%s', (_name, input, expected) => {
+    expect(prepareMarkdown(input.join('\n'))).toBe(expected.join('\n'));
+  });
+
+  it('keeps every line separator as written and closes a fence before \\r\\n or \\r', () => {
+    expect(prepareMarkdown('~~~\r\n>>1\r\n~~~\r\n>>2\r>>3\n')).toBe('~~~\r\n>>1\r\n~~~\r\n\\>\\>2\r\\>\\>3\n');
+  });
+
+  it('reads each line as text, a fence opener, code or a fence closer', () => {
+    expect(lineKinds(['a', '``` ts', 'b', '```', '~~~', 'c'].join('\n'))).toEqual(['text', 'open', 'code', 'close', 'open', 'code']);
+    expect(lineKinds('')).toEqual(['text']);
+  });
+
+  it('starts outside a fence with the whole budget', () => {
+    expect(initialPreParse).toEqual({ fence: { kind: 'outside' }, left: MAX_DELIMITERS });
+  });
+
+  it('records the fence an opener starts and spends nothing on fence lines', () => {
+    expect(step(initialPreParse, '  ~~~~ *a*')).toEqual({ state: { fence: { kind: 'inFence', char: '~', length: 4 }, left: MAX_DELIMITERS }, line: '  ~~~~ *a*' });
+    expect(step(initialPreParse, '````')).toEqual({ state: { fence: { kind: 'inFence', char: '`', length: 4 }, left: MAX_DELIMITERS }, line: '````' });
+    expect(step({ fence: { kind: 'inFence', char: '`', length: 3 }, left: 1 }, '```')).toEqual({ state: { fence: { kind: 'outside' }, left: 1 }, line: '```' });
+    expect(step(initialPreParse, '*a*').state.left).toBe(MAX_DELIMITERS - 2);
+  });
+
+  it('uses MAX_RENDER_DEPTH unless told otherwise', () => {
+    expect(step(initialPreParse, '> > > x', 2).line).toBe('> > \\> x');
+    expect(step(initialPreParse, `${'> '.repeat(max + 1)}x`).line).toBe(`${'> '.repeat(max)}\\> x`);
+    expect(prepareMarkdown('> > > x', 2)).toBe('> > \\> x');
   });
 });

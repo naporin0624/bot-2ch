@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { LINK_REL } from '@bot-2ch/domain/markdown-policy';
+import { LINK_REL, MAX_RENDER_DEPTH } from '@bot-2ch/domain/markdown-policy';
 import type { Attachment, PostNo } from '@bot-2ch/domain/model';
 import { cleanup, render } from '@testing-library/react';
 import type { ReactNode } from 'react';
@@ -100,6 +100,28 @@ describe('PostMarkdown', () => {
     expect(() => view(markdown)).not.toThrow();
     expect(error).not.toHaveBeenCalledWith('[post-markdown]', expect.anything());
     expect(() => renderToString(<PostMarkdown markdown={markdown} attachments={none} anchor={Anchor} />)).not.toThrow();
+    error.mockRestore();
+  });
+
+  it.each([
+    ['a tilde fence longer than the delimiter run', ['~'.repeat(21), '~'.repeat(16), `${'>'.repeat(19_000)} code`, '~'.repeat(21), `${'>'.repeat(19_000)} deep`]],
+    ['a fence after the delimiter budget is spent', ['*a'.repeat(300), '~~~', `${'>'.repeat(19_000)} code`, '~~~', `${'>'.repeat(19_000)} deep`]],
+    ['a fence in a list item that ends on a dedent', ['- a', '  ~~~', `${'>'.repeat(19_000)} deep`]],
+  ])('keeps %s within the nesting cap (no fallback, quotes at most MAX_RENDER_DEPTH deep)', (_name, lines) => {
+    const markdown = lines.join('\n');
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const root = view(markdown);
+    expect(error).not.toHaveBeenCalledWith('[post-markdown]', expect.anything());
+    const quotes = [...root.querySelectorAll('blockquote')].map((quote) => {
+      let depth = 0;
+      for (let node: Element | null = quote; node !== null; node = node.parentElement?.closest('blockquote') ?? null) depth = depth + 1;
+      return depth;
+    });
+    expect(quotes.length).toBeGreaterThan(0);
+    expect(Math.max(...quotes)).toBeLessThanOrEqual(MAX_RENDER_DEPTH);
+    const html = renderToString(<PostMarkdown markdown={markdown} attachments={none} anchor={Anchor} />);
+    expect(html.split('<blockquote').length - 1).toBeLessThanOrEqual(MAX_RENDER_DEPTH);
+    expect(html).toContain('deep');
     error.mockRestore();
   });
 

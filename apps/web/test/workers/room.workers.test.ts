@@ -92,6 +92,21 @@ describe('RoomDO: the thread room', () => {
     expect(await storedLastNo(stub)).toBe(5);
   });
 
+  it('relays a deletion to every socket and stores nothing (a retried one is relayed again)', async () => {
+    const stub = room('thread');
+    await stub.notify({ kind: 'posted', lastNo: 5 });
+    const first = await open(stub);
+    const second = await open(stub, '198.51.100.1');
+
+    await stub.notify({ kind: 'deleted', no: 2 });
+    await stub.notify({ kind: 'deleted', no: 2 });
+    await settle();
+
+    expect(first.frames()).toEqual(['{"type":"posted","lastNo":5}', '{"type":"deleted","no":2}', '{"type":"deleted","no":2}']);
+    expect(second.frames()).toEqual(['{"type":"posted","lastNo":5}', '{"type":"deleted","no":2}', '{"type":"deleted","no":2}']);
+    expect(await storedLastNo(stub)).toBe(5);
+  });
+
   it('closes a socket that sends anything but ping with 1008, relaying nothing', async () => {
     const stub = room('thread');
     const sender = await open(stub);

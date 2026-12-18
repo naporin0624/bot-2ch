@@ -1,9 +1,9 @@
-import { PERIODIC_PULL_MS, RECONNECT_BASE_MS } from '@bot-2ch/domain/thread-stream';
+import { HEARTBEAT_IDLE_MS, HEARTBEAT_TIMEOUT_MS, PERIODIC_PULL_MS, RECONNECT_BASE_MS } from '@bot-2ch/domain/thread-stream';
 import { describe, expect, it, vi } from 'vitest';
-import { createStreamDriver, HEARTBEAT_IDLE_MS, HEARTBEAT_TIMEOUT_MS } from './stream-driver';
+import { createStreamDriver } from './stream-driver';
 import type { PullOutcome } from './stream-driver';
 import { FakeSocket } from './fake-socket.fixture';
-import type { RoomMessage } from '../server/services/realtime/wire';
+import type { BoardFrame } from '../server/services/realtime/wire';
 
 /** A manual clock: timers run only when the test advances. */
 const fakeClock = () => {
@@ -33,13 +33,17 @@ const fakeClock = () => {
 };
 
 type Deferred = { readonly afterNo: number; readonly signal: AbortSignal; readonly resolve: (outcome: PullOutcome) => void; readonly reject: (error: Error) => void };
+type Reread = { readonly no: number; readonly signal: AbortSignal; readonly resolve: () => void; readonly reject: (error: Error) => void };
 
 const setup = (initialLastNo = 10) => {
   let sockets: readonly FakeSocket[] = [];
   let pulls: readonly Deferred[] = [];
   const clock = fakeClock();
+  let rereads: readonly Reread[] = [];
+  let messages: readonly BoardFrame[] = [];
+  let microtasks: readonly (() => void)[] = [];
   const driver = createStreamDriver<FakeSocket>({
-    url: 'wss://bbs.example/ws/threads/x',
+    url: () => 'wss://bbs.example/ws/threads/x',
     initialLastNo,
     openSocket: (url) => {
       const socket = new FakeSocket(url);
@@ -47,17 +51,29 @@ const setup = (initialLastNo = 10) => {
       return socket;
     },
     setTimer: clock.setTimer,
+    defer: (run) => {
+      microtasks = [...microtasks, run];
+    },
     jitter: () => 0.5,
     pull: async (afterNo, signal) =>
       new Promise<PullOutcome>((resolve, reject) => {
         pulls = [...pulls, { afterNo, signal, resolve, reject }];
       }),
+    applyFrame: (frame) => {
+      messages = [...messages, frame];
+    },
+    reread: async (no, signal) =>
+      new Promise<void>((resolve, reject) => {
+        rereads = [...rereads, { no, signal, resolve, reject }];
+      }),
   });
-  let messages: readonly RoomMessage[] = [];
-  driver.subscribe((message) => {
-    messages = [...messages, message];
-  });
-  return { driver, clock, sockets: () => sockets, pulls: () => pulls, messages: () => messages };
+  /** Runs the microtasks queued so far (the StrictMode teardown). */
+  const drain = () => {
+    const running = microtasks;
+    microtasks = [];
+    for (const run of running) run();
+  };
+  return { driver, clock, drain, sockets: () => sockets, pulls: () => pulls, rereads: () => rereads, messages: () => messages };
 };
 
 const flush = async () => {
@@ -107,7 +123,7 @@ describe('createStreamDriver', () => {
     expect(driver.getState().targetNo).toBe(10);
   });
 
-  it('hands board frames to subscribers without pulling', async () => {
+  it('hands board frames to the cache without pulling', async () => {
     const { driver, sockets, pulls, messages } = setup(0);
     driver.start();
     sockets()[0]?.fire('open');
@@ -199,8 +215,11 @@ describe('createStreamDriver', () => {
     let sockets: readonly FakeSocket[] = [];
     const clock = fakeClock();
     const driver = createStreamDriver<FakeSocket>({
-      url: 'wss://x/ws',
+      url: () => 'wss://x/ws',
       initialLastNo: 0,
+      defer: () => undefined,
+      applyFrame: () => undefined,
+      reread: async () => undefined,
       openSocket: (url) => {
         order(`open ${sockets.length}`);
         const socket = new FakeSocket(url);
@@ -248,20 +267,125 @@ describe('createStreamDriver', () => {
     expect(pulls()[0]?.signal.aborted).toBe(false);
   });
 
-  it('stops delivering board frames to an unsubscribed listener', () => {
-    const { driver, sockets } = setup(0);
-    const listener = vi.fn<(frame: unknown) => void>();
-    const staying = vi.fn<(frame: unknown) => void>();
-    const unsubscribe = driver.subscribe(listener);
-    driver.subscribe(staying);
+  it('re-applies board frames that came during a refetch once it lands', async () => {
+    const { driver, sockets, pulls, messages } = setup(0);
+    driver.start();
+    sockets()[0]?.fire('open');
+    const frame = '{"type":"threads","upserted":[],"deleted":[]}';
+
+    sockets()[0]?.fire('message', frame);
+    expect(messages()).toHaveLength(1);
+    pulls()[0]?.resolve({ hasMore: false });
+    await flush();
+
+    expect(messages()).toHaveLength(2);
+  });
+
+  it('re-reads a deleted post, retrying a failed read with backoff', async () => {
+    const { driver, sockets, rereads, clock } = setup(10);
     driver.start();
     sockets()[0]?.fire('open');
 
-    unsubscribe();
-    sockets()[0]?.fire('message', '{"type":"threads","upserted":[],"deleted":[]}');
+    sockets()[0]?.fire('message', '{"type":"deleted","no":3}');
+    expect(rereads().map((r) => r.no)).toEqual([3]);
 
-    expect(listener).not.toHaveBeenCalled();
-    expect(staying).toHaveBeenCalledOnce();
+    rereads()[0]?.reject(new Error('503'));
+    await flush();
+    expect(driver.getState().rereads).toEqual([{ no: 3, retries: 1, step: { kind: 'waiting', delayMs: Math.floor(0.5 * RECONNECT_BASE_MS), timer: 'started' } }]);
+
+    clock.advance(Math.floor(0.5 * RECONNECT_BASE_MS));
+    expect(rereads().map((r) => r.no)).toEqual([3, 3]);
+    rereads()[1]?.resolve();
+    await flush();
+    expect(driver.getState().rereads).toEqual([]);
+  });
+
+  it('aborts a re-read on dispose and ignores its late result', async () => {
+    const { driver, sockets, rereads } = setup(10);
+    driver.start();
+    sockets()[0]?.fire('open');
+    sockets()[0]?.fire('message', '{"type":"deleted","no":3}');
+
+    driver.dispose();
+    expect(rereads()[0]?.signal.aborted).toBe(true);
+    rereads()[0]?.resolve();
+    await flush();
+
+    expect(driver.getState().rereads).toEqual([{ no: 3, retries: 0, step: { kind: 'inflight' } }]);
+  });
+
+  describe('StrictMode (terminate / cancelTerminate)', () => {
+    it('keeps the socket when the next mount cancels the teardown', () => {
+      const { driver, sockets, drain } = setup();
+      driver.start();
+      sockets()[0]?.fire('open');
+
+      driver.terminate();
+      driver.cancelTerminate('visible');
+      driver.start();
+      drain();
+
+      expect(sockets()).toHaveLength(1);
+      expect(sockets()[0]?.closed).toBe(false);
+      expect(driver.getState().life).toEqual({ kind: 'running' });
+    });
+
+    it('releases everything in the microtask after an unmount that stays', () => {
+      const { driver, sockets, drain, clock } = setup();
+      driver.start();
+      sockets()[0]?.fire('open');
+
+      driver.terminate();
+      expect(sockets()[0]?.closed).toBe(false);
+      drain();
+
+      expect(sockets()[0]?.closed).toBe(true);
+      expect(clock.pending()).toEqual([]);
+    });
+
+    it('drops the late results of the released stream after it starts over', async () => {
+      const { driver, sockets, drain, pulls, rereads } = setup(10);
+      driver.start();
+      sockets()[0]?.fire('open');
+      sockets()[0]?.fire('message', '{"type":"deleted","no":3}');
+      driver.terminate();
+      drain();
+      driver.cancelTerminate('visible');
+      sockets()[1]?.fire('open');
+      sockets()[1]?.fire('message', '{"type":"deleted","no":3}');
+
+      pulls()[0]?.resolve({ lastNo: 20, hasMore: false });
+      rereads()[0]?.resolve();
+      await flush();
+
+      expect(driver.getState()).toMatchObject({ lastSeenNo: 10, pull: { kind: 'inflight', afterNo: 10 }, rereads: [{ no: 3, retries: 0, step: { kind: 'inflight' } }] });
+    });
+
+    it('does not abort a re-read that already finished when disposed', async () => {
+      const { driver, sockets, rereads } = setup(10);
+      driver.start();
+      sockets()[0]?.fire('open');
+      sockets()[0]?.fire('message', '{"type":"deleted","no":3}');
+      rereads()[0]?.resolve();
+      await flush();
+
+      driver.dispose();
+
+      expect(rereads()[0]?.signal.aborted).toBe(false);
+    });
+
+    it('starts over on a mount after the teardown (React Activity)', () => {
+      const { driver, sockets, drain, pulls } = setup(10);
+      driver.start();
+      sockets()[0]?.fire('open');
+      driver.terminate();
+      drain();
+
+      driver.cancelTerminate('visible');
+      expect(sockets()).toHaveLength(2);
+      sockets()[1]?.fire('open');
+      expect(pulls().map((p) => p.afterNo)).toEqual([10, 10]);
+    });
   });
 
   describe('heartbeat (half-open sockets)', () => {
@@ -292,6 +416,19 @@ describe('createStreamDriver', () => {
       sockets()[0]?.fire('message', JSON.stringify({ type: 'posted', lastNo: 10 }));
       clock.advance(HEARTBEAT_IDLE_MS - 1);
       expect(sockets()[0]?.sent).toEqual([]);
+    });
+
+    it('ignores a heartbeat timer a frame made stale (it fires late)', () => {
+      const { driver, clock, sockets } = setup();
+      driver.start();
+      sockets()[0]?.fire('open');
+
+      clock.advance(HEARTBEAT_IDLE_MS);
+      sockets()[0]?.fire('message', 'pong');
+      clock.advance(HEARTBEAT_TIMEOUT_MS);
+
+      expect(sockets()[0]?.closed).toBe(false);
+      expect(driver.getState().phase).toMatchObject({ kind: 'open', heartbeat: { kind: 'quiet', seq: 2 } });
     });
 
     it('closes and redials when no frame answers the ping in time', () => {

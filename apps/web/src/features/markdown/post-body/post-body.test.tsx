@@ -30,6 +30,27 @@ describe('PostBody', () => {
     expect(container.textContent).toContain('TAIL');
     expect(fetchChunk).not.toHaveBeenCalled();
     expect(screen.queryByRole('button')).toBeNull();
+    expect(document.activeElement).toBe(container.firstElementChild);
+  });
+
+  it('keeps focus on the button while more is left, and moves it to the body once the last chunk is in', async () => {
+    const fetchChunk = vi.fn<FetchChunk>(async (offset) => (offset === 0 ? chunk(0, 'one ', 4) : chunk(4, 'two', null)));
+    const { container } = render(<PostBody body={{ kind: 'truncated', excerpt: 'ex', chars: 7 }} attachments={[]} anchor={Anchor} fetchChunk={fetchChunk} />);
+    more().focus();
+    fireEvent.click(more());
+    await waitFor(() => expect(container.textContent).toContain('one'));
+    expect(document.activeElement).not.toBe(container.firstElementChild);
+    more().focus();
+    fireEvent.click(more());
+    await waitFor(() => expect(container.textContent).toContain('two'));
+
+    expect(document.activeElement).toBe(container.firstElementChild);
+    expect(container.firstElementChild?.getAttribute('tabindex')).toBe('-1');
+  });
+
+  it('does not take focus for a body that was short from the start', () => {
+    const { container } = render(<PostBody body={{ kind: 'full', markdown: 'short', chars: 5 }} attachments={[]} anchor={Anchor} fetchChunk={vi.fn<FetchChunk>()} />);
+    expect(document.activeElement).not.toBe(container.firstElementChild);
   });
 
   it('pulls a truncated body chunk by chunk and renders the concatenation', async () => {

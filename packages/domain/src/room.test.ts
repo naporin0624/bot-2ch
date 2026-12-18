@@ -16,6 +16,8 @@ const ping: RoomEvent<Sock> = { kind: 'message', socket: sock, frame: 'ping' };
 const closed = (code: number, reason = 'bye'): RoomEvent<Sock> => ({ kind: 'closed', socket: sock, code, reason });
 const errored: RoomEvent<Sock> = { kind: 'errored', socket: sock };
 const notify = (lastNo: number): RoomEvent<Sock> => ({ kind: 'notify', lastNo });
+const notifyDeleted = (no: number): RoomEvent<Sock> => ({ kind: 'notifyDeleted', no });
+const relaying = (no = 3): RoomState<Sock> => ({ kind: 'relaying', lastNo: 5, no });
 
 describe('classifyFrame (webSocketMessage data)', () => {
   it.each<{ data: string | ArrayBuffer; expected: 'ping' | 'other' }>([
@@ -69,6 +71,8 @@ describe('transition', () => {
     { name: 'errored closes with 1011', state: idle(5), event: errored, expected: closing(1011, 'error') },
     { name: 'a client frame other than ping closes with 1008', state: idle(5), event: message, expected: closing(1008, 'unexpected frame') },
     { name: 'notify with a newer lastNo broadcasts it', state: idle(5), event: notify(6), expected: broadcasting(6) },
+    { name: 'a deletion is relayed whatever its no, keeping lastNo', state: idle(5), event: notifyDeleted(3), expected: relaying(3) },
+    { name: 'a deletion past lastNo is relayed too (its notify may beat the posted one)', state: idle(5), event: notifyDeleted(9), expected: relaying(9) },
   ])('$name', ({ state, event, expected }) => {
     expect(transition(state, event)).toEqual(expected);
   });
@@ -77,10 +81,11 @@ describe('transition', () => {
     { name: 'idle ignores a ping that reached the handler', state: idle(), event: ping },
     { name: 'idle ignores a duplicate notify', state: idle(5), event: notify(5) },
     { name: 'idle ignores an older (reordered) notify', state: idle(5), event: notify(4) },
-    ...[accept, message, ping, closed(1000), errored, notify(9)].flatMap((event) => [
+    ...[accept, message, ping, closed(1000), errored, notify(9), notifyDeleted(2)].flatMap((event) => [
       { name: `greeting ignores ${event.kind}`, state: greeting(), event },
       { name: `broadcasting ignores ${event.kind}`, state: broadcasting(), event },
       { name: `closing ignores ${event.kind}`, state: closing(), event },
+      { name: `relaying ignores ${event.kind}`, state: relaying(), event },
     ]),
   ])('$name', ({ state, event }) => {
     expect(transition(state, event)).toBe(state);
@@ -100,6 +105,7 @@ describe('fx', () => {
         { kind: 'broadcast', signal: { type: 'posted', lastNo: 6 } },
       ],
     },
+    { name: 'relaying broadcasts the deletion and stores nothing', state: relaying(3), expected: [{ kind: 'broadcast', signal: { type: 'deleted', no: 3 } }] },
     { name: 'closing closes the socket', state: closing(4001, 'gone'), expected: [{ kind: 'closeSocket', socket: sock, code: 4001, reason: 'gone' }] },
   ])('$name', ({ state, expected }) => {
     expect(fx(state)).toEqual(expected);
