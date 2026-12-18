@@ -1,0 +1,10 @@
+{
+  "28bc0bct9qe": {
+    "reason": "equivalent: fromThread 'full' case returns {kind:'full'}; with the label removed the never-default returns thread.state, which is that same {kind:'full'} value (no observable difference)",
+    "where": "packages/domain/src/thread-lifecycle.ts:132:10 'full' -> ''"
+  },
+  "2gj4enf3lk5": {
+    "reason": "equivalent: toThreadState 'full' returns {kind:'full'}; with the label removed the never-default returns the lifecycle {kind:'full'}, structurally the same ThreadState",
+    "where": "packages/domain/src/thread-lifecycle.ts:148:10 'full' -> ''"
+  }
+}
