@@ -1,0 +1,86 @@
+import type { Attachment, PostBody as PostBodyValue } from '@bot-2ch/domain/model';
+import { useCallback, useState, useSyncExternalStore } from 'react';
+import { Button } from 'react-aria-components';
+import type { PostChunk } from '../../../server/services/types';
+import { type Driver, createDriver } from '../../automaton/driver';
+import { PostMarkdown, type ReplyAnchorComponent } from '../post-markdown';
+import { type ReadMoreEffect, type ReadMoreEvent, type ReadMoreState, fx, initialReadMore, previewOf, transition, visibleText } from '../read-more';
+import * as styles from './styles.css';
+
+export type FetchChunk = (offset: number, length: number) => Promise<PostChunk>;
+
+export type PostBodyProps = {
+  readonly body: PostBodyValue;
+  readonly attachments: readonly Attachment[];
+  readonly anchor: ReplyAnchorComponent;
+  /** read_post chunks (GET /api/threads/:id/posts/:no/chunk). */
+  readonly fetchChunk: FetchChunk;
+};
+
+const ISSUED: ReadMoreEvent = { kind: 'issued' };
+
+/** Runs one fetchChunk effect and reports the outcome; it handles its own failure. */
+const pullChunk = async (fetchChunk: FetchChunk, effect: ReadMoreEffect, dispatch: (event: ReadMoreEvent) => void): Promise<void> => {
+  try {
+    const chunk = await fetchChunk(effect.offset, effect.length);
+    dispatch({ kind: 'chunkLoaded', offset: effect.offset, text: chunk.text, nextOffset: chunk.nextOffset });
+  } catch (error) {
+    console.warn('[read-more]', error);
+    dispatch({ kind: 'chunkFailed', offset: effect.offset });
+  }
+};
+
+const createReadMore = (body: PostBodyValue, fetchChunk: FetchChunk): Driver<ReadMoreState, ReadMoreEvent> =>
+  createDriver<ReadMoreState, ReadMoreEvent, ReadMoreEffect>(initialReadMore(body), {
+    transition,
+    fx,
+    issued: ISSUED,
+    // The driver is synchronous; the pull reports back through dispatch.
+    run: (effect, dispatch) => {
+      void pullChunk(fetchChunk, effect, dispatch);
+    },
+  });
+
+/** The "続きを読む" control; it exists only while there is more to read. */
+const ReadMoreButton = ({ state, onPress }: { readonly state: ReadMoreState; readonly onPress: () => void }) => {
+  switch (state.kind) {
+    case 'complete':
+      return null;
+    case 'collapsed':
+    case 'partial':
+      return (
+        <Button className={styles.more} onPress={onPress}>
+          続きを読む
+        </Button>
+      );
+    case 'loading':
+      return (
+        <Button className={styles.more} isPending>
+          読み込み中…
+        </Button>
+      );
+    case 'failed':
+      return (
+        <Button className={styles.more} data-failed="" onPress={onPress}>
+          読み込めませんでした。もう一度読む
+        </Button>
+      );
+    default: {
+      const _exhaustive: never = state;
+      return _exhaustive;
+    }
+  }
+};
+
+/** A post body within the render cap, with "続きを読む" for the rest (design spec §7). */
+export const PostBody = ({ body, attachments, anchor, fetchChunk }: PostBodyProps) => {
+  const [driver] = useState(() => createReadMore(body, fetchChunk));
+  const state = useSyncExternalStore(driver.subscribe, driver.getState, driver.getState);
+  const handleExpand = useCallback(() => driver.dispatch({ kind: 'expand' }), [driver]);
+  return (
+    <div className={styles.root}>
+      <PostMarkdown markdown={visibleText(state, previewOf(body))} attachments={attachments} anchor={anchor} />
+      <ReadMoreButton state={state} onPress={handleExpand} />
+    </div>
+  );
+};

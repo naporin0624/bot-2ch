@@ -2,12 +2,14 @@
   "$schema": "./node_modules/@mizchi/mutator/schema/mutator.config.schema.json",
   "include": [
     "packages/domain/src/**",
-    "apps/web/src/server/services/**"
+    "apps/web/src/server/services/**",
+    "apps/web/src/features/**"
   ],
   "exclude": [
     "**/*.tsx",
     "**/*.d.ts",
     "**/*.config.ts",
+    "**/*.css.ts",
     "**/*.{test,spec}.ts",
     "**/*.{test-d,bench,fixture}.ts",
     "**/styled-system/**",

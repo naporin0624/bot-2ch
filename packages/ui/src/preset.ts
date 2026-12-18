@@ -102,6 +102,10 @@ export const botUiPreset: Preset = definePreset({
         bottomBarHeight: { value: '48px' },
         // Minimum square-button target (segmented / apply controls).
         targetMin: { value: '28px' },
+        // Readable line length of a post body.
+        postMeasure: { value: '72ch' },
+        // Width of the BBS page column.
+        pageMax: { value: '60rem' },
       },
       spacing: {
         0: { value: '0' },
@@ -128,6 +132,17 @@ export const botUiPreset: Preset = definePreset({
         mono: {
           value: '"LINE Seed JP", system-ui, -apple-system, "Hiragino Sans", "Noto Sans JP", sans-serif',
         },
+        // ASCII / Shift_JIS art in posts is drawn for the MS P Gothic metrics; Mona fonts match them.
+        aa: {
+          value: '"Mona", "IPAMonaPGothic", "MS PGothic", "ＭＳ Ｐゴシック", sans-serif',
+        },
+        code: {
+          value: 'ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace',
+        },
+      },
+      lineHeights: {
+        post: { value: '1.75' },
+        tight: { value: '1.3' },
       },
       fontSizes: {
         '2xs': { value: '0.625rem' },
@@ -273,9 +288,18 @@ export const botUiPreset: Preset = definePreset({
             value: 'oklch(0.22 0.04 25)',
           },
         },
-        // TODO(bbs): add the BBS token set here (anchor link / visited link colours, quote and
-        // `>>N` reply-anchor colours, poster ID / trip highlight). Post-body typography
-        // (line height, measure, AA-art monospace font) goes under `tokens.fonts` / `tokens.lineHeights`.
+        // BBS colours. Each one is AA (4.5:1) as text on bg.canvas, bg.surface and bg.elevated (preset.test.ts).
+        bbs: {
+          name: { value: 'oklch(0.780 0.150 150)' },
+          trip: { value: 'oklch(0.820 0.130 85)' },
+          quote: { value: 'oklch(0.800 0.140 140)' },
+          anchor: { value: 'oklch(0.780 0.120 250)' },
+          link: { value: 'oklch(0.800 0.110 230)' },
+          linkVisited: { value: 'oklch(0.780 0.120 300)' },
+          deleted: { value: 'oklch(0.700 0.010 265)' },
+          // Background of the post an anchor points at; text.primary stays AA on it.
+          targetBg: { value: 'oklch(0.300 0.050 250)' },
+        },
       },
       shadows: {
         sm: {
