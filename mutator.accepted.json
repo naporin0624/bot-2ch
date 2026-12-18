@@ -583,6 +583,10 @@
     "reason": "equivalent: formatToParts of the fixed ja-JP formatter always yields every requested part; the ?. / ?? '' fallback is unreachable",
     "where": "apps/web/src/features/format.ts:41:150 '' -> 'Stryker was here!'"
   },
+  "w1ie3cbaez": {
+    "reason": "never-default: the verdict is built by judgeURL in the fetch driver (only safe | unsafe | unresolved), never taken raw from public input; unreachable",
+    "where": "apps/web/src/server/services/attachment/url-fetch.ts:64:14 { const _exhaustive: never = verdict; return _exhaustive; } -> {}"
+  },
   "waxtydvi17": {
     "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
     "where": "packages/domain/src/room.ts:81:10 'closing' -> ''"
