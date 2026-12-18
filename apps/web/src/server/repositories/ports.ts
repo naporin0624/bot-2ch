@@ -196,10 +196,13 @@ export interface BodyStore {
   put(key: string, text: string): Storage<void>;
   get(key: string): Storage<string>;
   delete(key: string): Storage<void>;
-  /** Up to `limit` objects under bodies/, after `cursor`. */
-  list(cursor: string | undefined, limit: number): Storage<{ readonly objects: readonly ListedObject[]; readonly cursor: string | undefined }>;
+  /** Up to `limit` objects under bodies/ in key order, after the key `startAfter`; `more` when the listing was cut. */
+  list(startAfter: string | undefined, limit: number): Storage<{ readonly objects: readonly ListedObject[]; readonly more: boolean }>;
   /** The keys among `keys` that a post references. */
   referenced(keys: readonly string[]): Storage<ReadonlySet<string>>;
+  /** Where the Cron's walk over bodies/ stopped last time (undefined: start from the first key). */
+  readMark(): Storage<string | undefined>;
+  writeMark(lastKey: string | undefined): Storage<void>;
 }
 
 /** What the object store learned while the bytes streamed through. */

@@ -15,8 +15,10 @@ const bodies = (overrides: Partial<BodyStore> = {}): BodyStore => ({
   put: () => okAsync(undefined),
   get: () => okAsync('from r2'),
   delete: () => okAsync(undefined),
-  list: () => okAsync({ objects: [], cursor: undefined }),
+  list: () => okAsync({ objects: [], more: false }),
   referenced: () => okAsync(new Set()),
+  readMark: () => okAsync(undefined),
+  writeMark: () => okAsync(undefined),
   ...overrides,
 });
 

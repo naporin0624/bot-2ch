@@ -65,6 +65,10 @@ export const posts = sqliteTable(
     uniqueIndex('posts_seq_idx').on(table.seq),
     check('posts_no_range', sql`${table.no} BETWEEN 1 AND 1000`),
     check('posts_body_one_place', sql`(${table.bodyInline} IS NULL) <> (${table.bodyR2Key} IS NULL)`),
+    // The Cron's orphan check asks which listed body keys posts still reference.
+    index('posts_body_r2_key_idx')
+      .on(table.bodyR2Key)
+      .where(sql`${table.bodyR2Key} IS NOT NULL`),
   ],
 );
 
@@ -138,4 +142,10 @@ export const bannedPrincipals = sqliteTable('banned_principals', {
   reason: text('reason').notNull(),
   bannedBy: text('banned_by').notNull(),
   createdAt: integer('created_at').notNull(),
+});
+
+/** Where a Cron walk over an R2 prefix stopped (the last key it saw); a finished walk clears it. */
+export const sweepMarks = sqliteTable('sweep_marks', {
+  name: text('name').primaryKey(),
+  lastKey: text('last_key').notNull(),
 });

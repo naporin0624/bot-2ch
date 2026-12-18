@@ -138,8 +138,18 @@ describe('body store', () => {
     const first = (await bodies.list(undefined, 2))._unsafeUnwrap();
     expect(first.objects.map((object) => object.key)).toEqual(['bodies/a', 'bodies/b']);
     expect(first.objects[0]?.uploadedAt).toBeGreaterThan(0);
-    const second = (await bodies.list(first.cursor, 2))._unsafeUnwrap();
-    expect(second).toEqual({ objects: [expect.objectContaining({ key: 'bodies/c' })], cursor: undefined });
+    expect(first.more).toBe(true);
+    const second = (await bodies.list('bodies/b', 2))._unsafeUnwrap();
+    expect(second).toEqual({ objects: [expect.objectContaining({ key: 'bodies/c' })], more: false });
+  });
+
+  it('keeps the walk mark in D1: read, overwrite and clear', async () => {
+    expect(await bodies.readMark()).toEqual(ok(undefined));
+    await bodies.writeMark('bodies/b');
+    await bodies.writeMark('bodies/c');
+    expect(await bodies.readMark()).toEqual(ok('bodies/c'));
+    await bodies.writeMark(undefined);
+    expect(await bodies.readMark()).toEqual(ok(undefined));
   });
 
   it('tells which keys a post references', async () => {

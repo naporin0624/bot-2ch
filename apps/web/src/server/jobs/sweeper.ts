@@ -61,11 +61,7 @@ export const createSweeper =
           'thread purges',
           each('purge', deps.moderation.listUnpurged(SWEEP_BATCH), (record) => runThreadFx(deps, record, lifecycleOf(record), now)),
         ),
-      () =>
-        counted(
-          'orphaned bodies',
-          sweepBodies(deps.bodies, now, { pageSize: SWEEP_BATCH, maxPages: BODY_PAGES_PER_RUN }).map(() => 0),
-        ),
+      () => counted('orphaned bodies', sweepBodies(deps.bodies, now, { pageSize: SWEEP_BATCH, maxPages: BODY_PAGES_PER_RUN })),
     ];
     return steps
       .reduce<Storage<number>>((acc, step) => acc.andThen((failures) => step().map((more) => failures + more)), okAsync(0))
