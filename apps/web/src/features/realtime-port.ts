@@ -38,14 +38,9 @@ export const useBoardStream = (board: BoardSlug, sort: ThreadSort): void => {
   useBoardRoom({ board, sort, queryKey });
 };
 
-/** A 勢い ranking of one board: the board room's frames mark it stale. */
+/** A 勢い ranking of one board: the board room's frames mark it stale. Keep `params` stable (useMemo). */
 export const useBoardRefresh = (board: BoardSlug, params: HotParams): void => {
   const client = useApiClient();
-  const { window, query, limit } = params;
-  // Keyed on the values, so a params object rebuilt on each render keeps the same room.
-  const queryKey = useMemo(
-    () => hotQueryOptions(client, { window, board, ...(query === undefined ? {} : { query }), ...(limit === undefined ? {} : { limit }) }).queryKey,
-    [client, window, board, query, limit],
-  );
+  const queryKey = useMemo(() => hotQueryOptions(client, params).queryKey, [client, params]);
   useBoardRoomRefresh({ board, queryKey });
 };

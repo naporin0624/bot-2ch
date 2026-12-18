@@ -173,12 +173,13 @@ describe('useThreadStream (the view seam over the real hook)', () => {
     const api = createApiClient(async () => new Response('{}'));
     const params = { window: '1h', board: SLUG, limit: 50 } as const;
 
-    const { rerender } = renderHook(({ window }: { readonly window: '1h' | '7d' }) => useBoardRefresh(SLUG, { ...params, window }), {
+    const weekly = { ...params, window: '7d' } as const;
+    const { rerender } = renderHook(({ shown }: { readonly shown: typeof params | typeof weekly }) => useBoardRefresh(SLUG, shown), {
       wrapper: providers(queryClient, () => api),
-      initialProps: { window: '1h' },
+      initialProps: { shown: params },
     });
     act(() => sockets[0]?.fire('message', JSON.stringify({ type: 'threads', upserted: [thread], deleted: [] })));
-    rerender({ window: '7d' });
+    rerender({ shown: weekly });
     act(() => sockets.at(-1)?.fire('message', JSON.stringify({ type: 'threads', upserted: [thread], deleted: [] })));
 
     expect(sockets[0]?.url).toBe(`ws://localhost:3000/ws/boards/${SLUG}`);
