@@ -38,7 +38,7 @@ const storageCalls: readonly Call[] = [
 
 const realtimeCalls: readonly Call[] = [
   ['realtime.notify', () => unimplementedServices.realtime.notify({ kind: 'posted', threadID, lastNo: no })],
-  ['realtime.connect', () => unimplementedServices.realtime.connect({ kind: 'board', board: slug }, request)],
+  ['realtime.connect', () => unimplementedServices.realtime.connect({ kind: 'board', board: slug }, request, undefined)],
 ];
 
 describe('unimplementedServices', () => {

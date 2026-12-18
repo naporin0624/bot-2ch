@@ -1,21 +1,35 @@
-import { okAsync } from 'neverthrow';
+import { UnauthorizedError } from '@bot-2ch/domain/errors';
+import { errAsync, okAsync } from 'neverthrow';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createApp } from '../app';
+import { createInProcessApiFetch } from '../../features/api/server-fetch';
+import { createApp, type AppDeps } from '../app';
 import { quietDeps } from '../app.fixture';
 import { fakeEnv, fakeExecutionContext } from '../env.fixture';
 import { fakeServices } from '../services/fake.fixture';
 import type { SearchService } from '../services/types';
-import { SEARCH_RETRY_AFTER_MS, searchLimitKey } from './search-limit';
+import { SEARCH_RETRY_AFTER_MS } from './search-limit';
 
-const IP = '203.0.113.7';
+const JWT = 'header.payload.signature';
+const ALICE = 'alice@example.com';
 
 type Limiter = { readonly limit: ReturnType<typeof vi.fn<RateLimit['limit']>> };
 const limiter = (success: boolean): Limiter => ({ limit: vi.fn<RateLimit['limit']>(async () => ({ success })) });
 
-const search = async (limit: RateLimit | undefined, headers: Record<string, string> = { 'cf-connecting-ip': IP }) => {
+/** Access as production sees it: the token verifies to alice's email; anything else is refused. */
+const productionDeps: AppDeps = {
+  verifyAccessToken: (token) => (token === JWT ? okAsync({ email: ALICE }) : errAsync(new UnauthorizedError())),
+  print: () => undefined,
+};
+
+const searchApp = (deps: AppDeps = quietDeps) => {
   const run = vi.fn<SearchService['search']>(() => okAsync([]));
+  return { app: createApp(() => fakeServices({ search: { search: run } }), deps), run };
+};
+
+const devSearch = async (limit: RateLimit | undefined) => {
+  const { app, run } = searchApp();
   const env = fakeEnv({ ENVIRONMENT: 'development', ...(limit === undefined ? {} : { SEARCH_RATE_LIMITER: limit }) });
-  const res = await createApp(() => fakeServices({ search: { search: run } }), quietDeps).request('/api/search?q=abc', { headers }, env, fakeExecutionContext());
+  const res = await app.request('/api/search?q=abc', {}, env, fakeExecutionContext());
   return { res, run };
 };
 
@@ -23,31 +37,45 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe('searchLimitKey', () => {
-  it.each([
-    [IP, `search:ip:${IP}`],
-    ['2001:db8::1', 'search:ip:2001:db8:0:0::/64'],
-    ['2001:db8::ffff:1', 'search:ip:2001:db8:0:0::/64'],
-    [undefined, undefined],
-    ['', undefined],
-  ])('%j → %j', (ip, key) => {
-    expect(searchLimitKey(ip)).toBe(key);
-  });
-});
-
-describe('GET /api/search: per-IP rate limit (design spec §6)', () => {
-  it('searches while the client IP is under the limit, keyed by that IP', async () => {
+describe('GET /api/search: per-principal rate limit (design spec §6)', () => {
+  it('keys a production search by the principal Access verified, whatever IP it came from', async () => {
     const limit = limiter(true);
+    const { app, run } = searchApp(productionDeps);
+    const env = fakeEnv({ SEARCH_RATE_LIMITER: limit });
 
-    const { res, run } = await search(limit);
+    const first = await app.request('/api/search?q=abc', { headers: { 'cf-access-jwt-assertion': JWT, 'cf-connecting-ip': '2001:db8::1' } }, env, fakeExecutionContext());
+    const second = await app.request('/api/search?q=abc', { headers: { 'cf-access-jwt-assertion': JWT, 'cf-connecting-ip': '2001:db8::2' } }, env, fakeExecutionContext());
+
+    expect([first.status, second.status]).toEqual([200, 200]);
+    expect(limit.limit.mock.calls).toEqual([[{ key: `search:${ALICE}` }], [{ key: `search:${ALICE}` }]]);
+    expect(run).toHaveBeenCalledTimes(2);
+  });
+
+  it('counts an SSR search (in process, the page request carries only the Access JWT) for the same principal', async () => {
+    const limit = limiter(true);
+    const { app } = searchApp(productionDeps);
+    const env = fakeEnv({ SEARCH_RATE_LIMITER: limit });
+    const page = new Request('https://bbs.example/search?q=abc', { headers: { 'cf-access-jwt-assertion': JWT } });
+    const apiFetch = createInProcessApiFetch(page, async (request) => app.fetch(request, env, fakeExecutionContext()));
+
+    const res = await apiFetch('/api/search?q=abc');
 
     expect(res.status).toBe(200);
-    expect(limit.limit).toHaveBeenCalledExactlyOnceWith({ key: `search:ip:${IP}` });
+    expect(limit.limit).toHaveBeenCalledExactlyOnceWith({ key: `search:${ALICE}` });
+  });
+
+  it('spends the one shared development bucket in development (no IP needed)', async () => {
+    const limit = limiter(true);
+
+    const { res, run } = await devSearch(limit);
+
+    expect(res.status).toBe(200);
+    expect(limit.limit).toHaveBeenCalledExactlyOnceWith({ key: 'search:dev' });
     expect(run).toHaveBeenCalledOnce();
   });
 
   it('answers 429 RATE_LIMITED with Retry-After over the limit, without searching', async () => {
-    const { res, run } = await search(limiter(false));
+    const { res, run } = await devSearch(limiter(false));
 
     expect(res.status).toBe(429);
     expect(await res.json()).toEqual({ error: 'RATE_LIMITED' });
@@ -59,7 +87,7 @@ describe('GET /api/search: per-IP rate limit (design spec §6)', () => {
   it('lets the search through when the binding is not configured (logged)', async () => {
     const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
 
-    const { res, run } = await search(undefined);
+    const { res, run } = await devSearch(undefined);
 
     expect(res.status).toBe(200);
     expect(run).toHaveBeenCalledOnce();
@@ -74,26 +102,17 @@ describe('GET /api/search: per-IP rate limit (design spec §6)', () => {
       },
     };
 
-    const { res } = await search(throwing);
+    const { res } = await devSearch(throwing);
 
     expect(res.status).toBe(200);
     expect(logged).toHaveBeenCalledOnce();
-  });
-
-  it('does not count a request without a client IP (in-process SSR)', async () => {
-    const limit = limiter(false);
-
-    const { res } = await search(limit, {});
-
-    expect(res.status).toBe(200);
-    expect(limit.limit).not.toHaveBeenCalled();
   });
 
   it('counts a request before validating it', async () => {
     const limit = limiter(false);
     const env = fakeEnv({ ENVIRONMENT: 'development', SEARCH_RATE_LIMITER: limit });
 
-    const res = await createApp(() => fakeServices(), quietDeps).request('/api/search?q=', { headers: { 'cf-connecting-ip': IP } }, env, fakeExecutionContext());
+    const res = await createApp(() => fakeServices(), quietDeps).request('/api/search?q=', {}, env, fakeExecutionContext());
 
     expect(res.status).toBe(429);
   });

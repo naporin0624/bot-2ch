@@ -3,7 +3,7 @@ import type { ThreadID } from '@bot-2ch/domain/model';
 import { DurableObject } from 'cloudflare:workers';
 import { classifyFrame, fx as roomFx, restoreRoom, transition as roomTransition } from '@bot-2ch/domain/room';
 import type { RoomEffect, RoomEvent } from '@bot-2ch/domain/room';
-import { ADMISSION_RETRY_AFTER_MS, admit, ipTag } from '../server/services/realtime/admission';
+import { ADMISSION_RETRY_AFTER_MS, admit, ROOM_TAG_HEADER, roomTag } from '../server/services/realtime/admission';
 import { fx as batchFx, restoreBoardBatch, transition as batchTransition } from '../server/services/realtime/board-batch';
 import type { BoardBatch, BoardBatchEffect, BoardBatchEvent } from '../server/services/realtime/board-batch';
 import { isWebSocketUpgrade } from '../server/services/realtime/origin';
@@ -50,8 +50,9 @@ export class RoomDO extends DurableObject<Env> {
 
   override async fetch(request: Request): Promise<Response> {
     if (!isWebSocketUpgrade(request)) return new Response('expected a WebSocket upgrade', { status: 426 });
-    const tag = ipTag(request.headers.get('cf-connecting-ip') ?? undefined);
-    switch (admit({ room: this.ctx.getWebSockets().length, fromIP: this.ctx.getWebSockets(tag).length })) {
+    // The service set the tag from the verified principal; the count is rebuilt from the hibernated sockets.
+    const tag = roomTag(request.headers.get(ROOM_TAG_HEADER));
+    switch (admit({ room: this.ctx.getWebSockets().length, fromClient: this.ctx.getWebSockets(tag).length })) {
       case 'tooMany':
         return new Response('too many connections', { status: 429, headers: { 'retry-after': String(ADMISSION_RETRY_AFTER_MS / 1000) } });
       case 'accept':

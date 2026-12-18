@@ -2,6 +2,7 @@ import { BoardNotFoundError, ForbiddenError, RateLimitedError, ThreadNotFoundErr
 import { errAsync, okAsync } from 'neverthrow';
 import { describe, expect, it, vi } from 'vitest';
 import { requestApp } from '../app.fixture';
+import { DEV_PRINCIPAL } from '../middleware/access-decision';
 import { board, SLUG, thread, THREAD_ID } from '../domain.fixture';
 import type { BoardService, RealtimeService, ThreadService } from '../services/types';
 
@@ -19,6 +20,14 @@ describe('GET /ws/*', () => {
     expect(await res.text()).toBe('upgraded');
     expect(connect.mock.calls[0]?.[0]).toEqual({ kind: 'thread', threadID: THREAD_ID });
     expect(connect.mock.calls[0]?.[1].headers.get('upgrade')).toBe('websocket');
+  });
+
+  it('hands the principal accessAuth verified to the service (the rate-limit and room key)', async () => {
+    const connect = vi.fn<RealtimeService['connect']>(() => okAsync(upgraded()));
+
+    await requestApp(`/ws/threads/${THREAD_ID}`, { ...known, realtime: { connect } }, { headers: { upgrade: 'websocket' } });
+
+    expect(connect.mock.calls[0]?.[2]).toBe(DEV_PRINCIPAL);
   });
 
   it('connects to the board room', async () => {

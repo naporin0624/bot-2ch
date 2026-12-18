@@ -207,8 +207,8 @@ export type RealtimeSignal =
 
 export interface RealtimeService {
   notify(signal: RealtimeSignal): ResultAsync<void, RealtimeUnavailableError>;
-  /** WebSocket upgrade into the room's DO (Origin and connection limits checked here). */
-  connect(room: RoomRef, request: Request): ResultAsync<Response, ForbiddenError | RateLimitedError | RealtimeUnavailableError>;
+  /** WebSocket upgrade into the room's DO (Origin and the principal's connection limits checked here). */
+  connect(room: RoomRef, request: Request, principal: Principal | undefined): ResultAsync<Response, ForbiddenError | RateLimitedError | RealtimeUnavailableError>;
 }
 
 // --- attachments: upload_attachment, read_attachment / GET /files/:id, scheduled sweep ---
