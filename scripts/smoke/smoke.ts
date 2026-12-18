@@ -151,11 +151,16 @@ const main = async () => {
   const page = await fetch(`${BASE}/${slug}/${threadID}`);
   const html = await page.text();
   check(page.status === 200, `GET /${slug}/${threadID} → 200`);
-  check(html.includes('スモークのスレ'), 'thread page has the title');
+  check(html.includes('<title>スモークのスレ | bot-2ch</title>'), 'thread page has the thread in <title>');
   check(html.includes('一つ目の書き込み') && html.includes('二つ目、添付つき') && html.includes('三つ目'), 'thread page renders the 3 posts');
   check(html.includes(`/files/${String(image['attachment_id'])}`) && html.includes('<img'), 'thread page shows the image');
   check(html.includes('note.txt') && html.includes(`/files/${String(text['attachment_id'])}`), 'thread page links the text file');
   check(html.includes('data-reply-no="2"'), 'thread page turns >>2 into an anchor');
+
+  const missing = await fetch(`${BASE}/${slug}/01ARZ3NDEKTSV4RRFFQ69G5FAV`);
+  check(missing.status === 404, 'a thread that does not exist answers 404');
+  const malformed = await fetch(`${BASE}/${slug}/not-a-thread`);
+  check(malformed.status === 404, 'a malformed thread id answers 404');
 
   const file = await fetch(`${BASE}/files/${String(image['attachment_id'])}`);
   check(file.status === 200 && (file.headers.get('content-type') ?? '').startsWith('image/png'), 'GET /files/:id serves the png');

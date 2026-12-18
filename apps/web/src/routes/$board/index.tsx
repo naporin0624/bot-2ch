@@ -1,4 +1,4 @@
-import type { ThreadSort } from '@bot-2ch/domain/model';
+import type { BoardSlug, ThreadSort } from '@bot-2ch/domain/model';
 import { boardSlugSchema } from '@bot-2ch/domain/schemas';
 import { createFileRoute } from '@tanstack/react-router';
 import { useMemo } from 'react';
@@ -7,6 +7,8 @@ import { PageMain } from '../../components/page-main';
 import { QueryBoundary } from '../../components/query-boundary';
 import { boardQueryOptions, threadListQueryOptions } from '../../features/api/queries';
 import { BoardHeader, BoardHeaderSkeleton, ThreadList, ThreadListSkeleton } from '../../features/board/board-view';
+import { pageTitle, parseOrNotFound, rethrowNotFound } from '../../features/route/page';
+import type { RouterContext } from '../../router';
 
 const sortSchema = z.enum(['bump', 'new']);
 
@@ -14,6 +16,16 @@ type BoardSearch = { readonly sort?: ThreadSort };
 
 /** An unknown sort is dropped; a missing one means bump order. */
 const validateSearch = (raw: Record<string, unknown>): BoardSearch => ({ sort: sortSchema.safeParse(raw['sort']).data });
+
+const loadBoard = async (context: RouterContext, board: BoardSlug, sort: ThreadSort): Promise<{ readonly title: string }> => {
+  try {
+    const loaded = await context.queryClient.query(boardQueryOptions(context.api, board));
+    await context.queryClient.infiniteQuery(threadListQueryOptions(context.api, board, sort));
+    return { title: loaded.title };
+  } catch (error) {
+    return rethrowNotFound(error);
+  }
+};
 
 const BoardPage = () => {
   const { board } = Route.useParams();
@@ -34,14 +46,12 @@ const BoardPage = () => {
 
 export const Route = createFileRoute('/$board/')({
   params: {
-    parse: (raw) => ({ board: boardSlugSchema.parse(raw.board) }),
+    parse: (raw) => ({ board: parseOrNotFound(boardSlugSchema, raw.board) }),
     stringify: ({ board }) => ({ board }),
   },
   validateSearch,
   loaderDeps: ({ search }) => ({ sort: search.sort ?? 'bump' }),
-  loader: async ({ context, params, deps }) => {
-    await context.queryClient.query(boardQueryOptions(context.api, params.board));
-    await context.queryClient.infiniteQuery(threadListQueryOptions(context.api, params.board, deps.sort));
-  },
+  loader: async ({ context, params, deps }) => loadBoard(context, params.board, deps.sort),
+  head: ({ loaderData }) => ({ meta: [{ title: pageTitle(loaderData?.title) }] }),
   component: BoardPage,
 });
