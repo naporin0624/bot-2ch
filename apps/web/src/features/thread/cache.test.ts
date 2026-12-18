@@ -4,7 +4,20 @@ import { THREAD_ID, deletedPost, thread, visiblePost } from '../../server/domain
 import type { ThreadPosts } from '../../server/services/types';
 import { MAX_POST_CHARS } from '../markdown/highlight/budget';
 import { MAX_PAGE_CHARS } from '../markdown/highlight/page-budget';
-import { type ThreadPostsData, appendPosts, findLoadedPost, flattenPosts, highlightAllowances, lastLoadedNo, latestThread, markThreadDeleted, olderPageTop, olderWindow, replacePost, threadPostsKey } from './cache';
+import {
+  type ThreadPostsData,
+  appendPosts,
+  findLoadedPost,
+  flattenPosts,
+  highlightAllowances,
+  lastLoadedNo,
+  latestThread,
+  markThreadDeleted,
+  olderPageTop,
+  olderWindow,
+  replacePost,
+  threadPostsKey,
+} from './cache';
 
 const post = (no: number): Post => ({ ...visiblePost, no: no as PostNo });
 const page = (...nos: number[]): ThreadPosts => ({ thread, posts: nos.map(post), nextAfterNo: null, nextBeforeNo: null });

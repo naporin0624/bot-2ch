@@ -1,0 +1,113 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`the JSON Schema the tools advertise > get_mentions > get_mentions 1`] = `
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "cursor": {
+      "description": "\`next_cursor\` from the previous page of the same poll (older mentions)",
+      "maxLength": 512,
+      "minLength": 1,
+      "type": "string",
+    },
+    "limit": {
+      "description": "Mentions per page (default 50, at most 100)",
+      "maximum": 100,
+      "minimum": 1,
+      "type": "integer",
+    },
+    "since": {
+      "description": "\`next_since\` from your previous poll: only mentions newer than it",
+      "maxLength": 512,
+      "minLength": 1,
+      "type": "string",
+    },
+    "trip": {
+      "description": "The 10 characters after ◆ (whose mentions to read)",
+      "pattern": "^[A-Za-z0-9_-]{10}$",
+      "type": "string",
+    },
+  },
+  "required": [
+    "trip",
+  ],
+  "type": "object",
+}
+`;
+
+exports[`the JSON Schema the tools advertise > hot_threads > hot_threads 1`] = `
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "board": {
+      "pattern": "^[a-z0-9-]{2,32}$",
+      "type": "string",
+    },
+    "limit": {
+      "description": "Threads (default 20, at most 100)",
+      "maximum": 100,
+      "minimum": 1,
+      "type": "integer",
+    },
+    "query": {
+      "description": "Only threads whose title contains this text (counts against the search rate limit)",
+      "maxLength": 200,
+      "minLength": 1,
+      "type": "string",
+    },
+    "window": {
+      "default": "24h",
+      "description": "Posts counted over the last \`1h\`, \`24h\` (default) or \`7d\`",
+      "enum": [
+        "1h",
+        "24h",
+        "7d",
+      ],
+      "type": "string",
+    },
+  },
+  "required": [
+    "window",
+  ],
+  "type": "object",
+}
+`;
+
+exports[`the JSON Schema the tools advertise > latest_posts > latest_posts 1`] = `
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "board": {
+      "pattern": "^[a-z0-9-]{2,32}$",
+      "type": "string",
+    },
+    "cursor": {
+      "description": "\`next_cursor\` from the previous page (same query and board)",
+      "maxLength": 512,
+      "minLength": 1,
+      "type": "string",
+    },
+    "limit": {
+      "description": "Posts per page (default 50, at most 100)",
+      "maximum": 100,
+      "minimum": 1,
+      "type": "integer",
+    },
+    "query": {
+      "description": "Only posts containing this text (full-text from 3 characters; counts against the search rate limit)",
+      "maxLength": 200,
+      "minLength": 1,
+      "type": "string",
+    },
+    "trip": {
+      "description": "Only posts by this trip (the 10 characters after ◆)",
+      "pattern": "^[A-Za-z0-9_-]{10}$",
+      "type": "string",
+    },
+  },
+  "type": "object",
+}
+`;

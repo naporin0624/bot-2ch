@@ -1,0 +1,59 @@
+import { describe, expect, it } from 'vitest';
+import { DEFAULT_HOT_WINDOW, compareHot, hotWindowSchema, rankHot, ratePerDay, windowMs } from './hot';
+import type { HotCandidate } from './hot';
+
+const HOUR = 60 * 60 * 1000;
+
+describe('windowMs', () => {
+  it.each([
+    { window: '1h', ms: HOUR },
+    { window: '24h', ms: 24 * HOUR },
+    { window: '7d', ms: 7 * 24 * HOUR },
+  ] as const)('$window is $ms ms', ({ window, ms }) => {
+    expect(windowMs(window)).toBe(ms);
+  });
+
+  it('defaults to 24h and accepts only the three windows', () => {
+    expect(DEFAULT_HOT_WINDOW).toBe('24h');
+    expect(hotWindowSchema.options).toEqual(['1h', '24h', '7d']);
+    expect(hotWindowSchema.safeParse('2h').success).toBe(false);
+  });
+});
+
+describe('ratePerDay (勢い)', () => {
+  it.each([
+    { count: 0, window: '24h', rate: 0 },
+    { count: 3, window: '24h', rate: 3 },
+    { count: 3, window: '1h', rate: 72 },
+    { count: 14, window: '7d', rate: 2 },
+    { count: 1, window: '7d', rate: 1 / 7 },
+  ] as const)('$count posts in $window is $rate a day', ({ count, window, rate }) => {
+    expect(ratePerDay(count, window)).toBeCloseTo(rate, 12);
+  });
+});
+
+const candidate = (id: string, count: number, lastPostedAt: number): HotCandidate => ({ id, count, lastPostedAt });
+
+describe('compareHot', () => {
+  it.each([
+    { name: 'more posts first', a: candidate('a', 5, 1), b: candidate('b', 4, 9), sign: -1 },
+    { name: 'fewer posts later', a: candidate('a', 4, 9), b: candidate('b', 5, 1), sign: 1 },
+    { name: 'same count: the latest post first', a: candidate('a', 5, 9), b: candidate('b', 5, 1), sign: -1 },
+    { name: 'same count: an older post later', a: candidate('a', 5, 1), b: candidate('b', 5, 9), sign: 1 },
+    { name: 'same count and time: the higher id first', a: candidate('b', 5, 1), b: candidate('a', 5, 1), sign: -1 },
+    { name: 'same count and time: the lower id later', a: candidate('a', 5, 1), b: candidate('b', 5, 1), sign: 1 },
+    { name: 'the same thread ties', a: candidate('a', 5, 1), b: candidate('a', 5, 1), sign: 0 },
+  ])('$name', ({ a, b, sign }) => {
+    expect(Math.sign(compareHot(a, b))).toBe(sign);
+  });
+});
+
+describe('rankHot', () => {
+  it('orders by count, then latest post, then id, and keeps the first `limit`', () => {
+    const rows = [candidate('a', 1, 5), candidate('c', 3, 1), candidate('b', 3, 1), candidate('d', 3, 2), candidate('e', 2, 9)];
+
+    expect(rankHot(rows, 4).map((row) => row.id)).toEqual(['d', 'c', 'b', 'e']);
+    expect(rankHot(rows, 10).map((row) => row.id)).toEqual(['d', 'c', 'b', 'e', 'a']);
+    expect(rows.map((row) => row.id)).toEqual(['a', 'c', 'b', 'd', 'e']);
+  });
+});

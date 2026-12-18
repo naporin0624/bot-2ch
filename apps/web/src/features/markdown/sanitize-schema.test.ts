@@ -4,7 +4,7 @@ import { sanitizeSchema } from './sanitize-schema';
 
 describe('sanitizeSchema', () => {
   it('allows the reply anchor attribute on links', () => {
-    expect(sanitizeSchema.attributes?.['a']).toEqual([...(defaultSchema.attributes?.['a'] ?? []), 'dataReplyNo']);
+    expect(sanitizeSchema.attributes?.['a']).toEqual([...(defaultSchema.attributes?.['a'] ?? []), 'dataReplyNo', 'dataMentionTrip']);
   });
 
   it('keeps the other attribute lists of the default schema', () => {

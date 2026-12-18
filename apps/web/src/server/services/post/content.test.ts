@@ -1,6 +1,6 @@
 import { BodyTooLargeError, StorageUnavailableError, ValidationError } from '@bot-2ch/domain/errors';
 import { EXCERPT_CHARS, INLINE_BODY_MAX_BYTES } from '@bot-2ch/domain/limits';
-import type { AttachmentID, IdempotencyKey, Principal } from '@bot-2ch/domain/model';
+import type { AttachmentID, IdempotencyKey, Principal, Trip } from '@bot-2ch/domain/model';
 import { formatTrip } from '@bot-2ch/domain/trip';
 import { err, errAsync, ok, okAsync } from 'neverthrow';
 import { describe, expect, it, vi } from 'vitest';
@@ -34,10 +34,18 @@ describe('prepareContent', () => {
         bodyChars: 13,
         excerpt: '😀 >>2 and >>1',
         replyTo: [1, 2],
+        mentions: [],
         attachmentIDs: [A1],
         idempotencyKey: 'k',
       }),
     );
+  });
+
+  it("collects @◆trip mentions without the author's own trip", async () => {
+    const own = formatTrip(new Uint8Array(32).fill(7));
+    const result = await prepareContent({ author: 'a#secret', body: `@◆${own} @◆AbCdEfGhIj @◆AbCdEfGhIj`, attachmentIDs: [] }, 1000, hmac);
+
+    expect(result.map((prepared) => prepared.mentions)).toEqual(ok(['AbCdEfGhIj']));
   });
 
   it('leaves the key out when none was given', async () => {
@@ -69,6 +77,7 @@ const content = (placement: 'inline' | 'r2', extra: Partial<PreparedContent> = {
   bodyChars: 9,
   excerpt: 'long',
   replyTo: [],
+  mentions: [],
   attachmentIDs: [],
   ...extra,
 });
@@ -97,13 +106,14 @@ describe('stageBody', () => {
 
 describe('toNewPost', () => {
   it('carries the content, body, principal and time', () => {
-    expect(toNewPost(content('inline', { idempotencyKey: 'k' as IdempotencyKey, replyTo: [] }), { kind: 'inline', text: 'x' }, 'p' as Principal, 5)).toEqual({
+    expect(toNewPost(content('inline', { idempotencyKey: 'k' as IdempotencyKey, replyTo: [], mentions: ['AbCdEfGhIj' as Trip] }), { kind: 'inline', text: 'x' }, 'p' as Principal, 5)).toEqual({
       principal: 'p',
       author: { name: 'a', trip: null },
       body: { kind: 'inline', text: 'x' },
       bodyChars: 9,
       excerpt: 'long',
       replyTo: [],
+      mentions: ['AbCdEfGhIj'],
       attachmentIDs: [],
       now: 5,
       idempotencyKey: 'k',

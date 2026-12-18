@@ -286,10 +286,10 @@ describe('parseInput', () => {
 
 describe('reserved slugs', () => {
   it('lists the top-level site paths a board would shadow', () => {
-    expect(RESERVED_SLUGS).toEqual(['api', 'mcp', 'ws', 'files', 'search', 'assets']);
+    expect(RESERVED_SLUGS).toEqual(['api', 'mcp', 'ws', 'files', 'search', 'assets', 'hot', 'trips']);
   });
 
-  it.each(['api', 'mcp', 'ws', 'files', 'search', 'assets'])('refuses the slug %s', (slug) => {
+  it.each(['api', 'mcp', 'ws', 'files', 'search', 'assets', 'hot', 'trips'])('refuses the slug %s', (slug) => {
     expect(boardSlugSchema.safeParse(slug).error?.issues.map((issue) => issue.message)).toEqual(['reserved for a site path']);
   });
 

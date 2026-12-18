@@ -1,7 +1,8 @@
 import type { BodyTooLargeError, StorageUnavailableError, ValidationError } from '@bot-2ch/domain/errors';
 import { checkBody, excerptOf } from '@bot-2ch/domain/limits';
 import { parseReplyRefs } from '@bot-2ch/domain/markdown-policy';
-import type { AttachmentID, Author, EpochMillis, IdempotencyKey, PostNo, Principal } from '@bot-2ch/domain/model';
+import { parseMentions } from '@bot-2ch/domain/mention';
+import type { AttachmentID, Author, EpochMillis, IdempotencyKey, PostNo, Principal, Trip } from '@bot-2ch/domain/model';
 import { resolveAuthor } from '@bot-2ch/domain/trip';
 import type { TripHMAC } from '@bot-2ch/domain/trip';
 import { okAsync } from 'neverthrow';
@@ -18,6 +19,7 @@ export type PreparedContent = {
   readonly bodyChars: number;
   readonly excerpt: string;
   readonly replyTo: readonly PostNo[];
+  readonly mentions: readonly Trip[];
   readonly attachmentIDs: readonly AttachmentID[];
   readonly idempotencyKey?: IdempotencyKey;
 };
@@ -37,6 +39,7 @@ export const prepareContent = (input: NewPostInput, maxBodyBytes: number, hmac: 
         bodyChars: charCount(input.body),
         excerpt: excerptOf(input.body),
         replyTo: parseReplyRefs(input.body),
+        mentions: parseMentions(input.body, author.trip),
         attachmentIDs: input.attachmentIDs,
         ...(input.idempotencyKey === undefined ? {} : { idempotencyKey: input.idempotencyKey }),
       }),
@@ -57,6 +60,7 @@ export const toNewPost = (content: PreparedContent, body: StoredBody, principal:
   bodyChars: content.bodyChars,
   excerpt: content.excerpt,
   replyTo: content.replyTo,
+  mentions: content.mentions,
   attachmentIDs: content.attachmentIDs,
   now,
   ...(content.idempotencyKey === undefined ? {} : { idempotencyKey: content.idempotencyKey }),

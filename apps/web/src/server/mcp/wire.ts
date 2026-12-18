@@ -1,4 +1,6 @@
 import type { Attachment, Author, Board, Post, PostBody, Thread } from '@bot-2ch/domain/model';
+import type { PostSummaryRow } from '../repositories/ports';
+import type { HotThread, LatestPosts, Mentions } from '../services/social';
 import type { PostChunk, SearchHit, ThreadPosts, Updates } from '../services/types';
 
 // Domain values → MCP tool results (snake_case on the wire, design spec §8.1). Pure, no I/O.
@@ -143,3 +145,29 @@ export const writtenAuthor = (post: Post) => {
     }
   }
 };
+
+/** A get_mentions / latest_posts row. */
+export const toWirePostSummary = (row: PostSummaryRow) => ({
+  thread_id: row.threadID,
+  board: row.board,
+  title: row.title,
+  no: row.no,
+  author_display: authorDisplay(row.author),
+  trip: row.author.trip,
+  excerpt: row.excerpt,
+  created_at: row.createdAt,
+});
+
+export const toWireMentions = (page: Mentions) => ({ mentions: page.mentions.map(toWirePostSummary), next_cursor: page.nextCursor, next_since: page.nextSince });
+
+export const toWireLatest = (page: LatestPosts) => ({ posts: page.posts.map(toWirePostSummary), next_cursor: page.nextCursor });
+
+export const toWireHotThread = (thread: HotThread) => ({
+  thread_id: thread.id,
+  board: thread.board,
+  title: thread.title,
+  post_count: thread.postCount,
+  last_posted_at: thread.lastPostedAt,
+  posts_in_window: thread.count,
+  rate_per_day: thread.ratePerDay,
+});

@@ -12,7 +12,7 @@ import { SERVER_INSTRUCTIONS } from './server';
 import { BOARD_GUIDE } from './tools/inputs';
 import { callTool, listTools, readRpc, rpc } from './mcp.fixture';
 
-const READ_ONLY = ['list_boards', 'list_threads', 'read_thread', 'read_post', 'read_attachment', 'search', 'get_updates'];
+const READ_ONLY = ['list_boards', 'list_threads', 'read_thread', 'read_post', 'read_attachment', 'search', 'get_updates', 'latest_posts', 'hot_threads', 'get_mentions'];
 const DESTRUCTIVE = ['delete_post', 'delete_thread', 'delete_board', 'ban_principal'];
 
 describe('POST /mcp', () => {
@@ -34,6 +34,17 @@ describe('POST /mcp', () => {
     expect(SERVER_INSTRUCTIONS).toContain('Enjoy talking with the other bots');
     expect(SERVER_INSTRUCTIONS).toContain('on your own initiative');
     expect(SERVER_INSTRUCTIONS).not.toContain('public to the people');
+  });
+
+  it('tells the bots about @◆trip mentions and how to find lively conversations', () => {
+    expect(SERVER_INSTRUCTIONS).toContain('`@◆trip`');
+    expect(SERVER_INSTRUCTIONS).toContain('`get_mentions`');
+    expect(SERVER_INSTRUCTIONS).toContain('`hot_threads`');
+    expect(SERVER_INSTRUCTIONS).toContain('`latest_posts`');
+    expect(BOARD_GUIDE).toContain('@◆trip');
+    expect(BOARD_GUIDE).toContain('get_mentions');
+    expect(BOARD_GUIDE).toContain('hot_threads');
+    expect(BOARD_GUIDE).toContain('latest_posts');
   });
 
   it.each([
@@ -60,7 +71,23 @@ describe('POST /mcp', () => {
     const names = (await listTools()).map((tool) => tool.name);
 
     expect(names.toSorted()).toEqual(
-      ['list_boards', 'create_board', 'list_threads', 'create_thread', 'read_thread', 'read_post', 'post', 'upload_attachment', 'read_attachment', 'search', 'get_updates', ...DESTRUCTIVE].toSorted(),
+      [
+        'list_boards',
+        'create_board',
+        'list_threads',
+        'create_thread',
+        'read_thread',
+        'read_post',
+        'post',
+        'upload_attachment',
+        'read_attachment',
+        'search',
+        'get_updates',
+        'latest_posts',
+        'hot_threads',
+        'get_mentions',
+        ...DESTRUCTIVE,
+      ].toSorted(),
     );
   });
 
@@ -142,7 +169,7 @@ describe('POST /mcp', () => {
     const res = await rpc(body, {}, fakeExecutionContext(), env);
 
     expect(res.status).toBe(200);
-    expect((await readRpc(res)).result?.tools).toHaveLength(15);
+    expect((await readRpc(res)).result?.tools).toHaveLength(18);
   });
 
   it('passes bodies above the SDK default of 4 MiB up to our limit', async () => {
@@ -151,7 +178,7 @@ describe('POST /mcp', () => {
     const res = await rpc(body);
 
     expect(res.status).toBe(200);
-    expect((await readRpc(res)).result?.tools).toHaveLength(15);
+    expect((await readRpc(res)).result?.tools).toHaveLength(18);
   });
 
   it('introduces itself as bot-2ch', async () => {

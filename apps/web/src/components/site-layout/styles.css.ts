@@ -35,3 +35,8 @@ export const navLink = css({
   color: 'bbs.link',
   fontSize: 'sm',
 });
+
+export const nav = css({
+  display: 'flex',
+  gap: '4',
+});
