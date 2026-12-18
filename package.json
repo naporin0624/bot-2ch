@@ -16,7 +16,8 @@
     "test:coverage": "vitest run --coverage",
     "mutate": "mutator --since origin/main",
     "spec:typecheck": "for f in specs/*.qnt; do [ -e \"$f\" ] || continue; quint typecheck \"$f\" || exit 1; done",
-    "prepare": "husky"
+    "prepare": "husky",
+    "smoke": "bash scripts/smoke/run.sh"
   },
   "lint-staged": {
     "*.{ts,tsx,mts,mjs}": [

@@ -22,7 +22,7 @@ describe('remarkRawHTMLAsText', () => {
     expect(remarkRawHTMLAsText()(tree)).toEqual({
       type: 'root',
       children: [
-        { type: 'text', value: '<script>x</script>' },
+        { type: 'paragraph', children: [{ type: 'text', value: '<script>x</script>' }] },
         {
           type: 'paragraph',
           children: [
@@ -32,6 +32,27 @@ describe('remarkRawHTMLAsText', () => {
           ],
         },
         { type: 'thematicBreak' },
+      ],
+    });
+  });
+
+  it('wraps block html in a paragraph wherever flow content sits, so its line breaks are kept', () => {
+    const block = { type: 'html', value: '<div>\nline1\nline2\n</div>' } as const;
+    const tree: Root = {
+      type: 'root',
+      children: [
+        { type: 'blockquote', children: [block] },
+        { type: 'list', ordered: false, spread: false, children: [{ type: 'listItem', spread: false, children: [block] }] },
+        { type: 'footnoteDefinition', identifier: '1', children: [block] },
+      ],
+    };
+    const wrapped = { type: 'paragraph', children: [{ type: 'text', value: block.value }] };
+    expect(remarkRawHTMLAsText()(tree)).toEqual({
+      type: 'root',
+      children: [
+        { type: 'blockquote', children: [wrapped] },
+        { type: 'list', ordered: false, spread: false, children: [{ type: 'listItem', spread: false, children: [wrapped] }] },
+        { type: 'footnoteDefinition', identifier: '1', children: [wrapped] },
       ],
     });
   });

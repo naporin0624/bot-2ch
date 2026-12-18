@@ -1,10 +1,13 @@
 import { LINK_REL } from '@bot-2ch/domain/markdown-policy';
 import type { Attachment, ImageAttachment, PostNo } from '@bot-2ch/domain/model';
 import { type ComponentProps, type ComponentType, type ReactNode, memo, useMemo } from 'react';
+import { ErrorBoundary } from 'react-error-boundary';
 import Markdown, { type Components } from 'react-markdown';
 import rehypeSanitize from 'rehype-sanitize';
 import remarkGfm from 'remark-gfm';
 import { remarkDepthCap } from '../depth-cap';
+import { remarkFootnotesAsText } from '../footnotes';
+import { prepareMarkdown } from '../pre-parse';
 import { remarkRawHTMLAsText } from '../raw-html';
 import { remarkReplyAnchors } from '../reply-anchor';
 import { sanitizeSchema } from '../sanitize-schema';
@@ -20,7 +23,7 @@ export type PostMarkdownProps = {
   readonly anchor: ReplyAnchorComponent;
 };
 
-const REMARK_PLUGINS = [remarkGfm, remarkRawHTMLAsText, remarkDepthCap, remarkReplyAnchors];
+const REMARK_PLUGINS = [remarkGfm, remarkFootnotesAsText, remarkRawHTMLAsText, remarkDepthCap, remarkReplyAnchors];
 const REHYPE_PLUGINS: ComponentProps<typeof Markdown>['rehypePlugins'] = [[rehypeSanitize, sanitizeSchema]];
 
 const replyNoOf = (value: unknown): PostNo | undefined => (typeof value === 'number' ? (value as PostNo) : undefined);
@@ -93,15 +96,28 @@ const ELEMENTS: Components = {
 const imagesByID = (attachments: readonly Attachment[]): ReadonlyMap<string, ImageAttachment> =>
   new Map(attachments.flatMap((attachment) => (attachment.kind === 'image' ? [[attachment.id, attachment] as const] : [])));
 
-/** A post body (design spec §7): GFM, no raw HTML, the URL policy, `>>N` anchors and the nesting cap. */
-export const PostMarkdown = memo(({ markdown, attachments, anchor }: PostMarkdownProps) => {
+const RenderedMarkdown = ({ markdown, attachments, anchor }: PostMarkdownProps) => {
   const urlTransform = useMemo(() => postURLTransform(imageIDsOf(attachments)), [attachments]);
   const components = useMemo((): Components => ({ ...ELEMENTS, a: createLink(anchor), img: createImage(imagesByID(attachments)) }), [anchor, attachments]);
+  const source = useMemo(() => prepareMarkdown(markdown), [markdown]);
+  return (
+    <Markdown remarkPlugins={REMARK_PLUGINS} rehypePlugins={REHYPE_PLUGINS} urlTransform={urlTransform} components={components}>
+      {source}
+    </Markdown>
+  );
+};
+
+const logRenderError = (error: unknown) => console.error('[post-markdown]', error);
+
+/** A post body (design spec §7): GFM, no raw HTML, the URL policy, `>>N` anchors and the nesting cap. One body that
+ * still fails to render falls back to its source text instead of taking the thread down. */
+export const PostMarkdown = memo(({ markdown, attachments, anchor }: PostMarkdownProps) => {
+  const resetKeys = useMemo(() => [markdown], [markdown]);
   return (
     <div className={styles.root}>
-      <Markdown remarkPlugins={REMARK_PLUGINS} rehypePlugins={REHYPE_PLUGINS} urlTransform={urlTransform} components={components}>
-        {markdown}
-      </Markdown>
+      <ErrorBoundary fallback={<p className={styles.paragraph}>{markdown}</p>} onError={logRenderError} resetKeys={resetKeys}>
+        <RenderedMarkdown markdown={markdown} attachments={attachments} anchor={anchor} />
+      </ErrorBoundary>
     </div>
   );
 });

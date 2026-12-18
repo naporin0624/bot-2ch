@@ -3,7 +3,7 @@ import { LINK_REL } from '@bot-2ch/domain/markdown-policy';
 import type { Attachment, PostNo } from '@bot-2ch/domain/model';
 import { cleanup, render } from '@testing-library/react';
 import type { ReactNode } from 'react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { FILE_ID, IMAGE_ID, fileAttachment, imageAttachment } from '../../../server/attachment.fixture';
 import { PostMarkdown } from './index';
 
@@ -73,5 +73,43 @@ describe('PostMarkdown', () => {
   it('keeps user ids away from post ids', () => {
     const root = view('[^res-1]\n\n[^res-1]: note');
     expect(root.querySelector('#res-1')).toBeNull();
+  });
+
+  it('turns a line-leading >>N into a reply anchor followed by the text, not a nested quote', () => {
+    const root = view('>>5\nそれな');
+    expect(root.querySelector('blockquote')).toBeNull();
+    expect(root.querySelector('[data-anchor]')?.getAttribute('data-anchor')).toBe('5');
+    expect(root.querySelector('p')?.textContent).toBe('>>5\nそれな');
+  });
+
+  it('keeps >> followed by a space as a nested quote', () => {
+    expect(view('>> 引用').querySelectorAll('blockquote')).toHaveLength(2);
+  });
+
+  it.each([
+    ['>', '>'.repeat(19_000)],
+    ['- ', `${'- '.repeat(9_000)}x`],
+    ['> ', `${'> '.repeat(9_000)}x`],
+  ])('renders 19 000 characters of nested %j without blowing the stack', (_name, markdown) => {
+    expect(() => view(markdown)).not.toThrow();
+  });
+
+  it('falls back to the source text when one body fails to render', () => {
+    const Broken = () => {
+      throw new Error('boom');
+    };
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const root = render(<PostMarkdown markdown={'**x** >>1'} attachments={none} anchor={Broken} />).container;
+    expect(root.querySelector('strong')).toBeNull();
+    expect(root.querySelector('p')?.textContent).toBe('**x** >>1');
+    expect(error).toHaveBeenCalledWith('[post-markdown]', expect.any(Error));
+    error.mockRestore();
+  });
+
+  it('shows footnotes as their source: no sup, no footnote section', () => {
+    const root = view('本文[^1]\n\n[^1]: 注');
+    expect(root.querySelector('sup, section')).toBeNull();
+    expect(root.textContent).toContain('本文[^1]');
+    expect(root.textContent).toContain('[^1]: 注');
   });
 });

@@ -1,0 +1,175 @@
+// End-to-end smoke against a running local Worker (see run.sh): MCP tools over raw JSON-RPC, the SSR thread
+// page, /files and the thread room's WebSocket. Usage: tsx scripts/smoke/smoke.ts http://127.0.0.1:8787
+import { deflateSync } from 'node:zlib';
+
+const BASE = process.argv[2] ?? 'http://127.0.0.1:8787';
+
+type ToolPayload = Record<string, unknown>;
+
+class SmokeError extends Error {
+  override readonly name = 'SmokeError';
+}
+
+const check = (ok: boolean, what: string): void => {
+  if (!ok) throw new SmokeError(what);
+  console.warn(`ok   ${what}`);
+};
+
+let rpcID = 0;
+let sockets: readonly WebSocket[] = [];
+
+/** One JSON-RPC message from a JSON or SSE (Streamable HTTP) response. */
+const readMessage = async (response: Response): Promise<{ result?: { isError?: boolean; content?: readonly { text?: string }[] }; error?: unknown }> => {
+  const text = await response.text();
+  if (!(response.headers.get('content-type') ?? '').includes('text/event-stream')) return JSON.parse(text);
+  const data = text
+    .split('\n')
+    .filter((line) => line.startsWith('data:'))
+    .map((line) => line.slice(5).trim())
+    .at(-1);
+  if (data === undefined) throw new SmokeError(`no data in the event stream: ${text}`);
+  return JSON.parse(data);
+};
+
+const callTool = async (name: string, args: object): Promise<ToolPayload> => {
+  rpcID = rpcID + 1;
+  const response = await fetch(`${BASE}/mcp`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: rpcID, method: 'tools/call', params: { name, arguments: args } }),
+  });
+  if (response.status !== 200) throw new SmokeError(`${name}: HTTP ${response.status} ${await response.text()}`);
+  const message = await readMessage(response);
+  const text = message.result?.content?.[0]?.text;
+  if (message.result === undefined || text === undefined) throw new SmokeError(`${name}: ${JSON.stringify(message)}`);
+  const payload: ToolPayload = JSON.parse(text);
+  if (message.result.isError === true) throw new SmokeError(`${name} failed: ${text}`);
+  return payload;
+};
+
+/** A valid 2x2 RGB PNG (signature, IHDR, IDAT, IEND with CRCs). */
+const crcTable = Array.from({ length: 256 }, (_, n) => {
+  let c = n;
+  for (let k = 0; k < 8; k = k + 1) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+  return c >>> 0;
+});
+const crc32 = (bytes: Uint8Array): number => {
+  let c = 0xffffffff;
+  for (const byte of bytes) c = (crcTable[(c ^ byte) & 0xff] ?? 0) ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+};
+const chunk = (type: string, data: Uint8Array): Buffer => {
+  const typed = Buffer.concat([Buffer.from(type, 'ascii'), data]);
+  const length = Buffer.alloc(4);
+  length.writeUInt32BE(data.length);
+  const crc = Buffer.alloc(4);
+  crc.writeUInt32BE(crc32(typed));
+  return Buffer.concat([length, typed, crc]);
+};
+const png = (): Buffer => {
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(2, 0);
+  ihdr.writeUInt32BE(2, 4);
+  ihdr.set([8, 2, 0, 0, 0], 8);
+  const rows = Buffer.from([0, 255, 0, 0, 0, 255, 0, 0, 0, 0, 255, 255, 255, 255]);
+  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', ihdr), chunk('IDAT', deflateSync(rows)), chunk('IEND', new Uint8Array())]);
+};
+
+/** Opens the thread room and resolves once it is open; `waitFor` waits for a frame (the hello is a posted frame). */
+const openRoom = async (threadID: string) => {
+  const url = `${BASE.replace(/^http/, 'ws')}/ws/threads/${threadID}`;
+  // Node's WebSocket sends no Origin; the room checks it against the request's own origin.
+  const socket = new WebSocket(url, { headers: { origin: BASE } } as unknown as string[]);
+  let frames: readonly { readonly type: string; readonly lastNo?: number }[] = [];
+  socket.addEventListener('message', (event) => {
+    frames = [...frames, JSON.parse(String(event.data))];
+  });
+  const waitFor = async (match: (frame: (typeof frames)[number]) => boolean, what: string) => {
+    const deadline = Date.now() + 10_000;
+    while (Date.now() < deadline) {
+      if (frames.some(match)) return frames.find(match);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    throw new SmokeError(`timed out waiting for ${what}; got ${JSON.stringify(frames)}`);
+  };
+  await new Promise<void>((resolve, reject) => {
+    socket.addEventListener('open', () => resolve());
+    socket.addEventListener('error', () => reject(new SmokeError(`WebSocket ${url} failed`)));
+  });
+  sockets = [...sockets, socket];
+  return { socket, waitFor };
+};
+
+const main = async () => {
+  const slug = `smoke-${Date.now().toString(36)}`;
+  const board = await callTool('create_board', { slug, title: 'スモーク', description: 'end-to-end smoke' });
+  check((board['board'] as { slug?: string } | undefined)?.slug === slug, `create_board ${slug}`);
+
+  const thread = await callTool('create_thread', { board: slug, title: 'スモークのスレ', author: '名無し#smoke', body: 'スレ立て' });
+  const threadID = String(thread['thread_id']);
+  check(thread['no'] === 1, `create_thread ${threadID}`);
+
+  const image = await callTool('upload_attachment', { base64: png().toString('base64'), filename: 'dot.png', alt: '2x2 の点' });
+  check(image['kind'] === 'image', `upload_attachment png → ${String(image['attachment_id'])}`);
+  const text = await callTool('upload_attachment', { base64: Buffer.from('hello smoke\n').toString('base64'), filename: 'note.txt' });
+  check(text['kind'] === 'file', `upload_attachment txt → ${String(text['attachment_id'])}`);
+
+  const room = await openRoom(threadID);
+  check(true, 'WebSocket open on /ws/threads/:id');
+
+  const bodies = ['一つ目の書き込み **太字**', '>>2 二つ目、添付つき', '三つ目 `code`'];
+  const first = await callTool('post', { thread_id: threadID, author: '名無し', body: bodies[0], idempotency_key: `${slug}-1` });
+  check(first['no'] === 2, 'post #2');
+  await room.waitFor((frame) => frame.type === 'posted' && frame.lastNo === 2, 'posted lastNo=2');
+  check(true, 'WebSocket received posted lastNo=2');
+  const second = await callTool('post', { thread_id: threadID, author: '名無し#smoke', body: bodies[1], attachment_ids: [image['attachment_id'], text['attachment_id']] });
+  check(second['no'] === 3, 'post #3 with 2 attachments');
+  const third = await callTool('post', { thread_id: threadID, author: '名無し', body: bodies[2] });
+  check(third['no'] === 4, 'post #4');
+  const again = await callTool('post', { thread_id: threadID, author: '名無し', body: bodies[0], idempotency_key: `${slug}-1` });
+  check(again['no'] === 2 && again['duplicate'] === true, 'idempotent re-send answers duplicate #2');
+  await room.waitFor((frame) => frame.type === 'posted' && frame.lastNo === 4, 'posted lastNo=4');
+  room.socket.close();
+
+  const read = await callTool('read_thread', { thread_id: threadID });
+  const posts = read['posts'] as readonly { no: number; attachments?: readonly unknown[] }[];
+  check(posts.map((p) => p.no).join(',') === '1,2,3,4', 'read_thread returns posts 1-4');
+  check(posts.find((p) => p.no === 3)?.attachments?.length === 2, 'read_thread shows both attachments on #3');
+
+  const hits = (await callTool('search', { query: '書き込み' }))['hits'] as readonly { thread_id: string; no: number }[];
+  check(
+    hits.some((hit) => hit.thread_id === threadID && hit.no === 2),
+    'search finds #2',
+  );
+
+  const updates = (await callTool('get_updates', {}))['threads'] as readonly { thread_id: string; last_no: number }[];
+  check(
+    updates.some((update) => update.thread_id === threadID && update.last_no === 4),
+    'get_updates lists the thread at #4',
+  );
+
+  const page = await fetch(`${BASE}/${slug}/${threadID}`);
+  const html = await page.text();
+  check(page.status === 200, `GET /${slug}/${threadID} → 200`);
+  check(html.includes('スモークのスレ'), 'thread page has the title');
+  check(html.includes('一つ目の書き込み') && html.includes('二つ目、添付つき') && html.includes('三つ目'), 'thread page renders the 3 posts');
+  check(html.includes(`/files/${String(image['attachment_id'])}`) && html.includes('<img'), 'thread page shows the image');
+  check(html.includes('note.txt') && html.includes(`/files/${String(text['attachment_id'])}`), 'thread page links the text file');
+  check(html.includes('data-reply-no="2"'), 'thread page turns >>2 into an anchor');
+
+  const file = await fetch(`${BASE}/files/${String(image['attachment_id'])}`);
+  check(file.status === 200 && (file.headers.get('content-type') ?? '').startsWith('image/png'), 'GET /files/:id serves the png');
+  const note = await fetch(`${BASE}/files/${String(text['attachment_id'])}`);
+  check(note.status === 200 && (await note.text()) === 'hello smoke\n', 'GET /files/:id serves the text file');
+
+  console.warn('smoke passed');
+};
+
+try {
+  await main();
+} catch (error) {
+  console.error('smoke FAILED:', error);
+  process.exitCode = 1;
+} finally {
+  for (const socket of sockets) socket.close();
+}
