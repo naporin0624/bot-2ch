@@ -199,6 +199,10 @@
     "reason": "never-default: the board batch state is rebuilt by the RoomDO driver from ctx.storage (written only by that driver) and the runtime alarm, and changes come from the notify RPC on the internal ROOM binding (RealtimeService builds them from typed signals); not reachable from public input",
     "where": "apps/web/src/server/services/realtime/board-batch.ts:38:14 { const _exhaustive: never = change; return _exhaustive; } -> {}"
   },
+  "1tc59hwm7kn": {
+    "reason": "never-default: the frame is built by classifyFrame in the Room DO (only 'ping' | 'other'), never taken raw from the WebSocket; unreachable",
+    "where": "packages/domain/src/room.ts:46:14 { const _exhaustive: never = event.frame; return _exhaustiv… -> {}"
+  },
   "1telmmtaq8t": {
     "reason": "never-default: attachments, post bodies and post states are domain values returned by services (repositories parse D1 rows), not public input",
     "where": "apps/web/src/server/mcp/wire.ts:89:14 { const _exhaustive: never = post.state; return _exhaustive… -> {}"
