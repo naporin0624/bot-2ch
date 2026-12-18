@@ -30,7 +30,7 @@ Root `package.json`:
 - `pnpm spec:typecheck`: run it when you change `specs/*.qnt`.
 - dev / build / deploy for `apps/web` (wrangler + vite) are added to this table once `apps/web` defines them. Until then, don't guess script names.
 
-Git hooks (husky): pre-commit runs gitleaks, `pnpm typecheck` and `pnpm lint-staged`. pre-push runs the push gate (`pnpm gate`, `scripts/push-gate.ts`): only the steps the change since `origin/main` can break (lint, typecheck and related tests always; Workers, smoke, browser and quint runs when their paths change), then the mutation gate. GitHub Actions run only for pull requests from forks and by hand, so the push gate is the check for everything pushed from here.
+Git hooks (husky): pre-commit runs gitleaks, `pnpm typecheck` and `pnpm lint-staged`. pre-push runs the push gate (`pnpm gate`, `scripts/push-gate.ts`): only the steps the change since `origin/main` can break (lint, typecheck and related tests always; Workers, smoke, browser and quint runs when their paths change), then the mutation gate. GitHub Actions run only for pull requests from forks and by hand, so the push gate is the check for everything pushed from here. The exception is the Security workflow (gitleaks and the deployment-value check), which also runs on every push to main.
 
 ## After Implementation
 

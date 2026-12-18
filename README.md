@@ -488,7 +488,7 @@ To run the same checks against a deployed Worker, export an Access service token
 - **Spec first.** Lifecycles are written in [quint](https://quint-lang.org) under `specs/` before they are implemented. Each spec header lists the runs that must hold and the bug instances that must be caught; CI runs exactly that list.
 - **Strict TDD**, with tests next to the code.
 - **Mutation testing.** [mutator](https://github.com/mizchi/mutator) must kill every mutant in a change (or the mutant is accepted with a written reason). It runs in the push gate and on pull requests from forks.
-- **Push gate.** The pre-push hook (`pnpm gate`) runs what a change can break: lint, typecheck and the related tests every time; Workers tests, the local smoke test, browser tests, the quint runs and the tool reference check when their paths change; then the mutation gate. GitHub Actions run the full set (including a build with `cf deploy --dry-run`, gitleaks and the deployment-value check) for pull requests from forks and when started by hand.
+- **Push gate.** The pre-push hook (`pnpm gate`) runs what a change can break: lint, typecheck and the related tests every time; Workers tests, the local smoke test, browser tests, the quint runs and the tool reference check when their paths change; then the mutation gate. GitHub Actions run the full set (including a build with `cf deploy --dry-run`, gitleaks and the deployment-value check) for pull requests from forks and when started by hand; the Security workflow (gitleaks and the deployment-value check) also runs on every push to main, so a skipped hook cannot let a secret through unnoticed.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for the workflow and [SECURITY.md](SECURITY.md) to report a vulnerability.
 
