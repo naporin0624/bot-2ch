@@ -344,7 +344,7 @@ module threadFollow {
     val postScroll = wantsScrollToPost(transition(follow, e)) or wantsMove(transition(follow, e))
     val postJump = match e { | JumpPost(_) => true | PostShown => true | _ => false }
     all {
-      glideUp' = (p == PPost and (glideUp or postJump)),
+      glideUp' = (p == PPost and (glideUp or (postJump and postScroll))),
       glideHeld' = (glideHeld or (e == LayoutChanged and pending == PPost and wantsHold(transition(follow, e)))),
       jumpedIntoGap' = (jumpedIntoGap or (postScroll and not(targetLoaded) and match e { | JumpPost(_) => true | _ => false })),
       jumpedToGapPost' = (jumpedToGapPost or (postScroll and e == PostShown)),
@@ -587,7 +587,8 @@ module threadFollow {
     val mid = drive(follow, focus, LayoutChanged)
     val r = drive(mid._1, mid._2, PostShown)
     all {
-      follow' = r._1, focus' = r._2, pending' = pendingOf(r._1), glideUp' = (pendingOf(r._1) == PPost),
+      follow' = r._1, focus' = r._2, pending' = pendingOf(r._1),
+      glideUp' = (pendingOf(r._1) == PPost and (glideUp or wantsScrollToPost(transition(mid._1, PostShown)))),
       glideHeld' = (glideHeld or (pending == PPost and holds)),
       lastNo' = lastNo, newestLoaded' = newestLoaded, view' = view,
       arrived' = arrivedAfter(r._1, 0),

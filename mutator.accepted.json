@@ -387,10 +387,6 @@
     "reason": "equivalent: a missing Content-Type falls back to a string the JSON pattern cannot match whatever its value, so the fallback text does not matter",
     "where": "apps/web/src/server/middleware/csrf.ts:15:87 '' -> 'Stryker was here!'"
   },
-  "1vidd3ivqwl": {
-    "reason": "never-default: the thread view's follow / paging states, events and range requests are built only by the view's own drivers and handlers (no public input reaches them); unreachable",
-    "where": "apps/web/src/features/thread/follow.ts:418:14 { const _exhaustive: never = jump; return _exhaustive; } -> {}"
-  },
   "1w1jlbjiww5": {
     "reason": "never-default: the stream state, events and effects are built by the stream driver from typed callbacks (WS frames are zod-parsed first), never taken from public input; unreachable",
     "where": "packages/domain/src/thread-stream.ts:257:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
@@ -523,6 +519,10 @@
     "reason": "never-default: the thread view's follow / paging states, events and range requests are built only by the view's own drivers and handlers (no public input reaches them); unreachable",
     "where": "apps/web/src/features/thread/follow.ts:105:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
   },
+  "26g6jo6xy1m": {
+    "reason": "equivalent: issuedJump returns the jump unchanged for 'idle' and 'started', and the never-default returns its value too, so dropping either case label gives the same jump",
+    "where": "apps/web/src/features/thread/follow.ts:259:10 'started' -> ''"
+  },
   "26j4025noxk": {
     "reason": "equivalent: Hono registers a sub-app route path of empty string the same as slash, so the mounted path is unchanged",
     "where": "apps/web/src/server/routes/search.ts:20:54 '/' -> ''"
@@ -563,10 +563,6 @@
     "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
     "where": "apps/web/src/server/services/post/body-object.ts:56:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
   },
-  "28xc34x8nnc": {
-    "reason": "never-default: the thread view's follow / paging states, events and range requests are built only by the view's own drivers and handlers (no public input reaches them); unreachable",
-    "where": "apps/web/src/features/thread/follow.ts:256:14 { const _exhaustive: never = jump; return _exhaustive; } -> {}"
-  },
   "293lz6afrou": {
     "reason": "never-default: the effects come only from fx(state) of the board-delete automaton; unreachable",
     "where": "apps/web/src/features/board/board-delete/run.ts:56:14 { const _exhaustive: never = effect; return _exhaustive; } -> {}"
@@ -586,10 +582,6 @@
   "2a49zz3iesq": {
     "reason": "never-default: the board-delete state and events are built only by its own driver and the dialog's typed callbacks, never taken from public input; unreachable",
     "where": "apps/web/src/features/board/board-delete/machine.ts:135:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
-  },
-  "2a7zmlwecr7": {
-    "reason": "equivalent: issuedJump returns the jump unchanged for 'idle' and 'started', and the never-default returns its value too, so dropping either case label gives the same jump",
-    "where": "apps/web/src/features/thread/follow.ts:223:10 'started' -> ''"
   },
   "2aa4fez4m5g": {
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
@@ -1098,6 +1090,14 @@
   "y7f4ms8yyx": {
     "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
     "where": "apps/web/src/server/services/attachment/index.ts:55:14 { const _exhaustive: never = source; return _exhaustive; } -> {}"
+  },
+  "ydqhkrdjlf": {
+    "reason": "never-default: the thread view's follow / paging states, events and range requests are built only by the view's own drivers and handlers (no public input reaches them); unreachable",
+    "where": "apps/web/src/features/thread/follow.ts:425:14 { const _exhaustive: never = jump; return _exhaustive; } -> {}"
+  },
+  "yqqlpenuhd": {
+    "reason": "never-default: the thread view's follow / paging states, events and range requests are built only by the view's own drivers and handlers (no public input reaches them); unreachable",
+    "where": "apps/web/src/features/thread/follow.ts:261:14 { const _exhaustive: never = jump; return _exhaustive; } -> {}"
   },
   "ywmj1om3tc": {
     "reason": "never-default: UploadSession / UploadEvent / UploadRejection are built by the domain and services; rows are rebuilt by sessionOf and the rejection JSON is parsed with zod in repositories/uploads.ts",
