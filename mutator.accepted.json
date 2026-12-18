@@ -1,7 +1,7 @@
 {
-  "110nm2bcarb": {
-    "reason": "equivalent: checkOne's default also answers AttachmentNotFoundError (an unknown stored state is not attachable), so dropping the 'swept' label gives the same error",
-    "where": "packages/domain/src/attachment-lifecycle.ts:108:10 'swept' -> ''"
+  "11c16xvh4vn": {
+    "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
+    "where": "packages/domain/src/attachment-lifecycle.ts:72:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
   "12oeomkafm": {
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
@@ -10,10 +10,6 @@
   "142kx27afr": {
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
     "where": "packages/domain/src/thread-lifecycle.ts:73:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
-  },
-  "14mlwlb4baw": {
-    "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
-    "where": "packages/domain/src/attachment-lifecycle.ts:45:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
   "161duo6nhhg": {
     "reason": "equivalent: checkOne's default also answers AttachmentNotFoundError, so dropping the 'deleted' label gives the same error",
@@ -43,10 +39,6 @@
     "reason": "never-default: state and events are built by the useThreadStream driver from typed callbacks (WS messages are zod-parsed into signaled{lastNo} there), not taken from public input; unreachable",
     "where": "packages/domain/src/thread-stream.ts:286:14 { const _exhaustive: never = pull; return _exhaustive; } -> {}"
   },
-  "1f3tz75yjr3": {
-    "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
-    "where": "packages/domain/src/attachment-lifecycle.ts:58:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
-  },
   "1hgri2ac952": {
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
     "where": "packages/domain/src/room.ts:52:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
@@ -75,10 +67,6 @@
     "reason": "never-default: resolveAuthor switches on parseAuthor's own result (plain | tripped), never on public input; unreachable",
     "where": "packages/domain/src/trip.ts:59:16 { const _exhaustive: never = parsed; return _exhaustive; } -> {}"
   },
-  "1srzzdm8fhh": {
-    "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
-    "where": "packages/domain/src/attachment-lifecycle.ts:71:10 'swept' -> ''"
-  },
   "1x6rb4cjut4": {
     "reason": "equivalent: the id after /files/ must also be in imageIDs (26-character ULIDs from D1), which only a pathname of exactly '/files/' + id satisfies; the ^ anchor is defence in depth for design spec §7",
     "where": "packages/domain/src/markdown-policy.ts:14:25 /^\\/files\\/[0-9A-Z]{26}$/ -> /\\/files\\/[0-9A-Z]{26}$/"
@@ -90,6 +78,10 @@
   "1yflu6d7xgd": {
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
     "where": "packages/domain/src/attachment-lifecycle.ts:89:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
+  },
+  "1zn076xhur9": {
+    "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
+    "where": "packages/domain/src/attachment-lifecycle.ts:42:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
   "20jdqqvx1n9": {
     "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
@@ -122,10 +114,6 @@
   "2aa4fez4m5g": {
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
     "where": "packages/domain/src/thread-lifecycle.ts:103:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
-  },
-  "2bqrute08wv": {
-    "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
-    "where": "packages/domain/src/attachment-lifecycle.ts:31:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
   "2c3hs1dr1dy": {
     "reason": "equivalent: no-op case label in pullOnIssued (idle returns its input); with the label removed the never-default returns the same pull",
@@ -163,12 +151,16 @@
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
     "where": "packages/domain/src/thread-lifecycle.ts:104:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
   },
-  "stup663jkq": {
-    "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
-    "where": "packages/domain/src/attachment-lifecycle.ts:72:10 'deleted' -> ''"
+  "sax8jy3q26": {
+    "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
+    "where": "packages/domain/src/attachment-lifecycle.ts:117:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
   },
   "waxtydvi17": {
     "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
     "where": "packages/domain/src/room.ts:81:10 'closing' -> ''"
+  },
+  "wcf6pbizqy": {
+    "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
+    "where": "packages/domain/src/attachment-lifecycle.ts:57:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   }
 }
