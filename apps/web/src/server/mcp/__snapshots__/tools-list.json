@@ -202,9 +202,10 @@
           "maximum": 200000
         },
         "limit": {
+          "description": "Posts to return (at most 100); continue with `next_after_no`",
           "type": "integer",
           "minimum": 1,
-          "maximum": 1000
+          "maximum": 100
         }
       },
       "required": [

@@ -112,6 +112,17 @@ describe('create_thread', () => {
 describe('read_thread', () => {
   const page = { thread, posts: [visiblePost], nextAfterNo: no(1) };
 
+  it('takes a limit up to the service cap of 100 and refuses more', async () => {
+    const read = vi.fn<ThreadService['read']>(() => okAsync(page));
+
+    await callTool('read_thread', { thread_id: THREAD_ID, limit: 100 }, { thread: { read } });
+    const refused = await callTool('read_thread', { thread_id: THREAD_ID, limit: 101 }, { thread: { read } });
+
+    expect(read.mock.calls[0]?.[0]).toMatchObject({ limit: 100 });
+    expect(refused).toMatchObject({ isError: true, payload: { code: 'VALIDATION_FAILED' } });
+    expect(read).toHaveBeenCalledOnce();
+  });
+
   it.each([
     [{}, { kind: 'after' }],
     [{ after_no: 0 }, { kind: 'after' }],

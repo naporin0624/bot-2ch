@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { MAX_WINDOW_POSTS } from '../../services/thread/window';
 import { toPostWindow } from '../../post-window';
 import { boardSlugSchema, pageCursorSchema, postNoSchema, threadIDSchema, threadSortSchema, updatesCursorSchema } from '../../schemas';
 import { defineTool, notifyAfterWrite, respond } from '../define-tool';
@@ -49,7 +50,7 @@ export const readThread = defineTool({
     around_no: postNoSchema.optional(),
     tail: z.boolean().optional(),
     max_chars: z.number().int().min(1).max(200_000).default(DEFAULT_MAX_CHARS),
-    limit: z.number().int().min(1).max(1000).optional(),
+    limit: z.number().int().min(1).max(MAX_WINDOW_POSTS).optional().describe(`Posts to return (at most ${MAX_WINDOW_POSTS}); continue with \`next_after_no\``),
   }),
   run: async ({ services }, { thread_id: threadID, after_no: afterNo, before_no: before, around_no: around, tail, max_chars: maxChars, limit }) =>
     respond(
