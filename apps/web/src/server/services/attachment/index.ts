@@ -16,6 +16,7 @@ import { fetchAttachment, streamOf } from './fetcher';
 import { fx, transition } from './file-object';
 import type { FetchedBody, FetchPorts } from './fetcher';
 import { imageSize } from './image-size';
+import type { PresignedUploads } from './presigned';
 import { videoSize } from './video-size';
 
 export type AttachmentServiceDeps = {
@@ -27,6 +28,8 @@ export type AttachmentServiceDeps = {
   readonly newID: () => string;
   readonly now: () => EpochMillis;
   readonly defer: (promise: Promise<unknown>) => void;
+  /** Presigned multipart uploads (presigned.ts). */
+  readonly presigned: Pick<PresignedUploads, 'issue' | 'complete'>;
   /** The Cron sweep (jobs/sweeper). */
   readonly sweep: (now: EpochMillis) => ResultAsync<void, StorageUnavailableError>;
 };
@@ -177,6 +180,8 @@ export const createAttachmentService = (deps: AttachmentServiceDeps): Attachment
       .andThen((fetched) => (fetched.length > deps.limits.maxAttachmentBytes ? errAsync(new AttachmentTooLargeError(fetched.length, deps.limits.maxAttachmentBytes)) : okAsync(fetched)))
       .andThen((fetched) => store(deps, principal, input, filename, fetched));
   },
+  issueUpload: (principal, input) => deps.presigned.issue(principal, input),
+  completeUpload: (principal, input) => deps.presigned.complete(principal, input),
   get: (attachmentID) => requireLive(deps, attachmentID).map(({ attachment }) => attachment),
   open: (attachmentID, request) => requireLive(deps, attachmentID).andThen(({ attachment, key }) => serve(deps, attachment, key, request)),
   sweepExpired: (now) => deps.sweep(now),

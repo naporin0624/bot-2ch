@@ -103,6 +103,41 @@ export const attachments = sqliteTable(
   ],
 );
 
+/**
+ * Presigned multipart uploads (attachment-upload `UploadSession`). The attachments row is written only when the
+ * stored object passed the checks (`verified_at`); until then nothing can attach the id.
+ */
+export const attachmentUploads = sqliteTable(
+  'attachment_uploads',
+  {
+    id: text('id').primaryKey(),
+    r2Key: text('r2_key').notNull(),
+    uploadID: text('upload_id').notNull(),
+    filename: text('filename').notNull(),
+    /** The size the bot declared; the stored object must match it. */
+    bytes: integer('bytes').notNull(),
+    alt: text('alt'),
+    uploadedByPrincipal: text('uploaded_by_principal').notNull(),
+    createdAt: integer('created_at').notNull(),
+    expiresAt: integer('expires_at').notNull(),
+    /** A complete call holds the session since this time (`completing`). */
+    claimedAt: integer('claimed_at'),
+    verifiedAt: integer('verified_at'),
+    rejectedAt: integer('rejected_at'),
+    /** JSON of the UploadRejection, kept so a retry answers the same error. */
+    rejection: text('rejection'),
+    expiredAt: integer('expired_at'),
+    /** The multipart upload was aborted and the object deleted (cleanup `done`). */
+    cleanedAt: integer('cleaned_at'),
+  },
+  (table) => [
+    index('attachment_uploads_expiry_idx').on(table.verifiedAt, table.rejectedAt, table.expiredAt, table.expiresAt),
+    index('attachment_uploads_cleanup_idx').on(table.cleanedAt, table.rejectedAt, table.expiredAt),
+    check('attachment_uploads_bytes', sql`${table.bytes} > 0`),
+    check('attachment_uploads_rejection', sql`(${table.rejectedAt} IS NULL) = (${table.rejection} IS NULL)`),
+  ],
+);
+
 export const postAttachments = sqliteTable(
   'post_attachments',
   {

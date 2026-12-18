@@ -1,4 +1,4 @@
-import { UnauthorizedError } from '@bot-2ch/domain/errors';
+import { StorageUnavailableError, UnauthorizedError, UploadsUnavailableError } from '@bot-2ch/domain/errors';
 import type { AttachmentID } from '@bot-2ch/domain/model';
 import { createExecutionContext } from 'cloudflare:test';
 import { env } from 'cloudflare:workers';
@@ -30,6 +30,7 @@ const app = createApp(
       now: () => NOW,
       defer: () => undefined,
       sweep: () => okAsync(undefined),
+      presigned: { issue: () => errAsync(new UploadsUnavailableError()), complete: () => errAsync(new StorageUnavailableError()) },
     }),
   }),
   { verifyAccessToken: () => errAsync(new UnauthorizedError()), print: () => undefined, renderPage: () => new Response('page') },

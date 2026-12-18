@@ -1,5 +1,6 @@
 import type { AttachmentNotFoundError, BoardNotFoundError, PostNotFoundError, StorageUnavailableError, ThreadNotFoundError } from '@bot-2ch/domain/errors';
 import type { AttachmentLifecycle } from '@bot-2ch/domain/attachment-lifecycle';
+import type { UploadSession } from '@bot-2ch/domain/attachment-upload';
 import type { PageKey } from '@bot-2ch/domain/cursor';
 import type { Attachment, AttachmentID, Author, Board, BoardSlug, EpochMillis, IdempotencyKey, PostNo, Principal, Thread, ThreadID, ThreadSort } from '@bot-2ch/domain/model';
 import type { EarlierPost, PurgeMark } from '@bot-2ch/domain/thread-lifecycle';
@@ -226,5 +227,55 @@ export interface FileStore {
   put(key: string, body: ReadableStream<Uint8Array>, length: number, mime: string): Storage<StoredObject>;
   /** The whole object, or `range` of it. */
   get(key: string, range: ObjectRange | undefined): Storage<ReadableStream<Uint8Array>>;
+  delete(key: string): Storage<void>;
+}
+
+// --- presigned multipart uploads ---
+
+/** An attachment_uploads row: where the bytes go, what the bot declared, and the session. */
+export type UploadRecord = {
+  readonly id: AttachmentID;
+  readonly r2Key: string;
+  readonly uploadID: string;
+  readonly filename: string;
+  readonly bytes: number;
+  readonly alt: string | undefined;
+  readonly uploadedBy: Principal;
+  readonly session: UploadSession;
+};
+
+export type NewUpload = Omit<UploadRecord, 'session'> & { readonly createdAt: EpochMillis; readonly expiresAt: EpochMillis };
+
+export interface UploadRepository {
+  insert(upload: NewUpload): Storage<void>;
+  require(attachmentID: AttachmentID): ResultAsync<UploadRecord, AttachmentNotFoundError | StorageUnavailableError>;
+  /**
+   * Persist `to`, reached from `from` by a transition, only if the row is still in `from` (the claim time included);
+   * `verified` writes the attachments row in the same batch. `false` when another writer moved it first.
+   */
+  save(attachmentID: AttachmentID, from: UploadSession, to: UploadSession, now: EpochMillis, attachment: NewAttachment | undefined): Storage<boolean>;
+  /** Unsettled sessions past their expiry, and settled ones whose cleanup is still requested. */
+  listExpired(now: EpochMillis, limit: number): Storage<readonly UploadRecord[]>;
+  listCleanupRequested(limit: number): Storage<readonly UploadRecord[]>;
+}
+
+/** A part the bot uploaded, as S3 UploadPart answered (the ETag without quotes). */
+export type UploadedPart = { readonly partNumber: number; readonly etag: string };
+
+/** completed: the object exists now; gone: no such upload (completed or aborted before); invalidParts: the bot's parts are wrong. */
+export type CompleteOutcome = { readonly kind: 'completed' } | { readonly kind: 'gone' } | { readonly kind: 'invalidParts'; readonly message: string };
+
+/** R2 for presigned uploads: the multipart upload, then the stored object read back without buffering it. */
+export interface UploadObjects {
+  create(key: string): Storage<string>;
+  complete(key: string, uploadID: string, parts: readonly UploadedPart[]): Storage<CompleteOutcome>;
+  /** Aborting an upload that is already gone succeeds. */
+  abort(key: string, uploadID: string): Storage<void>;
+  /** The object's size, or undefined when there is none. */
+  size(key: string): Storage<number | undefined>;
+  /** The first `length` bytes (a range get). */
+  head(key: string, length: number): Storage<Uint8Array>;
+  /** SHA-256 of the whole object, streamed. */
+  sha256(key: string): Storage<string>;
   delete(key: string): Storage<void>;
 }

@@ -11,6 +11,7 @@ describe('readDeployment', () => {
       domains: [],
       adminPrincipals: '',
       rateLimitNamespaces: { write: '1001', websocket: '1002', search: '1003' },
+      r2AccountID: '',
     });
   });
 
@@ -25,6 +26,8 @@ describe('readDeployment', () => {
         BOT2CH_RATE_LIMITER_NAMESPACE: '',
         BOT2CH_WS_RATE_LIMITER_NAMESPACE: '',
         BOT2CH_SEARCH_RATE_LIMITER_NAMESPACE: '',
+        BOT2CH_R2_ACCOUNT_ID: '',
+        CLOUDFLARE_ACCOUNT_ID: '',
       }),
     ).toEqual(readDeployment({}));
   });
@@ -40,6 +43,8 @@ describe('readDeployment', () => {
         BOT2CH_RATE_LIMITER_NAMESPACE: '2001',
         BOT2CH_WS_RATE_LIMITER_NAMESPACE: '2002',
         BOT2CH_SEARCH_RATE_LIMITER_NAMESPACE: '2003',
+        BOT2CH_R2_ACCOUNT_ID: 'r2-account',
+        CLOUDFLARE_ACCOUNT_ID: 'deploy-account',
       }),
     ).toEqual({
       d1: { name: 'bot-2ch', id: 'd1-id' },
@@ -48,7 +53,12 @@ describe('readDeployment', () => {
       domains: ['bbs.example.com'],
       adminPrincipals: 'a@example.com,b@example.com',
       rateLimitNamespaces: { write: '2001', websocket: '2002', search: '2003' },
+      r2AccountID: 'r2-account',
     });
+  });
+
+  it('takes the R2 account from the deploy account when BOT2CH_R2_ACCOUNT_ID is unset', () => {
+    expect(readDeployment({ CLOUDFLARE_ACCOUNT_ID: 'deploy-account' }).r2AccountID).toBe('deploy-account');
   });
 
   it('splits domains on commas and drops blanks', () => {

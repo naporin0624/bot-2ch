@@ -194,6 +194,28 @@ export class RealtimeUnavailableError extends Error {
   }
 }
 
+/** complete_attachment_upload while another call is completing the same upload. */
+export class UploadInProgressError extends Error {
+  override readonly name = 'UploadInProgressError';
+  readonly code = 'UPLOAD_IN_PROGRESS';
+  readonly statusCode = 409;
+  readonly retryable = true;
+  constructor(readonly attachmentID: AttachmentID) {
+    super(`upload ${attachmentID} is being completed`);
+  }
+}
+
+/** The presigned upload path needs R2 S3 API credentials the deployment has not set. */
+export class UploadsUnavailableError extends Error {
+  override readonly name = 'UploadsUnavailableError';
+  readonly code = 'UPLOADS_UNAVAILABLE';
+  readonly statusCode = 503;
+  readonly retryable = false;
+  constructor() {
+    super('presigned uploads are not configured');
+  }
+}
+
 export type DomainError =
   | ValidationError
   | UnauthorizedError
@@ -212,6 +234,8 @@ export type DomainError =
   | AttachmentDeniedError
   | RateLimitedError
   | StorageUnavailableError
-  | RealtimeUnavailableError;
+  | RealtimeUnavailableError
+  | UploadInProgressError
+  | UploadsUnavailableError;
 
 export type DomainErrorCode = DomainError['code'];

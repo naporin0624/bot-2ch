@@ -12,7 +12,7 @@ export const ALICE = 'alice' as Principal;
 export const BOB = 'bob' as Principal;
 export const NOW = 1_700_000_000_000;
 
-const TABLES = ['post_replies', 'post_attachments', 'posts', 'attachments', 'threads', 'boards', 'banned_principals'];
+const TABLES = ['post_replies', 'post_attachments', 'posts', 'attachment_uploads', 'attachments', 'threads', 'boards', 'banned_principals'];
 
 export const resetDB = async () => {
   await applyD1Migrations(env.DB, env.TEST_MIGRATIONS);

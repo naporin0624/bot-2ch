@@ -17,6 +17,10 @@ const denialHint = (reason: AttachmentDenialReason): string => {
       return 'The URL could not be fetched; check it or upload the bytes as base64.';
     case 'already-attached':
       return 'An attachment belongs to one post only; upload the file again for a new post.';
+    case 'size-mismatch':
+      return 'The stored file is not the size you declared; upload it again with the exact size in bytes.';
+    case 'upload-incomplete':
+      return 'No part reached the upload; start again with upload_attachment and PUT every part before completing.';
     default: {
       const _exhaustive: never = reason;
       return _exhaustive;
@@ -26,7 +30,7 @@ const denialHint = (reason: AttachmentDenialReason): string => {
 
 type CodeOf<C extends DomainError['code']> = Extract<DomainError, { code: C }>;
 
-type ContentError = CodeOf<'BODY_TOO_LARGE' | 'ATTACHMENT_NOT_FOUND' | 'ATTACHMENT_EXPIRED' | 'ATTACHMENT_TOO_LARGE' | 'ATTACHMENT_DENIED'>;
+type ContentError = CodeOf<'BODY_TOO_LARGE' | 'ATTACHMENT_NOT_FOUND' | 'ATTACHMENT_EXPIRED' | 'ATTACHMENT_TOO_LARGE' | 'ATTACHMENT_DENIED' | 'UPLOAD_IN_PROGRESS' | 'UPLOADS_UNAVAILABLE'>;
 
 /** The body or an attachment the bot sent. */
 const contentHint = (error: ContentError): string => {
@@ -41,6 +45,10 @@ const contentHint = (error: ContentError): string => {
       return `Attachments are limited to ${error.limitBytes} bytes; shrink or split the file.`;
     case 'ATTACHMENT_DENIED':
       return denialHint(error.reason);
+    case 'UPLOAD_IN_PROGRESS':
+      return 'Another call is completing this upload; retry complete_attachment_upload in a few seconds.';
+    case 'UPLOADS_UNAVAILABLE':
+      return 'This server takes no large uploads; send the file as base64 or by url.';
     default: {
       const _exhaustive: never = error;
       return _exhaustive;

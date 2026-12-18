@@ -1,4 +1,12 @@
-import { AttachmentDeniedError, AttachmentNotFoundError, AttachmentTooLargeError, PrincipalBannedError, StorageUnavailableError, ValidationError } from '@bot-2ch/domain/errors';
+import {
+  AttachmentDeniedError,
+  AttachmentNotFoundError,
+  AttachmentTooLargeError,
+  PrincipalBannedError,
+  StorageUnavailableError,
+  UploadsUnavailableError,
+  ValidationError,
+} from '@bot-2ch/domain/errors';
 import { ATTACHMENT_TTL_MS } from '@bot-2ch/domain/limits';
 import { err, errAsync, ok, okAsync, ResultAsync } from 'neverthrow';
 import { describe, expect, it, vi } from 'vitest';
@@ -7,6 +15,7 @@ import type { WriteGuard } from '../moderation/write-guard';
 import { A1, ALICE, fakeAttachments, NOW, pendingAttachment } from '../write.fixture';
 import { createAttachmentService, decodeBase64, fileKey, toAttachment } from './index';
 import type { FetchPorts } from './fetcher';
+import type { PresignedUploads } from './presigned';
 
 const PNG_HEAD = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 4, 0, 0, 0, 3]);
 const LIMITS = { maxImageBytes: 100, maxAttachmentBytes: 200, denylist: ['exe'] };
@@ -28,6 +37,10 @@ const setup = (guard: WriteGuard = () => okAsync(undefined)) => {
     delete: vi.fn<FileStore['delete']>(() => okAsync(undefined)),
   };
   const request = vi.fn<FetchPorts['request']>(async () => new Response(PNG_HEAD, { headers: { 'content-length': String(PNG_HEAD.length) } }));
+  const presigned = {
+    issue: vi.fn<PresignedUploads['issue']>(() => errAsync(new UploadsUnavailableError())),
+    complete: vi.fn<PresignedUploads['complete']>(() => errAsync(new StorageUnavailableError())),
+  };
   const sweep = vi.fn<(now: number) => ReturnType<FileStore['delete']>>(() => okAsync(undefined));
   const service = createAttachmentService({
     attachments,
@@ -41,8 +54,9 @@ const setup = (guard: WriteGuard = () => okAsync(undefined)) => {
       deferred = [...deferred, promise];
     },
     sweep,
+    presigned,
   });
-  return { service, attachments, files, request, sweep, deferred: () => deferred, written: () => written };
+  return { service, attachments, files, request, sweep, presigned, deferred: () => deferred, written: () => written };
 };
 
 const image = {
@@ -299,6 +313,15 @@ describe('attachment.get / open', () => {
     expect(await service.get(A1)).toEqual(err(new AttachmentNotFoundError(A1)));
     expect(await service.open(A1, {})).toEqual(err(new AttachmentNotFoundError(A1)));
     expect(files.get).not.toHaveBeenCalled();
+  });
+});
+
+describe('attachment.issueUpload / completeUpload', () => {
+  it('hands both to the presigned uploads', async () => {
+    const { service, presigned } = setup();
+    await service.issueUpload(ALICE, { filename: 'a', bytes: 1 });
+    await service.completeUpload(ALICE, { attachmentID: A1, parts: [] });
+    expect([presigned.issue.mock.calls, presigned.complete.mock.calls]).toEqual([[[ALICE, { filename: 'a', bytes: 1 }]], [[ALICE, { attachmentID: A1, parts: [] }]]]);
   });
 });
 

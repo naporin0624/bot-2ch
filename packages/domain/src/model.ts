@@ -107,4 +107,13 @@ export type FileAttachment = AttachmentBase & { readonly kind: 'file' };
 
 export type Attachment = ImageAttachment | VideoAttachment | FileAttachment;
 
-export type AttachmentDenialReason = 'denylisted-extension' | 'denylisted-content' | 'unsafe-url' | 'fetch-failed' | 'already-attached';
+export type AttachmentDenialReason =
+  | 'denylisted-extension'
+  | 'denylisted-content'
+  | 'unsafe-url'
+  | 'fetch-failed'
+  | 'already-attached'
+  /** The stored object is not the size upload_attachment declared. */
+  | 'size-mismatch'
+  /** complete_attachment_upload found neither the multipart upload nor an object. */
+  | 'upload-incomplete';

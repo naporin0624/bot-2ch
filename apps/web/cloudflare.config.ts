@@ -36,6 +36,11 @@ export default defineConfig(({ mode }) => {
         ACCESS_TEAM_DOMAIN: bindings.secret(),
         ACCESS_AUD: bindings.secret(),
         TRIP_PEPPER: bindings.secret(),
+        // Presigned multipart uploads straight to R2 (S3 API). Without all four the presigned path answers UPLOADS_UNAVAILABLE.
+        R2_ACCOUNT_ID: bindings.text<string>(deployment.r2AccountID),
+        FILES_BUCKET_NAME: bindings.text<string>(deployment.filesBucket),
+        R2_ACCESS_KEY_ID: bindings.secret(),
+        R2_SECRET_ACCESS_KEY: bindings.secret(),
         DB: bindings.d1(deployment.d1),
         FILES: bindings.r2({ name: deployment.filesBucket }),
         BODIES: bindings.r2({ name: deployment.bodiesBucket }),

@@ -15,6 +15,10 @@ import { createSearchRepository, createUpdatesRepository } from './repositories/
 import { createThreadRepository } from './repositories/threads';
 import { createAttachmentService } from './services/attachment';
 import { FETCH_TIMEOUT_MS } from './services/attachment/fetcher';
+import { createPartSigner, r2Credentials } from './services/attachment/presign';
+import { createPresignedUploads } from './services/attachment/presigned';
+import { createUploadObjects } from './repositories/upload-objects';
+import { createUploadRepository } from './repositories/uploads';
 import { createBoardService } from './services/board';
 import { createModerationService } from './services/moderation';
 import { createAdminGuard, createWriteGuard, parseAdminPrincipals } from './services/moderation/write-guard';
@@ -54,6 +58,19 @@ export const makeWriteServices = (env: Env, ctx: ExecutionContext, realtime: Rea
   const defer = (promise: Promise<unknown>) => ctx.waitUntil(promise);
   const write = { threads, posts, attachments, bodies, newID: () => ulid(), now, defer };
   const purge = { attachments, files, moderation, realtime };
+  const kindLimits = { maxImageBytes: limits.maxImageBytes, maxAttachmentBytes: limits.maxAttachmentBytes, denylist: parseDenylist(env.ATTACHMENT_DENYLIST) };
+  const credentials = r2Credentials(env);
+  const presigned = createPresignedUploads({
+    uploads: createUploadRepository(db),
+    objects: createUploadObjects(env.FILES),
+    attachments,
+    signer: credentials === undefined ? undefined : createPartSigner(credentials, () => new Date()),
+    guard,
+    limits: kindLimits,
+    newID: () => ulid(),
+    now,
+    defer,
+  });
   return {
     board: createBoardService({ boards, guard, now }),
     thread: createThreadService({ ...write, boards, updates: createUpdatesRepository(db), guard, hmac, maxBodyBytes: limits.maxBodyBytes }),
@@ -64,11 +81,12 @@ export const makeWriteServices = (env: Env, ctx: ExecutionContext, realtime: Rea
       files,
       fetch: { resolve: resolveAddresses, request: requestManual, timeoutMs: FETCH_TIMEOUT_MS },
       guard,
-      limits: { maxImageBytes: limits.maxImageBytes, maxAttachmentBytes: limits.maxAttachmentBytes, denylist: parseDenylist(env.ATTACHMENT_DENYLIST) },
+      limits: kindLimits,
       newID: () => ulid(),
       now,
       defer,
-      sweep: createSweeper({ ...purge, bodies, fileListing }),
+      presigned,
+      sweep: createSweeper({ ...purge, bodies, fileListing, sweepUploads: (at) => presigned.sweep(at) }),
     }),
     moderation: createModerationService({ ...purge, boards, threads, admin: createAdminGuard(admins), admins, now, defer }),
   };

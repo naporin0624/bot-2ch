@@ -12,6 +12,8 @@ import {
   PrincipalBannedError,
   RateLimitedError,
   RealtimeUnavailableError,
+  UploadInProgressError,
+  UploadsUnavailableError,
   StorageUnavailableError,
   ThreadArchivedError,
   ThreadFullError,
@@ -202,6 +204,24 @@ const rows: readonly Row[] = [
     retryable: true,
     message: 'realtime unavailable',
     fields: { cause },
+  },
+  {
+    error: new UploadInProgressError(attachmentID),
+    name: 'UploadInProgressError',
+    code: 'UPLOAD_IN_PROGRESS',
+    statusCode: 409,
+    retryable: true,
+    message: `upload ${attachmentID} is being completed`,
+    fields: { attachmentID },
+  },
+  {
+    error: new UploadsUnavailableError(),
+    name: 'UploadsUnavailableError',
+    code: 'UPLOADS_UNAVAILABLE',
+    statusCode: 503,
+    retryable: false,
+    message: 'presigned uploads are not configured',
+    fields: {},
   },
 ];
 

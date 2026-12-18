@@ -1,7 +1,7 @@
 import { env } from 'cloudflare:workers';
-import { AttachmentDeniedError } from '@bot-2ch/domain/errors';
+import { AttachmentDeniedError, StorageUnavailableError, UploadsUnavailableError } from '@bot-2ch/domain/errors';
 import type { Principal } from '@bot-2ch/domain/model';
-import { err, okAsync } from 'neverthrow';
+import { err, errAsync, okAsync } from 'neverthrow';
 import { describe, expect, it } from 'vitest';
 import { createAttachmentRepository } from '../../src/server/repositories/attachments';
 import { createFileStore } from '../../src/server/repositories/files';
@@ -32,6 +32,7 @@ const service = async (request: FetchPorts['request']) => {
     now: () => Date.now(),
     defer: () => undefined,
     sweep: () => okAsync(undefined),
+    presigned: { issue: () => errAsync(new UploadsUnavailableError()), complete: () => errAsync(new StorageUnavailableError()) },
   });
 };
 
