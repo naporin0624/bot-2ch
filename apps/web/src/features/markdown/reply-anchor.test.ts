@@ -21,6 +21,7 @@ describe('postNoOfHash', () => {
     ['#res-1001', undefined],
     ['#res-12x', undefined],
     ['#xres-12', undefined],
+    ['#a#res-12', undefined],
     ['#res-01', undefined],
     ['#thread-title', undefined],
   ])('%s is %s', (hash, no) => {

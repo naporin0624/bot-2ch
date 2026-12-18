@@ -344,12 +344,10 @@ const onJumpPost = (state: FollowState, event: PostJump): FollowState => {
   }
 };
 
-/** The post a jump waits for, if any. */
-const awaitedPost = (state: FollowState): number | undefined => (state.kind === 'reading' && state.jump.kind === 'awaitingPost' ? state.jump.no : undefined);
-
+/** The post a jump waits for is shown: scroll to it and focus it. */
 const onPostsShown = (state: FollowState, nos: readonly number[]): FollowState => {
-  const no = awaitedPost(state);
-  if (state.kind !== 'reading' || no === undefined || !nos.includes(no)) return state;
+  if (state.kind !== 'reading' || state.jump.kind !== 'awaitingPost' || !nos.includes(state.jump.no)) return state;
+  const { no } = state.jump;
   return { ...state, jump: { kind: 'requested', no }, focus: { kind: 'requested', no } };
 };
 

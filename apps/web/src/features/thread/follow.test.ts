@@ -218,6 +218,7 @@ describe('transition: a jump to a post (>>N 移動, #res-N on open)', () => {
     ['the post shown: scroll to it and focus it', reading(5, LOADING_POST), postsShown(1, 500, 501), reading(5, toPost(500), focusOn(500))],
     ['other posts shown: keep waiting', reading(5, LOADING_POST), postsShown(1, 2, 499), reading(5, LOADING_POST)],
     ['posts shown with no jump waiting change nothing', reading(5), postsShown(500), reading(5)],
+    ['posts shown while our scroll to that post is requested change nothing', reading(5, toPost(500)), postsShown(500), reading(5, toPost(500))],
     ['posts shown while following change nothing', following('idle'), postsShown(500), following('idle')],
     ['the jump read failed: stop waiting', reading(5, LOADING_POST), POST_FAILED, reading(5)],
     ['a failure with no jump waiting changes nothing', reading(5, LOADING), POST_FAILED, reading(5, LOADING)],

@@ -15,8 +15,10 @@ const inRange = (no: number): boolean => no >= 1 && no <= MAX_POSTS_PER_THREAD;
 
 /** The post a `#res-N` location hash points at (a link to a post from outside); anything else is no post. */
 export const postNoOfHash = (hash: string): number | undefined => {
-  const no = /^#res-([1-9]\d*)$/.exec(hash)?.[1];
-  return no !== undefined && inRange(Number(no)) ? Number(no) : undefined;
+  const match = /^#res-([1-9]\d*)$/.exec(hash);
+  if (match === null) return undefined;
+  const no = Number(match[1]);
+  return inRange(no) ? no : undefined;
 };
 
 const textSegment = (text: string): readonly ReplySegment[] => (text === '' ? [] : [{ kind: 'text', text }]);
