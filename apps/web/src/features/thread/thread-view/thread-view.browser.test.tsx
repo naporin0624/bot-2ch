@@ -124,6 +124,20 @@ describe('ThreadView in a browser', () => {
     expectInPlace(anchor, before);
   });
 
+  it('does not drift over many single arrivals', async () => {
+    const queryClient = await setup(40);
+    await scrollToY(2000);
+    const anchor = readingPost();
+    const before = anchor.getBoundingClientRect().top;
+
+    for (const no of range(50, 41).toReversed()) {
+      arrive(queryClient, [no]);
+      await expect.element(browser.getByRole('button', { name: `新着 ${no - 40} 件` })).toBeVisible();
+    }
+
+    expectInPlace(anchor, before);
+  });
+
   it('shows a new post at the top to a reader who is there', async () => {
     const queryClient = await setup(40);
     await scrollToY(0);

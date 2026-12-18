@@ -26,21 +26,26 @@ const isAtTop = (start: HTMLElement | null): boolean => start !== null && start.
 
 const scrollBehavior = (): ScrollBehavior => (window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth');
 
-/** Posts went in above `topNo`, the newest post before them: scroll down by their height, before paint. */
-const holdPosition = (topNo: number, list: HTMLOListElement | null): void => {
+/**
+ * Posts went in above `topNo`, the newest post before them: scroll down by their height (plus the sub-pixel the last
+ * hold left), before paint. Returns what the window could not take, so holds do not drift.
+ */
+const holdPosition = (topNo: number, residual: number, list: HTMLOListElement | null): number => {
   const item = document.getElementById(postElementID(topNo))?.closest('li');
-  if (item == null || list === null) return;
-  const inserted = item.getBoundingClientRect().top - list.getBoundingClientRect().top;
-  if (inserted > 0) window.scrollBy({ top: inserted, behavior: 'instant' });
+  if (item == null || list === null) return residual;
+  const wanted = item.getBoundingClientRect().top - list.getBoundingClientRect().top + residual;
+  const before = window.scrollY;
+  window.scrollBy({ top: wanted, behavior: 'instant' });
+  return wanted - (window.scrollY - before);
 };
 
-const runFollow = (effect: FollowEffect, anchors: Anchors): void => {
+const runFollow = (effect: FollowEffect, anchors: Anchors, dispatch: (event: FollowEvent) => void): void => {
   switch (effect.kind) {
     case 'scrollToTop':
       window.scrollTo({ top: 0, behavior: scrollBehavior() });
       return;
     case 'holdPosition':
-      holdPosition(effect.topNo, anchors.list.current);
+      dispatch({ kind: 'held', residual: holdPosition(effect.topNo, effect.residual, anchors.list.current) });
       return;
     case 'focusPost':
       // The pressed control is gone: the reader goes on from that post. Our own scroll (if any) does the moving.
@@ -58,7 +63,7 @@ const createFollow = (lastNo: number, anchors: Anchors): Driver<FollowState, Fol
     transition,
     fx,
     issued: ISSUED,
-    run: (effect) => runFollow(effect, anchors),
+    run: (effect, dispatch) => runFollow(effect, anchors, dispatch),
   });
 
 /** Calls back when the element resizes; returns the stop. A no-op where ResizeObserver is missing. */

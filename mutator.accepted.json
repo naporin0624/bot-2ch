@@ -527,10 +527,6 @@
     "reason": "equivalent: no-op case label in pullOnIssued (idle returns its input); with the label removed the never-default returns the same pull",
     "where": "packages/domain/src/thread-stream.ts:172:10 'idle' -> ''"
   },
-  "2c8t6ip616q": {
-    "reason": "never-default: the state and event are built by the UI driver (and PostBody by our own REST API); never taken from public input",
-    "where": "apps/web/src/features/thread/follow.ts:128:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
-  },
   "2duvhbhg10k": {
     "reason": "equivalent: a dropped case label falls into the never-default branch, which returns the same value (the state / phase) that the case returns",
     "where": "packages/domain/src/thread-stream.ts:391:10 'hidden' -> ''"

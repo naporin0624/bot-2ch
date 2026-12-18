@@ -23,6 +23,8 @@
  *
  * Mirrors apps/web/src/features/thread/follow.ts 1:1:
  *   Follow variants      <-> FollowState (atTop{scroll: idle | requested | started} / reading{seenNo, hold})
+ *   (reading.residual, the sub-pixel a hold could not scroll, and its `held` event are not modelled: they only
+ *    keep whole-pixel scrolling from drifting and never change a variant or an effect's kind)
  *   focus                <-> FollowState.focus (none | awaitingOlder | requested{no}), kept by both variants
  *   transition()         <-> transition(); onFocus is its focus part
  *   fx()                 <-> fx() (atTop + requested -> scrollToTop; reading + hold -> holdPosition; focus -> focusPost)

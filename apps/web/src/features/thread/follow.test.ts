@@ -5,8 +5,9 @@ const none: FollowFocus = { kind: 'none' };
 const idle: FollowState = { kind: 'atTop', scroll: 'idle', focus: none };
 const requested: FollowState = { kind: 'atTop', scroll: 'requested', focus: none };
 const started: FollowState = { kind: 'atTop', scroll: 'started', focus: none };
-const reading: FollowState = { kind: 'reading', seenNo: 7, hold: { kind: 'none' }, focus: none };
-const holding: FollowState = { kind: 'reading', seenNo: 7, hold: { kind: 'requested', topNo: 9 }, focus: none };
+const reading: FollowState = { kind: 'reading', seenNo: 7, hold: { kind: 'none' }, residual: 0, focus: none };
+const holding: FollowState = { kind: 'reading', seenNo: 7, hold: { kind: 'requested', topNo: 9 }, residual: 0, focus: none };
+const leftOver: FollowState = { kind: 'reading', seenNo: 7, hold: { kind: 'none' }, residual: 0.5, focus: none };
 const focusOn = (state: FollowState, focus: FollowFocus): FollowState => ({ ...state, focus });
 const awaiting: FollowFocus = { kind: 'awaitingOlder' };
 const focusPost = (no: number): FollowFocus => ({ kind: 'requested', no });
@@ -21,19 +22,20 @@ const olderMore: FollowEvent = { kind: 'olderShown', no: 50, hasMore: true };
 const olderLast: FollowEvent = { kind: 'olderShown', no: 50, hasMore: false };
 const olderFailed: FollowEvent = { kind: 'olderFailed' };
 const issued: FollowEvent = { kind: 'issued' };
+const held: FollowEvent = { kind: 'held', residual: 0.5 };
 
 const jumped = focusOn(requested, focusPost(30));
 
 describe('initialFollow', () => {
   it('starts reading at the last loaded post until the first measurement', () => {
-    expect(initialFollow(5)).toEqual({ kind: 'reading', seenNo: 5, hold: { kind: 'none' }, focus: none });
+    expect(initialFollow(5)).toEqual({ kind: 'reading', seenNo: 5, hold: { kind: 'none' }, residual: 0, focus: none });
   });
 });
 
 describe('transition', () => {
   it.each<[string, FollowState, FollowEvent, FollowState]>([
     ['atTop idle + seesTop', idle, seesTop, idle],
-    ['atTop idle + leftTop: the reader scrolled down', idle, leftTop, { kind: 'reading', seenNo: 12, hold: { kind: 'none' }, focus: none }],
+    ['atTop idle + leftTop: the reader scrolled down', idle, leftTop, { kind: 'reading', seenNo: 12, hold: { kind: 'none' }, residual: 0, focus: none }],
     ['atTop idle + userScrolled', idle, userScrolled, idle],
     ['atTop idle + postsArrived: they show at the top', idle, postsArrived, idle],
     ['atTop idle + jump: scroll, and the newest post takes focus', idle, jump, jumped],
@@ -66,6 +68,13 @@ describe('transition', () => {
     ['holding + postsArrived', holding, { kind: 'postsArrived', topNo: 11 }, { ...holding, hold: { kind: 'requested', topNo: 11 } }],
     ['holding + jump', holding, jump, jumped],
     ['holding + issued: the hold ran', holding, issued, reading],
+    ['holding + held', holding, held, { ...holding, residual: 0.5 }],
+
+    ['reading + held: keep the sub-pixel the scroll could not take', reading, held, leftOver],
+    ['atTop + held', idle, held, idle],
+    ['a reader scroll drops the sub-pixel', leftOver, userScrolled, reading],
+    ['leftTop keeps the sub-pixel', leftOver, leftTop, leftOver],
+    ['the next hold keeps the sub-pixel for the effect', leftOver, postsArrived, { ...leftOver, hold: { kind: 'requested', topNo: 9 } }],
 
     ['olderRequested waits for the page', idle, olderRequested, focusOn(idle, awaiting)],
     ['olderRequested while reading', reading, olderRequested, focusOn(reading, awaiting)],
@@ -78,7 +87,7 @@ describe('transition', () => {
     ['issued takes the focus request once', focusOn(reading, focusPost(1)), issued, reading],
     ['issued takes the scroll and the focus together', jumped, issued, started],
     ['issued keeps waiting for the older page', focusOn(requested, awaiting), issued, focusOn(started, awaiting)],
-    ['leaving the top keeps the focus part', focusOn(idle, awaiting), leftTop, { kind: 'reading', seenNo: 12, hold: { kind: 'none' }, focus: awaiting }],
+    ['leaving the top keeps the focus part', focusOn(idle, awaiting), leftTop, { kind: 'reading', seenNo: 12, hold: { kind: 'none' }, residual: 0, focus: awaiting }],
     ['seesTop keeps the focus part', focusOn(reading, awaiting), seesTop, focusOn(idle, awaiting)],
     ['posts arriving never move focus', focusOn(reading, awaiting), postsArrived, focusOn(holding, awaiting)],
   ])('%s', (_name, state, event, expected) => {
@@ -131,7 +140,8 @@ describe('fx', () => {
     [requested, [{ kind: 'scrollToTop' }]],
     [started, []],
     [reading, []],
-    [holding, [{ kind: 'holdPosition', topNo: 9 }]],
+    [holding, [{ kind: 'holdPosition', topNo: 9, residual: 0 }]],
+    [{ ...holding, residual: -0.25 }, [{ kind: 'holdPosition', topNo: 9, residual: -0.25 }]],
     [focusOn(reading, awaiting), []],
     [focusOn(reading, focusPost(1)), [{ kind: 'focusPost', no: 1 }]],
     [jumped, [{ kind: 'scrollToTop' }, { kind: 'focusPost', no: 30 }]],

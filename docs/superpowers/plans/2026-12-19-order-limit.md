@@ -125,15 +125,15 @@ and the older-page loading change.
   `fx` emits `holdPosition{topNo}`: the driver scrolls down by the offset of the previously newest post (`res-topNo`)
   in the list, i.e. the height of what was inserted, so what the reader looks at does not move.
 - Native scroll anchoring is off on pages that show the thread (`html:has([data-scroll-anchoring="manual"])`), so the
-  compensation has exactly one owner (Chromium, Firefox and Safari 26.x/27 differ here).
+  compensation has exactly one owner (browser support for `overflow-anchor` differs; WebKit has been adding it recently).
 - `jump` (the sticky "▲ 新着 N 件" button) scrolls to the top (smooth unless reduced motion) and focuses the newest
   post. Our smooth scroll moves up and our compensation moves down, so direction no longer tells the reader apart:
   reader input (wheel, touch, keys, pointer) dispatches `userScrolled`.
 - The badge count is `lastNo - seenNo` while reading, 0 at the top (derived, not state).
 - Focus: when the last older page removes "古いレスを読む", focus moves to the first newly shown post (the newest of
   that page), the post right below where the button was.
-- quint: correct instance plus bugs `bugNoHold` (no compensation: `noShift` fails), `bugHoldAtTop` (compensating at the
-  top hides the new post: `newestShownAtTop` fails), `bugLeaveWhileScrolling`, `bugIgnoreUserInput`, and the focus bugs;
+- quint: correct instance plus bugs `bugNoHold` (no compensation: `noShift` fails), `bugHoldAlways` (compensating at the
+  top too hides the new post: `newestShownAtTop` fails), `bugLeaveWhileScrolling`, `bugIgnoreUserInput`, and the focus bugs;
   witnesses for reading, holding, jumping back, focusing an older page.
 
 ## Tests
