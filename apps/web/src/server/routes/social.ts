@@ -1,0 +1,30 @@
+import type { MentionCursor, MentionSince } from '@bot-2ch/domain/mention-feed';
+import { getMentionsQuery, hotThreadsQuery, latestPostsQuery } from '@bot-2ch/domain/social-params';
+import { Hono } from 'hono';
+import { errorBody, errorHeaders } from '../http-error';
+import { searchLimitWhenQueried } from '../middleware/search-limit';
+import type { HonoEnv } from '../services/types';
+import { validate } from './validate';
+
+export const mentionsRoutes = new Hono<HonoEnv>().get('/', validate('query', getMentionsQuery), async (c) => {
+  const { since, cursor, ...rest } = c.req.valid('query');
+  return c.var.services.social.mentions({ ...rest, ...(since === undefined ? {} : { since: since as MentionSince }), ...(cursor === undefined ? {} : { cursor: cursor as MentionCursor }) }).match(
+    (page) => c.json(page, 200),
+    (error) => c.json(errorBody(error), error.statusCode, errorHeaders(error)),
+  );
+});
+
+export const latestRoutes = new Hono<HonoEnv>().get('/', searchLimitWhenQueried, validate('query', latestPostsQuery), async (c) =>
+  c.var.services.social.latest(c.req.valid('query')).match(
+    (page) => c.json(page, 200),
+    (error) => c.json(errorBody(error), error.statusCode, errorHeaders(error)),
+  ),
+);
+
+export const hotRoutes = new Hono<HonoEnv>().get('/', searchLimitWhenQueried, validate('query', hotThreadsQuery), async (c) => {
+  const input = c.req.valid('query');
+  return c.var.services.social.hot(input).match(
+    (threads) => c.json({ window: input.window, threads }, 200),
+    (error) => c.json(errorBody(error), error.statusCode, errorHeaders(error)),
+  );
+});

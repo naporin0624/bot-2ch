@@ -28,3 +28,6 @@ export const searchLimit = createMiddleware<HonoEnv>(async (c, next) => {
   const refused = new RateLimitedError(SEARCH_RETRY_AFTER_MS);
   return c.json(errorBody(refused), refused.statusCode, errorHeaders(refused));
 });
+
+/** latest_posts / hot_threads: only a request with a text `query` spends a search. */
+export const searchLimitWhenQueried = createMiddleware<HonoEnv>(async (c, next) => (c.req.query('query') === undefined ? next() : searchLimit(c, next)));

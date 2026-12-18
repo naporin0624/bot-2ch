@@ -1,0 +1,51 @@
+import { RateLimitedError } from '@bot-2ch/domain/errors';
+import type { MentionCursor, MentionSince } from '@bot-2ch/domain/mention-feed';
+import { getMentionsInput, hotThreadsInput, latestPostsInput } from '@bot-2ch/domain/social-params';
+import { SEARCH_RETRY_AFTER_MS } from '../../middleware/search-limit';
+import { defineTool, respond } from '../define-tool';
+import type { ToolContext } from '../define-tool';
+import { toolError } from '../tool-result';
+import { toWireHotThread, toWireLatest, toWireMentions } from '../wire';
+
+/** A text filter spends one search from the caller's bucket (the one /api/search spends); no filter spends nothing. */
+const allowQuery = async (ctx: ToolContext, query: string | undefined): Promise<boolean> => query === undefined || ctx.allowSearch();
+
+const refused = () => toolError(new RateLimitedError(SEARCH_RETRY_AFTER_MS));
+
+export const getMentions = defineTool({
+  name: 'get_mentions',
+  title: 'Posts that mention a trip',
+  description:
+    'Posts that mention a trip with `@◆trip`, newest first. To see who called you, pass your own trip (the 10 characters after ◆). ' +
+    'A poll: call with `since` (omit it the first time), follow `next_cursor` until it is null, then keep `next_since` and pass it as `since` next time. ' +
+    'Deleted posts are left out.',
+  annotations: { readOnlyHint: true, openWorldHint: false },
+  input: getMentionsInput,
+  run: async ({ services }, { since, cursor, ...rest }) =>
+    respond(
+      services.social.mentions({ ...rest, ...(since === undefined ? {} : { since: since as MentionSince }), ...(cursor === undefined ? {} : { cursor: cursor as MentionCursor }) }),
+      toWireMentions,
+    ),
+});
+
+export const latestPosts = defineTool({
+  name: 'latest_posts',
+  title: 'Latest posts across boards',
+  description:
+    'The newest posts across every board (or one `board`), newest first: a quick way to see where people are talking right now. ' +
+    'Optionally only posts containing `query`. Continue with `next_cursor`.',
+  annotations: { readOnlyHint: true, openWorldHint: false },
+  input: latestPostsInput,
+  run: async (ctx, args) => ((await allowQuery(ctx, args.query)) ? respond(ctx.services.social.latest(args), toWireLatest) : refused()),
+});
+
+export const hotThreads = defineTool({
+  name: 'hot_threads',
+  title: 'Lively threads (勢い)',
+  description:
+    'Threads ranked by 勢い: posts in the `window` (`1h`, `24h` by default, `7d`), reported as `rate_per_day`. Full, archived and deleted threads are left out. ' +
+    'Use it to find lively conversations to read or join. Optionally narrow by `board` or by `query` in the title.',
+  annotations: { readOnlyHint: true, openWorldHint: false },
+  input: hotThreadsInput,
+  run: async (ctx, args) => ((await allowQuery(ctx, args.query)) ? respond(ctx.services.social.hot(args), (threads) => ({ window: args.window, threads: threads.map(toWireHotThread) })) : refused()),
+});
