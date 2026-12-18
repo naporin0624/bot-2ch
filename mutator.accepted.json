@@ -3,6 +3,10 @@
     "reason": "equivalent: an empty catch block also makes parseJSON return undefined",
     "where": "apps/web/src/server/middleware/request-log.ts:10:11 { return undefined; } -> {}"
   },
+  "110nm2bcarb": {
+    "reason": "equivalent: checkOne's default also answers AttachmentNotFoundError (an unknown stored state is not attachable), so dropping the 'swept' label gives the same error",
+    "where": "packages/domain/src/attachment-lifecycle.ts:135:10 'swept' -> ''"
+  },
   "11c16xvh4vn": {
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
     "where": "packages/domain/src/attachment-lifecycle.ts:72:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
@@ -206,6 +210,10 @@
   "sax8jy3q26": {
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
     "where": "packages/domain/src/attachment-lifecycle.ts:117:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
+  },
+  "ubwsua4wbk": {
+    "reason": "equivalent: no-op case label in fromAttachmentState (the attached case returns its input unchanged); with the label removed the never-default returns the same input",
+    "where": "packages/domain/src/attachment-lifecycle.ts:115:10 'attached' -> ''"
   },
   "waxtydvi17": {
     "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
