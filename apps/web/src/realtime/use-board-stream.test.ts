@@ -51,7 +51,7 @@ describe('useBoardStream', () => {
 
   it('refetches the list when the socket opens', async () => {
     const client = new QueryClient();
-    const invalidate = vi.spyOn(client, 'invalidateQueries');
+    const invalidate = vi.spyOn(client, 'invalidateQueries').mockReturnValue(new Promise<void>(() => undefined));
 
     renderHook(() => useBoardStream({ board: thread.board, sort: 'bump', queryKey: key, openSocket }), { wrapper: wrapper(client) });
     act(() => sockets()[0]?.fire('open'));
@@ -77,12 +77,15 @@ describe('useBoardStream', () => {
 
   it('settles after one refetch (the list is never cut)', async () => {
     const client = new QueryClient();
-    const invalidate = vi.spyOn(client, 'invalidateQueries');
+    // A second refetch would hang instead of looping, so a pull loop shows up as a second call.
+    const invalidate = vi
+      .spyOn(client, 'invalidateQueries')
+      .mockResolvedValueOnce(undefined)
+      .mockReturnValue(new Promise<void>(() => undefined));
 
     renderHook(() => useBoardStream({ board: thread.board, sort: 'bump', queryKey: key, openSocket }), { wrapper: wrapper(client) });
     act(() => sockets()[0]?.fire('open'));
-    // invalidateQueries settles through TanStack Query's notifyManager (setTimeout 0).
-    await act(async () => vi.advanceTimersByTimeAsync(10));
+    await flush();
 
     expect(invalidate).toHaveBeenCalledOnce();
   });
