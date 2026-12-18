@@ -48,6 +48,7 @@
   },
   "exports": {
     "./button-group": "./dist/button-group/index.js",
+    "./confirm-delete-dialog": "./dist/confirm-delete-dialog/index.js",
     "./context-menu": "./dist/context-menu/index.js",
     "./dialog": "./dist/dialog/index.js",
     "./disclosure": "./dist/disclosure/index.js",

@@ -4,23 +4,36 @@ import { Link } from '@tanstack/react-router';
 import { memo, useCallback, useMemo } from 'react';
 import { Button } from 'react-aria-components';
 import { useApiClient } from '../../api/api-context';
+import { ApiError } from '../../api/client';
 import { boardQueryOptions, threadListQueryOptions } from '../../api/queries';
 import { formatPostedAt, isoOf } from '../../format';
 import { useBoardStream } from '../../realtime-port';
+import { BoardDeleteAction } from '../board-delete';
 import * as styles from './styles.css';
 
 /** The board's title and description, with the sort switch. */
 const BY_BUMP = { sort: 'bump' } as const;
 const BY_NEW = { sort: 'new' } as const;
 
+/** A refetch that answered 404 (pulled after the board room's boardDeleted, or by the periodic pull). */
+const isGone = (error: Error | null): boolean => error instanceof ApiError && error.status === 404;
+
 export const BoardHeader = ({ board, sort }: { readonly board: BoardSlug; readonly sort: ThreadSort }) => {
   const client = useApiClient();
-  const { data } = useSuspenseQuery(boardQueryOptions(client, board));
+  const { data, error } = useSuspenseQuery(boardQueryOptions(client, board));
   const params = useMemo(() => ({ board }), [board]);
+  const gone = isGone(error);
   return (
     <header className={styles.header}>
       <h1 className={styles.title}>{data.title}</h1>
       <p className={styles.description}>{data.description}</p>
+      {gone ? (
+        <output className={styles.notice}>
+          この板は削除されました。<Link to="/">板一覧へ戻る</Link>
+        </output>
+      ) : (
+        <BoardDeleteAction board={board} title={data.title} />
+      )}
       <nav aria-label="並び順" className={styles.sorts}>
         <Link className={styles.sort} to="/$board" params={params} search={BY_BUMP} aria-current={sort === 'bump' ? 'page' : undefined}>
           勢い順

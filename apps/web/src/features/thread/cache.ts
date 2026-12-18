@@ -94,3 +94,11 @@ export const olderPageTop = (data: ThreadPostsData): number | undefined => {
   const [, ...older] = data.pages;
   return older.at(-1)?.posts[0]?.no;
 };
+
+/** The thread (or its board) was deleted: the newest page's metadata (pages[0]) says so, which shows the view's notice. */
+export const markThreadDeleted = (data: ThreadPostsData, deletedAt: number): ThreadPostsData => {
+  const [newest, ...older] = data.pages;
+  if (newest === undefined || newest.thread.state.kind === 'deleted') return data;
+  const marked: ThreadPosts = { ...newest, thread: { ...newest.thread, state: { kind: 'deleted', deletedAt } } };
+  return { ...data, pages: [marked, ...older] };
+};

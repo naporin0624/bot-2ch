@@ -20,16 +20,19 @@ export type AlarmMark = 'unset' | 'set';
 export type BoardBatchState =
   | { readonly kind: 'idle'; readonly pending: BoardBatch; readonly alarm: AlarmMark; readonly deleted: readonly ThreadID[] }
   | { readonly kind: 'queued'; readonly pending: BoardBatch; readonly alarm: AlarmMark; readonly deleted: readonly ThreadID[] }
-  | { readonly kind: 'flushing'; readonly batch: BoardBatch };
+  | { readonly kind: 'flushing'; readonly batch: BoardBatch }
+  /** The board itself was deleted: told at once, neither batched nor stored (the pages pull the board). */
+  | { readonly kind: 'announcing' };
 
-export type BoardBatchEvent = { readonly kind: 'notify'; readonly change: BoardChange } | { readonly kind: 'alarm' };
+export type BoardBatchEvent = { readonly kind: 'notify'; readonly change: BoardChange } | { readonly kind: 'alarm' } | { readonly kind: 'boardDeleted' };
 
 export type BoardBatchEffect =
   | { readonly kind: 'storePending'; readonly pending: BoardBatch }
   | { readonly kind: 'storeDeleted'; readonly deleted: readonly ThreadID[] }
   | { readonly kind: 'setAlarm'; readonly delayMs: number }
   | { readonly kind: 'clearPending' }
-  | { readonly kind: 'broadcast'; readonly batch: BoardBatch };
+  | { readonly kind: 'broadcast'; readonly batch: BoardBatch }
+  | { readonly kind: 'broadcastBoardDeleted' };
 
 export const restoreBoardBatch = (pending: BoardBatch | undefined, alarm: AlarmMark, deleted: readonly ThreadID[] | undefined): BoardBatchState => ({
   kind: 'idle',
@@ -94,6 +97,8 @@ export const mergeChange = (batch: BoardBatch, change: BoardChange): BoardBatch 
   return batch.map((entry) => (entry === current ? change : entry));
 };
 
+const ANNOUNCING: BoardBatchState = { kind: 'announcing' };
+
 const tombstone = (deleted: readonly ThreadID[], change: BoardChange): readonly ThreadID[] => (change.kind === 'deleted' ? [...deleted, change.threadID].slice(-MAX_TOMBSTONES) : deleted);
 
 const onIdle = (state: Extract<BoardBatchState, { kind: 'idle' }>, event: BoardBatchEvent): BoardBatchState => {
@@ -107,6 +112,8 @@ const onIdle = (state: Extract<BoardBatchState, { kind: 'idle' }>, event: BoardB
     }
     case 'alarm':
       return state.pending.length > 0 ? { kind: 'flushing', batch: state.pending } : state;
+    case 'boardDeleted':
+      return ANNOUNCING;
     default: {
       const _exhaustive: never = event;
       return _exhaustive;
@@ -119,6 +126,7 @@ const onHandled = (state: Exclude<BoardBatchState, { kind: 'idle' }>, event: Boa
   switch (event.kind) {
     case 'notify':
     case 'alarm':
+    case 'boardDeleted':
       return state;
     default: {
       const _exhaustive: never = event;
@@ -133,6 +141,7 @@ export const transition = (state: BoardBatchState, event: BoardBatchEvent): Boar
       return onIdle(state, event);
     case 'queued':
     case 'flushing':
+    case 'announcing':
       return onHandled(state, event);
     default: {
       const _exhaustive: never = state;
@@ -154,6 +163,8 @@ export const fx = (state: BoardBatchState): readonly BoardBatchEffect[] => {
     }
     case 'flushing':
       return [{ kind: 'clearPending' }, { kind: 'broadcast', batch: state.batch }];
+    case 'announcing':
+      return [{ kind: 'broadcastBoardDeleted' }];
     default: {
       const _exhaustive: never = state;
       return _exhaustive;

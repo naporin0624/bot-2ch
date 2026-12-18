@@ -3,7 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import type { QueryKey } from '@tanstack/react-query';
 import { useEffect, useMemo } from 'react';
 import { ApiError } from '../features/api/client';
-import { appendPosts, replacePost } from '../features/thread/cache';
+import { appendPosts, markThreadDeleted, replacePost } from '../features/thread/cache';
 import type { ThreadPostsData } from '../features/thread/cache';
 import { pageProgress } from '../server/services/realtime/thread-cache';
 import type { ThreadPosts } from '../server/services/types';
@@ -46,6 +46,9 @@ const goneOn404 = async <T>(pending: Promise<T>): Promise<T | 'gone'> => {
   }
 };
 
+/** A deleted thread has nothing more to pull. */
+const GONE = { hasMore: false } as const;
+
 /** Nothing to apply: the thread room sends no board frames. */
 const noFrames = (): void => undefined;
 
@@ -68,7 +71,11 @@ export const useThreadStream = ({ threadID, initialLastNo, queryKey, fetchPage, 
         defer: browserDefer,
         jitter: Math.random,
         pull: async (afterNo, signal) => {
-          const page = await fetchPage(threadID, afterNo, signal);
+          const page = await goneOn404(fetchPage(threadID, afterNo, signal));
+          if (page === 'gone') {
+            queryClient.setQueryData<ThreadPostsData>(queryKey, (cached) => (cached === undefined ? cached : markThreadDeleted(cached, Date.now())));
+            return GONE;
+          }
           // Unloaded or evicted: fail the pull so lastSeenNo stays put and the backoff pulls the range again.
           const cached = queryClient.getQueryData<ThreadPostsData>(queryKey);
           if (cached === undefined) throw new ThreadCacheMissingError(queryKey);

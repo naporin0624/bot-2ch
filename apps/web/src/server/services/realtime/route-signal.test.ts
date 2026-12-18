@@ -37,6 +37,11 @@ describe('roomDeliveries (which room hears which signal)', () => {
       expected: [{ room: { kind: 'board', board: SLUG }, call: { kind: 'board', change: { kind: 'deleted', threadID: THREAD_ID } } }],
     },
     {
+      name: 'boardDeleted goes to the board room on its own',
+      signal: { kind: 'boardDeleted', board: SLUG },
+      expected: [{ room: { kind: 'board', board: SLUG }, call: { kind: 'boardDeleted' } }],
+    },
+    {
       name: 'postDeleted goes to the thread room as a deletion',
       signal: { kind: 'postDeleted', threadID: THREAD_ID, no: 2 as PostNo },
       expected: [{ room: { kind: 'thread', threadID: THREAD_ID }, call: { kind: 'deleted', no: 2 } }],

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import type { StreamEvent } from '@bot-2ch/domain/thread-stream';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { BoardFrame } from '../server/services/realtime/wire';
+import type { BoardRoomFrame } from '../server/services/realtime/wire';
 import { browserDefer, browserTimer, runInPage } from './run-in-page';
 import { createStreamDriver } from './stream-driver';
 import type { StreamDriver } from './stream-driver';
@@ -15,7 +15,7 @@ const fakeDriver = () => {
   };
   const driver = {
     start: () => step('start'),
-    dispatch: (event: StreamEvent<FakeSocket, BoardFrame>) => step(event.kind),
+    dispatch: (event: StreamEvent<FakeSocket, BoardRoomFrame>) => step(event.kind),
     terminate: () => step('terminate'),
     cancelTerminate: (visibility: 'visible' | 'hidden') => step(`cancelTerminate ${visibility}`),
     dispose: () => step('dispose'),
