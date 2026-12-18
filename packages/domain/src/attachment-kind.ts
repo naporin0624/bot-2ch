@@ -1,16 +1,16 @@
 import { err, ok } from 'neverthrow';
 import type { Result } from 'neverthrow';
 import { AttachmentDeniedError, AttachmentTooLargeError } from './errors';
-import { TRAILING_DOTS_AND_SPACES, extensionOf } from './filename';
+import { extensionOf, normalizeFilename } from './filename';
 
 // The kind comes from magic bytes, never from the declared type or name (design spec §5).
 // SVG is a file: it can carry script.
 
 export const DEFAULT_DENYLIST: readonly string[] = ['exe', 'dll', 'msi', 'bat', 'cmd', 'com', 'scr', 'ps1', 'sh', 'jar', 'apk', 'dmg', 'app'];
 
-export type ImageMime = 'image/png' | 'image/jpeg' | 'image/gif' | 'image/webp';
+export type ImageMIME = 'image/png' | 'image/jpeg' | 'image/gif' | 'image/webp';
 
-export type DetectedKind = { readonly kind: 'image'; readonly mime: ImageMime } | { readonly kind: 'file'; readonly mime: string };
+export type DetectedKind = { readonly kind: 'image'; readonly mime: ImageMIME } | { readonly kind: 'file'; readonly mime: string };
 
 export type KindLimits = {
   readonly maxImageBytes: number;
@@ -34,7 +34,7 @@ const at = (offset: number, bytes: readonly number[]): Signature => ({ offset, b
 
 const matches = (head: Uint8Array, signatures: readonly Signature[]): boolean => signatures.every((signature) => signature.bytes.every((byte, index) => head[signature.offset + index] === byte));
 
-const IMAGE_SIGNATURES: readonly { readonly mime: ImageMime; readonly signatures: readonly Signature[] }[] = [
+const IMAGE_SIGNATURES: readonly { readonly mime: ImageMIME; readonly signatures: readonly Signature[] }[] = [
   { mime: 'image/png', signatures: [at(0, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])] },
   { mime: 'image/jpeg', signatures: [at(0, [0xff, 0xd8, 0xff])] },
   { mime: 'image/gif', signatures: [at(0, ascii('GIF87a'))] },
@@ -56,10 +56,11 @@ const EXECUTABLE_SIGNATURES: readonly (readonly Signature[])[] = [
 const PDF_SIGNATURE: readonly Signature[] = [at(0, ascii('%PDF-'))];
 const OCTET_STREAM = 'application/octet-stream';
 
-const sniffImage = (head: Uint8Array): ImageMime | undefined => IMAGE_SIGNATURES.find((entry) => matches(head, entry.signatures))?.mime;
+const sniffImage = (head: Uint8Array): ImageMIME | undefined => IMAGE_SIGNATURES.find((entry) => matches(head, entry.signatures))?.mime;
 
 const isDenylisted = (filename: string, denylist: readonly string[]): boolean => {
-  const extension = extensionOf(filename.replace(TRAILING_DOTS_AND_SPACES, ''));
+  // Judge the name as it will be stored, so control characters or trailing dots cannot hide the extension.
+  const extension = extensionOf(normalizeFilename(filename));
   return denylist.some((entry) => entry === extension);
 };
 

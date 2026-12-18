@@ -5,7 +5,7 @@ export const FALLBACK_FILENAME = 'file';
 /** A longer suffix is not treated as an extension when cutting a long name. */
 const MAX_KEPT_EXTENSION_BYTES = 16;
 /** Dots and white space at the end of a name. */
-export const TRAILING_DOTS_AND_SPACES = /[.\s]+$/;
+const TRAILING_DOTS_AND_SPACES = /[.\s]+$/;
 
 // C0 controls, DEL and C1 controls.
 // oxlint-disable-next-line no-control-regex -- matching control characters is the point
