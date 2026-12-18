@@ -57,6 +57,10 @@ describe('tripSchema', () => {
     expect(tripSchema.safeParse(value).success).toBe(true);
   });
 
+  it('says what a trip is', () => {
+    expect(tripSchema.safeParse('x').error?.issues.map((issue) => issue.message)).toEqual(['must be the 10 characters after ◆']);
+  });
+
   it.each(['', 'AbCdEfGhI', 'AbCdEfGhIjk', '◆AbCdEfGhI', 'AbCdEfGh+/', ' AbCdEfGhI'])('rejects %j', (value) => {
     expect(tripSchema.safeParse(value).success).toBe(false);
   });

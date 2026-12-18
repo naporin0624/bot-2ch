@@ -70,4 +70,9 @@ describe('mentionPage', () => {
   ])('$name', ({ bounds, rows: given, expected }) => {
     expect(mentionPage(given, bounds, 2)).toEqual(expected);
   });
+
+  it('names the last item of a longer page, and none for an empty one', () => {
+    expect(mentionPage(rows(9, 8, 7, 6), { floor: 0, before: null, watermark: null }, 3)).toEqual({ items: rows(9, 8, 7), nextCursor: 'mc1_7_0_9', nextSince: 'ms1_9' });
+    expect(mentionPage(rows(9), { floor: 0, before: null, watermark: null }, 0)).toEqual({ items: [], nextCursor: null, nextSince: 'ms1_9' });
+  });
 });

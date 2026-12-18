@@ -30,8 +30,9 @@ export const ratePerDay = (count: number, window: HotWindow): number => (count *
 export type HotCandidate = { readonly id: string; readonly count: number; readonly lastPostedAt: number };
 
 const compareIDDescending = (a: string, b: string): number => {
-  if (a === b) return 0;
-  return a < b ? 1 : -1;
+  if (a < b) return 1;
+  if (a > b) return -1;
+  return 0;
 };
 
 export const compareHot = (a: HotCandidate, b: HotCandidate): number => b.count - a.count || b.lastPostedAt - a.lastPostedAt || compareIDDescending(a.id, b.id);

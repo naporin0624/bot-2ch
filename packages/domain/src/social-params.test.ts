@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import { HOT_PAGE, LATEST_PAGE, MENTIONS_PAGE, getMentionsInput, getMentionsQuery, hotThreadsInput, hotThreadsQuery, latestPostsInput, latestPostsQuery } from './social-params';
 
 const TRIP = 'AbCdEfGhIj';
@@ -65,5 +66,15 @@ describe('hot_threads', () => {
     { name: 'a blank query', input: { query: '' }, ok: false },
   ])('MCP: $name', ({ input, ok }) => {
     expect(hotThreadsInput.safeParse(input).success).toBe(ok);
+  });
+});
+
+describe('the JSON Schema the tools advertise', () => {
+  it.each([
+    ['get_mentions', getMentionsInput],
+    ['latest_posts', latestPostsInput],
+    ['hot_threads', hotThreadsInput],
+  ] as const)('%s', (name, schema) => {
+    expect(z.toJSONSchema(schema)).toMatchSnapshot(name);
   });
 });

@@ -29,4 +29,9 @@ describe('latestPage', () => {
   ])('$name', ({ rows: given, expected }) => {
     expect(latestPage(given, 2)).toEqual(expected);
   });
+
+  it('names the last item of a longer page, and none for an empty one', () => {
+    expect(latestPage(rows(9, 8, 7, 6), 3)).toEqual({ items: rows(9, 8, 7), nextCursor: 'l1_7' });
+    expect(latestPage(rows(9), 0)).toEqual({ items: [], nextCursor: null });
+  });
 });
