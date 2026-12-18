@@ -6,7 +6,8 @@
  * The page opens with the head read (posts 1..HEAD from >>1) and the thread's end S (its postCount then). The stream
  * pulls `after=lastSeenNo` from S, appending every post after S. Everything missing in 1..end, end = max(S, newest
  * loaded), is a gap marker. Range reads fill gaps: forward (`after=from-1&until=to`, ascending), backward (`before=to+1`
- * descending, or the tail when the gap is trailing) and latest (the tail, for 最新へ). Range reads go through one
+ * descending, or the tail when the gap is trailing), latest (the tail, for 最新へ) and at (`after=N-1&until=to` from
+ * the gap holding post N, for a >>N jump or a #res-N link to a post not loaded). Range reads go through one
  * paging automaton: single flight; a reader press while loading is queued (the newest press wins); an automatic
  * forward read (the marker scrolled into view) is dropped while loading or after a failure, so a failing read never
  * retries by itself. Requests are intents; the window is computed from the loaded posts when the read starts.
@@ -23,9 +24,11 @@
  *   mise exec -- quint run specs/thread-ranges.qnt --main=bugUnboundedForward --invariant=forwardStaysInGap --max-samples 10000 --max-steps 30 # violated (bug instance)
  *   mise exec -- quint run specs/thread-ranges.qnt --main=bugAutoRetry --invariant=noAutoRetry --max-samples 10000 --max-steps 30          # violated (bug instance)
  *   mise exec -- quint run specs/thread-ranges.qnt --main=bugDropPress --invariant=pressesServed --max-samples 10000 --max-steps 30         # violated (bug instance)
+ *   mise exec -- quint run specs/thread-ranges.qnt --main=bugAtFromGapStart --invariant=atReadsTarget --max-samples 10000 --max-steps 30    # violated (bug instance)
  *   mise exec -- quint run specs/thread-ranges.qnt --main=correct --invariant=neverGapClosed --max-samples 10000 --max-steps 30            # violated by design (witness)
  *   mise exec -- quint run specs/thread-ranges.qnt --main=correct --invariant=neverTailWithGap --max-samples 10000 --max-steps 30          # violated by design (witness)
  *   mise exec -- quint run specs/thread-ranges.qnt --main=correct --invariant=neverQueued --max-samples 10000 --max-steps 30               # violated by design (witness)
+ *   mise exec -- quint run specs/thread-ranges.qnt --main=correct --invariant=neverAtLoaded --max-samples 10000 --max-steps 30             # violated by design (witness)
  */
 module threadRanges {
   /** true models a stream that starts pulling at the newest loaded post instead of the thread's end S. */
@@ -36,8 +39,10 @@ module threadRanges {
   const AUTO_RETRY: bool
   /** true models a paging automaton that drops a reader press while a read is in flight. */
   const DROP_PRESS: bool
+  /** true models a jump read that starts at its gap's start (a forward read): a target deeper in the gap stays unloaded. */
+  const AT_FROM_GAP_START: bool
 
-  type Request = Forward | Backward | Latest
+  type Request = Forward | Backward | Latest | At
   type Origin = Reader | Auto
   type Queued = QNone | QRequest(Request)
   type Paging = Idle | Loading({ request: Request, issued: bool, queued: Queued }) | Failed(Request)
@@ -47,6 +52,8 @@ module threadRanges {
   pure val HEAD = 2
   pure val PAGE = 2
   pure val MAX_POSTS = 9
+  /** The post a jump points at: inside the gap after the head page, not at its start. */
+  pure val TARGET = 5
 
   var committed: int
   var loaded: Set[int]
@@ -62,6 +69,9 @@ module threadRanges {
   var gapClosed: bool
   var tailWithGap: bool
   var queuedOnce: bool
+  /** Ghost: a jump read answered and its target is still not loaded. Ghost (witness): a jump read loaded its target. */
+  var atMissed: bool
+  var atLoaded: bool
 
   // --- transition() ---
   pure def start(r: Request): Paging = Loading({ request: r, issued: false, queued: QNone })
@@ -106,17 +116,26 @@ module threadRanges {
   def trailing: bool = lastTo == end
   def posts(lo: int, hi: int): Set[int] = if (lo > hi) Set() else lo.to(hi).filter(n => n >= 1 and n <= committed)
   def tailPosts: Set[int] = posts(committed - PAGE + 1, committed)
+  def lesser(a: int, b: int): int = if (a < b) a else b
+  /** The gap holding TARGET: from the post after the last loaded one below it, to the one before the next above it. */
+  def targetFrom: int = maxOf(loaded.filter(n => n < TARGET)) + 1
+  def targetTo: int = minOf(loaded.filter(n => n > TARGET), end + 1) - 1
+  def atPosts: Set[int] = {
+    val lo = if (AT_FROM_GAP_START) targetFrom else TARGET
+    posts(lo, lesser(lo + PAGE - 1, targetTo))
+  }
 
   /** windowOf + the read: the posts a request returns now (nothing when its gap is gone). */
   def readOf(r: Request): Set[int] = match r {
     | Forward => if (missing == Set()) Set() else posts(firstFrom, if (UNBOUNDED_FORWARD) firstFrom + PAGE - 1 else { if (firstFrom + PAGE - 1 < firstTo) firstFrom + PAGE - 1 else firstTo })
     | Backward => if (missing == Set()) Set() else if (trailing) tailPosts else posts(lastTo - PAGE + 1, lastTo)
     | Latest => tailPosts
+    | At => if (loaded.contains(TARGET) or TARGET > end) Set() else atPosts
   }
 
   action keepGhosts = all {
     pulledBelowEnd' = pulledBelowEnd, forwardOutside' = forwardOutside, autoRetried' = autoRetried, pressLost' = pressLost,
-    gapClosed' = gapClosed, tailWithGap' = tailWithGap, queuedOnce' = queuedOnce,
+    gapClosed' = gapClosed, tailWithGap' = tailWithGap, queuedOnce' = queuedOnce, atMissed' = atMissed, atLoaded' = atLoaded,
   }
 
   action init = all {
@@ -125,7 +144,7 @@ module threadRanges {
     lastSeen' = if (PULL_FROM_LOADED) HEAD else S,
     paging' = Idle,
     pulledBelowEnd' = false, forwardOutside' = false, autoRetried' = false, pressLost' = false,
-    gapClosed' = false, tailWithGap' = false, queuedOnce' = false,
+    gapClosed' = false, tailWithGap' = false, queuedOnce' = false, atMissed' = false, atLoaded' = false,
   }
 
   /** A bot posts. */
@@ -146,6 +165,7 @@ module threadRanges {
     },
     committed' = committed, paging' = paging,
     forwardOutside' = forwardOutside, autoRetried' = autoRetried, pressLost' = pressLost, gapClosed' = gapClosed, tailWithGap' = tailWithGap, queuedOnce' = queuedOnce,
+    atMissed' = atMissed, atLoaded' = atLoaded,
   }
 
   /** The reader presses a gap button or 最新へ; or the gap marker comes into view (automatic forward). */
@@ -160,6 +180,7 @@ module threadRanges {
     },
     committed' = committed, loaded' = loaded, lastSeen' = lastSeen,
     pulledBelowEnd' = pulledBelowEnd, forwardOutside' = forwardOutside, gapClosed' = gapClosed, tailWithGap' = tailWithGap,
+    atMissed' = atMissed, atLoaded' = atLoaded,
   }
 
   /** The read in flight answers: its posts are merged by no, then `loaded`. */
@@ -174,6 +195,8 @@ module threadRanges {
       forwardOutside' = (forwardOutside or (r == Forward and got.exists(n => loaded.contains(n)))),
       gapClosed' = (gapClosed or (missing != Set() and 1.to(end).forall(n => after.contains(n)))),
       tailWithGap' = (tailWithGap or (r == Latest and 1.to(maxOf(after)).exists(n => not(after.contains(n))))),
+      atMissed' = (atMissed or (r == At and TARGET <= end and not(after.contains(TARGET)))),
+      atLoaded' = (atLoaded or (r == At and not(loaded.contains(TARGET)) and after.contains(TARGET))),
     },
     committed' = committed, lastSeen' = lastSeen,
     pulledBelowEnd' = pulledBelowEnd, autoRetried' = autoRetried, pressLost' = pressLost, queuedOnce' = queuedOnce,
@@ -187,7 +210,7 @@ module threadRanges {
 
   action step = any {
     postCommitted, pull, readLoads, readFails,
-    request(Forward, Reader), request(Backward, Reader), request(Latest, Reader), request(Forward, Auto),
+    request(Forward, Reader), request(Backward, Reader), request(Latest, Reader), request(At, Reader), request(Forward, Auto),
   }
 
   // --- invariants ---
@@ -204,30 +227,37 @@ module threadRanges {
   /** What is loaded exists on the server; every no up to the end is loaded or in a gap marker. */
   val loadedCommitted = loaded.forall(n => n >= 1 and n <= committed)
   val gapsExact = 1.to(end).forall(n => loaded.contains(n) or missing.contains(n))
-  val safety = pullsAfterEnd and forwardStaysInGap and noAutoRetry and pressesServed and fetchRunsOnce and loadedCommitted and gapsExact
+  /** A jump read loads the post it points at (the window starts at N, not at its gap's start). */
+  val atReadsTarget = not(atMissed)
+  val safety = pullsAfterEnd and forwardStaysInGap and noAutoRetry and pressesServed and fetchRunsOnce and loadedCommitted and gapsExact and atReadsTarget
 
   // --- reachability witnesses (violated by design) ---
   val neverGapClosed = not(gapClosed)
   val neverTailWithGap = not(tailWithGap)
   val neverQueued = not(queuedOnce)
+  val neverAtLoaded = not(atLoaded)
 }
 
 module correct {
-  import threadRanges(PULL_FROM_LOADED = false, UNBOUNDED_FORWARD = false, AUTO_RETRY = false, DROP_PRESS = false).*
+  import threadRanges(PULL_FROM_LOADED = false, UNBOUNDED_FORWARD = false, AUTO_RETRY = false, DROP_PRESS = false, AT_FROM_GAP_START = false).*
 }
 
 module bugPullFromLoaded {
-  import threadRanges(PULL_FROM_LOADED = true, UNBOUNDED_FORWARD = false, AUTO_RETRY = false, DROP_PRESS = false).*
+  import threadRanges(PULL_FROM_LOADED = true, UNBOUNDED_FORWARD = false, AUTO_RETRY = false, DROP_PRESS = false, AT_FROM_GAP_START = false).*
 }
 
 module bugUnboundedForward {
-  import threadRanges(PULL_FROM_LOADED = false, UNBOUNDED_FORWARD = true, AUTO_RETRY = false, DROP_PRESS = false).*
+  import threadRanges(PULL_FROM_LOADED = false, UNBOUNDED_FORWARD = true, AUTO_RETRY = false, DROP_PRESS = false, AT_FROM_GAP_START = false).*
 }
 
 module bugAutoRetry {
-  import threadRanges(PULL_FROM_LOADED = false, UNBOUNDED_FORWARD = false, AUTO_RETRY = true, DROP_PRESS = false).*
+  import threadRanges(PULL_FROM_LOADED = false, UNBOUNDED_FORWARD = false, AUTO_RETRY = true, DROP_PRESS = false, AT_FROM_GAP_START = false).*
 }
 
 module bugDropPress {
-  import threadRanges(PULL_FROM_LOADED = false, UNBOUNDED_FORWARD = false, AUTO_RETRY = false, DROP_PRESS = true).*
+  import threadRanges(PULL_FROM_LOADED = false, UNBOUNDED_FORWARD = false, AUTO_RETRY = false, DROP_PRESS = true, AT_FROM_GAP_START = false).*
+}
+
+module bugAtFromGapStart {
+  import threadRanges(PULL_FROM_LOADED = false, UNBOUNDED_FORWARD = false, AUTO_RETRY = false, DROP_PRESS = false, AT_FROM_GAP_START = true).*
 }
