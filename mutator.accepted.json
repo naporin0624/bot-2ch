@@ -11,10 +11,6 @@
     "reason": "equivalent: checkOne's default also answers AttachmentNotFoundError (an unknown stored state is not attachable), so dropping the 'swept' label gives the same error",
     "where": "packages/domain/src/attachment-lifecycle.ts:135:10 'swept' -> ''"
   },
-  "117dyup7cmc": {
-    "reason": "equivalent: rehype-sanitize's defaultSchema always defines tagNames and attributes.a; the ?? / ?. fallbacks only satisfy its optional types",
-    "where": "apps/web/src/features/markdown/sanitize-schema.ts:17:37 ?. -> "
-  },
   "11c16xvh4vn": {
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
     "where": "packages/domain/src/attachment-lifecycle.ts:72:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
@@ -22,6 +18,10 @@
   "11yqp8lzwf8": {
     "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
     "where": "apps/web/src/server/services/moderation/purge.ts:74:16 { const _exhaustive: never = effect; return _exhaustive; } -> {}"
+  },
+  "1274w0emmsj": {
+    "reason": "equivalent: rehype-sanitize's defaultSchema always defines tagNames and attributes.a; the ?? / ?. fallbacks only satisfy its optional types",
+    "where": "apps/web/src/features/markdown/sanitize-schema.ts:18:48 [] -> [\"Stryker was here!\"]"
   },
   "12b2dl0rv4r": {
     "reason": "never-default: the stream state, events and effects are built by the stream driver from typed callbacks (WS frames are zod-parsed first), never taken from public input; unreachable",
@@ -327,6 +327,10 @@
     "reason": "equivalent: the id after /files/ must also be in imageIDs (26-character ULIDs from D1), which only a pathname of exactly '/files/' + id satisfies; the ^ anchor is defence in depth for design spec §7",
     "where": "packages/domain/src/markdown-policy.ts:14:25 /^\\/files\\/[0-9A-Z]{26}$/ -> /\\/files\\/[0-9A-Z]{26}$/"
   },
+  "1xjeaeglvge": {
+    "reason": "never-default: segments come from splitMentions in the same module; not reachable from input",
+    "where": "apps/web/src/features/markdown/mention-link.ts:32:16 { const _exhaustive: never = segment; return _exhaustive; } -> {}"
+  },
   "1xu305tmn5l": {
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
     "where": "packages/domain/src/attachment-lifecycle.ts:74:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
@@ -467,6 +471,10 @@
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
     "where": "packages/domain/src/thread-lifecycle.ts:103:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
+  "2ajsmh0gwfo": {
+    "reason": "equivalent: the stream automaton reads a missing hasMore as false (a board ranking is never cut); same as use-board-stream",
+    "where": "apps/web/src/realtime/use-board-refresh.ts:39:18 { hasMore: false } -> {}"
+  },
   "2aqfg045eyp": {
     "reason": "never-default: RealtimeSignal is built by the write services from typed results, never from public input; unreachable",
     "where": "apps/web/src/server/services/realtime/route-signal.ts:34:14 { const _exhaustive: never = signal; return _exhaustive; } -> {}"
@@ -474,10 +482,6 @@
   "2ayshosdjm8": {
     "reason": "equivalent: the prefix is padded with zeros, so [] and [0] are both 0.0.0.0/8",
     "where": "apps/web/src/server/services/attachment/ip-guard.ts:9:4 [0] -> []"
-  },
-  "2b59wvx231y": {
-    "reason": "equivalent: rehype-sanitize's defaultSchema always defines tagNames and attributes.a; the ?? / ?. fallbacks only satisfy its optional types",
-    "where": "apps/web/src/features/markdown/sanitize-schema.ts:14:40 [] -> [\"Stryker was here!\"]"
   },
   "2b8r8izrdsi": {
     "reason": "never-default: the message comes from decodeRoomMessage, which validates every WebSocket frame with zod; unreachable",
@@ -611,10 +615,6 @@
     "reason": "never-default: timer effects are built by fx of the domain thread-stream automaton and routed here by run's default, never taken from input; unreachable",
     "where": "apps/web/src/realtime/stream-driver.ts:177:14 { const _exhaustive: never = effect; return _exhaustive; } -> {}"
   },
-  "bxzj51re0c": {
-    "reason": "equivalent: rehype-sanitize's defaultSchema always defines tagNames and attributes.a; the ?? / ?. fallbacks only satisfy its optional types",
-    "where": "apps/web/src/features/markdown/sanitize-schema.ts:17:48 [] -> [\"Stryker was here!\"]"
-  },
   "c2k3dvsc1e": {
     "reason": "equivalent: a requested dial has no socket field, so reading phase.dial.socket yields undefined, the same as the else branch",
     "where": "packages/domain/src/thread-stream.ts:98:14 phase.dial.kind === 'dialing' -> true"
@@ -654,6 +654,10 @@
   "fqi7u0pufj": {
     "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
     "where": "apps/web/src/server/services/attachment/url-fetch.ts:41:14 { const _exhaustive: never = response; return _exhaustive; } -> {}"
+  },
+  "gaex8e8vci": {
+    "reason": "equivalent: rehype-sanitize's defaultSchema always defines tagNames and attributes.a; the ?? / ?. fallbacks only satisfy its optional types",
+    "where": "apps/web/src/features/markdown/sanitize-schema.ts:18:37 ?. -> "
   },
   "grbb04fbt3": {
     "reason": "never-default: state and events are built by the useThreadStream driver from typed callbacks (WS messages are zod-parsed into signaled{lastNo} there), not taken from public input; unreachable",
