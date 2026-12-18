@@ -1,5 +1,5 @@
 import { AttachmentDeniedError, AttachmentTooLargeError } from '@bot-2ch/domain/errors';
-import { err } from 'neverthrow';
+import { err, ok as okResult } from 'neverthrow';
 import { describe, expect, it, vi } from 'vitest';
 import { drive, FETCH_TIMEOUT_MS, fetchAttachment, isSafeURL, readCapped, streamOf, toFetchResponse } from './fetcher';
 import type { FetchPorts } from './fetcher';
@@ -40,6 +40,11 @@ describe('toFetchResponse', () => {
     expect(response.kind === 'ok' ? [response.length, await text(response.body)] : response).toEqual([3, 'abc']);
   });
 
+  it('reads a multi-digit length', async () => {
+    const response = await toFetchResponse(new Response('abcdefghij', { headers: { 'content-length': '10' } }));
+    expect(response.kind === 'ok' ? response.length : response).toBe(10);
+  });
+
   it.each(['', 'abc', '-1', '1.5'])('treats content-length %j as unknown', async (header) => {
     const response = await toFetchResponse(new Response('abc', { headers: header === '' ? {} : { 'content-length': header } }));
     expect(response.kind === 'ok' ? response.length : response).toBeUndefined();
@@ -49,6 +54,8 @@ describe('toFetchResponse', () => {
     ['404', new Response('x', { status: 404 }), 'error'],
     ['500', new Response('x', { status: 500 }), 'error'],
     ['3xx without a location', new Response('x', { status: 301 }), 'error'],
+    ['300 without a location', new Response('x', { status: 300 }), 'error'],
+    ['300 with a location', new Response(null, { status: 300, headers: { location: '/x' } }), 'redirect'],
     ['2xx without a body', new Response(null, { status: 204 }), 'error'],
     ['2xx with a location', new Response('x', { status: 299, headers: { location: '/x' } }), 'ok'],
   ] as const)('reads %s as %s', async (_name, response, kind) => {
@@ -101,6 +108,11 @@ describe('readCapped', () => {
     expect(await readCapped(streamOf([new Uint8Array([1, 2]), new Uint8Array([3])]), 3)).toEqual({ chunks: [new Uint8Array([1, 2]), new Uint8Array([3])], bytes: 3 });
   });
 
+  it('keeps reading at exactly the cap and stops past it', async () => {
+    const result = await readCapped(streamOf([new Uint8Array(2), new Uint8Array(1), new Uint8Array(1), new Uint8Array(5)]), 3);
+    expect(result.bytes).toBe(4);
+  });
+
   it('stops at the first chunk past the cap and cancels the rest', async () => {
     const cancel = vi.fn<() => void>();
     const body = new ReadableStream<Uint8Array>({
@@ -128,6 +140,21 @@ describe('fetchAttachment', () => {
     const result = await fetchAttachment(new URL('https://example.com/a'), ports(ok('abcd')), 10);
 
     expect(result.isOk() ? [result.value.length, await text(result.value.body)] : result).toEqual([4, 'abcd']);
+  });
+
+  it('accepts a body without a length of exactly the cap', async () => {
+    expect((await fetchAttachment(new URL('https://example.com/a'), ports(ok('abc')), 3)).map((body) => body.length)).toEqual(okResult(3));
+  });
+
+  it('passes a body of declared length on without reading it', async () => {
+    const unread = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        controller.error(new Error('must not be read here'));
+      },
+    });
+    const request = vi.fn<FetchPorts['request']>(async () => new Response(unread, { headers: { 'content-length': '3' } }));
+
+    expect((await fetchAttachment(new URL('https://example.com/a'), ports(request), 10)).map((body) => body.length)).toEqual(okResult(3));
   });
 
   it('refuses a body without a length that passes the cap', async () => {

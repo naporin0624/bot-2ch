@@ -1,0 +1,58 @@
+import { StorageUnavailableError } from '@bot-2ch/domain/errors';
+import { errAsync, ok, okAsync } from 'neverthrow';
+import { describe, expect, it, vi } from 'vitest';
+import type { AttachmentRecord, FileStore } from '../repositories/ports';
+import type { RealtimeService } from '../services/types';
+import { A1, fakeAttachments, fakeBodies, fakeModeration, NOW, pendingAttachment, THREAD_ID, threadRecord } from '../services/write.fixture';
+import { createSweeper, SWEEP_BATCH } from './sweeper';
+
+const setup = () => {
+  const deps = {
+    attachments: fakeAttachments(),
+    files: { put: vi.fn<FileStore['put']>(), get: vi.fn<FileStore['get']>(), delete: vi.fn<FileStore['delete']>(() => okAsync(undefined)) },
+    moderation: fakeModeration(),
+    realtime: { notify: vi.fn<RealtimeService['notify']>(() => okAsync(undefined)), connect: vi.fn<RealtimeService['connect']>() },
+    bodies: fakeBodies(),
+  };
+  return { deps, sweep: createSweeper(deps) };
+};
+
+const outage = new StorageUnavailableError();
+
+describe('createSweeper', () => {
+  it('sweeps expired uploads, retries requested objects and purges, and cleans bodies', async () => {
+    const { deps, sweep } = setup();
+    const expired = pendingAttachment(A1, undefined, NOW);
+    const requested: AttachmentRecord = { ...pendingAttachment('01JFZ8Y3X5K7M9N0P1Q2R3S4A2' as typeof A1), lifecycle: { kind: 'deleted', deletedAt: 1, object: 'requested' }, attachment: undefined };
+    deps.attachments.listExpired.mockReturnValue(okAsync([expired]));
+    deps.attachments.listObjectRequested.mockReturnValue(okAsync([requested]));
+    deps.moderation.listUnpurged.mockReturnValue(okAsync([threadRecord({ state: { kind: 'deleted', deletedAt: 1 } })]));
+
+    expect(await sweep(NOW)).toEqual(ok(undefined));
+    expect(deps.attachments.listExpired).toHaveBeenCalledWith(NOW, SWEEP_BATCH);
+    expect(deps.attachments.save).toHaveBeenCalledWith(A1, { kind: 'swept', object: 'requested' }, NOW);
+    expect(deps.files.delete.mock.calls).toEqual([['files/01JFZ8Y3X5K7M9N0P1Q2R3S4A1'], ['files/01JFZ8Y3X5K7M9N0P1Q2R3S4A2']]);
+    expect(deps.moderation.markPurged).toHaveBeenCalledWith(THREAD_ID, NOW);
+    expect(deps.bodies.list).toHaveBeenCalledWith(undefined, SWEEP_BATCH);
+  });
+
+  it('goes on past a failing row and a failing listing, then reports the failure', async () => {
+    const { deps, sweep } = setup();
+    deps.attachments.listExpired.mockReturnValue(okAsync([pendingAttachment(A1, undefined, NOW), pendingAttachment('01JFZ8Y3X5K7M9N0P1Q2R3S4A2' as typeof A1, undefined, NOW)]));
+    deps.attachments.save.mockReturnValueOnce(errAsync(outage)).mockReturnValue(okAsync(true));
+    deps.moderation.listUnpurged.mockReturnValue(errAsync(outage));
+
+    const result = await sweep(NOW);
+
+    expect(result._unsafeUnwrapErr().cause).toEqual(new Error('2 sweep steps failed'));
+    expect(deps.attachments.save).toHaveBeenCalledTimes(3);
+    expect(deps.bodies.list).toHaveBeenCalledOnce();
+  });
+
+  it('counts a failed body sweep', async () => {
+    const { deps, sweep } = setup();
+    deps.bodies.list.mockReturnValue(errAsync(outage));
+
+    expect((await sweep(NOW)).isErr()).toBe(true);
+  });
+});

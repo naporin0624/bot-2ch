@@ -64,7 +64,7 @@ export const toAttachment = (
   id: AttachmentID,
   detected: DetectedKind,
   stored: StoredObject,
-  upload: { readonly filename: string; readonly bytes: number; readonly alt?: string; readonly now: EpochMillis },
+  upload: { readonly filename: string; readonly bytes: number; readonly alt: string | undefined; readonly now: EpochMillis },
 ): Attachment => {
   const base = {
     id,
@@ -86,7 +86,7 @@ const store = (deps: AttachmentServiceDeps, principal: Principal, input: UploadA
   const now = deps.now();
   return deps.files.put(key, fetched.body, fetched.length, 'application/octet-stream').andThen((stored) =>
     detectKind({ head: stored.head, bytes: fetched.length, filename }, deps.limits)
-      .map((detected) => toAttachment(id, detected, stored, { filename, bytes: fetched.length, now, ...(input.alt === undefined ? {} : { alt: input.alt }) }))
+      .map((detected) => toAttachment(id, detected, stored, { filename, bytes: fetched.length, now, alt: input.alt }))
       .asyncAndThen((attachment) => deps.attachments.insert({ attachment, r2Key: key, uploadedBy: principal }).map(() => attachment))
       .mapErr((error) => {
         // The object has no row: nothing else would ever delete it.

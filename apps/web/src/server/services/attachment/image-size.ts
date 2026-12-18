@@ -5,56 +5,40 @@ import type { ImageMIME } from '@bot-2ch/domain/attachment-kind';
 
 export type ImageSize = { readonly width: number; readonly height: number };
 
-const be16 = (head: Uint8Array, at: number): number | undefined => {
-  const [high, low] = [head[at], head[at + 1]];
-  return high === undefined || low === undefined ? undefined : high * 256 + low;
-};
+/** The byte at `at` of a head already checked to be long enough. */
+const byte = (head: Uint8Array, at: number): number => head[at] ?? 0;
 
-const le16 = (head: Uint8Array, at: number): number | undefined => {
-  const [low, high] = [head[at], head[at + 1]];
-  return high === undefined || low === undefined ? undefined : high * 256 + low;
-};
+const be16 = (head: Uint8Array, at: number): number | undefined => (at + 2 > head.length ? undefined : byte(head, at) * 256 + byte(head, at + 1));
 
-const le24 = (head: Uint8Array, at: number): number | undefined => {
-  const low = le16(head, at);
-  const high = head[at + 2];
-  return low === undefined || high === undefined ? undefined : high * 65_536 + low;
-};
+const le16 = (head: Uint8Array, at: number): number => byte(head, at + 1) * 256 + byte(head, at);
 
-const be32 = (head: Uint8Array, at: number): number | undefined => {
-  const high = be16(head, at);
-  const low = be16(head, at + 2);
-  return high === undefined || low === undefined ? undefined : high * 65_536 + low;
-};
+const le24 = (head: Uint8Array, at: number): number => byte(head, at + 2) * 65_536 + le16(head, at);
+
+const be32 = (head: Uint8Array, at: number): number => (byte(head, at) * 256 + byte(head, at + 1)) * 65_536 + byte(head, at + 2) * 256 + byte(head, at + 3);
 
 const sized = (width: number | undefined, height: number | undefined): ImageSize | undefined =>
   width === undefined || height === undefined || width === 0 || height === 0 ? undefined : { width, height };
 
 /** IHDR: width and height as big-endian 32-bit integers at 16 and 20. */
-const pngSize = (head: Uint8Array): ImageSize | undefined => sized(be32(head, 16), be32(head, 20));
+const pngSize = (head: Uint8Array): ImageSize | undefined => (head.length < 24 ? undefined : sized(be32(head, 16), be32(head, 20)));
 
 /** Logical screen: little-endian 16-bit at 6 and 8. */
-const gifSize = (head: Uint8Array): ImageSize | undefined => sized(le16(head, 6), le16(head, 8));
+const gifSize = (head: Uint8Array): ImageSize | undefined => (head.length < 10 ? undefined : sized(le16(head, 6), le16(head, 8)));
 
 const chunkType = (head: Uint8Array): string => String.fromCharCode(...head.subarray(12, 16));
 
+/** VP8L: 14-bit width and height minus one, packed from byte 21. */
 const vp8lSize = (head: Uint8Array): ImageSize | undefined => {
-  const [b0, b1, b2, b3] = [head[21], head[22], head[23], head[24]];
-  if (b0 === undefined || b1 === undefined || b2 === undefined || b3 === undefined) return undefined;
+  if (head.length < 25) return undefined;
+  const [b0, b1, b2, b3] = [byte(head, 21), byte(head, 22), byte(head, 23), byte(head, 24)];
   return sized(1 + (((b1 & 0x3f) << 8) | b0), 1 + (((b3 & 0x0f) << 10) | (b2 << 2) | ((b1 & 0xc0) >> 6)));
 };
 
-const lossySize = (head: Uint8Array): ImageSize | undefined => {
-  const width = le16(head, 26);
-  const height = le16(head, 28);
-  return sized(width === undefined ? undefined : width & 0x3fff, height === undefined ? undefined : height & 0x3fff);
-};
+/** VP8: 14-bit width and height, little-endian at 26 and 28. */
+const lossySize = (head: Uint8Array): ImageSize | undefined => (head.length < 30 ? undefined : sized(le16(head, 26) & 0x3fff, le16(head, 28) & 0x3fff));
 
-const extendedSize = (head: Uint8Array): ImageSize | undefined => {
-  const width = le24(head, 24);
-  const height = le24(head, 27);
-  return sized(width === undefined ? undefined : width + 1, height === undefined ? undefined : height + 1);
-};
+/** VP8X: 24-bit width and height minus one, little-endian at 24 and 27. */
+const extendedSize = (head: Uint8Array): ImageSize | undefined => (head.length < 30 ? undefined : sized(le24(head, 24) + 1, le24(head, 27) + 1));
 
 /** RIFF/WEBP: the first chunk is VP8 (lossy), VP8L (lossless) or VP8X (extended). */
 const webpSize = (head: Uint8Array): ImageSize | undefined => {
@@ -92,9 +76,8 @@ const jpegSize = (head: Uint8Array): ImageSize | undefined => {
       at = at + 2;
       continue;
     }
-    const length = be16(head, at + 2);
-    if (length === undefined || length < 2) return undefined;
-    at = at + 2 + length;
+    // A missing length ends the walk (past the end of the head).
+    at = at + 2 + (be16(head, at + 2) ?? head.length);
   }
   return undefined;
 };

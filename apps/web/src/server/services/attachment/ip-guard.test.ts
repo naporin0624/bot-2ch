@@ -32,6 +32,8 @@ describe('parseIPv6', () => {
     ['1::2::3', undefined],
     ['12345::', undefined],
     ['g::', undefined],
+    ['1:zz::', undefined],
+    ['::zz', undefined],
     ['::ffff:300.0.0.1', undefined],
   ])('%s', (text, groups) => {
     expect(parseIPv6(text)).toEqual(groups);
@@ -112,6 +114,7 @@ describe('isPublicAddress', () => {
     'fe7f::1',
     '2001:1::1',
     'fe00::1',
+    '2002:c000:100::',
   ])('accepts %s', (address) => {
     expect(isPublicAddress(address)).toBe(true);
   });

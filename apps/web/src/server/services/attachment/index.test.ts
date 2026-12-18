@@ -1,6 +1,6 @@
 import { AttachmentDeniedError, AttachmentNotFoundError, AttachmentTooLargeError, PrincipalBannedError, StorageUnavailableError, ValidationError } from '@bot-2ch/domain/errors';
 import { ATTACHMENT_TTL_MS } from '@bot-2ch/domain/limits';
-import { err, errAsync, ok, okAsync } from 'neverthrow';
+import { err, errAsync, ok, okAsync, ResultAsync } from 'neverthrow';
 import { describe, expect, it, vi } from 'vitest';
 import type { FileStore } from '../../repositories/ports';
 import type { WriteGuard } from '../moderation/write-guard';
@@ -14,13 +14,16 @@ const base64Of = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes));
 
 const setup = (guard: WriteGuard = () => okAsync(undefined)) => {
   let deferred: readonly Promise<unknown>[] = [];
+  let written: readonly Uint8Array[] = [];
   const attachments = fakeAttachments();
   // The fake store drops the bytes and reports a PNG head and a fixed hash.
   const files = {
-    put: vi.fn<FileStore['put']>((_key, body) => {
-      void body.cancel();
-      return okAsync({ sha256: 'hash', head: PNG_HEAD });
-    }),
+    put: vi.fn<FileStore['put']>((_key, body) =>
+      ResultAsync.fromSafePromise(new Response(body).arrayBuffer()).map((buffer) => {
+        written = [...written, new Uint8Array(buffer)];
+        return { sha256: 'hash', head: PNG_HEAD };
+      }),
+    ),
     get: vi.fn<FileStore['get']>(() => okAsync(new ReadableStream())),
     delete: vi.fn<FileStore['delete']>(() => okAsync(undefined)),
   };
@@ -39,7 +42,7 @@ const setup = (guard: WriteGuard = () => okAsync(undefined)) => {
     },
     sweep,
   });
-  return { service, attachments, files, request, sweep, deferred: () => deferred };
+  return { service, attachments, files, request, sweep, deferred: () => deferred, written: () => written };
 };
 
 const image = {
@@ -65,9 +68,10 @@ describe('decodeBase64', () => {
 
 describe('attachment.upload', () => {
   it('stores a base64 image under files/{id} and records it as pending', async () => {
-    const { service, files, attachments } = setup();
+    const { service, files, attachments, written } = setup();
 
     expect(await service.upload(ALICE, { source: { kind: 'base64', data: base64Of(PNG_HEAD) }, filename: '../cat.png', alt: 'a cat' })).toEqual(ok(image));
+    expect(written()).toEqual([PNG_HEAD]);
     expect(files.put).toHaveBeenCalledWith(fileKey(A1), expect.any(ReadableStream), PNG_HEAD.length, 'application/octet-stream');
     expect(attachments.insert).toHaveBeenCalledWith({ attachment: image, r2Key: 'files/01JFZ8Y3X5K7M9N0P1Q2R3S4A1', uploadedBy: ALICE });
   });

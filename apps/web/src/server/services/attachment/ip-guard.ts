@@ -74,7 +74,7 @@ export const parseIPv6 = (raw: string): readonly number[] | undefined => {
   if (left === undefined || right === undefined) return undefined;
   const missing = 8 - left.length - right.length;
   if (tail === undefined ? missing !== 0 : missing < 1) return undefined;
-  return [...left, ...Array.from({ length: tail === undefined ? 0 : missing }, () => 0), ...right];
+  return [...left, ...Array.from({ length: missing }, () => 0), ...right];
 };
 
 const startsWith = (groups: readonly number[], prefix: readonly number[]): boolean => prefix.every((group, index) => groups[index] === group);
@@ -123,6 +123,7 @@ export const checkURL = (url: URL): HostCheck => {
   const host = url.hostname;
   if (host.startsWith('[')) return { kind: 'address', address: host.slice(1, -1) };
   if (parseIPv4(host) !== undefined) return { kind: 'address', address: host };
-  if (host === 'localhost' || host.endsWith('.localhost') || !host.includes('.')) return { kind: 'unsafe' };
+  // A single label (`localhost`, `intranet`) is never a public name.
+  if (host.endsWith('.localhost') || !host.includes('.')) return { kind: 'unsafe' };
   return { kind: 'name', hostname: host };
 };
