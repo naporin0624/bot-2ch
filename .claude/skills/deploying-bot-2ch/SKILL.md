@@ -26,6 +26,16 @@ set -a; . ./.env.deploy.local; set +a
 
 Never print, `cat`, or echo the values, and never copy them into another file or a message. List the names with `sed 's/=.*//'` if you need to see what is there.
 
+## 2.5. Check for unapplied migrations — every time
+
+`origin/main` may carry migrations that another session or workflow merged but did not apply yet. Deploying code that reads a new column or table before its migration is live takes the site down (2026-12-19: `/api/boards` answered `STORAGE_UNAVAILABLE` and `/` a 500 until 0004/0005 were applied). Run this from a checkout **at the commit you deploy** (the main checkout's local `main` may be stale; use a worktree at `origin/main`):
+
+```sh
+pnpm exec cf d1 migrations list "$BOT2CH_D1_ID" --dir src/db/migrations --profile napochaan
+```
+
+`[]` means nothing is pending. Otherwise take a Time Travel bookmark (`cf d1 time-travel get-bookmark "$BOT2CH_D1_ID" --profile napochaan`), apply the migrations (below), and only then deploy.
+
 ## 3. Build and deploy
 
 Run `cf` from `apps/web`; it is not installed at the repository root.
