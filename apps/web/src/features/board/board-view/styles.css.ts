@@ -60,6 +60,7 @@ export const row = css({
 
 export const threadTitle = css({
   color: 'bbs.link',
+  wordBreak: '[auto-phrase]',
   overflowWrap: 'anywhere',
   '&:visited': { color: 'bbs.linkVisited' },
 });

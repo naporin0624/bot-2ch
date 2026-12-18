@@ -16,6 +16,7 @@ export const title = css({
   fontSize: 'xl',
   fontWeight: 'semibold',
   color: 'text.primary',
+  wordBreak: '[auto-phrase]',
   overflowWrap: 'anywhere',
 });
 

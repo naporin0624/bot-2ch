@@ -79,6 +79,7 @@ export const hitLink = css({
 export const excerpt = css({
   color: 'text.secondary',
   fontSize: 'sm',
+  wordBreak: '[auto-phrase]',
   overflowWrap: 'anywhere',
 });
 

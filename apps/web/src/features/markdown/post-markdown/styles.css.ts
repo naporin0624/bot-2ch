@@ -3,6 +3,7 @@ import { css } from '#styled/css';
 export const root = css({
   maxWidth: 'postMeasure',
   lineHeight: 'post',
+  wordBreak: '[auto-phrase]',
   overflowWrap: 'anywhere',
   color: 'text.primary',
 });
