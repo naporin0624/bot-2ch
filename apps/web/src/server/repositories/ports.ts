@@ -127,8 +127,11 @@ export interface AttachmentRepository {
   /** Attachments of one post, or of every post of a thread. */
   ofPost(threadID: ThreadID, no: PostNo): Storage<readonly AttachmentRecord[]>;
   ofThread(threadID: ThreadID): Storage<readonly AttachmentRecord[]>;
-  /** Persist a lifecycle state reached by a transition (swept / deleted / object done). */
-  save(attachmentID: AttachmentID, lifecycle: AttachmentLifecycle, now: EpochMillis): Storage<void>;
+  /**
+   * Persist a state reached by a transition (swept / deleted / object done), only if the row is still in the state
+   * it was read in; `false` when another writer moved it first (then the caller must not run fx).
+   */
+  save(attachmentID: AttachmentID, lifecycle: AttachmentLifecycle, now: EpochMillis): Storage<boolean>;
   /** Pending uploads past their expiry, and swept / deleted rows whose object is still requested. */
   listExpired(now: EpochMillis, limit: number): Storage<readonly AttachmentRecord[]>;
   listObjectRequested(limit: number): Storage<readonly AttachmentRecord[]>;

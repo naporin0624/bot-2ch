@@ -77,6 +77,14 @@ describe('board.create', () => {
     const result = await service(repository({ insert: () => okAsync('taken') })).create(alice, input);
 
     expect(result._unsafeUnwrapErr()).toBeInstanceOf(StorageUnavailableError);
+    expect(result._unsafeUnwrapErr().cause).toEqual(new BoardNotFoundError(input.slug));
+  });
+
+  it('passes a failed read of the existing board through unchanged', async () => {
+    const outage = new StorageUnavailableError();
+    const result = await service(repository({ insert: () => okAsync('taken'), requireAny: () => errAsync(outage) })).create(alice, input);
+
+    expect(result._unsafeUnwrapErr()).toBe(outage);
   });
 
   it('stops at the write guard', async () => {

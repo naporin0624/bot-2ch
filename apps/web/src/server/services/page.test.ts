@@ -14,6 +14,10 @@ describe('pageOf', () => {
   ])('%j with size 2', (rows, expected) => {
     expect(pageOf(rows, 2, key)).toEqual(expected);
   });
+
+  it('gives no cursor for an empty page size', () => {
+    expect(pageOf([1], 0, key)).toEqual({ items: [], nextCursor: null });
+  });
 });
 
 describe('readCursor', () => {
