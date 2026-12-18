@@ -4,11 +4,15 @@ import { Outlet, RouterProvider, createMemoryHistory, createRootRoute, createRou
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { Suspense } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { SLUG, board } from '../../../server/domain.fixture';
+import type { Thread } from '@bot-2ch/domain/model';
+import { SLUG, board, thread } from '../../../server/domain.fixture';
 import { ApiClientProvider } from '../../api/api-context';
 import { type ApiFetch, createApiClient } from '../../api/client';
 import { boardQueryKey } from '../../api/queries';
-import { BoardHeader } from './index';
+import { threadListKey } from '../cache';
+import { BoardHeader, ThreadList } from './index';
+
+vi.mock('../../realtime-port', () => ({ useBoardStream: () => undefined }));
 
 const urlText = (input: RequestInfo | URL): string => (input instanceof Request ? input.url : input instanceof URL ? input.href : input);
 
@@ -62,5 +66,36 @@ describe('BoardHeader', () => {
 
     expect(fetch.mock.calls.filter(([input]) => urlText(input).endsWith('/api/boards/news'))).toHaveLength(4);
     expect(screen.queryByRole('status')).toBeNull();
+  });
+});
+
+describe('ThreadList', () => {
+  it.each<{ postCount: number; spoken: string }>([
+    { postCount: 1, spoken: '1 post' },
+    { postCount: 9, spoken: '9 posts' },
+  ])('reads a thread of $postCount as "$spoken" and shows ($postCount)', async ({ postCount, spoken }) => {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { staleTime: Number.POSITIVE_INFINITY } } });
+    const row: Thread = { ...thread, postCount };
+    queryClient.setQueryData(threadListKey(SLUG, 'bump'), { pages: [{ items: [row], nextCursor: null }], pageParams: [undefined] });
+    const rootRoute = createRootRoute({ component: Outlet });
+    const list = () => (
+      <Suspense fallback={null}>
+        <ThreadList board={SLUG} sort="bump" />
+      </Suspense>
+    );
+    const router = createRouter({
+      routeTree: rootRoute.addChildren([createRoute({ getParentRoute: () => rootRoute, path: '/news', component: list })]),
+      history: createMemoryHistory({ initialEntries: ['/news'] }),
+    });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <ApiClientProvider client={createApiClient(vi.fn<ApiFetch>())}>
+          <RouterProvider router={router} />
+        </ApiClientProvider>
+      </QueryClientProvider>,
+    );
+
+    const read = await screen.findByText(spoken);
+    expect([read.closest('[aria-hidden="true"]'), screen.getByText(`(${postCount})`).getAttribute('aria-hidden')]).toEqual([null, 'true']);
   });
 });
