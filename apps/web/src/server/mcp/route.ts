@@ -2,6 +2,7 @@ import { createMcpHandler } from '@modelcontextprotocol/server';
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { mcpBodyLimitBytes, readLimits } from '../limits';
+import { allowSearch } from '../middleware/search-limit';
 import type { HonoEnv } from '../services/types';
 import { buildMcpServer } from './server';
 
@@ -12,7 +13,7 @@ export const mcpRoutes = new Hono<HonoEnv>()
     const { principal, services } = c.var;
     // undefined: mounted on an app without accessAuth.
     if (principal == null) return c.json({ error: 'UNAUTHORIZED' }, 401);
-    const handler = createMcpHandler(() => buildMcpServer({ services, principal, waitUntil: (promise) => c.executionCtx.waitUntil(promise) }), {
+    const handler = createMcpHandler(() => buildMcpServer({ services, principal, waitUntil: (promise) => c.executionCtx.waitUntil(promise), allowSearch: async () => allowSearch(c.env, principal) }), {
       legacy: 'stateless',
       maxRequestBodySize: mcpBodyLimitBytes(readLimits(c.env)),
       onerror: (error) => console.error('[mcp]', error.message),

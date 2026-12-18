@@ -11,6 +11,8 @@ export type ToolContext = {
   readonly services: Services;
   readonly principal: Principal;
   readonly waitUntil: (promise: Promise<unknown>) => void;
+  /** Spends one search from the caller's SEARCH_RATE_LIMITER bucket (the one /api/search spends). */
+  readonly allowSearch: () => Promise<boolean>;
 };
 
 export type Tool = {
