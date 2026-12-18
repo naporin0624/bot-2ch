@@ -183,10 +183,6 @@
     "reason": "equivalent: compareThreads returns 0 only for the same id, and a thread already in the page is replaced before belongs() runs",
     "where": "apps/web/src/server/services/realtime/board-cache.ts:32:44 compareThreads(sort)(item, last) < 0 -> compareThreads(sort)(item, last) <= 0"
   },
-  "1jnv1i2deuj": {
-    "reason": "equivalent: String.split always returns at least one element, so the at(-1) fallback and the destructuring default never apply; they only satisfy noUncheckedIndexedAccess",
-    "where": "packages/domain/src/client-ip.ts:31:17 '' -> 'Stryker was here!'"
-  },
   "1k6jncj9c5e": {
     "reason": "unreachable: drive() returns only when fx(state) is empty, i.e. fetched or failed; checking / fetching never come back",
     "where": "apps/web/src/server/services/attachment/fetcher.ts:153:12 'checking' -> ''"
@@ -746,10 +742,6 @@
   "vvc2lms0h9": {
     "reason": "equivalent: formatToParts of the fixed ja-JP formatter always yields every requested part; the ?. / ?? '' fallback is unreachable",
     "where": "apps/web/src/features/format.ts:41:150 '' -> 'Stryker was here!'"
-  },
-  "vxsmym7ang": {
-    "reason": "equivalent: String.split always returns at least one element, so the at(-1) fallback and the destructuring default never apply; they only satisfy noUncheckedIndexedAccess",
-    "where": "packages/domain/src/client-ip.ts:20:32 '' -> 'Stryker was here!'"
   },
   "w0s5gwukoc": {
     "reason": "never-default: the walk / file-object state, event and effect are built by the sweep drivers (prefix-walk run(), fromListing, fx) and the upload path, never taken raw from public input; unreachable",

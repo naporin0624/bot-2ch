@@ -17,7 +17,7 @@ const app = createApp(
   (bindings, ctx) => ({
     ...unimplementedServices,
     thread: { ...unimplementedServices.thread, get: () => okAsync({ id: THREAD_ID } as Thread) },
-    realtime: makeRealtimeService({ room: bindings.ROOM, waitUntil: (promise) => ctx.waitUntil(promise), allowConnection: () => okAsync(true) }),
+    realtime: makeRealtimeService({ room: bindings.ROOM, waitUntil: (promise) => ctx.waitUntil(promise), environment: bindings.ENVIRONMENT, allowConnection: () => okAsync(true) }),
   }),
   {
     verifyAccessToken: () => errAsync(new UnauthorizedError()),

@@ -13,7 +13,7 @@ export { RoomDO } from './realtime/room';
 
 // Built per request: env and ctx arrive with each request on Workers (design spec §3.2).
 const makeServices: MakeServices = (env, ctx) => {
-  const realtime = makeRealtimeService({ room: env.ROOM, waitUntil: (promise) => ctx.waitUntil(promise), allowConnection: createRateLimit(env.WS_RATE_LIMITER) });
+  const realtime = makeRealtimeService({ room: env.ROOM, waitUntil: (promise) => ctx.waitUntil(promise), environment: env.ENVIRONMENT, allowConnection: createRateLimit(env.WS_RATE_LIMITER) });
   return { ...makeWriteServices(env, ctx, realtime), realtime };
 };
 

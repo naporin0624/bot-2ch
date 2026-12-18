@@ -3,7 +3,7 @@ import { runDurableObjectAlarm, runInDurableObject } from 'cloudflare:test';
 import { env } from 'cloudflare:workers';
 import { describe, expect, it } from 'vitest';
 import { RoomDO } from '../../src/realtime/room';
-import { MAX_IP_CONNECTIONS } from '../../src/server/services/realtime/admission';
+import { MAX_CLIENT_CONNECTIONS, ROOM_TAG_HEADER } from '../../src/server/services/realtime/admission';
 import type { BoardBatch } from '../../src/server/services/realtime/board-batch';
 
 // The Room DO in workerd (design spec §2.3). Hibernation cannot be forced from a test; the DO keeps no fields, so
@@ -32,8 +32,10 @@ type Client = { readonly ws: WebSocket; readonly frames: () => readonly string[]
 
 const settle = async (ms = 50) => new Promise((resolve) => setTimeout(resolve, ms));
 
-const open = async (stub: DurableObjectStub<RoomDO>, ip = '203.0.113.7'): Promise<Client> => {
-  const res = await stub.fetch('https://room.internal/', { headers: { upgrade: 'websocket', 'cf-connecting-ip': ip } });
+const upgradeAs = (tag?: string): HeadersInit => (tag === undefined ? { upgrade: 'websocket' } : { upgrade: 'websocket', [ROOM_TAG_HEADER]: tag });
+
+const open = async (stub: DurableObjectStub<RoomDO>, headers: HeadersInit = upgradeAs('ws:alice@example.com')): Promise<Client> => {
+  const res = await stub.fetch('https://room.internal/', { headers });
   expect(res.status).toBe(101);
   const ws = res.webSocket;
   if (ws === null) throw new Error('no websocket');
@@ -69,7 +71,7 @@ describe('RoomDO: the thread room', () => {
   it('broadcasts a newer lastNo to every socket and stores it', async () => {
     const stub = room('thread');
     const first = await open(stub);
-    const second = await open(stub, '198.51.100.1');
+    const second = await open(stub, upgradeAs('ws:bob@example.com'));
 
     await stub.notify({ kind: 'posted', lastNo: 3 });
     await settle();
@@ -96,7 +98,7 @@ describe('RoomDO: the thread room', () => {
     const stub = room('thread');
     await stub.notify({ kind: 'posted', lastNo: 5 });
     const first = await open(stub);
-    const second = await open(stub, '198.51.100.1');
+    const second = await open(stub, upgradeAs('ws:bob@example.com'));
 
     await stub.notify({ kind: 'deleted', no: 2 });
     await stub.notify({ kind: 'deleted', no: 2 });
@@ -110,7 +112,7 @@ describe('RoomDO: the thread room', () => {
   it('closes a socket that sends anything but ping with 1008, relaying nothing', async () => {
     const stub = room('thread');
     const sender = await open(stub);
-    const other = await open(stub, '198.51.100.1');
+    const other = await open(stub, upgradeAs('ws:bob@example.com'));
     let closedWith: readonly [number, string] | undefined;
     sender.ws.addEventListener('close', (event) => {
       closedWith = [event.code, event.reason];
@@ -143,7 +145,7 @@ describe('RoomDO: the thread room', () => {
   it('forgets a socket the client closed', async () => {
     const stub = room('thread');
     const client = await open(stub);
-    await open(stub, '198.51.100.1');
+    await open(stub, upgradeAs('ws:bob@example.com'));
 
     client.ws.close(1000, 'bye');
     await settle();
@@ -159,16 +161,34 @@ describe('RoomDO: admission', () => {
     expect(res.status).toBe(426);
   });
 
-  it(`caps one IP at ${MAX_IP_CONNECTIONS} sockets per room with 429 and Retry-After`, async () => {
+  it(`caps one principal at ${MAX_CLIENT_CONNECTIONS} sockets per room with 429 and Retry-After`, async () => {
     const stub = room('thread');
-    for (let i = 0; i < MAX_IP_CONNECTIONS; i += 1) await open(stub);
+    for (let i = 0; i < MAX_CLIENT_CONNECTIONS; i += 1) await open(stub, upgradeAs('ws:alice@example.com'));
 
-    const refused = await stub.fetch('https://room.internal/', { headers: { upgrade: 'websocket', 'cf-connecting-ip': '203.0.113.7' } });
-    const otherIP = await stub.fetch('https://room.internal/', { headers: { upgrade: 'websocket', 'cf-connecting-ip': '198.51.100.1' } });
+    const refused = await stub.fetch('https://room.internal/', { headers: upgradeAs('ws:alice@example.com') });
+    const otherPrincipal = await stub.fetch('https://room.internal/', { headers: upgradeAs('ws:bob@example.com') });
 
     expect(refused.status).toBe(429);
     expect(refused.headers.get('retry-after')).toBe('30');
-    expect(otherIP.status).toBe(101);
+    expect(otherPrincipal.status).toBe(101);
+  });
+
+  it('counts requests without a room tag together in one shared bucket (never uncapped)', async () => {
+    const stub = room('thread');
+    for (let i = 0; i < MAX_CLIENT_CONNECTIONS; i += 1) await open(stub, upgradeAs());
+
+    const refused = await stub.fetch('https://room.internal/', { headers: upgradeAs() });
+
+    expect(refused.status).toBe(429);
+    expect(await runInDurableObject(stub, async (_instance: RoomDO, state) => state.getWebSockets('ws:unverified').length)).toBe(MAX_CLIENT_CONNECTIONS);
+  });
+
+  it('accepts a principal whose key is longer than the 256-character tag limit', async () => {
+    const stub = room('thread');
+
+    await open(stub, upgradeAs(`ws:${'a'.repeat(300)}@example.com`));
+
+    expect(await runInDurableObject(stub, async (_instance: RoomDO, state) => state.getWebSockets(`ws:${'a'.repeat(253)}`).length)).toBe(1);
   });
 });
 

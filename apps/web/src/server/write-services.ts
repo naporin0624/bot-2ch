@@ -48,7 +48,7 @@ export const makeWriteServices = (env: Env, ctx: ExecutionContext, realtime: Rea
   const { db, boards, threads, posts, attachments, moderation, bodies, files, fileListing } = makeRepositories(env);
   const limits = parseLimits(env).unwrapOr(DEFAULT_LIMITS);
   const admins = parseAdminPrincipals(env.ADMIN_PRINCIPALS);
-  const guard = createWriteGuard({ isBanned: (principal) => moderation.isBanned(principal), limit: createRateLimit(env.RATE_LIMITER) });
+  const guard = createWriteGuard({ environment: env.ENVIRONMENT, isBanned: (principal) => moderation.isBanned(principal), limit: createRateLimit(env.RATE_LIMITER) });
   const hmac = createTripHMAC(env.TRIP_PEPPER);
   const now = () => Date.now();
   const defer = (promise: Promise<unknown>) => ctx.waitUntil(promise);
