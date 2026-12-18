@@ -5,9 +5,11 @@ import { ApiError, type ApiFetch, createApiClient, getBoard, getPost, getThread,
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
+const urlText = (input: RequestInfo | URL | undefined): string => (input instanceof Request ? input.url : String(input instanceof URL ? input.href : input));
+
 const setup = (response: Response) => {
   const fetch = vi.fn<ApiFetch>(async () => response);
-  return { client: createApiClient(fetch), url: () => String(fetch.mock.calls[0]?.[0]) };
+  return { client: createApiClient(fetch), url: () => urlText(fetch.mock.calls[0]?.[0]) };
 };
 
 describe('requests', () => {

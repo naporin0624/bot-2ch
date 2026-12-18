@@ -35,6 +35,8 @@ afterEach(() => {
   scrollIntoView.mockClear();
 });
 
+const urlText = (input: RequestInfo | URL | undefined): string => (input instanceof Request ? input.url : String(input instanceof URL ? input.href : input));
+
 const setup = (first: ThreadPosts, older?: ThreadPosts) => {
   const fetch = vi.fn<ApiFetch>(async () => new Response(JSON.stringify(older), { headers: { 'content-type': 'application/json' } }));
   const queryClient = new QueryClient();
@@ -73,7 +75,7 @@ describe('ThreadView', () => {
     const { fetch } = setup(page([post(51), post(52)]), page([post(50)]));
     fireEvent.click(screen.getByRole('button', { name: '前のレスを読む' }));
     await waitFor(() => expect(ids()).toEqual(['res-50', 'res-51', 'res-52']));
-    expect(String(fetch.mock.calls[0]?.[0])).toContain('before=51');
+    expect(urlText(fetch.mock.calls[0]?.[0])).toContain('before=51');
   });
 
   it('has no older button from post 1', () => {

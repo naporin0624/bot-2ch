@@ -5,9 +5,11 @@ import { SLUG, THREAD_ID, board, thread, visiblePost } from '../../server/domain
 import { type ApiFetch, createApiClient } from './client';
 import { boardQueryOptions, boardsQueryOptions, postQueryOptions, searchQueryOptions, threadListQueryOptions, threadPostsQueryOptions } from './queries';
 
+const urlText = (input: RequestInfo | URL | undefined): string => (input instanceof Request ? input.url : String(input instanceof URL ? input.href : input));
+
 const setup = (body: unknown) => {
   const fetch = vi.fn<ApiFetch>(async () => new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } }));
-  return { client: createApiClient(fetch), urls: () => fetch.mock.calls.map(([input]) => String(input)), queryClient: new QueryClient() };
+  return { client: createApiClient(fetch), urls: () => fetch.mock.calls.map(([input]) => urlText(input)), queryClient: new QueryClient() };
 };
 
 describe('query options', () => {
