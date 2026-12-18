@@ -53,6 +53,41 @@ describe('transition', () => {
   });
 });
 
+describe('transition identity', () => {
+  it.each<[FollowState, FollowEvent]>([
+    [idle, atBottom],
+    [requested, atBottom],
+    [idle, userScrolled],
+    [requested, postsArrived],
+    [requested, jump],
+    [requested, leftBottom],
+    [started, leftBottom],
+    [idle, issued],
+    [started, issued],
+    [detached, leftBottom],
+    [detached, postsArrived],
+  ])('keeps the same object for a no-op step (%o, %o)', (state, event) => {
+    expect(transition(state, event)).toBe(state);
+  });
+
+  it.each<[FollowState, FollowEvent]>([
+    [idle, postsArrived],
+    [started, jump],
+    [started, userScrolled],
+    [requested, issued],
+    [idle, leftBottom],
+    [detached, atBottom],
+    [{ kind: 'detached', seenNo: 7 }, { kind: 'jump' }],
+  ])('builds a new state for a real step (%o, %o)', (state, event) => {
+    expect(transition(state, event)).not.toBe(state);
+  });
+
+  it('tells a moved seenNo from the same one', () => {
+    // leftBottom from detached never moves seenNo, so compare a real detach against following.
+    expect(transition({ kind: 'following', scroll: 'idle' }, { kind: 'leftBottom', lastNo: 7 })).toEqual(detached);
+  });
+});
+
 describe('fx', () => {
   it.each<[FollowState, ReturnType<typeof fx>]>([
     [idle, []],

@@ -2,7 +2,7 @@ import type { Post, PostNo } from '@bot-2ch/domain/model';
 import { describe, expect, it } from 'vitest';
 import { THREAD_ID, deletedPost, thread, visiblePost } from '../../server/domain.fixture';
 import type { ThreadPosts } from '../../server/services/types';
-import { type ThreadPostsData, appendPosts, flattenPosts, lastLoadedNo, latestThread, olderWindow, replacePost, threadPostsKey } from './cache';
+import { type ThreadPostsData, appendPosts, findLoadedPost, flattenPosts, lastLoadedNo, latestThread, olderWindow, replacePost, threadPostsKey } from './cache';
 
 const post = (no: number): Post => ({ ...visiblePost, no: no as PostNo });
 const page = (...nos: number[]): ThreadPosts => ({ thread, posts: nos.map(post), nextAfterNo: null });
@@ -17,6 +17,14 @@ describe('threadPostsKey', () => {
 describe('flattenPosts', () => {
   it('orders pages by no and drops duplicates', () => {
     expect(flattenPosts(data(page(3, 4), page(1, 2, 3))).map((p) => p.no)).toEqual([1, 2, 3, 4]);
+  });
+});
+
+describe('findLoadedPost', () => {
+  it('finds a post in any page, or nothing', () => {
+    expect(findLoadedPost(data(page(1, 2), page(3)), 3)).toEqual(post(3));
+    expect(findLoadedPost(data(page(1)), 9)).toBeUndefined();
+    expect(findLoadedPost(undefined, 1)).toBeUndefined();
   });
 });
 

@@ -1,0 +1,113 @@
+// @vitest-environment jsdom
+import type { Post, PostNo, Thread } from '@bot-2ch/domain/model';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { Suspense } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { THREAD_ID, deletedPost, thread, visiblePost } from '../../../server/domain.fixture';
+import type { ThreadPosts } from '../../../server/services/types';
+import { ApiClientProvider } from '../../api/api-context';
+import { type ApiFetch, createApiClient } from '../../api/client';
+import { appendPosts, threadPostsKey, type ThreadPostsData } from '../cache';
+import { ThreadView } from './index';
+
+const post = (no: number, markdown = `post ${no}`): Post => ({
+  ...visiblePost,
+  no: no as PostNo,
+  state: { kind: 'visible', author: { name: '名無し', trip: null }, body: { kind: 'full', markdown, chars: markdown.length }, attachments: [], replyTo: [] },
+});
+const page = (posts: readonly Post[], current: Thread = thread): ThreadPosts => ({ thread: current, posts, nextAfterNo: null });
+
+const ids = () => [...document.querySelectorAll('article[id]')].map((article) => article.id);
+
+const scrollIntoView = vi.fn<(options?: ScrollIntoViewOptions) => void>();
+
+beforeEach(() => {
+  Element.prototype.scrollIntoView = scrollIntoView;
+  // jsdom has no CSS.escape; react-aria's overlays use it.
+  globalThis.CSS = { escape: (value: string) => value } as typeof CSS;
+  window.matchMedia = (query: string) => ({ matches: true, media: query }) as MediaQueryList;
+  Object.defineProperty(document.documentElement, 'scrollHeight', { configurable: true, value: 5000 });
+});
+
+afterEach(() => {
+  cleanup();
+  scrollIntoView.mockClear();
+});
+
+const setup = (first: ThreadPosts, older?: ThreadPosts) => {
+  const fetch = vi.fn<ApiFetch>(async () => new Response(JSON.stringify(older), { headers: { 'content-type': 'application/json' } }));
+  const queryClient = new QueryClient();
+  const data: ThreadPostsData = { pages: [first], pageParams: [{ kind: 'tail' }] };
+  queryClient.setQueryData(threadPostsKey(THREAD_ID), data);
+  render(
+    <QueryClientProvider client={queryClient}>
+      <ApiClientProvider client={createApiClient(fetch)}>
+        <Suspense>
+          <ThreadView threadID={THREAD_ID} />
+        </Suspense>
+      </ApiClientProvider>
+    </QueryClientProvider>,
+  );
+  return { fetch, queryClient };
+};
+
+describe('ThreadView', () => {
+  it('shows the title, each post as an article and a deleted placeholder', () => {
+    setup(page([post(1), { ...deletedPost, no: 2 as PostNo }]));
+    expect(screen.getByRole('heading', { level: 1, name: '雑談スレ' })).toBeTruthy();
+    expect(ids()).toEqual(['res-1', 'res-2']);
+    expect(screen.getByText('このレスは削除されました')).toBeTruthy();
+  });
+
+  it.each<[Thread['state'], string]>([
+    [{ kind: 'full' }, 'このスレッドは 1000 を超えました。もう書き込めません。'],
+    [{ kind: 'archived' }, 'このスレッドは過去ログです。'],
+    [{ kind: 'deleted', deletedAt: 1 }, 'このスレッドは削除されました。'],
+  ])('tells the reader the thread is %o', (state, notice) => {
+    setup(page([post(1)], { ...thread, state }));
+    expect(screen.getByText(notice)).toBeTruthy();
+  });
+
+  it('pulls older posts before the first loaded one on request', async () => {
+    const { fetch } = setup(page([post(51), post(52)]), page([post(50)]));
+    fireEvent.click(screen.getByRole('button', { name: '前のレスを読む' }));
+    await waitFor(() => expect(ids()).toEqual(['res-50', 'res-51', 'res-52']));
+    expect(String(fetch.mock.calls[0]?.[0])).toContain('before=51');
+  });
+
+  it('has no older button from post 1', () => {
+    setup(page([post(1)]));
+    expect(screen.queryByRole('button', { name: '前のレスを読む' })).toBeNull();
+  });
+
+  it('counts new posts while the reader is up the page, and jumps to them on request', async () => {
+    const { queryClient } = setup(page([post(1)]));
+    await act(async () => {
+      queryClient.setQueryData<ThreadPostsData>(threadPostsKey(THREAD_ID), (data) => (data === undefined ? data : appendPosts(data, page([post(2), post(3)]))));
+    });
+    const badge = await screen.findByRole('button', { name: '新着 2 件' });
+    expect(scrollIntoView).not.toHaveBeenCalled();
+    fireEvent.click(badge);
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: 'end', behavior: 'auto' });
+  });
+
+  it('follows new posts when the reader is at the end', async () => {
+    Object.defineProperty(document.documentElement, 'scrollHeight', { configurable: true, value: 0 });
+    const { queryClient } = setup(page([post(1)]));
+    await act(async () => {
+      queryClient.setQueryData<ThreadPostsData>(threadPostsKey(THREAD_ID), (data) => (data === undefined ? data : appendPosts(data, page([post(2)]))));
+    });
+    await waitFor(() => expect(ids()).toEqual(['res-1', 'res-2']));
+    expect(scrollIntoView).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('button', { name: /新着/ })).toBeNull();
+  });
+
+  it('previews a >>N target from the loaded posts', async () => {
+    setup(page([post(1, 'first'), post(2, 'see >>1')]));
+    fireEvent.click(screen.getByRole('button', { name: 'レス 1 を表示' }));
+    const dialog = await screen.findByRole('dialog', { name: 'レス 1' });
+    expect(within(dialog).getByText('first')).toBeTruthy();
+    expect(within(dialog).getByRole('link', { name: 'レス 1 へ移動' }).getAttribute('href')).toBe('#res-1');
+  });
+});

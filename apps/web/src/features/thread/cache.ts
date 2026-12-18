@@ -7,7 +7,7 @@ import type { PostsWindow } from '../api/client';
 // threadPostsKey(threadID), pages of ThreadPosts in ascending order, the first read from the tail and older
 // ones prepended with `before`. The realtime hook appends with appendPosts and swaps a post with replacePost.
 
-export type ThreadPostsData = InfiniteData<ThreadPosts, PostsWindow>;
+export type ThreadPostsData = InfiniteData<ThreadPosts>;
 
 export const threadPostsKey = (threadID: ThreadID) => ['thread', threadID, 'posts'] as const;
 
@@ -16,6 +16,9 @@ export const flattenPosts = (data: ThreadPostsData): readonly Post[] => {
   const byNo = new Map(data.pages.flatMap((page) => page.posts).map((post) => [post.no, post]));
   return [...byNo.values()].toSorted((a, b) => a.no - b.no);
 };
+
+/** A loaded post, e.g. to show a `>>N` preview without a request. */
+export const findLoadedPost = (data: ThreadPostsData | undefined, no: number): Post | undefined => data?.pages.flatMap((page) => page.posts).find((post) => post.no === no);
 
 /** The highest loaded post no, 0 when nothing is loaded; the stream's initial lastSeenNo. */
 export const lastLoadedNo = (data: ThreadPostsData): number => Math.max(0, ...data.pages.flatMap((page) => page.posts.map((post) => post.no)));

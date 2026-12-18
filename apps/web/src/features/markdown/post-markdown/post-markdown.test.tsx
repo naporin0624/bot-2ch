@@ -1,0 +1,77 @@
+// @vitest-environment jsdom
+import { LINK_REL } from '@bot-2ch/domain/markdown-policy';
+import type { Attachment, PostNo } from '@bot-2ch/domain/model';
+import { cleanup, render } from '@testing-library/react';
+import type { ReactNode } from 'react';
+import { afterEach, describe, expect, it } from 'vitest';
+import { FILE_ID, IMAGE_ID, fileAttachment, imageAttachment } from '../../../server/attachment.fixture';
+import { PostMarkdown } from './index';
+
+afterEach(cleanup);
+
+const Anchor = ({ no, children }: { readonly no: PostNo; readonly children: ReactNode }) => (
+  <button type="button" data-anchor={no}>
+    {children}
+  </button>
+);
+const none: readonly Attachment[] = [];
+
+const view = (markdown: string, attachments: readonly Attachment[] = none) => render(<PostMarkdown markdown={markdown} attachments={attachments} anchor={Anchor} />).container;
+
+describe('PostMarkdown', () => {
+  it('renders GFM', () => {
+    const root = view('**bold** ~~gone~~\n\n| a |\n| - |\n| 1 |');
+    expect(root.querySelector('strong')?.textContent).toBe('bold');
+    expect(root.querySelector('del')?.textContent).toBe('gone');
+    expect(root.querySelector('td')?.textContent).toBe('1');
+  });
+
+  it('shows raw HTML as text, never as elements', () => {
+    const root = view('<script>alert(1)</script> <img src=x onerror=alert(1)> <a href="#res-1" data-reply-no="1">x</a>');
+    expect(root.querySelector('script, img, a')).toBeNull();
+    expect(root.textContent).toContain('<script>alert(1)</script>');
+  });
+
+  it('marks links nofollow ugc noopener noreferrer and drops unsafe schemes', () => {
+    const root = view('[ok](https://example.com) [bad](javascript:alert(1)) <https://auto.example>');
+    const links = [...root.querySelectorAll('a')];
+    expect(links.map((a) => [a.getAttribute('href'), a.getAttribute('rel')])).toEqual([
+      ['https://example.com', LINK_REL],
+      ['https://auto.example', LINK_REL],
+    ]);
+    expect(root.textContent).toContain('bad');
+  });
+
+  it("renders this post's images lazily with their size, and nothing for other URLs", () => {
+    const root = view(`![cat](/files/${IMAGE_ID}) ![file](/files/${FILE_ID}) ![ext](https://evil.example/x.png)`, [imageAttachment, fileAttachment]);
+    const images = [...root.querySelectorAll('img')];
+    expect(images.map((img) => [img.getAttribute('src'), img.getAttribute('width'), img.getAttribute('height'), img.getAttribute('loading'), img.getAttribute('alt')])).toEqual([
+      [`/files/${IMAGE_ID}`, '640', '480', 'lazy', 'cat'],
+    ]);
+  });
+
+  it("falls back to the attachment's alt text", () => {
+    const root = view(`![](/files/${IMAGE_ID})`, [imageAttachment]);
+    expect(root.querySelector('img')?.getAttribute('alt')).toBe('a cat');
+  });
+
+  it('turns >>N into the anchor component, outside code only', () => {
+    const root = view('see >>2 and ＞＞3\n\n`>>4`\n\n```\n>>5\n```');
+    expect([...root.querySelectorAll('[data-anchor]')].map((el) => [el.getAttribute('data-anchor'), el.textContent])).toEqual([
+      ['2', '>>2'],
+      ['3', '＞＞3'],
+    ]);
+    expect(root.querySelector('code')?.textContent).toBe('>>4');
+  });
+
+  it('caps the nesting depth', () => {
+    const root = view(`${'>'.repeat(20)} deep`);
+    expect(root.querySelectorAll('blockquote').length).toBeLessThan(10);
+    expect(root.textContent).toContain('deep');
+  });
+
+  it('keeps user ids away from post ids', () => {
+    const root = view('[^res-1]\n\n[^res-1]: note');
+    expect(root.querySelector('#res-1')).toBeNull();
+  });
+});

@@ -1,0 +1,66 @@
+import { css } from '#styled/css';
+
+export const root = css({
+  display: 'flex',
+  flexWrap: 'wrap',
+  gap: '2',
+  listStyleType: 'none',
+});
+
+export const item = css({
+  display: 'flex',
+});
+
+export const imageLink = css({
+  display: 'block',
+  borderWidth: '1px',
+  borderStyle: 'solid',
+  borderColor: 'border.subtle',
+  '&[data-hovered]': { borderColor: 'border.emphasis' },
+});
+
+export const image = css({
+  display: 'block',
+  maxWidth: '[min(100%, 20rem)]',
+  maxHeight: '[16rem]',
+  width: 'auto',
+  height: 'auto',
+  objectFit: 'contain',
+  bg: 'bg.subtle',
+});
+
+export const chip = css({
+  display: 'inline-flex',
+  alignItems: 'center',
+  gap: '2',
+  maxWidth: '[min(100%, 24rem)]',
+  paddingBlock: '1',
+  paddingInline: '2',
+  borderWidth: '1px',
+  borderStyle: 'solid',
+  borderColor: 'border.default',
+  bg: 'bg.surface',
+  color: 'text.primary',
+  fontSize: 'sm',
+  textDecoration: 'none',
+  '&[data-hovered]': { bg: 'bg.hover' },
+});
+
+export const kind = css({
+  paddingInline: '1',
+  bg: 'bg.muted',
+  color: 'text.secondary',
+  fontSize: 'xs',
+  fontWeight: 'semibold',
+});
+
+export const name = css({
+  overflow: 'hidden',
+  textOverflow: 'ellipsis',
+  whiteSpace: 'nowrap',
+});
+
+export const size = css({
+  flexShrink: '0',
+  color: 'text.muted',
+});

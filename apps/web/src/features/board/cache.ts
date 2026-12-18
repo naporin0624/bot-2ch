@@ -1,4 +1,4 @@
-import type { BoardSlug, Page, PageCursor, Thread, ThreadID, ThreadSort } from '@bot-2ch/domain/model';
+import type { BoardSlug, Page, Thread, ThreadID, ThreadSort } from '@bot-2ch/domain/model';
 import type { InfiniteData } from '@tanstack/react-query';
 import type { RealtimeSignal } from '../../server/services/types';
 
@@ -6,7 +6,7 @@ import type { RealtimeSignal } from '../../server/services/types';
 // by threadListKey(board, sort). The realtime hook applies each board-room signal with applyBoardSignal to the
 // entries of both sorts, so the list reorders live without a refetch.
 
-export type ThreadListData = InfiniteData<Page<Thread>, PageCursor | undefined>;
+export type ThreadListData = InfiniteData<Page<Thread>>;
 
 export const threadListKey = (board: BoardSlug, sort: ThreadSort) => ['board', board, 'threads', sort] as const;
 
