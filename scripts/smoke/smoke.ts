@@ -155,7 +155,7 @@ const main = async () => {
   check(html.includes('一つ目の書き込み') && html.includes('二つ目、添付つき') && html.includes('三つ目'), 'thread page renders the 3 posts');
   check(html.includes(`/files/${String(image['attachment_id'])}`) && html.includes('<img'), 'thread page shows the image');
   check(html.includes('note.txt') && html.includes(`/files/${String(text['attachment_id'])}`), 'thread page links the text file');
-  check(html.includes('data-reply-no="2"'), 'thread page turns >>2 into an anchor');
+  check(/<button[^>]*>&gt;&gt;2<\/button>/.test(html) && !html.includes('<blockquote'), 'thread page turns a line-leading >>2 into a reply anchor, not a quote');
 
   const missing = await fetch(`${BASE}/${slug}/01ARZ3NDEKTSV4RRFFQ69G5FAV`);
   check(missing.status === 404, 'a thread that does not exist answers 404');
