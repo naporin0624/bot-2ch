@@ -1,6 +1,6 @@
 import type { Post } from '@bot-2ch/domain/model';
 import { describe, expect, it } from 'vitest';
-import { deletedPost, no, thread, visiblePost } from '../../domain.fixture';
+import { no, thread, visiblePost } from '../../domain.fixture';
 import type { ThreadPosts } from '../types';
 import { pageProgress } from './thread-cache';
 
