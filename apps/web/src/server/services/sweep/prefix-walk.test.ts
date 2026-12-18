@@ -50,6 +50,7 @@ describe('transition (specs/prefix-walk.qnt)', () => {
     { name: 'marking + marked finishes with the failures', state: marking('c', 4), event: marked, expected: finished(4) },
     { name: 'reading fails as a whole', state: reading, event: storageFailed, expected: failed },
     { name: 'listing fails as a whole', state: listing('a'), event: storageFailed, expected: failed },
+    { name: 'settling fails as a whole (the page owners could not be read)', state: settling([obj('b')], true), event: storageFailed, expected: failed },
     { name: 'marking fails as a whole', state: marking('c'), event: storageFailed, expected: failed },
   ])('$name', ({ state, event, expected }) => {
     expect(transition(state, event)).toEqual(expected);
@@ -62,7 +63,7 @@ describe('transition (specs/prefix-walk.qnt)', () => {
   it.each([
     ...ignores(reading, ['markRead', 'storageFailed']),
     ...ignores(listing('a'), ['listed', 'storageFailed']),
-    ...ignores(settling([obj('b')], true), ['settled']),
+    ...ignores(settling([obj('b')], true), ['settled', 'storageFailed']),
     ...ignores(marking('c'), ['marked', 'storageFailed']),
     ...ignores(finished(1), []),
     ...ignores(failed, []),

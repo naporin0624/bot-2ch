@@ -1,5 +1,5 @@
 import { StorageUnavailableError } from '@bot-2ch/domain/errors';
-import { errAsync, ok, okAsync } from 'neverthrow';
+import { err, errAsync, ok, okAsync } from 'neverthrow';
 import { describe, expect, it, vi } from 'vitest';
 import type { FileListing, FileStore, ListedObject } from '../../repositories/ports';
 import { NOW } from '../write.fixture';
@@ -76,15 +76,13 @@ describe('sweepFiles', () => {
     error.mockRestore();
   });
 
-  it('deletes nothing on a page whose owners cannot be read, counts it, and moves on', async () => {
+  it('fails the run on a page whose owners cannot be read: deletes nothing and leaves the mark', async () => {
     const { listing, files } = bucket([listed('a'), listed('b'), listed('c')]);
-    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     listing.owned.mockReturnValueOnce(errAsync(new StorageUnavailableError()));
 
-    expect(await sweepFiles(listing, files, NOW, limits)).toEqual(ok(1));
-    expect(files.delete.mock.calls).toEqual([['files/c']]);
-    expect(error).toHaveBeenCalledWith('[sweeper] file owners failed', expect.any(StorageUnavailableError));
-    error.mockRestore();
+    expect(await sweepFiles(listing, files, NOW, limits)).toEqual(err(new StorageUnavailableError()));
+    expect(files.delete).not.toHaveBeenCalled();
+    expect(listing.writeMark).not.toHaveBeenCalled();
   });
 
   it('fails as a whole when the listing fails, without moving the mark', async () => {

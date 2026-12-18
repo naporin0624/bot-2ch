@@ -24,29 +24,22 @@ const settleObject = (bodies: BodyStore, object: ListedObject, referenced: boole
     }
   }, okAsync(undefined));
 
-/** Settles every object of a page; a failing one is logged and counted, never stops the rest. */
-const sweepPage = (bodies: BodyStore, objects: readonly ListedObject[], now: EpochMillis): ResultAsync<number, never> =>
-  bodies
-    .referenced(objects.map((object) => object.key))
-    .andThen((referenced) =>
-      objects.reduce<Storage<number>>(
-        (acc, object) =>
-          acc.andThen((failures) =>
-            settleObject(bodies, object, referenced.has(object.key), now)
-              .map(() => failures)
-              .orElse((error) => {
-                console.error('[sweeper] orphaned body failed', object.key, error);
-                return okAsync(failures + 1);
-              }),
-          ),
-        okAsync(0),
-      ),
-    )
-    .orElse((error) => {
-      // Without the references nothing on this page may be deleted; the next walk comes back to it.
-      console.error('[sweeper] body references failed', error);
-      return okAsync(1);
-    });
+/** Settles every object of a page; a failing one is logged and counted. Without the owners the page fails (nothing deleted). */
+const sweepPage = (bodies: BodyStore, objects: readonly ListedObject[], now: EpochMillis): Storage<number> =>
+  bodies.referenced(objects.map((object) => object.key)).andThen((referenced) =>
+    objects.reduce<Storage<number>>(
+      (acc, object) =>
+        acc.andThen((failures) =>
+          settleObject(bodies, object, referenced.has(object.key), now)
+            .map(() => failures)
+            .orElse((error) => {
+              console.error('[sweeper] orphaned body failed', object.key, error);
+              return okAsync(failures + 1);
+            }),
+        ),
+      okAsync(0),
+    ),
+  );
 
 /**
  * Cron: one run of the walk over bodies/ (services/sweep/prefix-walk.ts) that deletes orphans (specs/body-object.qnt),

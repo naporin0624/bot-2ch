@@ -32,7 +32,7 @@ export type PrefixWalkEvent<O extends { readonly key: string }> =
   /** The page is settled; `failures` objects could not be. */
   | { readonly kind: 'settled'; readonly failures: number }
   | { readonly kind: 'marked' }
-  /** Reading or writing the mark, or the listing, failed: the run stops and the next one resumes from the old mark. */
+  /** Reading or writing the mark, the listing or a page's owners failed: the run stops; the next resumes from the old mark. */
   | { readonly kind: 'storageFailed'; readonly error: StorageUnavailableError };
 
 export type PrefixWalkEffect<O extends { readonly key: string }> =
@@ -92,10 +92,11 @@ const onSettling = <O extends { readonly key: string }>(state: Of<O, 'settling'>
   switch (event.kind) {
     case 'settled':
       return afterPage(state, event.failures);
+    case 'storageFailed':
+      return { kind: 'failed', error: event.error };
     case 'markRead':
     case 'listed':
     case 'marked':
-    case 'storageFailed':
       return state;
     default: {
       const _exhaustive: never = event;
@@ -167,8 +168,8 @@ type Storage<T> = ResultAsync<T, StorageUnavailableError>;
 export interface WalkPorts<O extends { readonly key: string }> {
   readMark(): Storage<string | undefined>;
   list(startAfter: string | undefined, limit: number): Storage<{ readonly objects: readonly O[]; readonly more: boolean }>;
-  /** Settles every object of a page; never fails as a whole, it counts the objects that failed. */
-  settle(objects: readonly O[]): ResultAsync<number, never>;
+  /** Settles every object of a page and counts those that failed; fails as a whole when it cannot decide any. */
+  settle(objects: readonly O[]): Storage<number>;
   writeMark(mark: string | undefined): Storage<void>;
 }
 

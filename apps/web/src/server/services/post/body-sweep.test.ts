@@ -1,5 +1,5 @@
 import { StorageUnavailableError } from '@bot-2ch/domain/errors';
-import { errAsync, ok, okAsync } from 'neverthrow';
+import { err, errAsync, ok, okAsync } from 'neverthrow';
 import { describe, expect, it, vi } from 'vitest';
 import type { ListedObject } from '../../repositories/ports';
 import { fakeBodies, NOW } from '../write.fixture';
@@ -85,15 +85,13 @@ describe('sweepBodies', () => {
     error.mockRestore();
   });
 
-  it('skips a page whose references cannot be read (deletes nothing on it) and moves on', async () => {
+  it('fails the run on a page whose references cannot be read: deletes nothing and leaves the mark', async () => {
     const bodies = bucket([listed('a'), listed('b'), listed('c')]);
-    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     bodies.referenced.mockReturnValueOnce(errAsync(new StorageUnavailableError()));
 
-    expect(await sweepBodies(bodies, NOW, limits)).toEqual(ok(1));
-    expect(bodies.delete.mock.calls).toEqual([['bodies/c']]);
-    expect(error).toHaveBeenCalledWith('[sweeper] body references failed', expect.any(StorageUnavailableError));
-    error.mockRestore();
+    expect(await sweepBodies(bodies, NOW, limits)).toEqual(err(new StorageUnavailableError()));
+    expect(bodies.delete).not.toHaveBeenCalled();
+    expect(bodies.writeMark).not.toHaveBeenCalled();
   });
 
   it('stops an empty bucket at once and clears the mark', async () => {

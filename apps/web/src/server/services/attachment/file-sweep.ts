@@ -22,29 +22,22 @@ const settleObject = (files: Pick<FileStore, 'delete'>, object: ListedObject, ow
     }
   }, okAsync(undefined));
 
-/** Settles every object of a page; a failing one is logged and counted, never stops the rest. */
-const sweepPage = (listing: FileListing, files: Pick<FileStore, 'delete'>, objects: readonly ListedObject[], now: EpochMillis): ResultAsync<number, never> =>
-  listing
-    .owned(objects.map((object) => object.key))
-    .andThen((owned) =>
-      objects.reduce<Storage<number>>(
-        (acc, object) =>
-          acc.andThen((failures) =>
-            settleObject(files, object, owned.has(object.key), now)
-              .map(() => failures)
-              .orElse((error) => {
-                console.error('[sweeper] orphaned file failed', object.key, error);
-                return okAsync(failures + 1);
-              }),
-          ),
-        okAsync(0),
-      ),
-    )
-    .orElse((error) => {
-      // Without the owners nothing on this page may be deleted; the next walk comes back to it.
-      console.error('[sweeper] file owners failed', error);
-      return okAsync(1);
-    });
+/** Settles every object of a page; a failing one is logged and counted. Without the owners the page fails (nothing deleted). */
+const sweepPage = (listing: FileListing, files: Pick<FileStore, 'delete'>, objects: readonly ListedObject[], now: EpochMillis): Storage<number> =>
+  listing.owned(objects.map((object) => object.key)).andThen((owned) =>
+    objects.reduce<Storage<number>>(
+      (acc, object) =>
+        acc.andThen((failures) =>
+          settleObject(files, object, owned.has(object.key), now)
+            .map(() => failures)
+            .orElse((error) => {
+              console.error('[sweeper] orphaned file failed', object.key, error);
+              return okAsync(failures + 1);
+            }),
+        ),
+      okAsync(0),
+    ),
+  );
 
 /**
  * Cron: one run of the walk over files/ (services/sweep/prefix-walk.ts) that deletes objects no attachments row

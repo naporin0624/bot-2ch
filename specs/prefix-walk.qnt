@@ -13,7 +13,7 @@
  * Mirrors prefix-walk.ts 1:1:
  *   Walk variants                      <-> PrefixWalk (reading / listing / settling / marking; Idle = finished or failed)
  *   markRead / listed / settled / marked <-> transition() cases markRead / listed / settled / marked
- *   storageFails                       <-> transition() case storageFailed (reading / listing / marking → failed)
+ *   storageFails                       <-> transition() case storageFailed (reading / listing / settling / marking → failed)
  *   startRun                           <-> the driver's start(limits)
  *
  * Commands (from the repo root, MISE_EXEC_AUTO_INSTALL=0):
@@ -150,9 +150,9 @@ module prefixWalk {
     }
   }
 
-  /** D1 or R2 failed while reading the mark, listing, or writing the mark: the run ends, the mark stays. */
+  /** D1 or R2 failed while reading the mark, listing, reading a page's owners, or writing the mark: the run ends, the mark stays. */
   action storageFails = all {
-    match walk { | Reading => true | Listing(_) => true | Marking(_) => true | _ => false },
+    match walk { | Reading => true | Listing(_) => true | Settling(_) => true | Marking(_) => true | _ => false },
     walk' = Idle,
     sawFailure' = true,
     bucket' = bucket, mark' = mark, visited' = visited, runsSince' = runsSince, sawWrap' = sawWrap, sawPageLimit' = sawPageLimit, finishedMark' = finishedMark,
