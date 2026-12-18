@@ -24,18 +24,24 @@ const setup = (body: unknown) => {
 };
 
 describe('retryUnlessNotFound', () => {
-  it.each<[string, number, Error, boolean]>([
-    ['a 404 at once', 0, new ApiError(404, 'BOARD_NOT_FOUND'), false],
-    ['a 503 the first time', 0, new ApiError(503, 'STORAGE_UNAVAILABLE'), true],
-    ['a network failure the third time', 2, new TypeError('offline'), true],
-    ['anything after three retries', 3, new ApiError(503, 'STORAGE_UNAVAILABLE'), false],
-  ])('%s', (_name, failureCount, error, expected) => {
-    expect(retryUnlessNotFound(failureCount, error)).toBe(expected);
+  it.each<[string, boolean, number, Error, boolean]>([
+    ['a 404 at once', false, 0, new ApiError(404, 'BOARD_NOT_FOUND'), false],
+    ['a 503 the first time', false, 0, new ApiError(503, 'STORAGE_UNAVAILABLE'), true],
+    ['a network failure the third time', false, 2, new TypeError('offline'), true],
+    ['anything after three retries', false, 3, new ApiError(503, 'STORAGE_UNAVAILABLE'), false],
+    ['a 503 during SSR: the server keeps its default of no retry', true, 0, new ApiError(503, 'STORAGE_UNAVAILABLE'), false],
+    ['a network failure during SSR', true, 0, new TypeError('offline'), false],
+  ])('%s', (_name, onServer, failureCount, error, expected) => {
+    expect(retryUnlessNotFound(onServer)(failureCount, error)).toBe(expected);
   });
 
-  it("is the board query's retry policy, keyed by boardQueryKey", () => {
-    const { client } = setup({});
-    expect(boardQueryOptions(client, SLUG)).toMatchObject({ queryKey: boardQueryKey(SLUG), retry: retryUnlessNotFound });
+  it('gives up on a 503 at the first failure during SSR (this suite runs in node, as the Worker does)', async () => {
+    const fetch = vi.fn<ApiFetch>(async () => new Response(JSON.stringify({ error: 'STORAGE_UNAVAILABLE' }), { status: 503, headers: { 'content-type': 'application/json' } }));
+    const options = boardQueryOptions(createApiClient(fetch), SLUG);
+
+    expect(options.queryKey).toEqual(boardQueryKey(SLUG));
+    await expect(new QueryClient().fetchQuery(options)).rejects.toBeInstanceOf(ApiError);
+    expect(fetch).toHaveBeenCalledOnce();
   });
 });
 
