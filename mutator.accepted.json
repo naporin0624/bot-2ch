@@ -7,6 +7,10 @@
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
     "where": "packages/domain/src/thread-lifecycle.ts:153:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
   },
+  "142kx27afr": {
+    "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
+    "where": "packages/domain/src/thread-lifecycle.ts:73:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
+  },
   "14mlwlb4baw": {
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
     "where": "packages/domain/src/attachment-lifecycle.ts:45:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
@@ -30,10 +34,6 @@
   "1amzxrfo1rh": {
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
     "where": "packages/domain/src/thread-lifecycle.ts:120:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
-  },
-  "1bos10mzzxx": {
-    "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
-    "where": "packages/domain/src/thread-lifecycle.ts:74:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
   "1c47w5vfiqj": {
     "reason": "never-default: state and events are built by the useThreadStream driver from typed callbacks (WS messages are zod-parsed into signaled{lastNo} there), not taken from public input; unreachable",
@@ -87,10 +87,6 @@
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
     "where": "packages/domain/src/attachment-lifecycle.ts:74:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
   },
-  "1ya4z29nfs9": {
-    "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
-    "where": "packages/domain/src/thread-lifecycle.ts:87:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
-  },
   "1yflu6d7xgd": {
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
     "where": "packages/domain/src/attachment-lifecycle.ts:89:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
@@ -123,6 +119,10 @@
     "reason": "never-default: state and events are built by the useThreadStream driver from typed callbacks (WS messages are zod-parsed into signaled{lastNo} there), not taken from public input; unreachable",
     "where": "packages/domain/src/thread-stream.ts:175:14 { const _exhaustive: never = pull; return _exhaustive; } -> {}"
   },
+  "2aa4fez4m5g": {
+    "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
+    "where": "packages/domain/src/thread-lifecycle.ts:103:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
+  },
   "2bqrute08wv": {
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
     "where": "packages/domain/src/attachment-lifecycle.ts:31:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
@@ -131,21 +131,9 @@
     "reason": "equivalent: no-op case label in pullOnIssued (idle returns its input); with the label removed the never-default returns the same pull",
     "where": "packages/domain/src/thread-stream.ts:172:10 'idle' -> ''"
   },
-  "2foczymxggm": {
-    "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
-    "where": "packages/domain/src/thread-lifecycle.ts:102:10 'deleted' -> ''"
-  },
   "2gj4enf3lk5": {
     "reason": "equivalent: toThreadState 'full' returns {kind:'full'}; without the label the never-default returns the lifecycle {kind:'full'}, structurally the same ThreadState",
     "where": "packages/domain/src/thread-lifecycle.ts:148:10 'full' -> ''"
-  },
-  "4zeybbxkkk": {
-    "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
-    "where": "packages/domain/src/thread-lifecycle.ts:60:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
-  },
-  "572fg2gvt5": {
-    "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
-    "where": "packages/domain/src/thread-lifecycle.ts:45:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
   "b4i7sjqein": {
     "reason": "never-default: state and events are built by the useThreadStream driver from typed callbacks (WS messages are zod-parsed into signaled{lastNo} there), not taken from public input; unreachable",
@@ -159,9 +147,17 @@
     "reason": "equivalent: a requested dial has no socket field, so reading phase.dial.socket yields undefined, the same as the else branch",
     "where": "packages/domain/src/thread-stream.ts:98:14 phase.dial.kind === 'dialing' -> true"
   },
+  "dz84t832f9": {
+    "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
+    "where": "packages/domain/src/thread-lifecycle.ts:88:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
+  },
   "grbb04fbt3": {
     "reason": "never-default: state and events are built by the useThreadStream driver from typed callbacks (WS messages are zod-parsed into signaled{lastNo} there), not taken from public input; unreachable",
     "where": "packages/domain/src/thread-stream.ts:269:14 { const _exhaustive: never = phase; return _exhaustive; } -> {}"
+  },
+  "j3zkq95gk3": {
+    "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
+    "where": "packages/domain/src/thread-lifecycle.ts:57:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
   "n1oc1lvyi8": {
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
