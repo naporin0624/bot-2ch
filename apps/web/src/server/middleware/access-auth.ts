@@ -32,8 +32,11 @@ export const createJoseVerifier =
       (verified) => verified.payload,
     );
 
+/** A secret that was never put is absent from env (undefined) despite its `string` type; '' sends it down the misconfigured path. */
+const secretOrEmpty = (value: string | undefined): string => value ?? '';
+
 const resolvePrincipal = (verify: VerifyAccessToken, env: Env, token: string | undefined): ResultAsync<Principal, UnauthorizedError> => {
-  const decision = decideAccess({ environment: env.ENVIRONMENT, teamDomain: env.ACCESS_TEAM_DOMAIN, aud: env.ACCESS_AUD }, token);
+  const decision = decideAccess({ environment: env.ENVIRONMENT, teamDomain: secretOrEmpty(env.ACCESS_TEAM_DOMAIN), aud: secretOrEmpty(env.ACCESS_AUD) }, token);
   switch (decision.kind) {
     case 'bypass':
       return okAsync(decision.principal);

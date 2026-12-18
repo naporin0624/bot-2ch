@@ -78,6 +78,28 @@ describe('accessAuth', () => {
     expect(error).toHaveBeenCalledOnce();
   });
 
+  // A secret that was never set is absent from env (undefined), not ''.
+  it.each([
+    ['ACCESS_AUD', { ACCESS_AUD: undefined }],
+    ['ACCESS_TEAM_DOMAIN', { ACCESS_TEAM_DOMAIN: undefined }],
+    ['both secrets', { ACCESS_AUD: undefined, ACCESS_TEAM_DOMAIN: undefined }],
+  ])('fails closed with 401 and logs when %s is missing', async (_name, missing) => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+    const res = await call({ 'cf-access-jwt-assertion': await sign({ email: 'a@example.com' }) }, fakeEnv(missing as unknown as Partial<Env>));
+
+    expect(res.status).toBe(401);
+    expect(await res.json()).toEqual({ error: 'UNAUTHORIZED' });
+    expect(error).toHaveBeenCalledExactlyOnceWith('[accessAuth] ACCESS_TEAM_DOMAIN / ACCESS_AUD are not set; denying every request');
+    expect(requestedCerts).not.toHaveBeenCalled();
+  });
+
+  it('lets development through even when the secrets are missing', async () => {
+    const res = await call({}, fakeEnv({ ENVIRONMENT: 'development', ACCESS_AUD: undefined, ACCESS_TEAM_DOMAIN: undefined } as unknown as Partial<Env>));
+
+    expect(await res.json()).toEqual({ principal: 'dev@localhost' });
+  });
+
   it('does not log a missing token', async () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
 
