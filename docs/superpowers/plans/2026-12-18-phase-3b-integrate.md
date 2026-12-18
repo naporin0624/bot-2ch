@@ -16,7 +16,7 @@ deletion is shown once an outage ends. Only a 404 gives the entry up: asking aga
    - `CAP_RETRIES` flips meaning: the correct instance does not cap; `rereadBugGiveUpAtCap` caps and violates `heardIsShownWhenSettled`.
    - Drop `droppedCap`, `boundedRetries`, `neverGaveUpAtCap`, `rereadBugNoCap`.
    - `deliverSignal` that creates a fresh entry removes the no from `droppedGone` (like `told404`), so the invariant covers a second re-read.
-   - New witness `retriedPastCap` (retries reach above the old cap) shows the correct instance keeps retrying.
+   - New witness `neverRetriedPastCap` (violated: retries go past the bug instance's cap) shows the correct instance keeps retrying.
 2. domain `thread-stream.ts`
    - Red: a table test that fails a re-read N (= 8) times and expects it still `waiting` with `retries` N and a delay within `RECONNECT_CAP_MS`.
      Replaces the constant-only `MAX_REREAD_RETRIES` test.
@@ -44,9 +44,19 @@ deletion is shown once an outage ends. Only a 404 gives the entry up: asking aga
   WAF IP rule then). Remove "the MCP search tool is not limited yet".
 - Design spec §8.4: the write-byte limit is marked as not implemented (M2) instead of silently removed.
 - Ratelimit plan: `Principal | undefined`, add the `admissionBugClientTag` row.
-- roomTag: a key longer than the cap is replaced by its SHA-256 hex so two long principals never share a room bucket (optional; done
-  only if it stays synchronous-free of the hot path — otherwise noted as left).
+- roomTag SHA-256 for over-long keys: skipped (info-level; two principals sharing their first 253 characters share one room cap,
+  which never makes it unlimited).
 - Memory: "check Red for route wiring tests before implementing them".
+
+## No quint spec for the route and search-limit fixes
+
+The dispatcher guard and the MCP search limit are per-request decisions with no state or order, so they are table tests only.
+
+## Mutator bookkeeping
+
+The lint stream dropped main's accepts for the `onRereadEvent` / `onLive` / `onTerminated` never-defaults (keys `1igcdr1ym70`,
+`18qtdfl37m3`, `uztqmddavy`) while their re-keyed copies went stale; they are accepted again with main's reason. A full run over
+`thread-stream.ts` and `stream-driver.ts` checks it, since `--since main` does not reach code outside the diff.
 
 ## Gates
 
