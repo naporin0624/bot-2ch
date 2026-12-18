@@ -59,7 +59,11 @@ describe('page loaders wait for every block (SSR renders from the warmed cache)'
 
   const settledBeforeRelease = async (load: Promise<void>, release: () => void): Promise<boolean> => {
     let settled = false;
-    const tracked = load.then(() => (settled = true));
+    const track = async () => {
+      await load;
+      settled = true;
+    };
+    const tracked = track();
     for (let i = 0; i < 20; i += 1) await Promise.resolve();
     const early = settled;
     release();
