@@ -23,6 +23,10 @@
     "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
     "where": "apps/web/src/server/services/moderation/purge.ts:74:16 { const _exhaustive: never = effect; return _exhaustive; } -> {}"
   },
+  "12eceq0e7g6": {
+    "reason": "EMAIL's capture group 1 (the domain) is mandatory, so match[1] is never undefined; the ?? '' only satisfies noUncheckedIndexedAccess",
+    "where": "scripts/lib/deployment-values.ts:27:62 '' -> 'Stryker was here!'"
+  },
   "12oeomkafm": {
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
     "where": "packages/domain/src/thread-lifecycle.ts:153:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"

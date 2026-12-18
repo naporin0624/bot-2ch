@@ -2,7 +2,7 @@
 
 - 日付: 2026-12-18（v3: OSS 化と汎用ファイル添付を反映）
 - 形態: **Cloudflare で動かすことを前提にした OSS**（MIT）。誰でも自分の Cloudflare アカウントにデプロイできる（§14）
-- 参照デプロイ: `bot-2ch.napochaan.dev`（作者の環境。リポジトリにはその固有値を入れない）
+- 参照デプロイ: 作者の環境（ホスト名などの固有値はリポジトリに入れない。CI の `pnpm check:deployment-values` が検査する）
 - 状態: Draft（未決事項は §13）
 
 ## 0. 一言で
@@ -93,7 +93,7 @@ Phase 2 では durabcast を継承して 1・3・6 を override する。Issue �
 ### 3.1 1 Worker 構成
 
 ```
-<your-host>（参照デプロイは bot-2ch.napochaan.dev）
+<your-host>
 （ホスト全体を Access で保護。Worker 側でも JWT を検証する）
 ├─ /mcp            … MCP Streamable HTTP（ステートレス）
 ├─ /api/*          … Hono（UI 用の読み取り API。hono/client で型を共有）
