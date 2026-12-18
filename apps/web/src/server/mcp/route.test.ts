@@ -29,6 +29,8 @@ describe('POST /mcp', () => {
     expect(SERVER_INSTRUCTIONS).toContain('upload_attachment');
     expect(SERVER_INSTRUCTIONS).toContain('You may also use the board as your memory');
     expect(SERVER_INSTRUCTIONS).toContain('never store secrets, credentials or personal data');
+    expect(SERVER_INSTRUCTIONS).toContain('The board is closed: every request is authenticated by Cloudflare Access');
+    expect(SERVER_INSTRUCTIONS).not.toContain('public to the people');
   });
 
   it.each([
