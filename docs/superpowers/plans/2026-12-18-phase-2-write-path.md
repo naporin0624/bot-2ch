@@ -56,3 +56,10 @@
 13. search: 3 文字以上は FTS5（フレーズとして quote）、未満は excerpt の LIKE（`%` `_` を escape、レス・スレ・板の削除を自分で除く、板で絞る）、クエリ長の上限
 14. get_updates: `posts.seq` を cursor.ts で包む。`nextSince` は行と同じ snapshot から取る
 15. `makeWriteServices` と mutator（各 service の後に回す）
+
+## 結果（2026-12-18）
+
+- quint（`--max-samples 10000`）: `thread-numbering` / `attachment-lifecycle` / `body-object` / `url-fetch` の `correct` で `safety` が通る。bug instance（`bugNoGrace` / `bugTrustRedirect`）と witness は設計どおり破れる
+- mutator（`mise exec -- pnpm exec mutator --since main`）: 差分 1438 mutant、killed 1370・timeout 11・accept 57（理由は `mutator.accepted.json`）、未 accept の生き残り 0
+- Workers テスト: repository ごと（boards / threads・posts / attachments・bodies / moderation・search・updates・files / dns）と、`makeWriteServices` を本物の D1・R2 で通す結合テスト
+- workerd の既知のノイズ: 宣言より長い stream を `FixedLengthStream` 経由で R2 に put するテストで、miniflare が `Network connection lost` を uncaught として出す（テストは通り、exit 0）

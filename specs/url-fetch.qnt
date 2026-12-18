@@ -6,6 +6,7 @@
  * port, a host that resolves only to public addresses. Redirects are followed by hand (`redirect: 'manual'`): each
  * Location goes back through the guard, and the chain stops after MAX_HOPS redirects. A response is kept only when
  * its declared length fits the cap (a longer body is cut while streaming; that is not modelled here).
+ * MAX_HOPS stands for MAX_REDIRECTS (3 in url-fetch.ts; 2 here keeps random runs short).
  * URLs are abstract ids; `safe` stands for the guard's verdict on the URL and its DNS answers at check time.
  * Not modelled: DNS rebinding between the check and the fetch (Workers egress does not reach private networks).
  *
