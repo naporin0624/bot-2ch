@@ -418,10 +418,7 @@ describe('transition: postDeleted / reread / rereadFailed / rereadRetry', () => 
       event: { kind: 'rereadFailed', no: 2, jitter: 0.5 },
       expected: with_([entry(3, reqd), entry(2, waiting(RECONNECT_CAP_MS / 2, 'requested'), 8)]),
     },
-    { name: 'a 404 (post or thread gone) gives the re-read up', state: with_([entry(2, flying, 1), entry(3, reqd)]), event: { kind: 'rereadGone', no: 2 }, expected: with_([entry(3, reqd)]) },
-    { name: 'rereadGone: a requested entry has not been sent', state: with_([entry(2, reqd)]), event: { kind: 'rereadGone', no: 2 }, expected: with_([entry(2, reqd)]) },
-    { name: 'rereadGone: a waiting entry', state: with_([entry(2, waiting(5))]), event: { kind: 'rereadGone', no: 2 }, expected: with_([entry(2, waiting(5))]) },
-    { name: 'rereadGone: an unknown no', state: with_([entry(2, flying)]), event: { kind: 'rereadGone', no: 9 }, expected: with_([entry(2, flying)]) },
+    { name: 'reread: a waiting entry is not answered yet', state: with_([entry(2, waiting(5), 1)]), event: { kind: 'reread', no: 2 }, expected: with_([entry(2, waiting(5), 1)]) },
   ]);
 
   it('keeps retrying a re-read through a long outage, so the deletion is shown once it ends', () => {
@@ -500,7 +497,6 @@ describe('transition: terminateRequested / terminateCancelled / teardownDue (Str
     { kind: 'framed', frame: 'a' },
     { kind: 'postDeleted', no: 2 },
     { kind: 'reread', no: 2 },
-    { kind: 'rereadGone', no: 2 },
     { kind: 'rereadFailed', no: 2, jitter: 0 },
     { kind: 'rereadRetry', no: 2 },
     { kind: 'terminateRequested' },

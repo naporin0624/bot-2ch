@@ -10,6 +10,8 @@ branch: `phase-3b-lint`
 
 ## 1. reread（spec → Red → Green）
 
+> 統合（`2026-12-18-phase-3b-integrate.md`）で変えた点: 一時的な失敗の上限（`MAX_REREAD_RETRIES`）はやめ、30 秒で頭打ちの backoff で再試行を続ける（上限で諦めると、障害のあとも削除が reload まで表示に残るため）。`rereadGone` は `reread` と同じ遷移だったので `reread` に畳み、404 を「答えが出た」とみなすのは hook（`goneOn404`）だけにした。spec は `rereadBugNoCap` / `boundedRetries` / `neverGaveUpAtCap` を外し、`rereadBugGiveUpAtCap` と witness `neverRetriedPastCap` を足した。
+
 1. `specs/stream-lifecycle.qnt` の `reread` module
    - 環境の `gone`（GET が 404 を返す post）と entry ごとの `retries` を足す
    - 404 の応答は entry を drop、一時的な失敗は `retries >= MAX_REREAD_RETRIES` で drop

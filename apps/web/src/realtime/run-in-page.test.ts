@@ -83,7 +83,7 @@ describe('runInPage with the real driver', () => {
       jitter: () => 0,
       pull: async () => ({ hasMore: false }),
       applyFrame: () => undefined,
-      reread: async () => 'updated' as const,
+      reread: async () => undefined,
     });
     const drain = () => {
       const running = microtasks;

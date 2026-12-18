@@ -91,7 +91,6 @@ export type StreamEvent<S, F = never> =
   | { readonly kind: 'postDeleted'; readonly no: number }
   | { readonly kind: 'reread'; readonly no: number }
   /** GET answered 404: the post or its thread is gone, so asking again cannot help. */
-  | { readonly kind: 'rereadGone'; readonly no: number }
   | { readonly kind: 'rereadFailed'; readonly no: number; readonly jitter: number }
   | { readonly kind: 'rereadRetry'; readonly no: number }
   | { readonly kind: 'terminateRequested' }
@@ -368,12 +367,11 @@ const onRereadFailed = (reread: Reread, jitter: number): Reread | undefined => {
 };
 
 /** Events about re-reading deleted posts. */
-const onRereadEvent = <S, F>(state: State<S, F>, event: Pick<S, F, 'postDeleted' | 'reread' | 'rereadGone' | 'rereadFailed' | 'rereadRetry'>): State<S, F> => {
+const onRereadEvent = <S, F>(state: State<S, F>, event: Pick<S, F, 'postDeleted' | 'reread' | 'rereadFailed' | 'rereadRetry'>): State<S, F> => {
   switch (event.kind) {
     case 'postDeleted':
       return onPostDeleted(state, event.no);
     case 'reread':
-    case 'rereadGone':
       return updateReread(state, event.no, dropInflight);
     case 'rereadFailed':
       return updateReread(state, event.no, (reread) => onRereadFailed(reread, event.jitter));
@@ -483,7 +481,6 @@ const onLive = <S, F>(state: State<S, F>, event: Event<S, F>): State<S, F> => {
       return onPullEvent(state, event);
     case 'postDeleted':
     case 'reread':
-    case 'rereadGone':
     case 'rereadFailed':
     case 'rereadRetry':
       return onRereadEvent(state, event);
@@ -534,7 +531,6 @@ const onTerminated = <S, F>(state: State<S, F>, release: Mark, event: Event<S, F
     case 'framed':
     case 'postDeleted':
     case 'reread':
-    case 'rereadGone':
     case 'rereadFailed':
     case 'rereadRetry':
     case 'terminateRequested':

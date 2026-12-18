@@ -23,9 +23,6 @@ export interface StreamSocket {
 /** What one pull tells the automaton: the highest no it got (none when empty) and whether the page was cut. */
 export type PullOutcome = { readonly lastNo?: number; readonly hasMore: boolean };
 
-/** What one re-read tells the automaton: the post was written into the cache, or it is gone (404). */
-export type RereadOutcome = 'updated' | 'gone';
-
 export type StreamDeps<S extends StreamSocket> = {
   /** The room's WebSocket URL; read when dialling (it needs `window.location`, which SSR has not). */
   readonly url: () => string;
@@ -42,7 +39,7 @@ export type StreamDeps<S extends StreamSocket> = {
   /** Writes a board frame (row metadata) into the cache. */
   readonly applyFrame: (frame: BoardFrame) => void;
   /** Reads post `no` again (a moderator deleted it) and writes it into the cache; `gone` when it 404s. */
-  readonly reread: (no: number, signal: AbortSignal) => Promise<RereadOutcome>;
+  readonly reread: (no: number, signal: AbortSignal) => Promise<void>;
 };
 
 type State<S> = StreamState<S, BoardFrame>;
@@ -93,20 +90,6 @@ const eventOf = <S>(message: RoomMessage): Event<S> => {
   }
 };
 
-/** The event a finished re-read stands for. */
-const rereadEvent = <S>(no: number, outcome: RereadOutcome): Event<S> => {
-  switch (outcome) {
-    case 'updated':
-      return { kind: 'reread', no };
-    case 'gone':
-      return { kind: 'rereadGone', no };
-    default: {
-      const _exhaustive: never = outcome;
-      return _exhaustive;
-    }
-  }
-};
-
 const later = <S extends StreamSocket>({ deps, held, dispatch }: Driving<S>, ms: number, event: () => Event<S>): void => held.timer(deps.setTimer, ms, () => dispatch(event()));
 
 /** Opens a socket whose open / close / frames become events, then reports the dial. */
@@ -152,7 +135,7 @@ const reread = async <S extends StreamSocket>(driving: Driving<S>, no: number): 
   return request(
     driving,
     async (signal) => deps.reread(no, signal),
-    (outcome) => rereadEvent<S>(no, outcome),
+    () => ({ kind: 'reread', no }),
     () => ({ kind: 'rereadFailed', no, jitter: deps.jitter() }),
   );
 };

@@ -78,10 +78,9 @@ export const useThreadStream = ({ threadID, initialLastNo, queryKey, fetchPage, 
         applyFrame: noFrames,
         reread: async (no, signal) => {
           const post = await goneOn404(fetchPost(threadID, no as PostNo, signal));
-          if (post === 'gone') return 'gone';
+          if (post === 'gone') return;
           queryClient.setQueryData<ThreadPostsData>(queryKey, (cached) => (cached === undefined ? cached : replacePost(cached, post)));
           queryClient.setQueryData<Post>(postKey(threadID, post.no), post);
-          return 'updated';
         },
       }),
     [threadID, initialLastNo, queryKey, fetchPage, fetchPost, postKey, openSocket, queryClient],
