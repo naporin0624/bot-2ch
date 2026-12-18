@@ -21,6 +21,9 @@ styled-system-studio
 .wrangler/
 .dev.vars*
 !.dev.vars.example
+# The Vite plugin also reads local secrets from .env / .env.local / .env.<mode>
+.env*
+!.env.example
 worker-configuration.d.ts
 
 ## TanStack Start / Vite
@@ -43,7 +46,6 @@ CLAUDE.local.md
 
 # deployment-specific Cloudflare config (never commit; cloudflare.config.ts reads BOT2CH_* from the environment)
 wrangler.local.jsonc
-.env.deploy
 
 # Unrelated local tool directory (only this subdir; .github/ itself is tracked)
 .github/modernize/

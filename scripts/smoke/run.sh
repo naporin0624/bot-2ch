@@ -11,11 +11,15 @@ WEB="$ROOT/apps/web"
 PORT="${1:-8787}"
 STATE="$WEB/.cloudflare/smoke"
 LOG="$WEB/.cloudflare/smoke.log"
+OUTPUT="$WEB/.cloudflare/output"
 
 # Deployment values from the caller's shell would change the local D1 id and the bindings; the smoke uses the generic
 # config. The pepper is a throwaway value for local trips only (a developer's .dev.vars takes precedence over it).
 unset BOT2CH_D1_ID BOT2CH_FILES_BUCKET BOT2CH_BODIES_BUCKET BOT2CH_DOMAINS BOT2CH_ADMIN_PRINCIPALS
 export BOT2CH_STATE_DIR="$STATE" TRIP_PEPPER="${TRIP_PEPPER:-local-smoke-pepper}"
+
+# The development build bypasses Access, so it must never be left behind for a `cf deploy --prebuilt`.
+trap 'rm -rf "$OUTPUT"' EXIT
 
 cd "$WEB"
 pnpm build --mode development >/dev/null
@@ -25,7 +29,7 @@ pnpm exec cf d1 migrations apply "$D1_ID" --local --persist-to "$STATE" --dir sr
 
 pnpm exec vite preview --port "$PORT" --strictPort --host 127.0.0.1 >"$LOG" 2>&1 &
 PREVIEW=$!
-trap 'kill "$PREVIEW" 2>/dev/null || true' EXIT
+trap 'kill "$PREVIEW" 2>/dev/null || true; rm -rf "$OUTPUT"' EXIT
 
 for _ in $(seq 1 60); do
   curl -fsS -o /dev/null "http://127.0.0.1:$PORT/api/boards" 2>/dev/null && break

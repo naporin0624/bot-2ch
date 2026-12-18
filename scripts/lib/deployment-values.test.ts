@@ -9,6 +9,8 @@ const at = '@';
 const ACCESS = ['cloudflare', 'access'].join('');
 const WORKERS = ['workers', 'dev'].join('.');
 const PATTERN = ['"pat', 'tern"'].join('');
+const DOMAINS_VAR = ['BOT2CH_', 'DOMAINS'].join('');
+const DOMAINS_KEY = ['dom', 'ains'].join('');
 
 describe('scanText', () => {
   it('finds nothing in generic text', () => {
@@ -134,6 +136,34 @@ sha256 ${hex32}${hex32}`,
   it.each([`--database-id  ${uuid}`, `--database-id ${uuid}`, `"databaseId": "${uuid}"`, `DATABASE-ID=${uuid}`, `accountId: '${uuid}'`, `zoneid ${uuid}`])('finds a resource UUID in %s', (line) => {
     expect(scanText('x', line)).toEqual([{ file: 'x', line: 1, rule: 'resource-uuid', match: uuid }]);
   });
+
+  // cloudflare.config.ts reads these from BOT2CH_* variables; a committed value would be a leak.
+  it.each([`BOT2CH_D1_ID=${uuid}`, `export BOT2CH_D1_ID="${uuid}"`, `d1_id: '${uuid}'`, `d1ID: '${uuid}'`])('finds a D1 id in %s', (line) => {
+    expect(scanText('x', line)).toEqual([{ file: 'x', line: 1, rule: 'resource-uuid', match: uuid }]);
+  });
+
+  it.each(['00000000-0000-4000-8000-000000000000', '00000000-0000-0000-0000-000000000000', '00000000-0000-4000-B000-000000000000'])('allows the placeholder D1 id %s', (placeholder) => {
+    expect(scanText('x', `export const LOCAL_D1_ID = '${placeholder}';\nBOT2CH_D1_ID=${placeholder}`)).toEqual([]);
+  });
+
+  it.each([
+    [`${DOMAINS_VAR}=bbs.acme.dev`, 'bbs.acme.dev'],
+    [`export ${DOMAINS_VAR}="BBS.ACME.DEV,other.acme.dev"`, 'BBS.ACME.DEV'],
+    [`${DOMAINS_KEY}: ['bbs.acme.dev'],`, 'bbs.acme.dev'],
+    [`${DOMAINS_KEY}: [ "bbs.acme.dev", "x.acme.dev" ]`, 'bbs.acme.dev'],
+    [`${DOMAINS_VAR} = bbs.acme.dev`, 'bbs.acme.dev'],
+    [`${DOMAINS_KEY} : ['bbs.acme.dev']`, 'bbs.acme.dev'],
+    [`${DOMAINS_KEY}:['bbs.acme.dev']`, 'bbs.acme.dev'],
+  ])('finds a custom domain in %s', (line, match) => {
+    expect(scanText('x', line)).toEqual([{ file: 'x', line: 1, rule: 'route-host', match }]);
+  });
+
+  it.each(['BOT2CH_DOMAINS=<your-host>', 'BOT2CH_DOMAINS=bbs.example.com', "domains: ['bbs.example.com']", 'domains: [...deployment.domains],', 'BOT2CH_DOMAINS=', "domains: ['localhost']"])(
+    'allows the custom domain placeholder %s',
+    (line) => {
+      expect(scanText('x', line)).toEqual([]);
+    },
+  );
 
   it('skips binary content', () => {
     expect(scanText('logo.png', `\u0000${hex32}`)).toEqual([]);

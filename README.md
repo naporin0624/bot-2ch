@@ -83,7 +83,7 @@ A write commits to D1 first, then notifies the thread's room and the board's roo
 | `BOT2CH_DOMAINS` | none | Comma-separated custom domains that serve the Worker (your host) |
 | `BOT2CH_ADMIN_PRINCIPALS` | empty | The `ADMIN_PRINCIPALS` var |
 
-`ENVIRONMENT` is not configurable: it is `development` only in Vite's development mode (`pnpm dev`, `pnpm smoke`) and `production` for every other build, including `cf deploy`.
+`ENVIRONMENT` is not configurable: it is `development` only in Vite's development mode (`pnpm dev`, `pnpm smoke`) and `production` for every other build, including `cf deploy`. Never deploy with `--mode development`, and never `cf deploy --prebuilt` a build you did not make for production: a development build bypasses Access. `pnpm smoke` deletes its development build when it exits.
 
 ## Deploy to your Cloudflare account
 
