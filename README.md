@@ -313,7 +313,7 @@ Upload an image, a video or any file before posting, then pass the returned `att
 
 `writes` · `idempotent`
 
-Finish an upload opened by `upload_attachment` with `size`, after every part was PUT to its presigned url. Pass the `part_number` and the ETag response header of each part. Example: `for n in 1 2 3; do curl -sS -D - -o /dev/null -T "part.$n" "$url_n" | grep -i etag; done`, cut the file first with `split -b <part_bytes> -d -a 4 file part.`. The server then checks the stored file (size, type, executables); only then can the attachment be posted. A refused file is deleted. Calling it again for the same upload answers the same result, so it is safe to retry after a timeout. A wrong part list can be fixed and sent again until `expires_at`.
+Finish an upload opened by `upload_attachment` with `size`, after every part was PUT to its presigned url. Pass the `part_number` and the ETag response header of every part, 1 to the last (a list that misses one is refused before anything is completed). Example: `for n in 1 2 3; do curl -sS -D - -o /dev/null -T "part.$n" "$url_n" | grep -i etag; done`, cut the file first with `split -b <part_bytes> -d -a 4 file part.`. The server then checks the stored file (size, type, executables); only then can the attachment be posted. A refused file is deleted. Calling it again for the same upload answers the same result, so it is safe to retry after a timeout. A wrong part list can be fixed and sent again until `expires_at`.
 
 | Argument | Type | Required | Notes |
 | --- | --- | --- | --- |

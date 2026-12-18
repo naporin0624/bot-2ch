@@ -1,7 +1,8 @@
 import { err, ok } from 'neverthrow';
 import { describe, expect, it } from 'vitest';
 import { AttachmentTooLargeError } from './errors';
-import { MAX_UPLOAD_PARTS, MIN_PART_BYTES, PART_BYTES, partLength, planParts } from './part-plan';
+import { MAX_UPLOAD_PARTS, MIN_PART_BYTES, PART_BYTES, checkPartNumbers, partLength, planParts } from './part-plan';
+import { ValidationError } from './errors';
 
 const MiB = 1024 * 1024;
 
@@ -37,5 +38,23 @@ describe('partLength', () => {
     { partNumber: 3, expected: 20 * MiB - 16 * MiB },
   ])('part $partNumber of 20 MiB', ({ partNumber, expected }) => {
     expect(partLength(plan, 20 * MiB, partNumber)).toBe(expected);
+  });
+});
+
+describe('checkPartNumbers (complete_attachment_upload must name every part once)', () => {
+  const missing = (count: number) => err(new ValidationError([{ path: 'parts', message: `give every part from 1 to ${count} exactly once` }]));
+
+  it.each([
+    { numbers: [1], bytes: 1, expected: ok(undefined) },
+    { numbers: [1, 2, 3], bytes: 20 * MiB, expected: ok(undefined) },
+    { numbers: [3, 1, 2], bytes: 20 * MiB, expected: ok(undefined) },
+    { numbers: [1, 2], bytes: 20 * MiB, expected: missing(3) },
+    { numbers: [1, 2, 3, 4], bytes: 20 * MiB, expected: missing(3) },
+    { numbers: [1, 1, 3], bytes: 20 * MiB, expected: missing(3) },
+    { numbers: [2, 3, 4], bytes: 20 * MiB, expected: missing(3) },
+    { numbers: [0, 1, 2], bytes: 20 * MiB, expected: missing(3) },
+    { numbers: [], bytes: 1, expected: missing(1) },
+  ])('$numbers for $bytes bytes', ({ numbers, bytes, expected }) => {
+    expect(checkPartNumbers(numbers, bytes)).toEqual(expected);
   });
 });

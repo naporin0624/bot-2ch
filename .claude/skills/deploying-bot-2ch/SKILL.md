@@ -5,7 +5,7 @@ description: Use when asked to deploy bot-2ch (「デプロイして」「本番
 
 # Deploying bot-2ch
 
-The reference deployment is the Worker `bot-2ch` on the **napochaan** Cloudflare account, served at the host in `$BOT2CH_HOST` (from the env file below). The secrets (`ACCESS_TEAM_DOMAIN`, `ACCESS_AUD`, `TRIP_PEPPER`) are already set on the Worker, so a deploy never needs `--secrets-file`.
+The reference deployment is the Worker `bot-2ch` on the **napochaan** Cloudflare account, served at the host in `$BOT2CH_HOST` (from the env file below). The secrets `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD` and `TRIP_PEPPER` are already set on the Worker, so a deploy never needs `--secrets-file`. Large uploads added `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` (an R2 API token with Object Read & Write on the files bucket): the user creates the token and sets both with `cf workers secrets update` before the first deploy that contains them, or `cf deploy` stops with "required secrets have not been set". The R2 account id comes from `CLOUDFLARE_ACCOUNT_ID` in the env file (or `BOT2CH_R2_ACCOUNT_ID`).
 
 The user's request to deploy is the confirmation CLAUDE.md asks for. Deploying an unrelated branch, applying remote migrations, or running the smoke against production are separate asks.
 
@@ -36,7 +36,7 @@ pnpm exec cf deploy --profile napochaan --dry-run  # optional: build and check t
 pnpm exec cf deploy --profile napochaan
 ```
 
-If a commit adds files under `src/db/migrations/`, apply them to the remote D1 **before** deploying the code that reads them, and only after the user agrees:
+If a commit adds files under `src/db/migrations/` (for example `0004_attachment_uploads.sql`), apply them to the remote D1 **before** deploying the code that reads them, and only after the user agrees:
 
 ```sh
 pnpm exec cf d1 migrations apply "$BOT2CH_D1_ID" --dir src/db/migrations --profile napochaan
@@ -59,7 +59,7 @@ pnpm exec cf d1 migrations apply "$BOT2CH_D1_ID" --dir src/db/migrations --profi
 
 | Symptom | Cause | Fix |
 | --- | --- | --- |
-| `This Worker does not exist yet` / `required secrets have not been set` | Deploying to the wrong account (the `default` profile is a work account), or the env file was not loaded | Use `--profile napochaan` and load the env file. Do **not** pass `--secrets-file`: the Worker exists, and a new `TRIP_PEPPER` would change every trip |
+| `This Worker does not exist yet` / `required secrets have not been set` | Deploying to the wrong account (the `default` profile is a work account), or the env file was not loaded; or, on the right account, a secret the config declares (`R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`) is not set yet | Use `--profile napochaan` and load the env file. If the account is right, check which of the Worker's secrets are set (dashboard or `cf cli search`) and ask the user to set the missing ones. Do **not** pass `--secrets-file`: the Worker exists, and a new `TRIP_PEPPER` would change every trip |
 | `More than one account available` | `CLOUDFLARE_ACCOUNT_ID` is not set | Load the env file |
 | `bot-2ch` missing from `cf workers scripts search` | Wrong account, or the result is paged | Load the env file (it sets the account), then search again. Don't conclude "not deployed" from one page |
 | The deployed site has no domain, or a placeholder D1 | Built without `BOT2CH_*`: `BOT2CH_D1_ID` falls back to the local placeholder | Load the env file and deploy again |

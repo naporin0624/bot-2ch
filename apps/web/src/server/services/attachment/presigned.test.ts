@@ -167,6 +167,7 @@ describe('issue (upload_attachment with size)', () => {
 const PARTS = [
   { partNumber: 1, etag: 'e1' },
   { partNumber: 2, etag: 'e2' },
+  { partNumber: 3, etag: 'e3' },
 ];
 
 const video = {
@@ -260,6 +261,23 @@ describe('complete (complete_attachment_upload)', () => {
     expect(uploads.save.mock.calls[1]?.slice(1, 3)).toEqual([claimed(), issuedAt(NOW)]);
   });
 
+  it('refuses a part list that misses a part before R2 sees it, and releases the claim', async () => {
+    const { service, uploads, objects } = setup();
+    uploads.require.mockReturnValue(okAsync(record(issuedAt(NOW))));
+
+    expect(await service.complete(ALICE, { attachmentID: A1, parts: PARTS.slice(0, 2) })).toEqual(err(new ValidationError([{ path: 'parts', message: 'give every part from 1 to 3 exactly once' }])));
+    expect(objects.complete).not.toHaveBeenCalled();
+    expect(uploads.save.mock.calls[1]?.slice(1, 3)).toEqual([claimed(), issuedAt(NOW)]);
+  });
+
+  it('hands R2 the parts in order', async () => {
+    const { service, uploads, objects } = setup();
+    uploads.require.mockReturnValue(okAsync(record(issuedAt(NOW))));
+
+    await service.complete(ALICE, { attachmentID: A1, parts: PARTS.toReversed() });
+    expect(objects.complete).toHaveBeenCalledWith(KEY, 'u-1', PARTS);
+  });
+
   it('releases the claim on an R2 failure (retryable)', async () => {
     const { service, uploads, objects } = setup();
     uploads.require.mockReturnValue(okAsync(record(issuedAt(NOW))));
@@ -305,7 +323,8 @@ describe('complete (complete_attachment_upload)', () => {
     const s = setup();
     s.uploads.require.mockReturnValue(okAsync(record(issuedAt(NOW), { bytes: 60 * MiB })));
     s.objects.size.mockReturnValue(okAsync(60 * MiB));
-    expect(await s.service.complete(ALICE, { attachmentID: A1, parts: PARTS })).toEqual(err(new AttachmentTooLargeError(60 * MiB, 50 * MiB)));
+    const eight = Array.from({ length: 8 }, (_, index) => ({ partNumber: index + 1, etag: `e${index + 1}` }));
+    expect(await s.service.complete(ALICE, { attachmentID: A1, parts: eight })).toEqual(err(new AttachmentTooLargeError(60 * MiB, 50 * MiB)));
   });
 
   it('answers from the row when the verdict lost the race', async () => {

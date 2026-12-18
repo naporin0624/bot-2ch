@@ -6,7 +6,7 @@ import { AttachmentNotFoundError, StorageUnavailableError, UploadsUnavailableErr
 import type { AttachmentDeniedError, AttachmentTooLargeError } from '@bot-2ch/domain/errors';
 import { normalizeFilename } from '@bot-2ch/domain/filename';
 import type { Attachment, AttachmentID, EpochMillis, Principal } from '@bot-2ch/domain/model';
-import { partLength, planParts } from '@bot-2ch/domain/part-plan';
+import { checkPartNumbers, partLength, planParts } from '@bot-2ch/domain/part-plan';
 import type { PartPlan } from '@bot-2ch/domain/part-plan';
 import { errAsync, okAsync, ResultAsync } from 'neverthrow';
 import type { AttachmentRepository, UploadedPart, UploadObjects, UploadRecord, UploadRepository } from '../../repositories/ports';
@@ -155,8 +155,17 @@ type Claimed = UploadRecord & { readonly session: Extract<UploadSession, { kind:
 /** fx(completing) = finish: complete the multipart upload (or find it already completed), inspect, settle. */
 const finish = (deps: PresignedDeps, record: Claimed, parts: readonly UploadedPart[]): ResultAsync<Attachment, CompleteError> => {
   if (finishDeadlinePassed(record.session.since, deps.now())) return errAsync(new StorageUnavailableError({ cause: new Error('complete ran past its lease') }));
+  const listed = checkPartNumbers(
+    parts.map((part) => part.partNumber),
+    record.bytes,
+  );
+  if (listed.isErr()) return release(deps, record, listed.error);
   return deps.objects
-    .complete(record.r2Key, record.uploadID, parts)
+    .complete(
+      record.r2Key,
+      record.uploadID,
+      parts.toSorted((a, b) => a.partNumber - b.partNumber),
+    )
     .orElse((error) => release(deps, record, error))
     .andThen((outcome): ResultAsync<Attachment, CompleteError> => {
       switch (outcome.kind) {
