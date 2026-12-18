@@ -643,6 +643,10 @@
     "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
     "where": "apps/web/src/server/services/realtime/board-batch.ts:100:10 'queued' -> ''"
   },
+  "faqi83kf03": {
+    "reason": "never-default: window comes from MCP hot_threads / REST GET /api/hot args, validated by z.enum (hotWindowSchema) in social-params before it reaches windowMs; unreachable",
+    "where": "packages/domain/src/hot.ts:21:14 { const _exhaustive: never = window; return _exhaustive; } -> {}"
+  },
   "fc5vv0a13r": {
     "reason": "equivalent: past the end head[at] is undefined !== 0xff, so the walk returns undefined either way",
     "where": "apps/web/src/server/services/attachment/image-size.ts:66:10 at + 1 -> at - 1"
