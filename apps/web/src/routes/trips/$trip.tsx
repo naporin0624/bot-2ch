@@ -1,4 +1,4 @@
-import { tripSchema } from '@bot-2ch/domain/mention';
+import { tripSchema } from '@bot-2ch/domain/read-params';
 import { createFileRoute } from '@tanstack/react-router';
 import { useMemo } from 'react';
 import { PageMain, PageTitle } from '../../components/page-main';

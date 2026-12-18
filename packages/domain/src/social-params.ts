@@ -1,19 +1,16 @@
 import { z } from 'zod';
 import { DEFAULT_HOT_WINDOW, hotWindowSchema } from './hot';
-import { tripSchema } from './mention';
+import { limitSchema as limitOf, queryLimitSchema as queryLimitOf, tripSchema } from './read-params';
+import type { PageBounds } from './read-params';
 import { boardSlugSchema, searchQuerySchema } from './schemas';
 
 // Parameters of get_mentions, latest_posts and hot_threads: the MCP tools (`…Input`, numbers as JSON numbers) and
 // the REST validators (`…Query`, numbers coerced from query strings) share them.
 
-export type PageBounds = { readonly default: number; readonly max: number };
-
 export const MENTIONS_PAGE: PageBounds = { default: 50, max: 100 };
 export const LATEST_PAGE: PageBounds = { default: 50, max: 100 };
 export const HOT_PAGE: PageBounds = { default: 20, max: 100 };
 
-const limitOf = (bounds: PageBounds) => z.int().min(1).max(bounds.max);
-const queryLimitOf = (bounds: PageBounds) => z.coerce.number().pipe(limitOf(bounds));
 const cursorText = () => z.string().min(1).max(512);
 
 const mentionsFields = <L extends z.ZodType<number>>(limit: L) => ({

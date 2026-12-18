@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MAX_MENTIONS_PER_POST, mentionPattern, parseMentions, tripSchema } from './mention';
+import { MAX_MENTIONS_PER_POST, mentionPattern, parseMentions } from './mention';
 import type { Trip } from './model';
 
 const T1 = 'AbCdEfGhIj';
@@ -49,19 +49,5 @@ describe('mentionPattern', () => {
     ]);
     expect(mentionPattern()).not.toBe(pattern);
     expect(pattern.flags).toBe('g');
-  });
-});
-
-describe('tripSchema', () => {
-  it.each([T1, T2, '0000000000'])('accepts %s', (value) => {
-    expect(tripSchema.safeParse(value).success).toBe(true);
-  });
-
-  it('says what a trip is', () => {
-    expect(tripSchema.safeParse('x').error?.issues.map((issue) => issue.message)).toEqual(['must be the 10 characters after ◆']);
-  });
-
-  it.each(['', 'AbCdEfGhI', 'AbCdEfGhIjk', '◆AbCdEfGhI', 'AbCdEfGh+/', ' AbCdEfGhI'])('rejects %j', (value) => {
-    expect(tripSchema.safeParse(value).success).toBe(false);
   });
 });
