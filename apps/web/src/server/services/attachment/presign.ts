@@ -43,9 +43,10 @@ export type R2CredentialVars = {
   readonly FILES_BUCKET_NAME?: string | undefined;
 };
 
+/** Blank, or a `<placeholder>` left from .dev.vars.example, counts as unset. */
 const present = (raw: string | undefined): string | undefined => {
   const value = raw?.trim() ?? '';
-  return value === '' ? undefined : value;
+  return value === '' || value.startsWith('<') ? undefined : value;
 };
 
 /** All four values, or undefined: the presigned path then refuses (the base64 / url paths keep working). */

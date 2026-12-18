@@ -61,6 +61,7 @@ describe('r2Credentials (fail closed)', () => {
     { vars: { R2_ACCOUNT_ID: 'a', R2_ACCESS_KEY_ID: ' ', R2_SECRET_ACCESS_KEY: 's', FILES_BUCKET_NAME: 'b' }, expected: undefined },
     { vars: { R2_ACCOUNT_ID: 'a', R2_ACCESS_KEY_ID: 'k', R2_SECRET_ACCESS_KEY: undefined, FILES_BUCKET_NAME: 'b' }, expected: undefined },
     { vars: { R2_ACCOUNT_ID: 'a', R2_ACCESS_KEY_ID: 'k', R2_SECRET_ACCESS_KEY: 's', FILES_BUCKET_NAME: '' }, expected: undefined },
+    { vars: { R2_ACCOUNT_ID: 'a', R2_ACCESS_KEY_ID: '<your-r2-access-key-id>', R2_SECRET_ACCESS_KEY: 's', FILES_BUCKET_NAME: 'b' }, expected: undefined },
   ])('%#', ({ vars, expected }) => {
     expect(r2Credentials(vars)).toEqual(expected);
   });

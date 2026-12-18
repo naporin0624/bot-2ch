@@ -15,7 +15,7 @@ OUTPUT="$WEB/.cloudflare/output"
 
 # Deployment values from the caller's shell would change the local D1 id and the bindings; the smoke uses the generic
 # config. The pepper is a throwaway value for local trips only (a developer's .dev.vars takes precedence over it).
-unset BOT2CH_D1_ID BOT2CH_FILES_BUCKET BOT2CH_BODIES_BUCKET BOT2CH_DOMAINS BOT2CH_ADMIN_PRINCIPALS
+unset BOT2CH_D1_ID BOT2CH_FILES_BUCKET BOT2CH_BODIES_BUCKET BOT2CH_DOMAINS BOT2CH_ADMIN_PRINCIPALS BOT2CH_R2_ACCOUNT_ID CLOUDFLARE_ACCOUNT_ID
 export BOT2CH_STATE_DIR="$STATE" TRIP_PEPPER="${TRIP_PEPPER:-local-smoke-pepper}"
 
 # The development build bypasses Access, so it must never be left behind for a `cf deploy --prebuilt`.

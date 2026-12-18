@@ -11,6 +11,8 @@ const WORKERS = ['workers', 'dev'].join('.');
 const PATTERN = ['"pat', 'tern"'].join('');
 const DOMAINS_VAR = ['BOT2CH_', 'DOMAINS'].join('');
 const DOMAINS_KEY = ['dom', 'ains'].join('');
+const R2_HOST = ['r2', 'cloudflarestorage', 'com'].join('.');
+const R2_SECRET = ['R2_SECRET', 'ACCESS_KEY'].join('_');
 
 describe('scanText', () => {
   it('finds nothing in generic text', () => {
@@ -164,6 +166,28 @@ sha256 ${hex32}${hex32}`,
       expect(scanText('x', line)).toEqual([]);
     },
   );
+
+  it.each([
+    [`https://acme-account.${R2_HOST}/files/x`, `acme-account.${R2_HOST}`],
+    [`BUCKET.ACME.${R2_HOST.toUpperCase()}`, `BUCKET.ACME.${R2_HOST.toUpperCase()}`],
+  ])('finds an R2 S3 endpoint in %s', (line, match) => {
+    expect(scanText('x', line)).toEqual([{ file: 'x', line: 1, rule: 'r2-endpoint', match }]);
+  });
+
+  it.each([`https://<your-account-id>.${R2_HOST}`, `https://example-account.${R2_HOST}/b/k`, `https://example.${R2_HOST}`, `https://\${'{accountID}'}.${R2_HOST}`])(
+    'allows the R2 endpoint placeholder %s',
+    (line) => {
+      expect(scanText('x', line)).toEqual([]);
+    },
+  );
+
+  it.each([`${R2_SECRET}=${hex32}${hex32}`, `${R2_SECRET}: "${hex32}${hex32}"`, `export ${R2_SECRET}='${hex32}${hex32}'`])('finds an R2 secret access key in %s', (line) => {
+    expect(scanText('x', line)).toEqual([{ file: 'x', line: 1, rule: 'r2-secret', match: `${hex32}${hex32}` }]);
+  });
+
+  it('allows the R2 secret placeholder', () => {
+    expect(scanText('x', `${R2_SECRET}=<your-r2-secret-access-key>`)).toEqual([]);
+  });
 
   it('skips binary content', () => {
     expect(scanText('logo.png', `\u0000${hex32}`)).toEqual([]);
