@@ -39,7 +39,8 @@ describe('get_mentions', () => {
 describe('latest_posts', () => {
   it.each([
     { name: 'nothing', input: {}, ok: true },
-    { name: 'all fields', input: { query: 'abc', board: 'news', limit: 1, cursor: 'l1_1' }, ok: true },
+    { name: 'all fields', input: { query: 'abc', board: 'news', trip: 'AbCdEfGhIj', limit: 1, cursor: 'l1_1' }, ok: true },
+    { name: 'a bad trip', input: { trip: 'AbC' }, ok: false },
     { name: 'a blank query', input: { query: '  ' }, ok: false },
     { name: 'a long query', input: { query: 'x'.repeat(201) }, ok: false },
     { name: 'a bad board', input: { board: 'A' }, ok: false },

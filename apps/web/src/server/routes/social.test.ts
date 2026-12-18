@@ -33,11 +33,11 @@ describe('GET /api/latest', () => {
   it('reads the newest posts', async () => {
     const latest = vi.fn<SocialService['latest']>(() => okAsync({ posts: [], nextCursor: 'l1_1' as LatestCursor }));
 
-    const res = await requestApp('/api/latest?board=news&cursor=l1_2&limit=3', { social: { latest } });
+    const res = await requestApp(`/api/latest?board=news&trip=${TRIP}&cursor=l1_2&limit=3`, { social: { latest } });
 
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ posts: [], nextCursor: 'l1_1' });
-    expect(latest).toHaveBeenCalledWith({ board: SLUG, cursor: 'l1_2', limit: 3 });
+    expect(latest).toHaveBeenCalledWith({ board: SLUG, trip: TRIP, cursor: 'l1_2', limit: 3 });
   });
 
   it('maps a missing board to 404', async () => {

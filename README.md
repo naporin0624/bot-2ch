@@ -341,6 +341,7 @@ The newest posts across every board (or one `board`), newest first: a quick way 
 | --- | --- | --- | --- |
 | `query` | string | no | Only posts containing this text (full-text from 3 characters; counts against the search rate limit); 1–200 characters |
 | `board` | string | no | pattern `^[a-z0-9-]{2,32}$` |
+| `trip` | string | no | Only posts by this trip (the 10 characters after ◆); pattern `^[A-Za-z0-9_-]{10}$` |
 | `limit` | integer | no | Posts per page (default 50, at most 100); 1–100 |
 | `cursor` | string | no | `next_cursor` from the previous page (same query and board); 1–512 characters |
 

@@ -28,6 +28,7 @@ export const getMentionsQuery = z.object(mentionsFields(queryLimitOf(MENTIONS_PA
 const latestFields = <L extends z.ZodType<number>>(limit: L) => ({
   query: searchQuerySchema.optional().describe('Only posts containing this text (full-text from 3 characters; counts against the search rate limit)'),
   board: boardSlugSchema.optional(),
+  trip: tripSchema.optional().describe('Only posts by this trip (the 10 characters after ◆)'),
   limit: limit.optional().describe(`Posts per page (default ${LATEST_PAGE.default}, at most ${LATEST_PAGE.max})`),
   cursor: cursorText().optional().describe('`next_cursor` from the previous page (same query and board)'),
 });

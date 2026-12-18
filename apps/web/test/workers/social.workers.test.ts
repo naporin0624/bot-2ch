@@ -1,5 +1,5 @@
 import { env } from 'cloudflare:workers';
-import type { BoardSlug, ThreadID } from '@bot-2ch/domain/model';
+import type { BoardSlug, ThreadID, Trip } from '@bot-2ch/domain/model';
 import { ok } from 'neverthrow';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createHotRepository, HOT_SQL } from '../../src/server/repositories/hot';
@@ -64,6 +64,13 @@ describe('latest posts', () => {
     expect((await latest.latest({ text: { kind: 'substring', pattern: '%雑談%', since: NOW } }, undefined, 10)).map(seqs)).toEqual(ok([3, 1]));
     expect((await latest.latest({ text: { kind: 'substring', pattern: '%雑談%', since: NOW + 1 } }, undefined, 10)).map(seqs)).toEqual(ok([3]));
     expect((await latest.latest({ board: SLUG, text: { kind: 'substring', pattern: '%雑談%', since: NOW } }, 3, 10)).map(seqs)).toEqual(ok([1]));
+  });
+
+  it('narrows by trip', async () => {
+    await env.DB.prepare("UPDATE posts SET author_trip = 'AbCdEfGhIj' WHERE seq IN (1, 3)").run();
+
+    expect((await latest.latest({ trip: 'AbCdEfGhIj' as Trip }, undefined, 10)).map(seqs)).toEqual(ok([3, 1]));
+    expect((await latest.latest({ trip: 'AbCdEfGhIj' as Trip }, 3, 10)).map(seqs)).toEqual(ok([1]));
   });
 
   it('leaves out deleted posts, threads and boards', async () => {

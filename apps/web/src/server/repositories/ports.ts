@@ -252,7 +252,7 @@ export interface MentionRepository {
 /** How latest_posts narrows posts by text: the trigram index from 3 characters, else excerpts since a time. */
 export type TextMatch = { readonly kind: 'fullText'; readonly phrase: string } | { readonly kind: 'substring'; readonly pattern: string; readonly since: EpochMillis };
 
-export type LatestFilter = { readonly board?: BoardSlug; readonly text?: TextMatch };
+export type LatestFilter = { readonly board?: BoardSlug; readonly trip?: Trip; readonly text?: TextMatch };
 
 export interface LatestRepository {
   /** Live posts below `before` (seq), newest first, at most `limit`. */

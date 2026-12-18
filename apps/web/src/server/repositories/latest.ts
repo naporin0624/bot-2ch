@@ -33,9 +33,9 @@ const COLUMNS = 'p.seq, p.thread_id, t.board_slug, t.title, p.no, p.author_name,
 const LIVE = 'p.deleted_at IS NULL AND t.deleted_at IS NULL AND b.deleted_at IS NULL';
 const JOINS = 'JOIN threads t ON t.id = p.thread_id JOIN boards b ON b.slug = t.board_slug';
 
-/** ?1 board, ?2 before (seq), ?3 limit, ?4 / ?5 the text match. */
+/** ?1 board, ?2 before (seq), ?3 limit, ?4 / ?5 the text match, ?6 trip. */
 const sqlFor = (text: TextMatch | undefined): string => {
-  const where = `(?1 IS NULL OR t.board_slug = ?1) AND (?2 IS NULL OR p.seq < ?2) AND ${LIVE}`;
+  const where = `(?1 IS NULL OR t.board_slug = ?1) AND (?2 IS NULL OR p.seq < ?2) AND (?6 IS NULL OR p.author_trip = ?6) AND ${LIVE}`;
   switch (text?.kind) {
     case undefined:
       return `SELECT ${COLUMNS} FROM posts p ${JOINS} WHERE ${where} ORDER BY p.seq DESC LIMIT ?3`;
@@ -50,12 +50,13 @@ const sqlFor = (text: TextMatch | undefined): string => {
   }
 };
 
-const textParams = (text: TextMatch | undefined): readonly (string | number)[] => {
+/** ?4 and ?5, unused ones bound as NULL so ?6 keeps its place. */
+const textParams = (text: TextMatch | undefined): readonly (string | number | null)[] => {
   switch (text?.kind) {
     case undefined:
-      return [];
+      return [null, null];
     case 'fullText':
-      return [text.phrase];
+      return [text.phrase, null];
     case 'substring':
       return [text.pattern, text.since];
     default: {
@@ -72,7 +73,7 @@ export const createLatestRepository = (db: DB): LatestRepository => {
       fromStorage(
         d1
           .prepare(sqlFor(filter.text))
-          .bind(filter.board ?? null, before ?? null, limit, ...textParams(filter.text))
+          .bind(filter.board ?? null, before ?? null, limit, ...textParams(filter.text), filter.trip ?? null)
           .all<PostSummaryDBRow>(),
       ).map(({ results }) => results.map(toPostSummary)),
   };

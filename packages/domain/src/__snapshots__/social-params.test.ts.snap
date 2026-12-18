@@ -102,6 +102,11 @@ exports[`the JSON Schema the tools advertise > latest_posts > latest_posts 1`] =
       "minLength": 1,
       "type": "string",
     },
+    "trip": {
+      "description": "Only posts by this trip (the 10 characters after ◆)",
+      "pattern": "^[A-Za-z0-9_-]{10}$",
+      "type": "string",
+    },
   },
   "type": "object",
 }

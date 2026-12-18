@@ -17,7 +17,7 @@ import { checkQuery, MIN_FULL_TEXT_CHARS, SHORT_QUERY_WINDOW_MS, toLikePattern, 
 export type MentionsInput = { readonly trip: Trip; readonly since?: MentionSince; readonly cursor?: MentionCursor; readonly limit?: number };
 export type Mentions = { readonly mentions: readonly PostSummaryRow[]; readonly nextCursor: MentionCursor | null; readonly nextSince: MentionSince };
 
-export type LatestInput = { readonly query?: string; readonly board?: BoardSlug; readonly limit?: number; readonly cursor?: string };
+export type LatestInput = { readonly query?: string; readonly board?: BoardSlug; readonly trip?: Trip; readonly limit?: number; readonly cursor?: string };
 export type LatestPosts = { readonly posts: readonly PostSummaryRow[]; readonly nextCursor: LatestCursor | null };
 
 export type HotInput = { readonly window: HotWindow; readonly query?: string; readonly board?: BoardSlug; readonly limit?: number };
@@ -61,7 +61,15 @@ export const createSocialService = (deps: SocialServiceDeps): SocialService => (
     return checkLatest(input)
       .asyncAndThen((checked) => requireBoardIfGiven(deps.boards, input.board).map(() => checked))
       .andThen(({ before, query }) =>
-        deps.latest.latest({ ...(input.board === undefined ? {} : { board: input.board }), ...(query === undefined ? {} : { text: textMatch(query, deps.now()) }) }, before, limit + 1),
+        deps.latest.latest(
+          {
+            ...(input.board === undefined ? {} : { board: input.board }),
+            ...(input.trip === undefined ? {} : { trip: input.trip }),
+            ...(query === undefined ? {} : { text: textMatch(query, deps.now()) }),
+          },
+          before,
+          limit + 1,
+        ),
       )
       .map((rows) => {
         const page = latestPage(rows, limit);
