@@ -43,3 +43,38 @@ describe('page loaders: a failed block is left to its own QueryBoundary', () => 
     await expect(loadHot({ queryClient, api }, { window: '24h', query: 'abc' })).resolves.toBeUndefined();
   });
 });
+
+describe('page loaders wait for every block (SSR renders from the warmed cache)', () => {
+  /** /api/hot or /api/activity/boards stays unanswered until `release` is called. */
+  const holding = (held: string) => {
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const fetch = vi.fn<ApiFetch>(async (input) => {
+      const url = urlText(input);
+      if (url.startsWith(held)) await gate;
+      return url.startsWith('/api/hot') ? ok() : boards();
+    });
+    return { api: createApiClient(fetch), queryClient: new QueryClient(), release: () => release() };
+  };
+
+  const settledBeforeRelease = async (load: Promise<void>, release: () => void): Promise<boolean> => {
+    let settled = false;
+    const tracked = load.then(() => (settled = true));
+    for (let i = 0; i < 20; i += 1) await Promise.resolve();
+    const early = settled;
+    release();
+    await tracked;
+    return early;
+  };
+
+  it.each<[string, string, (context: { queryClient: QueryClient; api: ReturnType<typeof createApiClient> }) => Promise<void>]>([
+    ['/ waits for the board activity', '/api/activity', async (context) => loadHome(context)],
+    ['/ waits for the hot ranking', '/api/hot', async (context) => loadHome(context)],
+    ['/hot waits for the hot ranking', '/api/hot', async (context) => loadHot(context, { window: '24h' })],
+    ['/hot waits for the board select', '/api/activity', async (context) => loadHot(context, { window: '24h' })],
+  ])('%s', async (_name, held, load) => {
+    const { api, queryClient, release } = holding(held);
+
+    expect(await settledBeforeRelease(load({ queryClient, api }), release)).toBe(false);
+  });
+});
