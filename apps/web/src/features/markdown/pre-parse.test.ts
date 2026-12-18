@@ -1,6 +1,6 @@
 import { MAX_RENDER_DEPTH } from '@bot-2ch/domain/markdown-policy';
 import { describe, expect, it } from 'vitest';
-import { MAX_DELIMITER_RUN, prepareMarkdown } from './pre-parse';
+import { MAX_DELIMITER_RUN, MAX_DELIMITERS, prepareMarkdown } from './pre-parse';
 
 describe('prepareMarkdown: a line-leading >>N stays a reply, not a nested quote', () => {
   it.each([
@@ -119,5 +119,27 @@ describe('prepareMarkdown: long emphasis delimiter runs are cut before parsing',
 
   it('is twice the render depth', () => {
     expect(MAX_DELIMITER_RUN).toBe(MAX_RENDER_DEPTH * 2);
+  });
+});
+
+describe('prepareMarkdown: a body has a budget of emphasis delimiters', () => {
+  it('keeps the first MAX_DELIMITERS and escapes the rest, across lines', () => {
+    const half = '*a'.repeat(MAX_DELIMITERS / 2);
+    const body = [half, half, '*b_c~'].join('\n');
+    expect(prepareMarkdown(body)).toBe([half, half, '\\*b\\_c\\~'].join('\n'));
+  });
+
+  it('leaves escaped delimiters alone and does not count them', () => {
+    const body = `${'\\*'.repeat(MAX_DELIMITERS + 10)} **x**`;
+    expect(prepareMarkdown(body)).toBe(body);
+  });
+
+  it('does not spend the budget inside fenced code', () => {
+    const fenced = ['```', '*'.repeat(MAX_DELIMITERS + 5), '```'];
+    expect(prepareMarkdown([...fenced, '**x**'].join('\n'))).toBe([...fenced, '**x**'].join('\n'));
+  });
+
+  it('is 256', () => {
+    expect(MAX_DELIMITERS).toBe(256);
   });
 });

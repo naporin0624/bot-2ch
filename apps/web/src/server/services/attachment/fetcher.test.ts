@@ -1,7 +1,7 @@
 import { AttachmentDeniedError, AttachmentTooLargeError } from '@bot-2ch/domain/errors';
 import { err, ok as okResult } from 'neverthrow';
 import { describe, expect, it, vi } from 'vitest';
-import { drive, FETCH_TIMEOUT_MS, fetchAttachment, isSafeURL, readCapped, streamOf, SourceLengthMismatchError, toFetchResponse, watchSource } from './fetcher';
+import { drive, FETCH_TIMEOUT_MS, fetchAttachment, isSafeURL, readCapped, streamOf, toFetchResponse, watchSource } from './fetcher';
 import type { FetchPorts } from './fetcher';
 
 const PUBLIC = ['93.184.216.34'];
@@ -202,23 +202,26 @@ describe('watchSource', () => {
     expect(watched.failed()).toBe(false);
   });
 
-  it('remembers that the source broke mid-body (a timeout, a lost connection)', async () => {
+  it('ends short and remembers that the source broke mid-body (a timeout, a lost connection)', async () => {
     const broken = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new Uint8Array([1]));
+      },
       pull(controller) {
         controller.error(new Error('connection lost'));
       },
     });
     const watched = watchSource(broken, 3);
-    await expect(new Response(watched.body).arrayBuffer()).rejects.toThrow('connection lost');
+    expect(new Uint8Array(await new Response(watched.body).arrayBuffer())).toEqual(new Uint8Array([1]));
     expect(watched.failed()).toBe(true);
   });
 
   it.each([
-    ['shorter', [new Uint8Array([1, 2])], 3, 2],
-    ['longer', [new Uint8Array([1, 2]), new Uint8Array([3, 4])], 3, 4],
-  ])('fails a body %s than declared', async (_name, chunks, declared, received) => {
-    const watched = watchSource(streamOf(chunks), declared);
-    await expect(new Response(watched.body).arrayBuffer()).rejects.toThrow(new SourceLengthMismatchError(declared, received).message);
+    ['shorter', [new Uint8Array([1, 2])], [1, 2]],
+    ['longer', [new Uint8Array([1, 2]), new Uint8Array([3, 4])], [1, 2]],
+  ])('ends a body %s than declared without its excess, and remembers it', async (_name, chunks, kept) => {
+    const watched = watchSource(streamOf(chunks), 3);
+    expect(new Uint8Array(await new Response(watched.body).arrayBuffer())).toEqual(new Uint8Array(kept));
     expect(watched.failed()).toBe(true);
   });
 

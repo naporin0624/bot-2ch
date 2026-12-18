@@ -152,7 +152,12 @@ describe('attachment.upload', () => {
         { headers: { 'content-length': '24' } },
       ),
     );
-    files.put.mockImplementation((_key, body) => ResultAsync.fromPromise(new Response(body).arrayBuffer(), () => new StorageUnavailableError()).map(() => ({ sha256: 'h', head: PNG_HEAD })));
+    // Like R2's FixedLengthStream: fewer bytes than the declared length fail the put.
+    files.put.mockImplementation((_key, body, length) =>
+      ResultAsync.fromPromise(new Response(body).arrayBuffer(), () => new StorageUnavailableError()).andThen((buffer) =>
+        buffer.byteLength === length ? okAsync({ sha256: 'h', head: PNG_HEAD }) : errAsync(new StorageUnavailableError()),
+      ),
+    );
 
     expect(await service.upload(ALICE, { source: { kind: 'url', url: 'https://example.com/cat.png' }, filename: 'cat.png' })).toEqual(err(new AttachmentDeniedError('fetch-failed')));
   });

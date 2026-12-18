@@ -10,7 +10,8 @@ import type { FetchPorts } from '../../src/server/services/attachment/fetcher';
 import { resetDB } from './seed';
 
 // url uploads through the real FILES bucket (FixedLengthStream + DigestStream) with a scripted origin: the
-// declared-length body is piped through watchSource, an encoded body is read up front, a broken one is refused.
+// declared-length body is piped through watchSource, an encoded body is read up front, a body that does not
+// match its declared length is refused.
 
 const ALICE = 'alice@example.com' as Principal;
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 4, 0, 0, 0, 3, 8, 2, 0, 0, 0]);
@@ -58,22 +59,15 @@ describe('url upload into R2', () => {
     expect(await stored(attachment.id)).toEqual(PNG);
   });
 
-  it('refuses a body that breaks mid-stream as fetch-failed, and stores nothing', async () => {
-    const broken = new ReadableStream<Uint8Array>({
-      start(controller) {
-        controller.enqueue(PNG.subarray(0, 8));
-      },
-      pull(controller) {
-        controller.error(new Error('connection lost'));
-      },
-    });
-
+  // A source that errors mid-body is covered by fetcher.test.ts (watchSource): an errored test-made stream is
+  // reported by workerd as an unhandled rejection of the test isolate.
+  it('refuses a body shorter than it declared as fetch-failed, and stores nothing', async () => {
     const id = nextID();
-    expect(await upload(async () => new Response(broken, { headers: { 'content-length': String(PNG.length) } }))).toEqual(err(new AttachmentDeniedError('fetch-failed')));
+    expect(await upload(async () => new Response(PNG.subarray(0, 10), { headers: { 'content-length': String(PNG.length) } }))).toEqual(err(new AttachmentDeniedError('fetch-failed')));
     expect(await env.FILES.head(fileKey(id))).toBeNull();
   });
 
-  it('refuses a body shorter than it declared as fetch-failed', async () => {
-    expect(await upload(async () => new Response(PNG.subarray(0, 10), { headers: { 'content-length': String(PNG.length) } }))).toEqual(err(new AttachmentDeniedError('fetch-failed')));
+  it('refuses a body longer than it declared as fetch-failed', async () => {
+    expect(await upload(async () => new Response(PNG, { headers: { 'content-length': '10' } }))).toEqual(err(new AttachmentDeniedError('fetch-failed')));
   });
 });

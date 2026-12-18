@@ -5,7 +5,8 @@ import { MAX_RENDER_DEPTH } from '@bot-2ch/domain/markdown-policy';
 // - container markers past MAX_RENDER_DEPTH are escaped, so a 19 000-deep `>` never reaches the parser's
 //   recursive passes (the mdast depth cap runs only after them);
 // - a run of emphasis delimiters is cut to MAX_DELIMITER_RUN (the rest escaped): 6000 `*` (or `*_*_…`) nest
-//   as deeply, and resolving them is slow.
+//   as deeply; and past MAX_DELIMITERS in a body every delimiter is escaped, since resolving thousands of
+//   them (`*a*a*a…`) takes seconds.
 
 const FENCE = /^ {0,3}(`{3,}|~{3,})/;
 const THEMATIC_BREAK = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
@@ -16,6 +17,25 @@ const CONTAINER = /^ {0,3}(?:>|[-*+](?=[ \t]|$)|[0-9]{1,9}[.)](?=[ \t]|$))[ \t]?
 /** Emphasis delimiters in a row kept as they are; a longer run would only nest emphasis past the cap. */
 export const MAX_DELIMITER_RUN = MAX_RENDER_DEPTH * 2;
 const DELIMITER_RUN = new RegExp(`[*_~]{${MAX_DELIMITER_RUN + 1},}`, 'g');
+
+/** Emphasis delimiters a body may use at all; later ones are shown as written. */
+export const MAX_DELIMITERS = 256;
+/** A backslash escape (kept as it is, it is no delimiter) or a delimiter. */
+const DELIMITER = /\\.|[*_~]/g;
+
+/** Escapes the delimiters of `line` past the `left` the body still has; returns the line and what is left. */
+const spendDelimiters = (line: string, left: number): { readonly line: string; readonly left: number } => {
+  let budget = left;
+  const spent = line.replace(DELIMITER, (char) => {
+    if (char.length > 1) return char;
+    if (budget > 0) {
+      budget = budget - 1;
+      return char;
+    }
+    return `\\${char}`;
+  });
+  return { line: spent, left: budget };
+};
 
 const capDelimiterRuns = (line: string): string => line.replace(DELIMITER_RUN, (run) => run.slice(0, MAX_DELIMITER_RUN) + run.slice(MAX_DELIMITER_RUN).replace(/./g, '\\$&'));
 
@@ -53,6 +73,7 @@ const closes = (open: Fence, line: string): boolean => {
 /** Escapes line-leading `>>N` and over-deep container markers outside fenced code. */
 export const prepareMarkdown = (markdown: string, max: number = MAX_RENDER_DEPTH): string => {
   let open: Fence | undefined;
+  let left = MAX_DELIMITERS;
   const lines = markdown.split('\n').map((line) => {
     if (open !== undefined) {
       if (closes(open, line)) open = undefined;
@@ -60,7 +81,9 @@ export const prepareMarkdown = (markdown: string, max: number = MAX_RENDER_DEPTH
     }
     // A fence line itself is never a reply or a container, so it goes through prepareLine unchanged.
     open = fenceOf(line);
-    return capDelimiterRuns(prepareLine(line, max));
+    const spent = spendDelimiters(capDelimiterRuns(prepareLine(line, max)), left);
+    left = spent.left;
+    return spent.line;
   });
   return lines.join('\n');
 };

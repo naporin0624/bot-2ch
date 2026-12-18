@@ -144,45 +144,33 @@ export const streamOf = (chunks: readonly Uint8Array[]): ReadableStream<Uint8Arr
 
 const NEVER_FAILED = (): boolean => false;
 
-/** The source ended before (or ran past) the length it declared. */
-export class SourceLengthMismatchError extends Error {
-  override readonly name = 'SourceLengthMismatchError';
-
-  constructor(
-    readonly declared: number,
-    readonly received: number,
-  ) {
-    super(`the source declared ${declared} bytes and sent ${received}`);
-  }
-}
-
 /**
  * The source as R2 reads it, remembering whether the source itself broke (it errored, e.g. the timeout
  * mid-body, or sent other than `declared` bytes): that is the sender's fault (fetch-failed), not a storage
- * outage worth retrying.
+ * outage worth retrying. A broken source ends the stream short instead of erroring it: R2's FixedLengthStream
+ * then refuses the put, and no stream error is left unobserved in workerd.
  */
 export const watchSource = (source: ReadableStream<Uint8Array>, declared: number): { readonly body: ReadableStream<Uint8Array>; readonly failed: () => boolean } => {
   const reader = source.getReader();
   let broken = false;
   let received = 0;
-  const fail = (controller: ReadableStreamDefaultController<Uint8Array>, error: unknown): void => {
-    broken = true;
-    controller.error(error);
+  const end = (controller: ReadableStreamDefaultController<Uint8Array>, ok: boolean): void => {
+    broken = !ok;
+    controller.close();
   };
   const body = new ReadableStream<Uint8Array>({
     async pull(controller) {
       try {
         const chunk = await reader.read();
         if (chunk.done) {
-          if (received === declared) controller.close();
-          else fail(controller, new SourceLengthMismatchError(declared, received));
+          end(controller, received === declared);
           return;
         }
         received = received + chunk.value.length;
-        if (received > declared) fail(controller, new SourceLengthMismatchError(declared, received));
+        if (received > declared) end(controller, false);
         else controller.enqueue(chunk.value);
-      } catch (error) {
-        fail(controller, error);
+      } catch {
+        end(controller, false);
       }
     },
     async cancel(reason) {
