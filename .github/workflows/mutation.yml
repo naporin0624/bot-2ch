@@ -44,7 +44,7 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
           BEFORE: ${{ github.event.before }}
       - if: steps.base.outputs.since == ''
-        run: echo "mutation gate skipped: the push created the branch, so there is no commit before it to diff against."
+        run: echo "mutation gate skipped (the push created the branch, so there is no commit before it to diff against)."
       - if: steps.base.outputs.since != ''
         run: pnpm exec mutator --since "$SINCE" --threshold-break 100
         env:
