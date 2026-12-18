@@ -172,7 +172,7 @@ const titleOf = (query: string | undefined): Result<{ readonly title?: TextMatch
 const listThreads = (deps: ThreadServiceDeps, { board, sort, direction, limit = THREADS_PAGE.default, query, cursor }: ListThreadsInput): ReturnType<ThreadService['list']> => {
   const order = { sort, direction };
   return Result.combine([readCursor(cursor, order), titleOf(query)])
-    .asyncAndThen(([after, title]) => deps.boards.require(board).andThen(() => deps.threads.list(board, { order, ...(after === undefined ? {} : { after }), limit: limit + 1, ...title })))
+    .asyncAndThen(([after, title]) => deps.boards.require(board).andThen(() => deps.threads.list(board, { order, after, limit: limit + 1, ...title })))
     .map((rows) => pageOf(rows, limit, threadKey(sort), order));
 };
 
