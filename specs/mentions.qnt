@@ -7,13 +7,16 @@
  * rejected attachment rolls the whole batch back). Moderation deletes posts at any time; mention rows stay and the
  * read joins them to live posts.
  *
- * A reader polls get_mentions with the automaton of packages/domain/src/mention-feed.ts:
+ * A reader polls get_mentions. The server is stateless; the reader is the client loop the tool description asks for
+ * (poll with `since`, follow `next_cursor` until it is null, keep `next_since`):
  *   Reader <-> Idle | Paging(cursor) | Caught(since)
  *   transition(Poll | PageLoaded{more, next, nextSince})     fx(Paging(c)) = fetch(c), fx(Caught) = fx(Idle) = []
- * The first page of a poll reads the newest LIMIT + 1 live mentions above `since`; its top seq is the watermark
- * (`next_since`), carried through every cursor of the poll (`m1_{before}_{floor}_{watermark}`). Later pages read
- * strictly below `before` and above the floor. seq grows in commit order, so a mention committed while the reader
- * pages lands above the watermark and the next poll returns it.
+ * `answer()` mirrors packages/domain/src/mention-feed.ts: `mentionBounds` (since / cursor -> floor, before, watermark)
+ * and `mentionPage` (limit + 1 rows -> items, next_cursor, next_since), over repositories/mentions.ts's read
+ * (live mentions with floor < seq < before, newest first). The first page of a poll reads the newest LIMIT + 1 live
+ * mentions above `since`; its top seq is the watermark (`next_since`), carried through every cursor of the poll
+ * (`mc1_{before}_{floor}_{watermark}`). seq grows in commit order, so a mention committed while the reader pages
+ * lands above the watermark and the next poll returns it.
  *
  * Commands (from the repo root, MISE_EXEC_AUTO_INSTALL=0):
  *   mise exec -- quint typecheck specs/mentions.qnt
