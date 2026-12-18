@@ -3,7 +3,7 @@ import { err, ok } from 'neverthrow';
 import { describe, expect, it, vi } from 'vitest';
 import { ValidationError } from './errors';
 import type { Trip } from './model';
-import { MAX_AUTHOR_NAME_CHARS, TRIP_CHARS, displayAuthor, encodeBase64Url, formatTrip, parseAuthor, redactAuthor, resolveAuthor } from './trip';
+import { MAX_AUTHOR_NAME_CHARS, TRIP_CHARS, displayAuthor, encodeBase64URL, formatTrip, parseAuthor, redactAuthor, resolveAuthor } from './trip';
 
 const nameRequired = new ValidationError([{ path: 'author', message: 'name is required' }]);
 const nameTooLong = new ValidationError([{ path: 'author', message: `name is longer than ${MAX_AUTHOR_NAME_CHARS} characters` }]);
@@ -35,7 +35,7 @@ describe('parseAuthor (design spec §8.3)', () => {
   });
 });
 
-describe('encodeBase64Url', () => {
+describe('encodeBase64URL', () => {
   // RFC 4648 §10 test vectors, in the URL-safe alphabet without padding.
   it.each<{ input: string; expected: string }>([
     { input: '', expected: '' },
@@ -46,16 +46,16 @@ describe('encodeBase64Url', () => {
     { input: 'fooba', expected: 'Zm9vYmE' },
     { input: 'foobar', expected: 'Zm9vYmFy' },
   ])('$input → $expected', ({ input, expected }) => {
-    expect(encodeBase64Url(new TextEncoder().encode(input))).toBe(expected);
+    expect(encodeBase64URL(new TextEncoder().encode(input))).toBe(expected);
   });
 
   it('uses - and _ instead of + and /', () => {
-    expect(encodeBase64Url(Uint8Array.from([0xfb, 0xff, 0xbf]))).toBe('-_-_');
+    expect(encodeBase64URL(Uint8Array.from([0xfb, 0xff, 0xbf]))).toBe('-_-_');
   });
 
   it('matches Node for every byte value', () => {
     const bytes = Uint8Array.from({ length: 256 }, (_, index) => index);
-    expect(encodeBase64Url(bytes)).toBe(Buffer.from(bytes).toString('base64url'));
+    expect(encodeBase64URL(bytes)).toBe(Buffer.from(bytes).toString('base64url'));
   });
 });
 

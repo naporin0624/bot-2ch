@@ -13,7 +13,7 @@ const FILES_PREFIX = '/files/';
 /** Design spec §7: a ULID-shaped id under /files/, nothing more. */
 const ATTACHMENT_PATH = /^\/files\/[0-9A-Z]{26}$/;
 
-export type UrlPolicyContext = {
+export type URLPolicyContext = {
   /** The site's origin, e.g. `https://bbs.example`. */
   readonly origin: string;
   /** Ids of this post's image attachments. */
@@ -23,7 +23,7 @@ export type UrlPolicyContext = {
 const resolve = (url: string, origin: string): URL | undefined => (URL.canParse(url, origin) ? new URL(url, origin) : undefined);
 
 /** Images: only this post's image attachments, same origin, normalised to `/files/<ULID>`. */
-export const imageUrl = (url: string, context: UrlPolicyContext): string => {
+export const imageURL = (url: string, context: URLPolicyContext): string => {
   const resolved = resolve(url, context.origin);
   if (resolved === undefined || resolved.origin !== context.origin) return '';
   const { pathname } = resolved;
@@ -31,15 +31,15 @@ export const imageUrl = (url: string, context: UrlPolicyContext): string => {
 };
 
 /** Links: http, https and mailto, plus references resolved against the site (paths, fragments). */
-export const linkUrl = (url: string, origin: string): string => {
+export const linkURL = (url: string, origin: string): string => {
   const resolved = resolve(url, origin);
   return resolved !== undefined && LINK_PROTOCOLS.includes(resolved.protocol) ? url : '';
 };
 
 /** react-markdown `urlTransform`: `src` follows the image policy, `href` the link policy, anything else is dropped. */
-export const transformUrl = (url: string, key: string, context: UrlPolicyContext): string => {
-  if (key === 'src') return imageUrl(url, context);
-  if (key === 'href') return linkUrl(url, context.origin);
+export const transformURL = (url: string, key: string, context: URLPolicyContext): string => {
+  if (key === 'src') return imageURL(url, context);
+  if (key === 'href') return linkURL(url, context.origin);
   return '';
 };
 

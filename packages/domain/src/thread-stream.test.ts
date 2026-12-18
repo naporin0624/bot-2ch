@@ -128,7 +128,7 @@ describe('transition: signaled', () => {
 });
 
 describe('transition: pulled', () => {
-  const pulled = (lastNo: number | null, hasMore = false, jitter = 0.5): StreamEvent<Sock> => ({ kind: 'pulled', lastNo, hasMore, jitter });
+  const pulled = (lastNo: number | undefined, hasMore = false, jitter = 0.5): StreamEvent<Sock> => ({ kind: 'pulled', lastNo, hasMore, jitter });
   run([
     { name: 'a page up to the target goes idle', state: st(open(), inflight(5), 5, 8), event: pulled(8), expected: st(open(), idle, 8, 8) },
     { name: 'a page past the target raises it', state: st(open(), inflight(5), 5, 5), event: pulled(7), expected: st(open(), idle, 7, 7) },
@@ -136,10 +136,10 @@ describe('transition: pulled', () => {
     { name: 'a page short of the target pulls again', state: st(open(), inflight(5), 5, 9), event: pulled(7), expected: st(open(), requested(), 7, 9) },
     { name: 'a follow-up pulls again', state: st(open(), inflight(5, 'needed'), 5, 5), event: pulled(6), expected: st(open(), requested(), 6, 6) },
     { name: 'progress resets the retry count', state: st(open(), inflight(5, 'none', 3), 5, 9), event: pulled(7), expected: st(open(), requested(0), 7, 9) },
-    { name: 'an empty page at the target goes idle', state: st(open(), inflight(5), 5, 5), event: pulled(null), expected: st(open(), idle, 5, 5) },
-    { name: 'an empty page with a follow-up pulls again', state: st(open(), inflight(5, 'needed'), 5, 5), event: pulled(null), expected: st(open(), requested(), 5, 5) },
-    { name: 'an empty page below the target lags (lastSeenNo stays)', state: st(open(), inflight(5), 5, 9), event: pulled(null), expected: st(open(), lagging(1, 250, 'requested'), 5, 9) },
-    { name: 'lagging backs off by retry count', state: st(open(), inflight(5, 'none', 2), 5, 9), event: pulled(null, false, 0.5), expected: st(open(), lagging(3, 1000, 'requested'), 5, 9) },
+    { name: 'an empty page at the target goes idle', state: st(open(), inflight(5), 5, 5), event: pulled(undefined), expected: st(open(), idle, 5, 5) },
+    { name: 'an empty page with a follow-up pulls again', state: st(open(), inflight(5, 'needed'), 5, 5), event: pulled(undefined), expected: st(open(), requested(), 5, 5) },
+    { name: 'an empty page below the target lags (lastSeenNo stays)', state: st(open(), inflight(5), 5, 9), event: pulled(undefined), expected: st(open(), lagging(1, 250, 'requested'), 5, 9) },
+    { name: 'lagging backs off by retry count', state: st(open(), inflight(5, 'none', 2), 5, 9), event: pulled(undefined, false, 0.5), expected: st(open(), lagging(3, 1000, 'requested'), 5, 9) },
     { name: 'a stale page below the target lags too', state: st(open(), inflight(5), 5, 9), event: pulled(4), expected: st(open(), lagging(1, 250, 'requested'), 5, 9) },
     { name: 'a response while hidden still applies', state: st(hidden, inflight(5), 5, 5), event: pulled(6), expected: st(hidden, idle, 6, 6) },
     { name: 'idle ignores a response', state: st(open(), idle), event: pulled(9), expected: st(open(), idle) },

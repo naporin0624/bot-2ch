@@ -12,7 +12,7 @@ export const TRIP_CHARS = 10;
 export type ParsedAuthor = { readonly kind: 'plain'; readonly name: string } | { readonly kind: 'tripped'; readonly name: string; readonly secret: string };
 
 /** HMAC-SHA256 of the UTF-8 message with the server's pepper. It must not reject. */
-export type TripHmac = (message: string) => Promise<Uint8Array>;
+export type TripHMAC = (message: string) => Promise<Uint8Array>;
 
 const nameIssue = (message: string): ValidationError => new ValidationError([{ path: 'author', message }]);
 
@@ -36,7 +36,7 @@ export const parseAuthor = (raw: string): Result<ParsedAuthor, ValidationError> 
 const BASE64URL = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
 
 /** RFC 4648 base64url without padding. */
-export const encodeBase64Url = (bytes: Uint8Array): string =>
+export const encodeBase64URL = (bytes: Uint8Array): string =>
   Array.from({ length: Math.ceil(bytes.length / 3) }, (_, chunk) => {
     const start = chunk * 3;
     const n = ((bytes[start] ?? 0) << 16) | ((bytes[start + 1] ?? 0) << 8) | (bytes[start + 2] ?? 0);
@@ -47,9 +47,9 @@ export const encodeBase64Url = (bytes: Uint8Array): string =>
       .join('');
   }).join('');
 
-export const formatTrip = (digest: Uint8Array): Trip => encodeBase64Url(digest).slice(0, TRIP_CHARS) as Trip;
+export const formatTrip = (digest: Uint8Array): Trip => encodeBase64URL(digest).slice(0, TRIP_CHARS) as Trip;
 
-export const resolveAuthor = (raw: string, hmac: TripHmac): ResultAsync<Author, ValidationError> =>
+export const resolveAuthor = (raw: string, hmac: TripHMAC): ResultAsync<Author, ValidationError> =>
   parseAuthor(raw).asyncAndThen((parsed): ResultAsync<Author, ValidationError> => {
     switch (parsed.kind) {
       case 'plain':

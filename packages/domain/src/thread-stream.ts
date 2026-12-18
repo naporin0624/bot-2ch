@@ -43,8 +43,8 @@ export type StreamEvent<S> =
   | { readonly kind: 'dropped'; readonly socket: S; readonly jitter: number }
   | { readonly kind: 'retry' }
   | { readonly kind: 'signaled'; readonly lastNo: number }
-  /** `lastNo` is the highest no in the page (null when empty); `hasMore` = the server cut the page. */
-  | { readonly kind: 'pulled'; readonly lastNo: number | null; readonly hasMore: boolean; readonly jitter: number }
+  /** `lastNo` is the highest no in the page (omitted when empty); `hasMore` = the server cut the page. */
+  | { readonly kind: 'pulled'; readonly lastNo?: number; readonly hasMore: boolean; readonly jitter: number }
   | { readonly kind: 'pullFailed'; readonly jitter: number }
   | { readonly kind: 'lagRetry' }
   | { readonly kind: 'visible' }

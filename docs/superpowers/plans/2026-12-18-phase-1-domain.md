@@ -20,7 +20,7 @@
 
 | 種類 | 使う所 | 保証の仕方 |
 | --- | --- | --- |
-| **組み立て直し型**（1 イベント = 1 回の `transition` + `fx`） | `thread-lifecycle.ts`（service がリクエストごとに D1 の行から組み立てる）、`room.ts`（DO が `ctx.storage` から組み立てる）、`attachment-lifecycle.ts` | ドライバは「組み立てる → `transition` を 1 回 → 状態が変わった（参照が違う）ときだけ `fx` を 1 回実行 → 捨てる」。無視する組み合わせは **同じ参照** を返す |
+| **組み立て直し型**（1 イベント = 1 回の `transition` + `fx`） | `thread-lifecycle.ts`（service がリクエストごとに D1 の行から組み立てる）、`room.ts`（DO が `ctx.storage` から組み立てる）、`attachment-lifecycle.ts` | ドライバは「組み立てる → `transition` を 1 回 → 状態が変わった（参照が違う）ときだけ `fx` を 1 回実行 → 捨てる」。無視する組み合わせは **同じ参照** を返す。参照を比べずに `fx` を毎回実行すると、拒否した書き込みでも `notifyPosted` / `purgeAttachments` がもう一度出る。組み立てる元の D1 の行は repository で zod により parse する（never-default を accept した前提） |
 | **常駐型** | `thread-stream.ts`（ブラウザで生き続ける） | effect を出す状態には `requested` の印を持たせる。ドライバは `dispatch(event)` で `state = transition(state, event)`、`effects = fx(state)`、`state = transition(state, { kind: 'issued' })` を同期で行ってから effects を順に実行する。`issued` は `requested` の印を `started` / `inflight` に進め、`discard` を空にする。**`connect` だけは例外**: ドライバが `connect` を実行するときにソケットを作り、戻る前に `dialed{socket}` を dispatch する（どの dial かを状態が覚える） |
 
 Quint ではこの 2 つ目を `drive(world, event)` = transition → fx → issued → effect を環境に反映（connect なら `dialed`）の pure def にし、全体を 1 つの `World` レコードで持つ。ghost（発行した pull の数など）で single-flight を検査する。
@@ -141,7 +141,7 @@ export type StreamPull =
 export type StreamState<S> = { phase; lastSeenNo; targetNo; pull; discard: readonly S[] };
 export type StreamEvent<S> =
   | { kind: 'dialed'; socket: S } | { kind: 'opened'; socket: S } | { kind: 'dropped'; socket: S; jitter: number } | { kind: 'retry' }
-  | { kind: 'signaled'; lastNo: number } | { kind: 'pulled'; lastNo: number | null; hasMore: boolean; jitter: number }
+  | { kind: 'signaled'; lastNo: number } | { kind: 'pulled'; lastNo?: number; hasMore: boolean; jitter: number }
   | { kind: 'pullFailed'; jitter: number } | { kind: 'lagRetry' }
   | { kind: 'visible' } | { kind: 'hidden' } | { kind: 'online' } | { kind: 'tick' } | { kind: 'issued' };
 export type StreamEffect<S> =
@@ -155,6 +155,7 @@ export const isVisible; export const transition; export const fx;
 
 規則（設計書 §2.3）:
 
+- ドライバの約束: マウント時は `initialStream(lastSeenNo)` のあと `fx` を実行して `issued` を dispatch する。`connect` は同期でソケットを作って `dialed` を dispatch する（生成が throw したら `dialed` の直後に `dropped`）。`dropped` / `pulled` / `pullFailed` には `Math.random()` の jitter を載せる。タイマーは識別しないので、新しい `scheduleRetry` / `schedulePullRetry` の前に古いタイマーを消す。WS のメッセージは zod で parse してから `signaled` にする（never-default を accept した前提）
 - 現在のソケット = `open.socket` か `connecting.dial.socket`。`opened` / `dropped` は現在のソケットのものだけが phase を動かす。現在でないソケットが `opened` / `dialed` したら `discard` に積んで閉じ、phase は変えない
 - pull の起点: `opened`（subscribe の後）、`visible`（hidden から）、`online` / `tick`（表示中）、`signaled`（lastNo > lastSeenNo）、応答の後に `hasMore` / `followUp` / `lastSeenNo < targetNo`、`lagRetry`。idle / lagging → requested、inflight → `followUp: 'needed'`
 - `pulled`: `lastSeenNo = max(lastSeenNo, lastNo)`。空（または古い）で `lastSeenNo < targetNo` なら lagging（`retries + 1`、`backoffDelay(retries, jitter)`。lastSeenNo は進めない）。進んだら retries は 0
@@ -183,11 +184,11 @@ export const sendableCloseCode: (code: number) => number;   // 1004-1006 / 1015 
 | ファイル | 公開する関数 | 表テストの軸 |
 | --- | --- | --- |
 | `limits.ts` | 定数（`MAX_POSTS_PER_THREAD` 1000、`MAX_ATTACHMENTS_PER_POST` 4、`ATTACHMENT_TTL_MS` 24h、`INLINE_BODY_MAX_BYTES` 64 KiB、`EXCERPT_CHARS` 280、`DEFAULT_READ_MAX_CHARS` 20k、`MAX_BASE64_ATTACHMENT_BYTES` 5 MiB、`REQUEST_SLACK_BYTES` 64 KiB、`DEFAULT_LIMITS`）、`utf8ByteLength`、`checkBody(body, maxBytes) → Result<{ bytes, storage: 'inline' \| 'r2' }, BodyTooLargeError>`、`excerptOf`、`parseLimits(vars: LimitVars) → Result<Limits, ValidationError>`、`requestBodyLimit(limits, maxBase64Bytes?)` | 境界（ちょうど / 1 超え）、サロゲートペア、空文字、不正な var |
-| `filename.ts` | `normalizeFilename(raw)`、`extensionOf(name) → string \| undefined`、`TRAILING_DOTS_AND_SPACES`、`MAX_FILENAME_BYTES` 255、`FALLBACK_FILENAME` | パス区切り、制御文字、先頭のドット、末尾のドットと空白、NFC、255 バイト（コードポイントを割らない、16 バイトまでの拡張子は残す）、空 → `file` |
-| `attachment-kind.ts` | `detectKind({ head, bytes, filename }, { maxImageBytes, maxAttachmentBytes, denylist }) → Result<{ kind: 'image'; mime } \| { kind: 'file'; mime }, AttachmentTooLargeError \| AttachmentDeniedError>`、`DEFAULT_DENYLIST`、`parseDenylist(raw?)` | png / jpeg / gif87a / gif89a / webp / svg（file）/ pdf / 不明、MZ / ELF / Mach-O / universal / `#!`、拡張子（大文字・末尾のドットと空白）、image の上限超え → file、file の上限超え |
-| `trip.ts` | `parseAuthor(raw) → Result<{ kind: 'plain'; name } \| { kind: 'tripped'; name; secret }, ValidationError>`、`encodeBase64Url`、`formatTrip(digest) → Trip`（先頭 10 文字）、`resolveAuthor(raw, hmac: TripHmac) → ResultAsync<Author, ValidationError>`、`displayAuthor`、`redactAuthor`、`MAX_AUTHOR_NAME_CHARS` 64 | `#` なし / あり / 空の秘密 / 空の名前、`◆` → `◇`、NFC、RFC 4648 のベクタ |
+| `filename.ts` | `normalizeFilename(raw)`、`extensionOf(name) → string \| undefined`、`MAX_FILENAME_BYTES` 255、`FALLBACK_FILENAME` | パス区切り、制御文字、先頭のドット、末尾のドットと空白、NFC、255 バイト（コードポイントを割らない、16 バイトまでの拡張子は残す）、空 → `file` |
+| `attachment-kind.ts` | `detectKind({ head, bytes, filename }, { maxImageBytes, maxAttachmentBytes, denylist }) → Result<{ kind: 'image'; mime } \| { kind: 'file'; mime }, AttachmentTooLargeError \| AttachmentDeniedError>`、`DEFAULT_DENYLIST`、`parseDenylist(raw?)` | png / jpeg / gif87a / gif89a / webp / svg（file）/ pdf / 不明、MZ / ELF / Mach-O / universal / `#!`、拡張子（大文字・末尾のドットと空白・制御文字。保存する名前で判定）、image の上限超え → file、file の上限超え |
+| `trip.ts` | `parseAuthor(raw) → Result<{ kind: 'plain'; name } \| { kind: 'tripped'; name; secret }, ValidationError>`、`encodeBase64URL`、`formatTrip(digest) → Trip`（先頭 10 文字）、`resolveAuthor(raw, hmac: TripHMAC) → ResultAsync<Author, ValidationError>`、`displayAuthor`、`redactAuthor`、`MAX_AUTHOR_NAME_CHARS` 64 | `#` なし / あり / 空の秘密 / 空の名前、`◆` → `◇`、NFC、RFC 4648 のベクタ |
 | `cursor.ts` | `encodeUpdatesCursor(seq)` / `decodeUpdatesCursor(raw) → Result<number, ValidationError>`（`u1_<base36>`）、`encodePageCursor({ at, id })` / `decodePageCursor(raw) → Result<PageKey, ValidationError>`（`p1_<base36>_<id>`） | 往復、壊れた文字列、先頭の 0、安全な整数の範囲 |
-| `markdown-policy.ts` | `LINK_REL`、`MAX_RENDER_DEPTH` 8、`MAX_RENDER_CHARS` 20k、`imageUrl(url, { origin, imageIDs })`、`linkUrl(url, origin)`、`transformUrl(url, key, context)`（許可しないものは `''`）、`parseReplyRefs(markdown) → readonly PostNo[]` | `/files/<ULID>` 相対 / 同一 origin / 別 origin / http、image でない添付、`javascript:` / `data:`、http / https / mailto、`>>N` / `＞＞N` |
+| `markdown-policy.ts` | `LINK_REL`、`MAX_RENDER_DEPTH` 8、`MAX_RENDER_CHARS` 20k、`imageURL(url, { origin, imageIDs })`、`linkURL(url, origin)`、`transformURL(url, key, context)`（許可しないものは `''`）、`parseReplyRefs(markdown) → readonly PostNo[]` | `/files/<ULID>` 相対 / 同一 origin / 別 origin / http、image でない添付、`javascript:` / `data:`、http / https / mailto、`>>N` / `＞＞N` |
 | `schemas.ts` | ツールごとの入力 schema（`listBoardsInput` … `banPrincipalInput`、snake_case）、id の schema（`boardSlugSchema` ほか）、`parseInput(schema, input) → Result<output, ValidationError>`、`toReadThread(input) → ReadThreadRequest` | 各フィールドの境界、`read_thread` の窓は 1 つだけ、`upload_attachment` は url か base64 のどちらか、base64 の形と上限 |
 
 ## Task 5: 仕上げ

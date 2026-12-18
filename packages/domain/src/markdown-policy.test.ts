@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { LINK_REL, MAX_RENDER_CHARS, MAX_RENDER_DEPTH, imageUrl, linkUrl, parseReplyRefs, transformUrl } from './markdown-policy';
+import { LINK_REL, MAX_RENDER_CHARS, MAX_RENDER_DEPTH, imageURL, linkURL, parseReplyRefs, transformURL } from './markdown-policy';
 import type { PostNo } from './model';
 
 const origin = 'https://bbs.example.test';
@@ -13,7 +13,7 @@ describe('constants (design spec §7)', () => {
   });
 });
 
-describe('imageUrl: only same-origin /files/<ULID> image attachments', () => {
+describe('imageURL: only same-origin /files/<ULID> image attachments', () => {
   it.each<{ name: string; url: string; expected: string }>([
     { name: 'a relative attachment path', url: `/files/${ID}`, expected: `/files/${ID}` },
     { name: 'a same-origin absolute URL', url: `${origin}/files/${ID}`, expected: `/files/${ID}` },
@@ -32,11 +32,11 @@ describe('imageUrl: only same-origin /files/<ULID> image attachments', () => {
     { name: 'a javascript URL', url: 'javascript:alert(1)', expected: '' },
     { name: 'an unparsable URL', url: 'http://[', expected: '' },
   ])('$name', ({ url, expected }) => {
-    expect(imageUrl(url, context)).toBe(expected);
+    expect(imageURL(url, context)).toBe(expected);
   });
 });
 
-describe('linkUrl: http, https, mailto and same-origin references', () => {
+describe('linkURL: http, https, mailto and same-origin references', () => {
   it.each<{ name: string; url: string; expected: string }>([
     { name: 'https', url: 'https://example.com/a?b#c', expected: 'https://example.com/a?b#c' },
     { name: 'http', url: 'http://example.com/', expected: 'http://example.com/' },
@@ -52,23 +52,23 @@ describe('linkUrl: http, https, mailto and same-origin references', () => {
     { name: 'file', url: 'file:///etc/passwd', expected: '' },
     { name: 'an unparsable URL', url: 'http://[', expected: '' },
   ])('$name', ({ url, expected }) => {
-    expect(linkUrl(url, origin)).toBe(expected);
+    expect(linkURL(url, origin)).toBe(expected);
   });
 });
 
-describe('transformUrl (react-markdown urlTransform)', () => {
+describe('transformURL (react-markdown urlTransform)', () => {
   it('applies the image policy to src', () => {
-    expect(transformUrl(`/files/${ID}`, 'src', context)).toBe(`/files/${ID}`);
-    expect(transformUrl('https://example.com/a.png', 'src', context)).toBe('');
+    expect(transformURL(`/files/${ID}`, 'src', context)).toBe(`/files/${ID}`);
+    expect(transformURL('https://example.com/a.png', 'src', context)).toBe('');
   });
 
   it('applies the link policy to href', () => {
-    expect(transformUrl('https://example.com/', 'href', context)).toBe('https://example.com/');
-    expect(transformUrl('javascript:alert(1)', 'href', context)).toBe('');
+    expect(transformURL('https://example.com/', 'href', context)).toBe('https://example.com/');
+    expect(transformURL('javascript:alert(1)', 'href', context)).toBe('');
   });
 
   it('drops every other URL attribute', () => {
-    expect(transformUrl('https://example.com/', 'cite', context)).toBe('');
+    expect(transformURL('https://example.com/', 'cite', context)).toBe('');
   });
 });
 

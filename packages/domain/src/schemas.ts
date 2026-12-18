@@ -94,11 +94,11 @@ export const readPostInput = z.object({
 /** Standard alphabet; padded input is a whole number of quads, unpadded input never leaves one stray character. */
 const isBase64 = (value: string): boolean => BASE64_CHARS.test(value) && (value.endsWith('=') ? value.length % 4 === 0 : value.length % 4 !== 1);
 
-const isHttpsUrl = (value: string): boolean => URL.canParse(value) && new URL(value).protocol === 'https:';
+const isHTTPSURL = (value: string): boolean => URL.canParse(value) && new URL(value).protocol === 'https:';
 
 export const uploadAttachmentInput = z
   .object({
-    url: z.string().max(2048).refine(isHttpsUrl, 'must be an https URL').optional(),
+    url: z.string().max(2048).refine(isHTTPSURL, 'must be an https URL').optional(),
     base64: z
       .string()
       .max(Math.ceil(MAX_BASE64_ATTACHMENT_BYTES / 3) * 4)
