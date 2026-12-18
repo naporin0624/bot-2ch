@@ -5,6 +5,9 @@ export const root = css({
   flexDirection: 'column',
   alignItems: 'flex-start',
   gap: '2',
+  // A flex item defaults to min-width: auto, so a long code line would widen the post past the screen.
+  minWidth: '[0]',
+  maxWidth: 'full',
 });
 
 export const more = css({

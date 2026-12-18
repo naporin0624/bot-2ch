@@ -8,6 +8,7 @@ export const root = css({
   paddingInline: '3',
   scrollMarginBlockStart: '8',
   containerType: 'inline-size',
+  minWidth: '[0]',
   '&:target': { bg: 'bbs.targetBg' },
 });
 
