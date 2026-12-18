@@ -196,4 +196,57 @@ describe('posts_fts (trigram)', () => {
 
     expect(await search('雑談ス')).toEqual([]);
   });
+
+  it('keys the index by posts.seq, not the implicit rowid that VACUUM may renumber', async () => {
+    await seedThread(THREAD);
+    await env.DB.prepare(
+      `INSERT INTO posts (thread_id, no, seq, author_name, principal, body_inline, body_chars, excerpt, created_at) VALUES (?1, 1, 42, '名無し', 'p', '今日の雑談スレです', 9, '今日の雑談スレです', 1)`,
+    )
+      .bind(THREAD)
+      .run();
+
+    const rows = (await env.DB.prepare('SELECT rowid AS id FROM posts_fts').all<{ id: number }>()).results;
+    expect(rows).toEqual([{ id: 42 }]);
+
+    await env.DB.prepare('UPDATE posts SET deleted_at = 9 WHERE seq = 42').run();
+    expect(await search('雑談ス')).toEqual([]);
+  });
+
+  it('keeps the other posts when one is soft-deleted', async () => {
+    await seedThread(THREAD);
+    await numberingBatch(env.DB, THREAD, { principal: 'p', body: '今日の雑談スレです' });
+    await numberingBatch(env.DB, THREAD, { principal: 'p', body: '明日の雑談スレです' });
+
+    await env.DB.prepare('UPDATE posts SET deleted_at = 9 WHERE thread_id = ? AND no = 1').bind(THREAD).run();
+
+    expect(await search('雑談ス')).toEqual([{ thread_id: THREAD, no: 2, board_slug: 'news' }]);
+  });
+
+  it('drops every post of a soft-deleted thread and keeps the other threads', async () => {
+    const other = '01JFZ8Y3X5K7M9N0P1Q2R3S4TB';
+    await seedThread(THREAD);
+    await seedThread(other);
+    await numberingBatch(env.DB, THREAD, { principal: 'p', body: '今日の雑談スレです' });
+    await numberingBatch(env.DB, THREAD, { principal: 'p', body: '明日の雑談スレです' });
+    await numberingBatch(env.DB, other, { principal: 'p', body: '別の雑談スレです' });
+
+    await env.DB.prepare('UPDATE threads SET deleted_at = 9 WHERE id = ?').bind(THREAD).run();
+
+    expect(await search('雑談ス')).toEqual([{ thread_id: other, no: 1, board_slug: 'news' }]);
+  });
+
+  it('drops every post of a soft-deleted board and keeps the other boards', async () => {
+    const other = '01JFZ8Y3X5K7M9N0P1Q2R3S4TB';
+    await seedThread(THREAD);
+    await env.DB.prepare('INSERT INTO boards (slug, title, description, created_by_principal, created_at) VALUES (?, ?, ?, ?, ?)').bind('misc', 'Misc', '', 'admin', 1).run();
+    await env.DB.prepare('INSERT INTO threads (id, board_slug, title, created_by_principal, created_at, last_posted_at, post_count, is_archived) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+      .bind(other, 'misc', 't', 'admin', 1, 1, 0, 0)
+      .run();
+    await numberingBatch(env.DB, THREAD, { principal: 'p', body: '今日の雑談スレです' });
+    await numberingBatch(env.DB, other, { principal: 'p', body: '別の雑談スレです' });
+
+    await env.DB.prepare('UPDATE boards SET deleted_at = 9 WHERE slug = ?').bind('news').run();
+
+    expect(await search('雑談ス')).toEqual([{ thread_id: other, no: 1, board_slug: 'misc' }]);
+  });
 });
