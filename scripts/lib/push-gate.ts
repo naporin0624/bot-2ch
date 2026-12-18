@@ -1,6 +1,8 @@
 // The push gate (.husky/pre-push) runs only what the pushed change can break. GitHub Actions run for pull requests
 // from forks; for everything pushed from here this gate is the check.
 
+import type { Pushed } from './pre-push';
+
 export const GATE_STEPS = ['lint', 'typecheck', 'related-tests', 'deployment-values', 'docs-tools', 'spec', 'workers', 'smoke', 'ui-browser', 'web-browser'] as const;
 
 export type GateStep = (typeof GATE_STEPS)[number];
@@ -67,3 +69,22 @@ const fixedCommand = (step: FixedStep): readonly string[] => {
 
 /** The command a step runs; related tests are measured against the base the gate compares with. */
 export const stepCommand = (step: GateStep, base: string): readonly string[] => (step === 'related-tests' ? ['pnpm', 'exec', 'vitest', 'run', '--changed', base] : fixedCommand(step));
+
+export type GatePlan = 'run' | 'skip' | 'refuse';
+
+/** The gate checks the working tree, so a push of any commit other than HEAD is refused, not waved through. */
+export const gatePlan = (pushed: Pushed, skipRequested: boolean): GatePlan => {
+  if (skipRequested) return 'skip';
+  switch (pushed) {
+    case 'head':
+      return 'run';
+    case 'nothing':
+      return 'skip';
+    case 'other':
+      return 'refuse';
+    default: {
+      const unknownPush: never = pushed;
+      throw new Error(`unknown push ${String(unknownPush)}`);
+    }
+  }
+};

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { GATE_STEPS, gateSteps, stepCommand, type GateStep } from './push-gate';
+import type { Pushed } from './pre-push';
+import { GATE_STEPS, gatePlan, gateSteps, stepCommand, type GatePlan, type GateStep } from './push-gate';
 
 describe('gateSteps: what the push gate runs for the changed paths', () => {
   it.each<{ name: string; changed: readonly string[]; expected: readonly GateStep[] }>([
@@ -94,5 +95,17 @@ describe('stepCommand: the command each step runs', () => {
 
   it('has a command for every step', () => {
     expect(GATE_STEPS.map((step) => stepCommand(step, 'b').length > 0)).toEqual(GATE_STEPS.map(() => true));
+  });
+});
+
+describe('gatePlan: whether the gate runs for this push', () => {
+  it.each<{ pushed: Pushed; skipRequested: boolean; expected: GatePlan }>([
+    { pushed: 'head', skipRequested: false, expected: 'run' },
+    { pushed: 'nothing', skipRequested: false, expected: 'skip' },
+    { pushed: 'other', skipRequested: false, expected: 'refuse' },
+    { pushed: 'head', skipRequested: true, expected: 'skip' },
+    { pushed: 'other', skipRequested: true, expected: 'skip' },
+  ])('$pushed (skip requested: $skipRequested) -> $expected', ({ pushed, skipRequested, expected }) => {
+    expect(gatePlan(pushed, skipRequested)).toEqual(expected);
   });
 });

@@ -99,6 +99,10 @@
     "reason": "equivalent: the regex group (\\d*) always participates in a match, so the destructuring default never applies",
     "where": "packages/domain/src/byte-range.ts:35:26 '' -> 'Stryker was here!'"
   },
+  "17b0ubo0i": {
+    "reason": "never-default: Pushed comes only from classifyPush ('head' | 'other' | 'nothing'); no other value reaches gatePlan",
+    "where": "scripts/lib/push-gate.ts:87:23 `unknown push ${String(unknownPush)}` -> ``"
+  },
   "17pf5eli5tc": {
     "reason": "never-default: sort is the hook argument the board route takes from validateSearch / threadSortSchema (z.enum); not reachable unvalidated",
     "where": "apps/web/src/server/services/realtime/board-cache.ts:13:14 { const _exhaustive: never = sort; return _exhaustive; } -> {}"
@@ -1090,5 +1094,9 @@
   "zw79rr94ye": {
     "reason": "never-default: attachments, post bodies and post states are domain values returned by services (repositories parse D1 rows), not public input",
     "where": "apps/web/src/server/mcp/wire.ts:68:14 { const _exhaustive: never = body; return _exhaustive; } -> {}"
+  },
+  "zxdb3sufbe": {
+    "reason": "never-default: Pushed comes only from classifyPush ('head' | 'other' | 'nothing'); no other value reaches gatePlan",
+    "where": "scripts/lib/push-gate.ts:85:14 { const unknownPush: never = pushed; throw new Error(`unkno… -> {}"
   }
 }
