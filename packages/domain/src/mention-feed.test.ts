@@ -44,7 +44,12 @@ describe('mentionBounds', () => {
     { name: 'first poll', expected: ok({ floor: 0, before: null, watermark: null }) },
     { name: 'a later poll', since: 'ms1_a', expected: ok({ floor: 10, before: null, watermark: null }) },
     { name: 'a later page', cursor: 'mc1_5_1_9', expected: ok({ floor: 1, before: 5, watermark: 9 }) },
-    { name: 'the cursor carries the floor', since: 'ms1_3', cursor: 'mc1_5_1_9', expected: ok({ floor: 1, before: 5, watermark: 9 }) },
+    {
+      name: 'a cursor with a since: ambiguous, refused',
+      since: 'ms1_3',
+      cursor: 'mc1_5_1_9',
+      expected: err(new ValidationError([{ path: 'since', message: 'pass either since (a new poll) or cursor (the next page of a poll), not both' }])),
+    },
     { name: 'a bad since', since: 'nope', expected: badSince },
     { name: 'a bad cursor', cursor: 'nope', expected: badCursor },
   ])('$name', ({ since, cursor, expected }) => {

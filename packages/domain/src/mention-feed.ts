@@ -48,9 +48,11 @@ export const decodeMentionCursor = (raw: string): Result<MentionPosition, Valida
   return position === undefined ? err(invalid('cursor')) : ok(position);
 };
 
+const BOTH = new ValidationError([{ path: 'since', message: 'pass either since (a new poll) or cursor (the next page of a poll), not both' }]);
+
 /** A cursor continues its poll (it carries the floor); otherwise `since` (default 0) is the floor of a new poll. */
 export const mentionBounds = (request: { readonly since?: MentionSince; readonly cursor?: MentionCursor }): Result<MentionBounds, ValidationError> => {
-  if (request.cursor !== undefined) return decodeMentionCursor(request.cursor);
+  if (request.cursor !== undefined) return request.since === undefined ? decodeMentionCursor(request.cursor) : err(BOTH);
   if (request.since === undefined) return ok({ floor: 0, before: null, watermark: null });
   return decodeMentionSince(request.since).map((floor) => ({ floor, before: null, watermark: null }));
 };
