@@ -86,7 +86,7 @@ export const ConfirmDeleteDialog = memo(({ triggerLabel, isOpen, onOpenChange, .
       <Button className={styles.trigger}>{triggerLabel}</Button>
       <ModalOverlay className={styles.overlay} isDismissable={!fields.isPending} isKeyboardDismissDisabled={fields.isPending}>
         <Modal className={styles.modal}>
-          <Dialog className={styles.root}>
+          <Dialog role="alertdialog" className={styles.root}>
             <Fields {...fields} onCancel={handleCancel} />
           </Dialog>
         </Modal>

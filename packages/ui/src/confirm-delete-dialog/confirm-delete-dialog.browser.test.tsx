@@ -46,7 +46,8 @@ const Harness = ({ onSubmit = () => undefined, onOpenChange = () => undefined, i
   );
 };
 
-const dialog = () => page.getByRole('dialog', { name: '板「ニュース」を削除' });
+// An irreversible confirmation: react-aria's docs recommend alertdialog for it.
+const dialog = () => page.getByRole('alertdialog', { name: '板「ニュース」を削除' });
 const submit = () => page.getByRole('button', { name: '削除する' });
 const trigger = () => page.getByRole('button', { name: '板を削除' });
 const inDialog = () => dialog().element().contains(document.activeElement);
