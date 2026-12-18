@@ -1,0 +1,65 @@
+---
+name: deploying-bot-2ch
+description: Use when asked to deploy bot-2ch (「デプロイして」「本番に出して」「deploy」), to check what is live on bot-2ch.napochaan.dev, or when a `cf deploy` fails with "This Worker does not exist yet", "required secrets have not been set", or "More than one account available". Covers the reference deployment only; README's "Deploy to your Cloudflare account" is the generic first-time setup.
+---
+
+# Deploying bot-2ch
+
+The reference deployment is the Worker `bot-2ch` on the **napochaan** Cloudflare account, served at `bot-2ch.napochaan.dev`. The secrets (`ACCESS_TEAM_DOMAIN`, `ACCESS_AUD`, `TRIP_PEPPER`) are already set on the Worker, so a deploy never needs `--secrets-file`.
+
+The user's request to deploy is the confirmation CLAUDE.md asks for. Deploying an unrelated branch, applying remote migrations, or running the smoke against production are separate asks.
+
+## 1. Before deploying
+
+1. **Another session may already have deployed it.** Several bot-2ch sessions and worktrees (`.worktrees/*`) run in parallel, and each of them deploys `origin/main` when it finishes. Run `ListAgents`, and if a bot-2ch session is active, ask it with `SendMessage` whether the commit is live before deploying yourself.
+2. **Deploy `main` only.** `git fetch origin main` and check that the commit is in `origin/main` (`git merge-base --is-ancestor <sha> origin/main`). Never force-push `main`.
+3. `pnpm lint && pnpm typecheck && pnpm test` pass (the pre-push hook already ran the tests).
+
+## 2. Load the deployment values
+
+Every deployment-specific value lives in `apps/web/.env.deploy.local` **in the main checkout** (`/Users/napochaan/ghq/github.com/naporin0624/bot-2ch`). It is gitignored, so worktrees do not have it. It holds `CLOUDFLARE_ACCOUNT_ID`, all `BOT2CH_*` (D1 id, buckets, domains, admins, rate-limit namespaces), the smoke service token, and the Access ids.
+
+```sh
+cd /Users/napochaan/ghq/github.com/naporin0624/bot-2ch/apps/web
+set -a; . ./.env.deploy.local; set +a
+```
+
+Never print, `cat`, or echo the values, and never copy them into another file or a message. List the names with `sed 's/=.*//'` if you need to see what is there.
+
+## 3. Build and deploy
+
+Run `cf` from `apps/web`; it is not installed at the repository root.
+
+```sh
+pnpm -F @bot-2ch/ui build && pnpm panda:codegen   # cf deploy runs vite build, but not these
+pnpm exec cf deploy --profile napochaan --dry-run  # optional: build and check the bindings
+pnpm exec cf deploy --profile napochaan
+```
+
+If a commit adds files under `src/db/migrations/`, apply them to the remote D1 **before** deploying the code that reads them, and only after the user agrees:
+
+```sh
+pnpm exec cf d1 migrations apply "$BOT2CH_D1_ID" --dir src/db/migrations --profile napochaan
+```
+
+## 4. Verify
+
+- The deploy prints the version id. Report it with the commit sha.
+- Reading `https://bot-2ch.napochaan.dev` requires Access. A `curl` without the service token getting a redirect or 403 is expected and is not a failure.
+- `pnpm exec tsx scripts/smoke/smoke.ts "https://$BOT2CH_HOST"` (run from the repository root, with the env file loaded) exercises MCP, SSR, `/files` and the WebSocket through the smoke service token. **It creates a board and a thread in production**, so run it only when the user asks for a smoke.
+
+## Failures and their cause
+
+| Symptom | Cause | Fix |
+| --- | --- | --- |
+| `This Worker does not exist yet` / `required secrets have not been set` | Deploying to the wrong account (the `default` profile is a work account), or the env file was not loaded | Use `--profile napochaan` and load the env file. Do **not** pass `--secrets-file`: the Worker exists, and a new `TRIP_PEPPER` would change every trip |
+| `More than one account available` | `CLOUDFLARE_ACCOUNT_ID` is not set | Load the env file |
+| `bot-2ch` missing from `cf workers scripts search` | Wrong account, or the result is paged | Load the env file (it sets the account), then search again. Don't conclude "not deployed" from one page |
+| The deployed site has no domain, or a placeholder D1 | Built without `BOT2CH_*`: `BOT2CH_D1_ID` falls back to the local placeholder | Load the env file and deploy again |
+| The deployed site skips Access | A development build was deployed with `--prebuilt` | Never `--prebuilt` after `pnpm smoke` or `pnpm build --mode development`. Plain `cf deploy` builds for production |
+
+## Don't
+
+- Don't change `TRIP_PEPPER` or any other secret unless the user asks for that specific change.
+- Don't write `.env*` files (hookify `block-env-secrets`). The user maintains `.env.deploy.local`.
+- Don't deploy a feature branch or a worktree's HEAD. Merge to `main` first.
