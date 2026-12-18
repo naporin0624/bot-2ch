@@ -57,8 +57,8 @@ describe('BoardRows', () => {
   ])('shows the latest post $name as "$text", the exact instant in datetime and title', ({ lastPostedAt, text }) => {
     render(tree(seeded([activity(lastPostedAt)])));
 
-    const time = screen.getByText(text);
-    expect([time.tagName, time.getAttribute('datetime'), time.getAttribute('title')]).toEqual([
+    const time = screen.getByText(text).closest('time');
+    expect([time?.tagName, time?.getAttribute('datetime'), time?.getAttribute('title')]).toEqual([
       'TIME',
       new Date(lastPostedAt).toISOString(),
       expect.stringMatching(/^2026\/12\/19\(土\) 0[34]:\d\d:\d\d$/),
@@ -68,10 +68,21 @@ describe('BoardRows', () => {
   it.each<{ count: number; label: string }>([
     { count: 1, label: '1 thread' },
     { count: 3, label: '3 threads' },
-  ])('labels a count of $count as "$label"', ({ count, label }) => {
-    render(tree(seeded([activity(FETCHED_AT, count)])));
+  ])('reads a count of $count as "$label" in text a screen reader reaches, not in an aria-label of a span', ({ count, label }) => {
+    const { container } = render(tree(seeded([activity(FETCHED_AT, count)])));
 
-    expect(screen.getByLabelText(label).textContent).toBe(`(${count})`);
+    expect([screen.getByText(label).closest('[aria-hidden="true"]'), screen.getByText(`(${count})`).getAttribute('aria-hidden'), container.querySelector('[aria-label]:not(ol)')]).toEqual([
+      null,
+      'true',
+      null,
+    ]);
+  });
+
+  it('keeps the Japanese weekday of the title out of lang="en": only the relative text is English', () => {
+    render(tree(seeded([activity(FETCHED_AT - 5 * MINUTE)])));
+
+    const time = screen.getByText('5 min ago').closest('time');
+    expect([time?.getAttribute('lang'), time?.closest('[lang="en"]'), screen.getByText('5 min ago').getAttribute('lang')]).toEqual([null, null, 'en']);
   });
 
   it('says how boards are made when there are none', () => {

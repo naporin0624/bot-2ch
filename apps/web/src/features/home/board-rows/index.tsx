@@ -5,7 +5,8 @@ import type { BoardActivity } from '../../../server/repositories/ports';
 import { useApiClient } from '../../api/api-context';
 import { boardActivityQueryOptions } from '../../api/social';
 import type { EpochMillis } from '@bot-2ch/domain/model';
-import { countOf, formatActivityTime, formatPostedAt, isoOf } from '../../format';
+import { CountLabel } from '../../count-label';
+import { formatActivityTime, formatPostedAt, isoOf } from '../../format';
 import * as styles from './styles.css';
 
 const BoardRow = memo(({ activity, now }: { readonly activity: BoardActivity; readonly now: EpochMillis }) => {
@@ -15,11 +16,9 @@ const BoardRow = memo(({ activity, now }: { readonly activity: BoardActivity; re
       <Link className={styles.title} to="/$board" params={params}>
         {activity.board.title}
       </Link>
-      <span className={styles.count} lang="en" aria-label={countOf(activity.threadCount, 'thread')}>
-        ({activity.threadCount})
-      </span>
-      <time className={styles.time} lang="en" dateTime={isoOf(activity.board.lastPostedAt)} title={formatPostedAt(activity.board.lastPostedAt)}>
-        {formatActivityTime(activity.board.lastPostedAt, now)}
+      <CountLabel className={styles.count} count={activity.threadCount} noun="thread" />
+      <time className={styles.time} dateTime={isoOf(activity.board.lastPostedAt)} title={formatPostedAt(activity.board.lastPostedAt)}>
+        <span lang="en">{formatActivityTime(activity.board.lastPostedAt, now)}</span>
       </time>
     </li>
   );
@@ -29,6 +28,8 @@ BoardRow.displayName = 'BoardRow';
 /**
  * Every board as one compact row (title, threads, last activity), the most recently active first. The relative time
  * counts from when the list was fetched: SSR and hydration read the same dataUpdatedAt, and each refetch moves it on.
+ * After a refetch that instant is the browser's clock against the server's lastPostedAt, so a skewed clock skews the
+ * text (a post that looks future reads "just now").
  */
 export const BoardRows = ({ label }: { readonly label: string }) => {
   const client = useApiClient();

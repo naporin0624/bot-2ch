@@ -9,6 +9,7 @@ import { boardQueryOptions, threadListQueryOptions } from '../../api/queries';
 import { formatPostedAt, isoOf } from '../../format';
 import { useBoardStream } from '../../realtime-port';
 import { BoardDeleteAction } from '../board-delete';
+import { CountLabel } from '../../count-label';
 import * as styles from './styles.css';
 
 /** The board's title and description, with the sort switch. */
@@ -53,7 +54,7 @@ const ThreadRow = memo(({ thread }: { readonly thread: Thread }) => {
       <Link className={styles.threadTitle} to="/$board/$threadId" params={params}>
         {thread.title}
       </Link>
-      <span className={styles.count}>({thread.postCount})</span>
+      <CountLabel className={styles.count} count={thread.postCount} noun="post" />
       <time className={styles.time} dateTime={isoOf(thread.lastPostedAt)}>
         {formatPostedAt(thread.lastPostedAt)}
       </time>

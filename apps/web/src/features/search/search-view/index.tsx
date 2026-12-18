@@ -27,7 +27,7 @@ export const SearchForm = ({ query, onSearch }: SearchFormProps) => {
   return (
     <search>
       <Form className={styles.form} onSubmit={handleSubmit}>
-        <SearchField className={styles.field} name="q" defaultValue={query} aria-label="Keywords">
+        <SearchField className={styles.field} name="q" defaultValue={query}>
           <Label className={styles.label} lang="en">
             Keywords
           </Label>
