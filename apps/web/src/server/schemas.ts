@@ -7,9 +7,13 @@ import { z } from 'zod';
 const ULID = /^[0-9A-HJKMNP-TV-Z]{26}$/;
 export const MAX_POSTS = 1000;
 
+/** Top-level paths a board slug would shadow (`/$board` sits next to them). */
+export const RESERVED_SLUGS: readonly string[] = ['api', 'mcp', 'ws', 'files', 'search', 'assets'];
+
 export const boardSlugSchema = z
   .string()
   .regex(/^[a-z0-9-]{2,32}$/, 'lowercase letters, digits and -, 2 to 32 characters')
+  .refine((slug) => !RESERVED_SLUGS.includes(slug), 'reserved for a site path')
   .brand<'BoardSlug'>();
 export const threadIDSchema = z.string().regex(ULID, 'a ULID').brand<'ThreadID'>();
 export const attachmentIDSchema = z.string().regex(ULID, 'a ULID').brand<'AttachmentID'>();

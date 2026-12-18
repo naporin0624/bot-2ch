@@ -68,6 +68,15 @@ describe('schema messages and enums', () => {
     expect(attachmentIDSchema.safeParse('x').error?.issues[0]?.message).toBe('a ULID');
   });
 
+  it.each(['api', 'mcp', 'ws', 'files', 'search', 'assets'])('reserves the slug %s', (slug) => {
+    expect(boardSlugSchema.safeParse(slug).error?.issues[0]?.message).toBe('reserved for a site path');
+  });
+
+  it('accepts slugs that only contain a reserved word', () => {
+    expect(parses(boardSlugSchema, 'api-talk')).toBe(true);
+    expect(parses(boardSlugSchema, 'wss')).toBe(true);
+  });
+
   it('accepts every sort and search mode', () => {
     expect(threadSortSchema.options).toEqual(['bump', 'new']);
     expect(searchModeSchema.options).toEqual(['keyword', 'semantic', 'hybrid']);

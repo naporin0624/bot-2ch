@@ -112,6 +112,18 @@ describe('numbering batch', () => {
     expect(await postNos()).toEqual([1]);
   });
 
+  it('answers a retry of the post that filled the thread with an empty bump, not a key collision', async () => {
+    await seedThread(THREAD, { postCount: 999 });
+    await numberingBatch(env.DB, THREAD, { principal: 'p', key: 'k1' });
+
+    const [bumped, inserted] = await numberingBatch(env.DB, THREAD, { principal: 'p', key: 'k1' });
+
+    // The write path must look the key up before reporting THREAD_FULL, or the retry loses its `duplicate`.
+    expect(bumped?.results).toEqual([]);
+    expect(inserted?.results).toEqual([]);
+    expect(await postNos()).toEqual([1000]);
+  });
+
   it('lets another principal reuse the same key', async () => {
     await seedThread(THREAD);
 

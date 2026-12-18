@@ -64,6 +64,13 @@ describe('POST /mcp', () => {
     expect(outcome).toEqual({ isError: false, payload: { boards: [{ slug: 'news', title: 'ニュース', description: 'news board', created_at: 1_700_000_000_000 }], next_cursor: null } });
   });
 
+  it('runs a tool called without an arguments object', async () => {
+    const message = await readRpc(await rpc({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'list_boards' } }, { board: { list: () => okAsync({ items: [], nextCursor: null }) } }));
+
+    expect(message.result?.isError).not.toBe(true);
+    expect(JSON.parse(message.result?.content?.[0]?.text ?? 'null')).toEqual({ boards: [], next_cursor: null });
+  });
+
   it('answers invalid arguments in the §8.1 error shape naming the fields', async () => {
     const outcome = await callTool('read_thread', { thread_id: 'nope', tail: 'yes' });
 
