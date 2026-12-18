@@ -32,15 +32,31 @@ export const createModerationRepository = (db: DB): ModerationRepository => {
             .bind(threadID, no, now),
         ]),
       ).map(([deleted]) => (deleted?.results.length ?? 0) === 1),
+    // As deletePost: the attachments are marked in the same batch, so /files stops serving them before the purge.
     deleteThread: (threadID, reason, now) =>
-      fromStorage(d1.prepare('UPDATE threads SET deleted_at = ?2, deleted_reason = ?3 WHERE id = ?1 AND deleted_at IS NULL RETURNING id').bind(threadID, now, reason).all()).map(
-        ({ results }) => results.length === 1,
-      ),
+      fromStorage(
+        d1.batch([
+          d1.prepare('UPDATE threads SET deleted_at = ?2, deleted_reason = ?3 WHERE id = ?1 AND deleted_at IS NULL RETURNING id').bind(threadID, now, reason),
+          d1
+            .prepare(
+              `UPDATE attachments SET deleted_at = ?2 WHERE deleted_at IS NULL AND swept_at IS NULL AND changes() = 1
+               AND id IN (SELECT attachment_id FROM post_attachments WHERE thread_id = ?1)`,
+            )
+            .bind(threadID, now),
+        ]),
+      ).map(([deleted]) => (deleted?.results.length ?? 0) === 1),
     deleteBoard: (board, reason, now) =>
       fromStorage(
         d1.batch([
           d1.prepare('UPDATE boards SET deleted_at = ?2, deleted_reason = ?3 WHERE slug = ?1 AND deleted_at IS NULL RETURNING slug').bind(board, now, reason),
           d1.prepare('UPDATE threads SET deleted_at = ?2, deleted_reason = ?3 WHERE board_slug = ?1 AND deleted_at IS NULL AND changes() = 1 RETURNING id').bind(board, now, reason),
+          // The threads this batch deleted are the board's threads with deleted_at = now.
+          d1
+            .prepare(
+              `UPDATE attachments SET deleted_at = ?2 WHERE deleted_at IS NULL AND swept_at IS NULL
+               AND id IN (SELECT pa.attachment_id FROM post_attachments pa JOIN threads t ON t.id = pa.thread_id WHERE t.board_slug = ?1 AND t.deleted_at = ?2)`,
+            )
+            .bind(board, now),
         ]),
       ).map(([, threads]) => ((threads?.results ?? []) as readonly { id: string }[]).map((row) => row.id as ThreadID)),
     markPurged: (threadID, now) =>

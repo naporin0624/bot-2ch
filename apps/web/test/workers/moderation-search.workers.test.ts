@@ -84,6 +84,43 @@ describe('moderation repository', () => {
   });
 });
 
+describe('moderation repository: attachments of deleted threads stop being served at once', () => {
+  const ids = ['01JFZ8Y3X5K7M9N0P1Q2R3S4B1', '01JFZ8Y3X5K7M9N0P1Q2R3S4B2', '01JFZ8Y3X5K7M9N0P1Q2R3S4B3'] as const;
+  const marks = async () => (await env.DB.prepare('SELECT id, deleted_at FROM attachments ORDER BY id').all<{ id: string; deleted_at: number | null }>()).results;
+
+  beforeEach(async () => {
+    for (const id of ids) await seedAttachment(id);
+    await seedThread(OTHER_THREAD);
+    await posts.append(THREAD, { ...post('x'), attachmentIDs: [ids[0]] as unknown as NewPost['attachmentIDs'] });
+    await posts.append(THREAD, { ...post('y'), attachmentIDs: [ids[1]] as unknown as NewPost['attachmentIDs'] });
+    await posts.append(OTHER_THREAD, { ...post('z'), attachmentIDs: [ids[2]] as unknown as NewPost['attachmentIDs'] });
+  });
+
+  it('deleteThread marks every live attachment of the thread deleted in the same batch, once', async () => {
+    await env.DB.prepare('UPDATE attachments SET swept_at = 1 WHERE id = ?').bind(ids[1]).run();
+
+    expect(await moderation.deleteThread(THREAD, 'spam', 9)).toEqual(ok(true));
+    expect(await marks()).toEqual([
+      { id: ids[0], deleted_at: 9 },
+      { id: ids[1], deleted_at: null },
+      { id: ids[2], deleted_at: null },
+    ]);
+    expect(await moderation.deleteThread(THREAD, 'spam', 10)).toEqual(ok(false));
+    expect((await marks())[0]).toEqual({ id: ids[0], deleted_at: 9 });
+  });
+
+  it('deleteBoard marks the attachments of every thread it deletes, and leaves earlier deletions alone', async () => {
+    await env.DB.prepare('UPDATE threads SET deleted_at = 3 WHERE id = ?').bind(OTHER_THREAD).run();
+
+    expect(await moderation.deleteBoard(SLUG, 'closed', 9)).toEqual(ok([THREAD]));
+    expect(await marks()).toEqual([
+      { id: ids[0], deleted_at: 9 },
+      { id: ids[1], deleted_at: 9 },
+      { id: ids[2], deleted_at: null },
+    ]);
+  });
+});
+
 describe('search repository', () => {
   beforeEach(async () => {
     await seedBoard('misc');
