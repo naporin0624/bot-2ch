@@ -121,23 +121,41 @@ const deleteRefused = (deps: AttachmentServiceDeps, key: string): void => {
   }
 };
 
+type Written = { readonly stored: StoredObject; readonly bytes: number };
+
+/** A known length streams through FixedLengthStream; an unknown one goes part by part and is cut at the cap. */
+const write = (deps: AttachmentServiceDeps, key: string, fetched: FetchedBody): ResultAsync<Written, UploadError> => {
+  const maxBytes = deps.limits.maxAttachmentBytes;
+  const written: ResultAsync<Written, UploadError> =
+    fetched.length === undefined
+      ? deps.files
+          .putCapped(key, fetched.body, maxBytes, 'application/octet-stream')
+          .andThen((put) => (put.kind === 'stored' ? okAsync({ stored: put.stored, bytes: put.bytes }) : errAsync(new AttachmentTooLargeError(put.bytes, maxBytes))))
+      : deps.files.put(key, fetched.body, fetched.length, 'application/octet-stream').map((stored) => ({ stored, bytes: fetched.length ?? 0 }));
+  return written
+    .mapErr((error): UploadError => (fetched.failed() ? new AttachmentDeniedError('fetch-failed') : error))
+    .andThen((done) => {
+      // A source of unknown length that broke ends short instead of failing the put: what was stored is refused.
+      if (!fetched.failed()) return okAsync(done);
+      deleteRefused(deps, key);
+      return errAsync(new AttachmentDeniedError('fetch-failed'));
+    });
+};
+
 const store = (deps: AttachmentServiceDeps, principal: Principal, input: UploadAttachmentInput, filename: string, fetched: FetchedBody): ResultAsync<Attachment, UploadError> => {
   const id = deps.newID() as AttachmentID;
   const key = fileKey(id);
   const now = deps.now();
-  return deps.files
-    .put(key, fetched.body, fetched.length, 'application/octet-stream')
-    .mapErr((error): UploadError => (fetched.failed() ? new AttachmentDeniedError('fetch-failed') : error))
-    .andThen((stored) =>
-      detectKind({ head: stored.head, bytes: fetched.length, filename }, deps.limits)
-        .mapErr((error) => {
-          deleteRefused(deps, key);
-          return error;
-        })
-        .map((detected) => toAttachment(id, detected, stored, { filename, bytes: fetched.length, now, alt: input.alt }))
-        // A failed insert may still have committed: the object stays (an orphan costs storage, a lost one breaks the row).
-        .asyncAndThen((attachment) => deps.attachments.insert({ attachment, r2Key: key, uploadedBy: principal }).map(() => attachment)),
-    );
+  return write(deps, key, fetched).andThen(({ stored, bytes }) =>
+    detectKind({ head: stored.head, bytes, filename }, deps.limits)
+      .mapErr((error) => {
+        deleteRefused(deps, key);
+        return error;
+      })
+      .map((detected) => toAttachment(id, detected, stored, { filename, bytes, now, alt: input.alt }))
+      // A failed insert may still have committed: the object stays (an orphan costs storage, a lost one breaks the row).
+      .asyncAndThen((attachment) => deps.attachments.insert({ attachment, r2Key: key, uploadedBy: principal }).map(() => attachment)),
+  );
 };
 
 const requireLive = (
@@ -177,7 +195,9 @@ export const createAttachmentService = (deps: AttachmentServiceDeps): Attachment
       .guard(principal)
       .andThen(() => checkName(filename, deps.limits))
       .andThen(() => acquire(input.source, deps))
-      .andThen((fetched) => (fetched.length > deps.limits.maxAttachmentBytes ? errAsync(new AttachmentTooLargeError(fetched.length, deps.limits.maxAttachmentBytes)) : okAsync(fetched)))
+      .andThen((fetched) =>
+        fetched.length !== undefined && fetched.length > deps.limits.maxAttachmentBytes ? errAsync(new AttachmentTooLargeError(fetched.length, deps.limits.maxAttachmentBytes)) : okAsync(fetched),
+      )
       .andThen((fetched) => store(deps, principal, input, filename, fetched));
   },
   issueUpload: (principal, input) => deps.presigned.issue(principal, input),

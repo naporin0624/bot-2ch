@@ -16,7 +16,7 @@ import type { RealtimeService } from '../types';
 
 export type PurgeDeps = {
   readonly attachments: AttachmentRepository;
-  readonly files: FileStore;
+  readonly files: Pick<FileStore, 'delete'>;
   readonly moderation: ModerationRepository;
   readonly realtime: RealtimeService;
 };

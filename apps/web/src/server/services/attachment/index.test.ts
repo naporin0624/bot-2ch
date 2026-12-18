@@ -33,6 +33,12 @@ const setup = (guard: WriteGuard = () => okAsync(undefined)) => {
         return { sha256: 'hash', head: PNG_HEAD };
       }),
     ),
+    putCapped: vi.fn<FileStore['putCapped']>((_key, body) =>
+      ResultAsync.fromSafePromise(new Response(body).arrayBuffer()).map((buffer) => {
+        written = [...written, new Uint8Array(buffer)];
+        return { kind: 'stored' as const, stored: { sha256: 'hash', head: PNG_HEAD }, bytes: buffer.byteLength };
+      }),
+    ),
     get: vi.fn<FileStore['get']>(() => okAsync(new ReadableStream())),
     delete: vi.fn<FileStore['delete']>(() => okAsync(undefined)),
   };
@@ -195,12 +201,13 @@ describe('attachment.upload', () => {
 
   it.each([
     ['a base64 upload', { kind: 'base64', data: base64Of(PNG_HEAD) }],
-    ['a url upload of unknown length (read up front)', { kind: 'url', url: 'https://example.com/cat.png' }],
+    ['a url upload of unknown length (stored part by part)', { kind: 'url', url: 'https://example.com/cat.png' }],
   ] as const)('keeps an R2 failure of %s retryable', async (_name, source) => {
     const { service, files, request } = setup();
     request.mockResolvedValue(new Response(PNG_HEAD));
     const outage = new StorageUnavailableError();
     files.put.mockReturnValue(errAsync(outage));
+    files.putCapped.mockReturnValue(errAsync(outage));
 
     expect(await service.upload(ALICE, { source, filename: 'cat.png' })).toEqual(err(outage));
   });
@@ -211,6 +218,45 @@ describe('attachment.upload', () => {
     files.put.mockReturnValue(errAsync(outage));
 
     expect(await service.upload(ALICE, { source: { kind: 'url', url: 'https://example.com/cat.png' }, filename: 'cat.png' })).toEqual(err(outage));
+  });
+
+  it('streams a url body of unknown length part by part, under the cap', async () => {
+    const { service, files, request } = setup();
+    request.mockResolvedValue(new Response(PNG_HEAD));
+
+    expect((await service.upload(ALICE, { source: { kind: 'url', url: 'https://example.com/cat.png' }, filename: 'cat.png' })).map((value) => [value.kind, value.bytes])).toEqual(
+      ok(['image', PNG_HEAD.length]),
+    );
+    expect(files.putCapped.mock.calls[0]?.slice(2)).toEqual([LIMITS.maxAttachmentBytes, 'application/octet-stream']);
+    expect(files.put).not.toHaveBeenCalled();
+  });
+
+  it('refuses a url body of unknown length that passed the cap', async () => {
+    const { service, files, request } = setup();
+    request.mockResolvedValue(new Response(PNG_HEAD));
+    files.putCapped.mockReturnValue(okAsync({ kind: 'tooLarge', bytes: 201 }));
+
+    expect(await service.upload(ALICE, { source: { kind: 'url', url: 'https://example.com/a.bin' }, filename: 'a.bin' })).toEqual(err(new AttachmentTooLargeError(201, 200)));
+  });
+
+  it('refuses and deletes what a url body of unknown length left when it broke mid-way', async () => {
+    const { service, files, request, deferred } = setup();
+    let sent = false;
+    request.mockResolvedValue(
+      new Response(
+        new ReadableStream<Uint8Array>({
+          pull(controller) {
+            if (sent) controller.error(new Error('connection lost'));
+            else controller.enqueue(PNG_HEAD);
+            sent = true;
+          },
+        }),
+      ),
+    );
+
+    expect(await service.upload(ALICE, { source: { kind: 'url', url: 'https://example.com/a.png' }, filename: 'a.png' })).toEqual(err(new AttachmentDeniedError('fetch-failed')));
+    for (const promise of deferred()) await promise;
+    expect(files.delete).toHaveBeenCalledWith(fileKey(A1));
   });
 
   it('refuses a file over the attachment cap before storing it', async () => {

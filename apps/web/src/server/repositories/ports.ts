@@ -222,9 +222,14 @@ export type ObjectRange = { readonly offset: number; readonly length: number };
 /** What the object store learned while the bytes streamed through. */
 export type StoredObject = { readonly sha256: string; readonly head: Uint8Array };
 
+/** A body of unknown length, stored part by part: all of it, or refused once it passed the cap (nothing kept). */
+export type CappedPut = { readonly kind: 'stored'; readonly stored: StoredObject; readonly bytes: number } | { readonly kind: 'tooLarge'; readonly bytes: number };
+
 export interface FileStore {
   /** Streams `length` bytes into R2; the stream must hold exactly that many. */
   put(key: string, body: ReadableStream<Uint8Array>, length: number, mime: string): Storage<StoredObject>;
+  /** Streams a body of unknown length into R2 through a multipart upload, holding one part in memory at a time. */
+  putCapped(key: string, body: ReadableStream<Uint8Array>, maxBytes: number, mime: string): Storage<CappedPut>;
   /** The whole object, or `range` of it. */
   get(key: string, range: ObjectRange | undefined): Storage<ReadableStream<Uint8Array>>;
   delete(key: string): Storage<void>;

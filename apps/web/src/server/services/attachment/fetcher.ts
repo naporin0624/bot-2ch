@@ -14,8 +14,11 @@ export type FetchPorts = {
   readonly timeoutMs: number;
 };
 
-/** A body of known size, ready to stream into R2; `failed` tells whether the source broke while it was read. */
-export type FetchedBody = { readonly body: ReadableStream<Uint8Array>; readonly length: number; readonly failed: () => boolean };
+/**
+ * A body ready to stream into R2: of known size, or of unknown size (stored part by part under the cap). `failed`
+ * tells whether the source broke while it was read.
+ */
+export type FetchedBody = { readonly body: ReadableStream<Uint8Array>; readonly length: number | undefined; readonly failed: () => boolean };
 
 type FetchError = AttachmentDeniedError | AttachmentTooLargeError;
 
@@ -124,22 +127,6 @@ const toError = (failure: FetchFailure, maxBytes: number): FetchError => {
   }
 };
 
-type Collected = { readonly chunks: readonly Uint8Array[]; readonly bytes: number };
-
-/** Reads a stream of unknown length, stopping as soon as it passes `maxBytes`. */
-export const readCapped = async (body: ReadableStream<Uint8Array>, maxBytes: number): Promise<Collected> => {
-  const reader = body.getReader();
-  let collected: Collected = { chunks: [], bytes: 0 };
-  for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) {
-    collected = { chunks: [...collected.chunks, chunk.value], bytes: collected.bytes + chunk.value.length };
-    if (collected.bytes > maxBytes) {
-      await reader.cancel();
-      return collected;
-    }
-  }
-  return collected;
-};
-
 export const streamOf = (chunks: readonly Uint8Array[]): ReadableStream<Uint8Array> =>
   new ReadableStream({
     start(controller) {
@@ -148,15 +135,13 @@ export const streamOf = (chunks: readonly Uint8Array[]): ReadableStream<Uint8Arr
     },
   });
 
-const NEVER_FAILED = (): boolean => false;
-
 /**
  * The source as R2 reads it, remembering whether the source itself broke (it errored, e.g. the timeout
  * mid-body, or sent other than `declared` bytes): that is the sender's fault (fetch-failed), not a storage
  * outage worth retrying. A broken source ends the stream short instead of erroring it: R2's FixedLengthStream
  * then refuses the put, and no stream error is left unobserved in workerd.
  */
-export const watchSource = (source: ReadableStream<Uint8Array>, declared: number): { readonly body: ReadableStream<Uint8Array>; readonly failed: () => boolean } => {
+export const watchSource = (source: ReadableStream<Uint8Array>, declared: number | undefined): { readonly body: ReadableStream<Uint8Array>; readonly failed: () => boolean } => {
   const reader = source.getReader();
   let broken = false;
   let received = 0;
@@ -169,11 +154,11 @@ export const watchSource = (source: ReadableStream<Uint8Array>, declared: number
       try {
         const chunk = await reader.read();
         if (chunk.done) {
-          end(controller, received === declared);
+          end(controller, declared === undefined || received === declared);
           return;
         }
         received = received + chunk.value.length;
-        if (received > declared) end(controller, false);
+        if (declared !== undefined && received > declared) end(controller, false);
         else controller.enqueue(chunk.value);
       } catch {
         end(controller, false);
@@ -186,19 +171,11 @@ export const watchSource = (source: ReadableStream<Uint8Array>, declared: number
   return { body, failed: () => broken };
 };
 
-/** A length is needed for R2: a body without one is read (up to the cap) first. */
-const sizedBody = (state: Extract<UrlFetch, { kind: 'fetched' }>, maxBytes: number): ResultAsync<FetchedBody, FetchError> => {
-  if (state.length !== undefined) return okAsync({ ...watchSource(state.body, state.length), length: state.length });
-  return ResultAsync.fromPromise(readCapped(state.body, maxBytes), () => new AttachmentDeniedError('fetch-failed')).andThen((collected) =>
-    collected.bytes > maxBytes ? errAsync(new AttachmentTooLargeError(collected.bytes, maxBytes)) : okAsync({ body: streamOf(collected.chunks), length: collected.bytes, failed: NEVER_FAILED }),
-  );
-};
-
 export const fetchAttachment = (url: URL, ports: FetchPorts, maxBytes: number): ResultAsync<FetchedBody, FetchError> =>
   ResultAsync.fromPromise(drive(url, ports, maxBytes), () => new AttachmentDeniedError('fetch-failed')).andThen((state): ResultAsync<FetchedBody, FetchError> => {
     switch (state.kind) {
       case 'fetched':
-        return sizedBody(state, maxBytes);
+        return okAsync({ ...watchSource(state.body, state.length), length: state.length });
       case 'failed':
         return errAsync(toError(state.failure, maxBytes));
       case 'checking':

@@ -1,4 +1,4 @@
-import { AttachmentDeniedError, AttachmentNotFoundError, ValidationError } from '@bot-2ch/domain/errors';
+import { AttachmentDeniedError, AttachmentNotFoundError, UploadInProgressError, ValidationError } from '@bot-2ch/domain/errors';
 import { err, errAsync, ok, okAsync } from 'neverthrow';
 import { describe, expect, it, vi } from 'vitest';
 import { FILE_ID, fileAttachment, imageAttachment } from '../../attachment.fixture';
@@ -6,16 +6,32 @@ import { BASE64_UPLOAD_MAX_BYTES } from '../../limits';
 import type { AttachmentService } from '../../services/types';
 import { callTool, listTools } from '../mcp.fixture';
 import { toWireAttachment } from '../wire';
-import { MAX_BASE64_CHARS, toAttachmentSource } from './attachments';
+import { MAX_BASE64_CHARS, toUploadRequest, unquoteETag } from './attachments';
 
-describe('toAttachmentSource', () => {
+const ONE_OF = 'give exactly one of url, base64 or size';
+
+describe('toUploadRequest', () => {
   it.each([
-    [{ url: 'https://example.com/a.png' }, ok({ kind: 'url', url: 'https://example.com/a.png' })],
-    [{ base64: 'aGk=' }, ok({ kind: 'base64', data: 'aGk=' })],
-    [{ url: 'https://example.com/a.png', base64: 'aGk=' }, err(new ValidationError([{ path: 'url', message: 'give either url or base64, not both' }]))],
-    [{}, err(new ValidationError([{ path: 'url', message: 'give url or base64' }]))],
+    [{ url: 'https://example.com/a.png' }, ok({ kind: 'source', source: { kind: 'url', url: 'https://example.com/a.png' } })],
+    [{ base64: 'aGk=' }, ok({ kind: 'source', source: { kind: 'base64', data: 'aGk=' } })],
+    [{ size: 12 }, ok({ kind: 'presigned', bytes: 12 })],
+    [{ url: 'https://example.com/a.png', base64: 'aGk=' }, err(new ValidationError([{ path: 'url', message: ONE_OF }]))],
+    [{ url: 'https://example.com/a.png', size: 1 }, err(new ValidationError([{ path: 'url', message: ONE_OF }]))],
+    [{ base64: 'aGk=', size: 1 }, err(new ValidationError([{ path: 'url', message: ONE_OF }]))],
+    [{}, err(new ValidationError([{ path: 'url', message: ONE_OF }]))],
   ] as const)('%j', (args, expected) => {
-    expect(toAttachmentSource(args)).toEqual(expected);
+    expect(toUploadRequest(args)).toEqual(expected);
+  });
+});
+
+describe('unquoteETag', () => {
+  it.each([
+    ['"abc"', 'abc'],
+    ['abc', 'abc'],
+    [' "abc" ', 'abc'],
+    ['W/"abc"', 'abc'],
+  ])('%s → %s', (raw, expected) => {
+    expect(unquoteETag(raw)).toBe(expected);
   });
 });
 
@@ -37,7 +53,42 @@ describe('upload_attachment', () => {
     expect(upload).toHaveBeenCalledWith('dev@localhost', { source: { kind: 'base64', data: 'aGk=' }, filename: 'cat.png', alt: 'a cat' });
   });
 
+  it('opens a presigned upload for `size` and lists one URL per part', async () => {
+    const issueUpload = vi.fn<AttachmentService['issueUpload']>(() =>
+      okAsync({
+        attachmentID: FILE_ID,
+        partBytes: 8,
+        expiresAt: 1_700_000_900_000,
+        parts: [
+          { partNumber: 1, bytes: 8, url: 'https://r2.example/p1' },
+          { partNumber: 2, bytes: 4, url: 'https://r2.example/p2' },
+        ],
+      }),
+    );
+
+    const outcome = await callTool('upload_attachment', { size: 12, filename: 'demo.mp4', alt: 'clip', content_type: 'video/mp4' }, { attachment: { issueUpload } });
+
+    expect(issueUpload).toHaveBeenCalledWith('dev@localhost', { filename: 'demo.mp4', bytes: 12, alt: 'clip' });
+    expect(outcome).toEqual({
+      isError: false,
+      payload: {
+        attachment_id: FILE_ID,
+        status: 'awaiting_upload',
+        expires_at: 1_700_000_900_000,
+        part_bytes: 8,
+        parts: [
+          { part_number: 1, bytes: 8, url: 'https://r2.example/p1' },
+          { part_number: 2, bytes: 4, url: 'https://r2.example/p2' },
+        ],
+        next: 'PUT each part (exactly `bytes` bytes, in order) to its url, keep the ETag response header of each, then call complete_attachment_upload with attachment_id and the parts.',
+      },
+    });
+  });
+
   it.each([
+    [{ size: 0, filename: 'a' }, 'size'],
+    [{ size: 1.5, filename: 'a' }, 'size'],
+    [{ size: -1, filename: 'a' }, 'size'],
     [{ url: 'http://example.com/a', filename: 'a' }, 'url'],
     [{ url: 'not a url', filename: 'a' }, 'url'],
     [{ filename: 'a' }, 'url'],
@@ -79,6 +130,57 @@ describe('upload_attachment', () => {
     const outcome = await callTool('upload_attachment', { base64: 'aGk=', filename: 'a.exe' }, { attachment: { upload: () => errAsync(new AttachmentDeniedError('denylisted-extension')) } });
 
     expect(outcome).toMatchObject({ isError: true, payload: { code: 'ATTACHMENT_DENIED', hint: expect.stringContaining('Executable') } });
+  });
+});
+
+describe('complete_attachment_upload', () => {
+  it('hands the parts (ETag quotes removed) to completeUpload and returns the attachment', async () => {
+    const completeUpload = vi.fn<AttachmentService['completeUpload']>(() => okAsync(fileAttachment));
+
+    const outcome = await callTool(
+      'complete_attachment_upload',
+      {
+        attachment_id: FILE_ID,
+        parts: [
+          { part_number: 1, etag: '"e1"' },
+          { part_number: 2, etag: 'e2' },
+        ],
+      },
+      { attachment: { completeUpload } },
+    );
+
+    expect(outcome).toEqual({ isError: false, payload: toWireAttachment(fileAttachment) });
+    expect(completeUpload).toHaveBeenCalledWith('dev@localhost', {
+      attachmentID: FILE_ID,
+      parts: [
+        { partNumber: 1, etag: 'e1' },
+        { partNumber: 2, etag: 'e2' },
+      ],
+    });
+  });
+
+  it.each([
+    [{ attachment_id: FILE_ID, parts: [] }, 'parts'],
+    [{ attachment_id: FILE_ID, parts: [{ part_number: 0, etag: 'e' }] }, 'parts.0.part_number'],
+    [{ attachment_id: FILE_ID, parts: [{ part_number: 10_001, etag: 'e' }] }, 'parts.0.part_number'],
+    [{ attachment_id: FILE_ID, parts: [{ part_number: 1, etag: '' }] }, 'parts.0.etag'],
+    [{ attachment_id: 'nope', parts: [{ part_number: 1, etag: 'e' }] }, 'attachment_id'],
+  ])('rejects %j at %s', async (args, path) => {
+    expect(await callTool('complete_attachment_upload', args)).toMatchObject({ isError: true, payload: { code: 'VALIDATION_FAILED', hint: `Fix these arguments and call again: ${path}.` } });
+  });
+
+  it('tells a bot to retry while another call completes the upload', async () => {
+    const outcome = await callTool(
+      'complete_attachment_upload',
+      { attachment_id: FILE_ID, parts: [{ part_number: 1, etag: 'e' }] },
+      { attachment: { completeUpload: (_principal, input) => errAsync(new UploadInProgressError(input.attachmentID)) } },
+    );
+    expect(outcome).toMatchObject({ isError: true, payload: { code: 'UPLOAD_IN_PROGRESS', retryable: true } });
+  });
+
+  it('explains how to upload a large file with curl', async () => {
+    const tool = (await listTools()).find((listed) => listed.name === 'complete_attachment_upload');
+    expect(tool?.description).toContain('curl');
   });
 });
 

@@ -1,7 +1,7 @@
 import { AttachmentDeniedError, AttachmentTooLargeError } from '@bot-2ch/domain/errors';
 import { err, ok as okResult } from 'neverthrow';
 import { describe, expect, it, vi } from 'vitest';
-import { drive, FETCH_TIMEOUT_MS, fetchAttachment, judgeURL, readCapped, streamOf, toFetchResponse, watchSource } from './fetcher';
+import { drive, FETCH_TIMEOUT_MS, fetchAttachment, judgeURL, streamOf, toFetchResponse, watchSource } from './fetcher';
 import type { FetchPorts } from './fetcher';
 
 const PUBLIC = ['93.184.216.34'];
@@ -121,30 +121,6 @@ describe('drive', () => {
   });
 });
 
-describe('readCapped', () => {
-  it('reads everything within the cap', async () => {
-    expect(await readCapped(streamOf([new Uint8Array([1, 2]), new Uint8Array([3])]), 3)).toEqual({ chunks: [new Uint8Array([1, 2]), new Uint8Array([3])], bytes: 3 });
-  });
-
-  it('keeps reading at exactly the cap and stops past it', async () => {
-    const result = await readCapped(streamOf([new Uint8Array(2), new Uint8Array(1), new Uint8Array(1), new Uint8Array(5)]), 3);
-    expect(result.bytes).toBe(4);
-  });
-
-  it('stops at the first chunk past the cap and cancels the rest', async () => {
-    const cancel = vi.fn<() => void>();
-    const body = new ReadableStream<Uint8Array>({
-      pull(controller) {
-        controller.enqueue(new Uint8Array(2));
-      },
-      cancel,
-    });
-
-    expect((await readCapped(body, 3)).bytes).toBe(4);
-    expect(cancel).toHaveBeenCalledOnce();
-  });
-});
-
 describe('fetchAttachment', () => {
   const ok = (body: string, headers: Record<string, string> = {}) => vi.fn<FetchPorts['request']>(async () => new Response(body, { headers }));
 
@@ -154,14 +130,10 @@ describe('fetchAttachment', () => {
     expect(result.isOk() ? [result.value.length, await text(result.value.body)] : result).toEqual([3, 'abc']);
   });
 
-  it('measures a body without a length', async () => {
-    const result = await fetchAttachment(new URL('https://example.com/a'), ports(ok('abcd')), 10);
+  it('passes a body without a length on unread, for R2 to store part by part under the cap', async () => {
+    const result = await fetchAttachment(new URL('https://example.com/a'), ports(ok('abcd')), 3);
 
-    expect(result.isOk() ? [result.value.length, await text(result.value.body)] : result).toEqual([4, 'abcd']);
-  });
-
-  it('accepts a body without a length of exactly the cap', async () => {
-    expect((await fetchAttachment(new URL('https://example.com/a'), ports(ok('abc')), 3)).map((body) => body.length)).toEqual(okResult(3));
+    expect(result.isOk() ? [result.value.length, await text(result.value.body), result.value.failed()] : result).toEqual([undefined, 'abcd', false]);
   });
 
   it('passes a body of declared length on without reading it', async () => {
@@ -173,10 +145,6 @@ describe('fetchAttachment', () => {
     const request = vi.fn<FetchPorts['request']>(async () => new Response(unread, { headers: { 'content-length': '3' } }));
 
     expect((await fetchAttachment(new URL('https://example.com/a'), ports(request), 10)).map((body) => body.length)).toEqual(okResult(3));
-  });
-
-  it('refuses a body without a length that passes the cap', async () => {
-    expect(await fetchAttachment(new URL('https://example.com/a'), ports(ok('abcd')), 3)).toEqual(err(new AttachmentTooLargeError(4, 3)));
   });
 
   it('refuses a declared length over the cap before reading', async () => {
@@ -195,15 +163,16 @@ describe('fetchAttachment', () => {
     expect(await fetchAttachment(new URL('https://nowhere.example/a'), ports(ok('x'), { resolve: async () => [] }), 10)).toEqual(err(new AttachmentDeniedError('unsafe-url')));
   });
 
-  it('reports a body that fails while being measured', async () => {
+  it('remembers a body without a length that broke while it was read', async () => {
     const broken = new ReadableStream<Uint8Array>({
       pull(controller) {
         controller.error(new Error('reset'));
       },
     });
     const request = vi.fn<FetchPorts['request']>(async () => new Response(broken));
+    const result = await fetchAttachment(new URL('https://example.com/a'), ports(request), 10);
 
-    expect(await fetchAttachment(new URL('https://example.com/a'), ports(request), 10)).toEqual(err(new AttachmentDeniedError('fetch-failed')));
+    expect(result.isOk() ? [await text(result.value.body), result.value.failed()] : result).toEqual(['', true]);
   });
 });
 
@@ -235,6 +204,12 @@ describe('watchSource', () => {
     const watched = watchSource(streamOf(chunks), 3);
     expect(new Uint8Array(await new Response(watched.body).arrayBuffer())).toEqual(new Uint8Array(kept));
     expect(watched.failed()).toBe(true);
+  });
+
+  it('takes any length when none was declared', async () => {
+    const watched = watchSource(streamOf([new Uint8Array([1, 2]), new Uint8Array([3, 4])]), undefined);
+    expect(new Uint8Array(await new Response(watched.body).arrayBuffer())).toEqual(new Uint8Array([1, 2, 3, 4]));
+    expect(watched.failed()).toBe(false);
   });
 
   it('cancels the source when the reader gives up', async () => {
