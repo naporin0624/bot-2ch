@@ -1,4 +1,5 @@
 import { retryable } from 'cloudflare:durable-objects';
+import type { ThreadID } from '@bot-2ch/domain/model';
 import { DurableObject } from 'cloudflare:workers';
 import { fx as roomFx, restoreRoom, transition as roomTransition } from '@bot-2ch/domain/room';
 import type { RoomEffect, RoomEvent } from '@bot-2ch/domain/room';
@@ -16,6 +17,7 @@ import { encodeBoardBatch, encodeRoomSignal } from '../server/services/realtime/
 
 const LAST_NO_KEY = 'lastNo';
 const PENDING_KEY = 'pending';
+const DELETED_KEY = 'deleted';
 
 /** send / close throw on a socket that is already closing; the client recovers by its periodic pull. */
 const sendQuietly = (ws: WebSocket, data: string): void => {
@@ -118,7 +120,7 @@ export class RoomDO extends DurableObject<Env> {
 
   async #board(event: BoardBatchEvent): Promise<void> {
     const alarm = (await this.ctx.storage.getAlarm()) === null ? 'unset' : 'set';
-    const state = restoreBoardBatch(await this.ctx.storage.get<BoardBatch>(PENDING_KEY), alarm);
+    const state = restoreBoardBatch(await this.ctx.storage.get<BoardBatch>(PENDING_KEY), alarm, await this.ctx.storage.get<readonly ThreadID[]>(DELETED_KEY));
     const next = batchTransition(state, event);
     if (next === state) return;
     for (const effect of batchFx(next)) await this.#runBoard(effect);
@@ -128,6 +130,9 @@ export class RoomDO extends DurableObject<Env> {
     switch (effect.kind) {
       case 'storePending':
         await this.ctx.storage.put(PENDING_KEY, effect.pending);
+        return;
+      case 'storeDeleted':
+        await this.ctx.storage.put(DELETED_KEY, effect.deleted);
         return;
       case 'setAlarm':
         await this.ctx.storage.setAlarm(Date.now() + effect.delayMs);

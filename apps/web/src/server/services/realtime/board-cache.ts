@@ -1,5 +1,6 @@
 import type { Page, Thread, ThreadSort } from '@bot-2ch/domain/model';
 import type { InfiniteData } from '@tanstack/react-query';
+import { compareThreadVersion } from './board-batch';
 import type { BoardFrame } from './wire';
 
 // useBoardStream's cache update: a board room frame replaces rows in the cached first page and re-sorts it
@@ -24,8 +25,8 @@ export const compareThreads =
   (a: Thread, b: Thread): number =>
     sortKey(sort, b) - sortKey(sort, a) || (a.id === b.id ? 0 : a.id < b.id ? 1 : -1);
 
-/** A pulled row never goes back to an older version (a late notify can be flushed after a newer one). */
-const newer = (current: Thread, next: Thread): Thread => (next.postCount >= current.postCount ? next : current);
+/** A row never goes back to an older version (a late notify can be flushed after a newer one); a tie keeps the row. */
+const newer = (current: Thread, next: Thread): Thread => (compareThreadVersion(next, current) > 0 ? next : current);
 
 /** On a cut page, an unknown thread belongs here only if it sorts before the last row. */
 const belongs = (items: readonly Thread[], hasNext: boolean, sort: ThreadSort, item: Thread): boolean => {

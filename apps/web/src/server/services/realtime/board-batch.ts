@@ -1,4 +1,4 @@
-import type { Thread, ThreadID } from '@bot-2ch/domain/model';
+import type { Thread, ThreadID, ThreadState } from '@bot-2ch/domain/model';
 
 // Board room batching (design spec §2.3; specs/room.qnt module boardBatch). The DO hibernates, so each notify
 // and alarm rebuilds the state from ctx.storage (pending) and the runtime alarm, runs one transition, runs fx
@@ -6,6 +6,9 @@ import type { Thread, ThreadID } from '@bot-2ch/domain/model';
 
 /** BOARD_BATCH_MS after the first change, the alarm sends every pending change at once. */
 export const BOARD_BATCH_MS = 1000;
+
+/** Deleted threads the room remembers, so a late retried upsert never brings one back (oldest dropped first). */
+export const MAX_TOMBSTONES = 500;
 
 export type BoardChange = { readonly kind: 'upsert'; readonly thread: Thread } | { readonly kind: 'deleted'; readonly threadID: ThreadID };
 
@@ -15,19 +18,25 @@ export type BoardBatch = readonly BoardChange[];
 export type AlarmMark = 'unset' | 'set';
 
 export type BoardBatchState =
-  | { readonly kind: 'idle'; readonly pending: BoardBatch; readonly alarm: AlarmMark }
-  | { readonly kind: 'queued'; readonly pending: BoardBatch; readonly alarm: AlarmMark }
+  | { readonly kind: 'idle'; readonly pending: BoardBatch; readonly alarm: AlarmMark; readonly deleted: readonly ThreadID[] }
+  | { readonly kind: 'queued'; readonly pending: BoardBatch; readonly alarm: AlarmMark; readonly deleted: readonly ThreadID[] }
   | { readonly kind: 'flushing'; readonly batch: BoardBatch };
 
 export type BoardBatchEvent = { readonly kind: 'notify'; readonly change: BoardChange } | { readonly kind: 'alarm' };
 
 export type BoardBatchEffect =
   | { readonly kind: 'storePending'; readonly pending: BoardBatch }
+  | { readonly kind: 'storeDeleted'; readonly deleted: readonly ThreadID[] }
   | { readonly kind: 'setAlarm'; readonly delayMs: number }
   | { readonly kind: 'clearPending' }
   | { readonly kind: 'broadcast'; readonly batch: BoardBatch };
 
-export const restoreBoardBatch = (pending: BoardBatch | undefined, alarm: AlarmMark): BoardBatchState => ({ kind: 'idle', pending: pending ?? [], alarm });
+export const restoreBoardBatch = (pending: BoardBatch | undefined, alarm: AlarmMark, deleted: readonly ThreadID[] | undefined): BoardBatchState => ({
+  kind: 'idle',
+  pending: pending ?? [],
+  alarm,
+  deleted: deleted ?? [],
+});
 
 export const changedThreadID = (change: BoardChange): ThreadID => {
   switch (change.kind) {
@@ -42,13 +51,33 @@ export const changedThreadID = (change: BoardChange): ThreadID => {
   }
 };
 
-/** Whether `next` should replace `current` (same thread): a deletion is final, otherwise the larger postCount wins. */
+const stateRank = (state: ThreadState): number => {
+  switch (state.kind) {
+    case 'open':
+      return 0;
+    case 'full':
+      return 1;
+    case 'archived':
+      return 2;
+    case 'deleted':
+      return 3;
+    default: {
+      const _exhaustive: never = state;
+      return _exhaustive;
+    }
+  }
+};
+
+/** One version order for a thread row (the batch and the client cache): post count, last post, then state. */
+export const compareThreadVersion = (a: Thread, b: Thread): number => a.postCount - b.postCount || a.lastPostedAt - b.lastPostedAt || stateRank(a.state) - stateRank(b.state);
+
+/** Whether `next` should replace `current` (same thread): a deletion is final, otherwise a newer version wins. */
 const supersedes = (current: BoardChange, next: BoardChange): boolean => {
   switch (current.kind) {
     case 'deleted':
       return false;
     case 'upsert':
-      return next.kind === 'deleted' || next.thread.postCount > current.thread.postCount;
+      return next.kind === 'deleted' || compareThreadVersion(next.thread, current.thread) > 0;
     default: {
       const _exhaustive: never = current;
       return _exhaustive;
@@ -65,11 +94,16 @@ export const mergeChange = (batch: BoardBatch, change: BoardChange): BoardBatch 
   return batch.map((entry) => (entry === current ? change : entry));
 };
 
+const tombstone = (deleted: readonly ThreadID[], change: BoardChange): readonly ThreadID[] => (change.kind === 'deleted' ? [...deleted, change.threadID].slice(-MAX_TOMBSTONES) : deleted);
+
 const onIdle = (state: Extract<BoardBatchState, { kind: 'idle' }>, event: BoardBatchEvent): BoardBatchState => {
   switch (event.kind) {
     case 'notify': {
+      // A deleted thread stays deleted, even after the batch that carried the deletion was flushed.
+      if (state.deleted.includes(changedThreadID(event.change))) return state;
       const pending = mergeChange(state.pending, event.change);
-      return pending === state.pending && state.alarm === 'set' ? state : { kind: 'queued', pending, alarm: state.alarm };
+      if (pending === state.pending && state.alarm === 'set') return state;
+      return { kind: 'queued', pending, alarm: state.alarm, deleted: tombstone(state.deleted, event.change) };
     }
     case 'alarm':
       return state.pending.length > 0 ? { kind: 'flushing', batch: state.pending } : state;
@@ -112,8 +146,11 @@ export const fx = (state: BoardBatchState): readonly BoardBatchEffect[] => {
     case 'idle':
       return [];
     case 'queued': {
-      const store: BoardBatchEffect = { kind: 'storePending', pending: state.pending };
-      return state.alarm === 'unset' ? [store, { kind: 'setAlarm', delayMs: BOARD_BATCH_MS }] : [store];
+      const store: readonly BoardBatchEffect[] = [
+        { kind: 'storePending', pending: state.pending },
+        { kind: 'storeDeleted', deleted: state.deleted },
+      ];
+      return state.alarm === 'unset' ? [...store, { kind: 'setAlarm', delayMs: BOARD_BATCH_MS }] : store;
     }
     case 'flushing':
       return [{ kind: 'clearPending' }, { kind: 'broadcast', batch: state.batch }];

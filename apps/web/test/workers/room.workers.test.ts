@@ -195,4 +195,18 @@ describe('RoomDO: the board room', () => {
 
     expect(client.frames()).toEqual([]);
   });
+
+  it('never sends a deleted thread again: a late retried upsert after the flush is dropped', async () => {
+    const stub = room('board');
+    const client = await open(stub);
+    await stub.notify({ kind: 'board', change: { kind: 'deleted', threadID: THREAD_ID } });
+    expect(await runDurableObjectAlarm(stub)).toBe(true);
+
+    await stub.notify({ kind: 'board', change: { kind: 'upsert', thread: thread(THREAD_ID, 7) } });
+    await runDurableObjectAlarm(stub);
+    await settle();
+
+    expect(client.frames().map((frame) => JSON.parse(frame) as unknown)).toEqual([{ type: 'threads', upserted: [], deleted: [THREAD_ID] }]);
+    expect(await runInDurableObject(stub, async (_instance: RoomDO, state) => state.storage.get('deleted'))).toEqual([THREAD_ID]);
+  });
 });

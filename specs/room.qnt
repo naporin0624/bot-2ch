@@ -22,7 +22,9 @@
  * Pending changes and whether the runtime alarm is set are read from storage on every event. A change is the
  * thread's postCount (its version); the batch keeps the larger one per thread, and so does the client's cache.
  * Opening a socket refetches the list (view = latest). Notify failure is left out here (see threadRoom and
- * realtime-catchup.qnt: the periodic pull recovers it).
+ * realtime-catchup.qnt: the periodic pull recovers it). A deletion is the version DELETED: the client drops the
+ * row and forgets it, so the room keeps a stored tombstone per deleted thread (never cleared by a flush) and
+ * ignores any later upsert of it; without that a retried upsert brings the row back.
  *
  * Commands (from the repo root, MISE_EXEC_AUTO_INSTALL=0):
  *   mise exec -- quint typecheck specs/room.qnt
@@ -36,8 +38,10 @@
  *   mise exec -- quint run specs/room.qnt --main=boardCorrect --invariant=safety --max-samples 10000 --max-steps 30           # holds
  *   mise exec -- quint run specs/room.qnt --main=boardBugPendingInMemory --invariant=caughtUpWhenQuiet --max-samples 10000    # violated (bug instance)
  *   mise exec -- quint run specs/room.qnt --main=boardBugClientReplaces --invariant=viewMonotone --max-samples 10000          # violated (bug instance)
+ *   mise exec -- quint run specs/room.qnt --main=boardBugNoTombstone --invariant=deletedStaysDeleted --max-samples 10000 --max-steps 30   # violated (bug instance)
  *   mise exec -- quint run specs/room.qnt --main=boardCorrect --invariant=neverFlush --max-samples 10000                      # violated by design (witness)
  *   mise exec -- quint run specs/room.qnt --main=boardCorrect --invariant=neverMergedBatch --max-samples 10000                # violated by design (witness)
+ *   mise exec -- quint run specs/room.qnt --main=boardCorrect --invariant=neverIgnoredStale --max-samples 10000 --max-steps 30  # violated by design (witness)
  */
 module threadRoom {
   /** false models notify storing the event's lastNo instead of the max (a late retry rolls the room back). */
@@ -232,15 +236,22 @@ module boardBatch {
   const PENDING_IN_MEMORY: bool
   /** true models a client cache that replaces a row with whatever arrives (no max postCount). */
   const CLIENT_REPLACES: bool
+  /** false models a room that forgets a deletion once the batch carrying it is flushed. */
+  const TOMBSTONES: bool
 
   pure val THREADS = Set(1, 2)
   pure val MAX_VERSION = 3
   pure val MAX_SOCKETS = 3
+  /** The version of a deleted thread: final, larger than any post count. */
+  pure val DELETED = 100
 
   type Alarm = AlarmUnset | AlarmSet
-  type BState = BIdle({ pending: int -> int, alarm: Alarm }) | BQueued({ pending: int -> int, alarm: Alarm }) | BFlushing(int -> int)
+  type BState =
+    | BIdle({ pending: int -> int, alarm: Alarm, deleted: Set[int] })
+    | BQueued({ pending: int -> int, alarm: Alarm, deleted: Set[int] })
+    | BFlushing(int -> int)
   type BEvent = BNotify({ thread: int, version: int }) | BAlarm
-  type BEffect = StorePending(int -> int) | SetAlarm | ClearPending | BroadcastBatch(int -> int)
+  type BEffect = StorePending(int -> int) | StoreDeleted(Set[int]) | SetAlarm | ClearPending | BroadcastBatch(int -> int)
 
   pure def max(a: int, b: int): int = if (a > b) a else b
 
@@ -252,8 +263,11 @@ module boardBatch {
   pure def bTransition(st: BState, e: BEvent): BState = match st {
     | BIdle(i) => match e {
       | BNotify(c) =>
-        val merged = merge(i.pending, c.thread, c.version)
-        if (merged == i.pending and i.alarm == AlarmSet) st else BQueued({ pending: merged, alarm: i.alarm })
+        if (i.deleted.contains(c.thread)) st
+        else
+          val merged = merge(i.pending, c.thread, c.version)
+          val deleted = if (TOMBSTONES and c.version == DELETED) i.deleted.union(Set(c.thread)) else i.deleted
+          if (merged == i.pending and i.alarm == AlarmSet) st else BQueued({ pending: merged, alarm: i.alarm, deleted: deleted })
       | BAlarm => if (i.pending.keys().size() > 0) BFlushing(i.pending) else st
     }
     | _ => st
@@ -262,7 +276,7 @@ module boardBatch {
   // --- fx() ---
   pure def bFx(st: BState): List[BEffect] = match st {
     | BIdle(_) => []
-    | BQueued(q) => if (q.alarm == AlarmUnset) [StorePending(q.pending), SetAlarm] else [StorePending(q.pending)]
+    | BQueued(q) => [StorePending(q.pending), StoreDeleted(q.deleted)].concat(if (q.alarm == AlarmUnset) [SetAlarm] else [])
     | BFlushing(b) => [ClearPending, BroadcastBatch(b)]
   }
 
@@ -276,12 +290,21 @@ module boardBatch {
   var sawFlush: bool
   var sawMerged: bool
   var sawRegress: bool
+  /** Tombstones in storage (the DO's `deleted` key). */
+  var deletedStored: Set[int]
+  var sawResurrect: bool
+  /** Ghost: threads whose deletion has reached the room. */
+  var knownDeleted: Set[int]
+  var sawIgnoredStale: bool
 
-  pure def applyBatch(view: int -> int, batch: int -> int): int -> int =
-    batch.keys().fold(view, (acc, t) => acc.set(t, if (CLIENT_REPLACES) batch.get(t) else max(acc.get(t), batch.get(t))))
+  /** The client drops a deleted row and forgets it: a later upsert of that thread is a new row again. */
+  pure def applyRow(current: int, incoming: int): int = if (CLIENT_REPLACES or current == DELETED) incoming else max(current, incoming)
 
-  /** The client's row for some thread went back to an older version. */
-  pure def regresses(view: int -> int, batch: int -> int): bool = batch.keys().exists(t => applyBatch(view, batch).get(t) < view.get(t))
+  pure def applyBatch(view: int -> int, batch: int -> int): int -> int = batch.keys().fold(view, (acc, t) => acc.set(t, applyRow(acc.get(t), batch.get(t))))
+
+  /** The client's row for some live thread went back to an older version. */
+  pure def regresses(view: int -> int, batch: int -> int): bool = batch.keys().exists(t => view.get(t) != DELETED and applyBatch(view, batch).get(t) < view.get(t))
+
 
   pure def flushViews(vs: int -> (int -> int), socks: Set[int], batch: int -> int): int -> (int -> int) = socks.mapBy(x => applyBatch(vs.get(x), batch))
 
@@ -289,7 +312,7 @@ module boardBatch {
 
   /** The DO driver: rebuild from storage (pending) and the runtime alarm, one transition, fx when changed. */
   action handle(e: BEvent, alarmBefore: Alarm): bool = {
-    val before = BIdle({ pending: pending, alarm: alarmBefore })
+    val before = BIdle({ pending: pending, alarm: alarmBefore, deleted: deletedStored })
     val after = bTransition(before, e)
     val effects = if (after == before) [] else bFx(after)
     val flushed = effects.foldl(Map(), (acc, eff) => match eff { | BroadcastBatch(b) => b | _ => acc })
@@ -301,6 +324,11 @@ module boardBatch {
       sawFlush' = (sawFlush or isFlush),
       sawMerged' = (sawMerged or flushed.keys().size() > 1),
       sawRegress' = (sawRegress or (isFlush and anyRegress(views, sockets, flushed))),
+      deletedStored' = effects.foldl(deletedStored, (acc, eff) => match eff { | StoreDeleted(d) => d | _ => acc }),
+      // A stale upsert flushed before the deletion reaches the room is recovered by that deletion (caughtUpWhenQuiet).
+      sawResurrect' = (sawResurrect or (isFlush and flushed.keys().exists(t => knownDeleted.contains(t) and flushed.get(t) != DELETED))),
+      knownDeleted' = match e { | BNotify(c) => if (c.version == DELETED) knownDeleted.union(Set(c.thread)) else knownDeleted | _ => knownDeleted },
+      sawIgnoredStale' = (sawIgnoredStale or (after == before and match e { | BNotify(c) => deletedStored.contains(c.thread) and c.version != DELETED | _ => false })),
     }
   }
 
@@ -317,6 +345,10 @@ module boardBatch {
     sawFlush' = false,
     sawMerged' = false,
     sawRegress' = false,
+    deletedStored' = Set(),
+    sawResurrect' = false,
+    knownDeleted' = Set(),
+    sawIgnoredStale' = false,
   }
 
   /** create_thread / post commits a new version and sends notify through waitUntil. */
@@ -328,6 +360,20 @@ module boardBatch {
       inflight' = inflight.union(Set({ thread: t, version: latest.get(t) + 1 })),
       pending' = pending, alarm' = alarm, sockets' = sockets, views' = views, nextSock' = nextSock,
       sawFlush' = sawFlush, sawMerged' = sawMerged, sawRegress' = sawRegress,
+      deletedStored' = deletedStored, sawResurrect' = sawResurrect, sawIgnoredStale' = sawIgnoredStale, knownDeleted' = knownDeleted,
+    }
+  }
+
+  /** delete_thread / delete_board: the thread's final version, sent like any other change. */
+  action deleteThread = {
+    nondet t = THREADS.oneOf()
+    all {
+      latest.get(t) != DELETED,
+      latest' = latest.set(t, DELETED),
+      inflight' = inflight.union(Set({ thread: t, version: DELETED })),
+      pending' = pending, alarm' = alarm, sockets' = sockets, views' = views, nextSock' = nextSock,
+      sawFlush' = sawFlush, sawMerged' = sawMerged, sawRegress' = sawRegress,
+      deletedStored' = deletedStored, sawResurrect' = sawResurrect, sawIgnoredStale' = sawIgnoredStale, knownDeleted' = knownDeleted,
     }
   }
 
@@ -355,6 +401,7 @@ module boardBatch {
     pending' = if (PENDING_IN_MEMORY) Map() else pending,
     latest' = latest, inflight' = inflight, alarm' = alarm, sockets' = sockets, views' = views, nextSock' = nextSock,
     sawFlush' = sawFlush, sawMerged' = sawMerged, sawRegress' = sawRegress,
+    deletedStored' = deletedStored, sawResurrect' = sawResurrect, sawIgnoredStale' = sawIgnoredStale, knownDeleted' = knownDeleted,
   }
 
   /** A browser opens the board: the open triggers a list refetch, so its view starts at latest. */
@@ -365,9 +412,10 @@ module boardBatch {
     nextSock' = nextSock + 1,
     latest' = latest, inflight' = inflight, pending' = pending, alarm' = alarm,
     sawFlush' = sawFlush, sawMerged' = sawMerged, sawRegress' = sawRegress,
+    deletedStored' = deletedStored, sawResurrect' = sawResurrect, sawIgnoredStale' = sawIgnoredStale, knownDeleted' = knownDeleted,
   }
 
-  action step = any { commit, deliverNotify, fireAlarm, hibernate, connect }
+  action step = any { commit, deleteThread, deliverNotify, fireAlarm, hibernate, connect }
 
   // --- invariants ---
   /** A pending batch always has an alarm that will flush it. */
@@ -375,13 +423,16 @@ module boardBatch {
   val viewWithinLatest = sockets.forall(s => THREADS.forall(t => views.get(s).get(t) <= latest.get(t)))
   /** A row never goes back to an older version, even when a late retry is flushed after a newer one. */
   val viewMonotone = not(sawRegress)
+  /** Once the room has the deletion, it never broadcasts that thread again, whatever late retry arrives. */
+  val deletedStaysDeleted = not(sawResurrect)
   /** Once every notify is delivered and flushed, every open board shows the latest version of every thread. */
   val caughtUpWhenQuiet = (inflight.size() == 0 and pending.keys().size() == 0 and alarm == AlarmUnset) implies sockets.forall(s => views.get(s) == latest)
-  val safety = noStrandedBatch and viewWithinLatest and viewMonotone and caughtUpWhenQuiet
+  val safety = noStrandedBatch and viewWithinLatest and viewMonotone and caughtUpWhenQuiet and deletedStaysDeleted
 
   // --- reachability witnesses (violated by design) ---
   val neverFlush = not(sawFlush)
   val neverMergedBatch = not(sawMerged)
+  val neverIgnoredStale = not(sawIgnoredStale)
 }
 
 module threadCorrect {
@@ -401,13 +452,17 @@ module threadBugNoHello {
 }
 
 module boardCorrect {
-  import boardBatch(PENDING_IN_MEMORY = false, CLIENT_REPLACES = false).*
+  import boardBatch(PENDING_IN_MEMORY = false, CLIENT_REPLACES = false, TOMBSTONES = true).*
 }
 
 module boardBugPendingInMemory {
-  import boardBatch(PENDING_IN_MEMORY = true, CLIENT_REPLACES = false).*
+  import boardBatch(PENDING_IN_MEMORY = true, CLIENT_REPLACES = false, TOMBSTONES = true).*
 }
 
 module boardBugClientReplaces {
-  import boardBatch(PENDING_IN_MEMORY = false, CLIENT_REPLACES = true).*
+  import boardBatch(PENDING_IN_MEMORY = false, CLIENT_REPLACES = true, TOMBSTONES = true).*
+}
+
+module boardBugNoTombstone {
+  import boardBatch(PENDING_IN_MEMORY = false, CLIENT_REPLACES = false, TOMBSTONES = false).*
 }
