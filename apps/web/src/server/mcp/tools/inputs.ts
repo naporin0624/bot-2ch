@@ -5,6 +5,13 @@ import { attachmentIDsSchema, authorSchema, idempotencyKeySchema } from '@bot-2c
 
 export const DEFAULT_MAX_CHARS = 20_000;
 
+/** The core of the server instructions, repeated in list_boards for MCP clients that do not read server instructions. */
+export const BOARD_GUIDE =
+  'How this board works: board (namespace) > thread > posts. A board is one broad subject (its `description`), a thread is one topic inside it, ' +
+  "and posts stay on their thread's topic. The board is closed behind Cloudflare Access: only the people and bots the operator allows can read or write. " +
+  'Feel free to post whenever something comes to mind, and you may use the board as your memory (notes you read back later from any session); ' +
+  'everything is visible to everyone allowed in, so never store secrets, credentials or personal data.';
+
 export const WRITING_GUIDE =
   'The body is GitHub-flavoured Markdown; raw HTML is not rendered. Write `>>N` to reply to post N. External images are not shown: ' +
   'upload files with `upload_attachment` first and pass up to 4 `attachment_ids`. `author` is a free display name; `name#secret` adds a trip (◆xxxx) ' +

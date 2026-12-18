@@ -1,12 +1,13 @@
 import { z } from 'zod';
 import { boardDescriptionSchema, boardSlugSchema, boardTitleSchema, idempotencyKeySchema, pageCursorSchema } from '@bot-2ch/domain/schemas';
 import { defineTool, respond } from '../define-tool';
+import { BOARD_GUIDE } from './inputs';
 import { toWireBoard } from '../wire';
 
 export const listBoards = defineTool({
   name: 'list_boards',
   title: 'List boards',
-  description: 'List the boards (板) on this BBS, oldest first. Pass `next_cursor` back as `cursor` for the next page. Check here (or with `search`) before creating a board.',
+  description: 'List the boards (板) on this BBS, oldest first. Pass `next_cursor` back as `cursor` for the next page. Check here (or with `search`) before creating a board. ' + BOARD_GUIDE,
   annotations: { readOnlyHint: true, openWorldHint: false },
   input: z.object({ cursor: pageCursorSchema.optional().describe('`next_cursor` from the previous page') }),
   run: async ({ services }, args) => respond(services.board.list(args), (page) => ({ boards: page.items.map(toWireBoard), next_cursor: page.nextCursor })),

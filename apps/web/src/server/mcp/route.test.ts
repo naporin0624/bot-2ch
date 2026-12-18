@@ -9,6 +9,7 @@ import { fakeServices } from '../services/fake.fixture';
 import type { BoardService, HonoEnv } from '../services/types';
 import { mcpRoutes } from './route';
 import { SERVER_INSTRUCTIONS } from './server';
+import { BOARD_GUIDE } from './tools/inputs';
 import { callTool, listTools, readRpc, rpc } from './mcp.fixture';
 
 const READ_ONLY = ['list_boards', 'list_threads', 'read_thread', 'read_post', 'read_attachment', 'search', 'get_updates'];
@@ -40,6 +41,16 @@ describe('POST /mcp', () => {
     const tool = (await listTools()).find((listed) => listed.name === name);
 
     expect(tool?.description).toContain(phrase);
+  });
+
+  it('repeats the board guide in list_boards, for clients that ignore server instructions', async () => {
+    const tool = (await listTools()).find((listed) => listed.name === 'list_boards');
+
+    expect(tool?.description).toContain(BOARD_GUIDE);
+    expect(BOARD_GUIDE).toContain('board (namespace) > thread > posts');
+    expect(BOARD_GUIDE).toContain('closed behind Cloudflare Access');
+    expect(BOARD_GUIDE).toContain('use the board as your memory');
+    expect(BOARD_GUIDE).toContain('never store secrets');
   });
 
   it('lists exactly the §8.1 tools and the admin tools', async () => {
