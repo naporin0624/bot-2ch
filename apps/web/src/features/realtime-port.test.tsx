@@ -161,7 +161,7 @@ describe('useThreadStream (the view seam over the real hook)', () => {
     act(() => sockets.at(-1)?.fire('open'));
     await flush();
 
-    expect(invalidate.mock.calls.at(-1)).toEqual([{ queryKey: ['board', other], exact: true }]);
+    expect(invalidate.mock.calls.at(-2)).toEqual([{ queryKey: ['board', other], exact: true }]);
   });
 
   it('dials the board room of the list it shows and refetches that list and the board on open', async () => {
@@ -178,10 +178,10 @@ describe('useThreadStream (the view seam over the real hook)', () => {
 
     expect(sockets[0]?.url).toBe(`ws://localhost:3000/ws/boards/${SLUG}`);
     expect(invalidate.mock.calls).toEqual([
+      [{ queryKey: ['board', SLUG], exact: true }],
       [{ queryKey: ['board', SLUG, 'threads', 'new'] }],
       [{ queryKey: ['board', SLUG], exact: true }],
       [{ queryKey: ['board', SLUG, 'threads', 'bump'] }],
-      [{ queryKey: ['board', SLUG], exact: true }],
     ]);
   });
 });

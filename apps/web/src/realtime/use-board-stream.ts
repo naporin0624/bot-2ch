@@ -71,8 +71,9 @@ export const useBoardStream = ({ board, sort, queryKey, boardKey, openSocket = o
         defer: browserDefer,
         jitter: Math.random,
         pull: async () => {
-          await queryClient.invalidateQueries({ queryKey });
+          // The board first: its 404 is never retried, while the list of a deleted board would be.
           await queryClient.invalidateQueries({ queryKey: boardKey, exact: true });
+          await queryClient.invalidateQueries({ queryKey });
           return { hasMore: false };
         },
         applyFrame: (frame) => applyBoardRoomFrame(queryClient, { queryKey, boardKey, sort }, frame),

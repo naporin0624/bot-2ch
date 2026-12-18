@@ -39,14 +39,14 @@ idle ──open──▶ confirming{reason,typed} ──submit [typed = slug ∧
 ## 手順（TDD: Red を確かめてから Green）
 
 1. **spec**: `specs/board-delete.qnt`（dialog + server + 別タブ）。correct / bug instance / witness を header に書き、`pnpm spec:run specs/board-delete.qnt` を通す。
-   - invariants: `atMostOneRequest`、`sentOnlyWhenConfirmed`、`navigatedOnlyAfterDeleted`、`notFoundIsDone`、`noticeOnlyWhenDeleted`
+   - invariants: `atMostOneRequest`、`navigatedOnlyAfterDeleted`、`notFoundIsDone`、`noticeOnlyWhenDeleted`（送信が確かめた入力からだけ出ることは `submit` の guard = `canSubmit` で表す）
    - bugs: `bugNoIssued`（二重送信）、`bugNotFoundFails`（再送 404 を失敗扱い）、`bugNoticeOnAnyFailure`（pull の失敗をすべて削除扱い）
-   - witnesses: `neverDone`、`neverNotice`
+   - witnesses: `neverDone`、`neverRetried`、`neverNotice`
 2. **machine**: `transition` / `fx` / `canSubmit` の表テスト（全 variant × 全 event）→ 実装。
 3. **CSRF**: `server/middleware/csrf.ts`。`sameOrigin` を realtime の `checkOrigin` と共有。表テスト: Origin 無し / 別 origin / `null` / custom header 無し / JSON 以外 / すべて揃う。拒否はすべて 403 で service を呼ばない。
 4. **viewer**: `ModerationService.isAdmin(principal)`（guard と同じ `admins`）。`GET /api/viewer` → `{ admin }`、`Cache-Control: private, no-store`。
 5. **route**: `DELETE /api/boards/:slug`（boardRoutes の末尾）。body `{ reason }`。200 `{ deleted: { board } }` / 403 / 404 / 400。route test で CSRF の両方（通る・拒む）を確かめる。workers test: admin が消せる・非 admin は 403。
-6. **realtime**: `RealtimeSignal.boardDeleted` → board room に `{ kind: 'boardDeleted' }` → DO はすぐ `{"type":"boardDeleted"}` を broadcast（batch しない、保存しない）。`moderation.deleteBoard` が送る。wire の decode に足す。
+6. **realtime**: `RealtimeSignal.boardDeleted` → board room に `{ kind: 'boardDeleted' }` → board-batch の `announcing` 状態の `fx` が `{"type":"boardDeleted"}` を broadcast（batch しない、保存しない）。`specs/room.qnt` の boardBatch に `deleteBoard` / `deliverBoardDeleted` と witness `neverAnnouncedGone` を足す。`moderation.deleteBoard` が送る。wire の decode に足す。
 7. **client**:
    - `api/client.ts`: `getViewer`、`deleteBoard`（Origin はブラウザが付ける。`X-Bot2ch-CSRF: 1` と JSON）。
    - `boardQueryOptions`: 404 は retry しない。

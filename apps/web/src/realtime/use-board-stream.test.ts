@@ -85,16 +85,20 @@ describe('useBoardStream', () => {
     act(() => sockets()[0]?.fire('open'));
     await flush();
 
-    expect(invalidate.mock.calls).toEqual([[{ queryKey: key }], [{ queryKey: boardKey, exact: true }]]);
+    expect(invalidate.mock.calls).toEqual([[{ queryKey: boardKey, exact: true }], [{ queryKey: key }]]);
   });
 
-  it('keeps the pull in flight until the board refetch lands, so an online event only marks a follow-up', async () => {
+  it('refetches the list only after the board refetch lands, and keeps that pull in flight', async () => {
     const client = new QueryClient();
+    let boardRefetches = 0;
     let listRefetches = 0;
     vi.spyOn(client, 'invalidateQueries').mockImplementation(async (filters) => {
-      if (filters?.queryKey === boardKey) return new Promise<void>(() => undefined);
-      listRefetches += 1;
-      return undefined;
+      if (filters?.queryKey !== boardKey) {
+        listRefetches += 1;
+        return undefined;
+      }
+      boardRefetches += 1;
+      return new Promise<void>(() => undefined);
     });
 
     renderHook(() => useBoardStream({ board: thread.board, sort: 'bump', queryKey: key, boardKey, openSocket }), { wrapper: wrapper(client) });
@@ -105,12 +109,12 @@ describe('useBoardStream', () => {
     });
     await flush();
 
-    expect(listRefetches).toBe(1);
+    expect([boardRefetches, listRefetches]).toEqual([1, 0]);
   });
 
   it('refetches the list when the socket opens', async () => {
     const client = new QueryClient();
-    const invalidate = vi.spyOn(client, 'invalidateQueries').mockReturnValue(new Promise<void>(() => undefined));
+    const invalidate = vi.spyOn(client, 'invalidateQueries').mockResolvedValue(undefined);
 
     renderHook(() => useBoardStream({ board: thread.board, sort: 'bump', queryKey: key, boardKey, openSocket }), { wrapper: wrapper(client) });
     act(() => sockets()[0]?.fire('open'));

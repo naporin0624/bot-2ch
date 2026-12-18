@@ -8,7 +8,7 @@
  * pull: the boardDeleted signal only asks it to pull, so the signal itself is not modelled (a pull can happen any time).
  *
  * Mirrors apps/web/src/features/board/board-delete/machine.ts:
- *   Dialog variants       <-> BoardDeleteState (idle / confirming / submitting{request} / failed / done{nav})
+ *   Dialog variants       <-> BoardDeleteState (idle / confirming / submitting{request} / failed{input, failure} / done{nav})
  *   Input(matches, valid) <-> canSubmit(state): typed === slug and reason within reasonSchema
  *   action issue          <-> the driver: fx(submitting{requested}) = deleteBoard, then `issued`
  *   action receive        <-> succeeded / rejected(kind) from the request's answer
@@ -35,7 +35,7 @@ module boardDelete {
 
   type Input = { matches: bool, valid: bool }
   type Failure = Unavailable | NotFoundFailure
-  type Dialog = Idle | Confirming(Input) | Submitting(bool) | Failed(Failure) | Done(bool)
+  type Dialog = Idle | Confirming(Input) | Submitting(bool) | Failed({ input: Input, failure: Failure }) | Done(bool)
   type Answer = Ok | NotFound | Lost
 
   var dialog: Dialog
@@ -50,9 +50,12 @@ module boardDelete {
   var sent: int
 
   pure val BOOLS = Set(false, true)
+  /** The input of a sent request: submit only moves on when it fits. */
+  pure val SENT = { matches: true, valid: true }
 
   def canSubmit: bool = match dialog {
     | Confirming(input) => input.matches and input.valid
+    | Failed(f) => f.input.matches and f.input.valid
     | _ => false
   }
 
@@ -81,9 +84,9 @@ module boardDelete {
     dialog' = Idle, unchangedWire, unchangedGhosts,
   }
 
-  /** submit: only canSubmit moves on; a retry from failed goes back through confirming (edit) or straight on. */
+  /** submit: only canSubmit moves on (a retry from failed keeps the input it was sent with). */
   action submit = all {
-    match dialog { | Confirming(_) => canSubmit | Failed(_) => true | _ => false },
+    canSubmit,
     dialog' = Submitting(false), unchangedWire, unchangedGhosts,
   }
 
@@ -119,8 +122,8 @@ module boardDelete {
       dialog' = match dialog {
         | Submitting(_) => match answer {
             | Ok => Done(false)
-            | NotFound => if (NOT_FOUND_IS_DONE) Done(false) else Failed(NotFoundFailure)
-            | Lost => Failed(Unavailable)
+            | NotFound => if (NOT_FOUND_IS_DONE) Done(false) else Failed({ input: SENT, failure: NotFoundFailure })
+            | Lost => Failed({ input: SENT, failure: Unavailable })
           }
         | _ => dialog
       },
@@ -146,7 +149,7 @@ module boardDelete {
   // --- invariants ---
   val atMostOneRequest = inflight + answers.length() <= 1
   val navigatedOnlyAfterDeleted = navigated implies not(boardLive)
-  val notFoundIsDone = dialog != Failed(NotFoundFailure)
+  val notFoundIsDone = match dialog { | Failed(f) => f.failure != NotFoundFailure | _ => true }
   val noticeOnlyWhenDeleted = otherNotice implies not(boardLive)
   val safety = atMostOneRequest and navigatedOnlyAfterDeleted and notFoundIsDone and noticeOnlyWhenDeleted
 

@@ -1,4 +1,5 @@
 import type { PageCursor, PostNo } from '@bot-2ch/domain/model';
+import { PERIODIC_PULL_MS } from '@bot-2ch/domain/thread-stream';
 import { QueryClient } from '@tanstack/react-query';
 import { describe, expect, it, vi } from 'vitest';
 import { SLUG, THREAD_ID, board, thread, visiblePost } from '../../server/domain.fixture';
@@ -43,6 +44,7 @@ describe('query options', () => {
     const page = { items: [board], nextCursor: null };
     const { client, urls, queryClient } = setup(page);
     expect(boardsQueryOptions(client).queryKey).toEqual(['boards']);
+    expect(boardsQueryOptions(client).refetchInterval).toBe(PERIODIC_PULL_MS);
     expect(await queryClient.fetchQuery(boardsQueryOptions(client))).toEqual(page);
     expect(boardQueryOptions(client, SLUG).queryKey).toEqual(['board', SLUG]);
     await queryClient.fetchQuery(boardQueryOptions(client, SLUG));
