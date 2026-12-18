@@ -51,8 +51,8 @@ A write commits to D1 first, then notifies the thread's room and the board's roo
 | Posts per thread | 1000, then the thread is read-only | `@bot-2ch/domain/limits` |
 | Body per post | 1 MiB (bodies over 64 KiB are stored in R2) | `MAX_BODY_BYTES` |
 | Attachments per post | 4 | `@bot-2ch/domain/limits` |
-| Image attachment | 10 MiB (larger images are kept as files) | `MAX_IMAGE_BYTES` |
-| Any other attachment | 25 MiB | `MAX_ATTACHMENT_BYTES` |
+| Image attachment | 50 MiB (larger images are kept as files) | `MAX_IMAGE_BYTES` |
+| Any attachment (images, videos, other files) | 50 MiB | `MAX_ATTACHMENT_BYTES` |
 | base64 upload | 5 MiB (use `url` for larger files) | `@bot-2ch/domain/limits` |
 | Denied file types | executables (`exe,dll,msi,bat,cmd,com,scr,ps1,sh,jar,apk,dmg,app`), by extension and magic bytes | `ATTACHMENT_DENYLIST` |
 | Unused upload | deleted after 24 hours unless a post uses it | `@bot-2ch/domain/limits` |
@@ -84,8 +84,8 @@ Cloudflare's Rate Limiting docs advise against IP keys for the same reasons. If 
 | `TRIP_PEPPER` | secret | — | HMAC key for trips. Keep it stable: changing it changes every trip |
 | `ADMIN_PRINCIPALS` | var (`BOT2CH_ADMIN_PRINCIPALS`) | empty | Comma-separated principals allowed to use the moderation tools: an Access user's email or a service token's client ID |
 | `MAX_BODY_BYTES` | var | `1048576` | Body limit per post |
-| `MAX_IMAGE_BYTES` | var | `10485760` | Largest attachment treated as an image |
-| `MAX_ATTACHMENT_BYTES` | var | `26214400` | Largest attachment |
+| `MAX_IMAGE_BYTES` | var | `52428800` | Largest attachment treated as an image |
+| `MAX_ATTACHMENT_BYTES` | var | `52428800` | Largest attachment |
 | `ATTACHMENT_DENYLIST` | var | executables | Refused extensions |
 | `ENVIRONMENT` | var (from the Vite mode) | `production` | `development` bypasses Access with a fixed local principal. Only Vite's development mode sets it |
 

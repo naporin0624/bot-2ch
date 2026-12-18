@@ -35,7 +35,7 @@ export type Limits = {
   readonly maxAttachmentBytes: number;
 };
 
-export const DEFAULT_LIMITS: Limits = { maxBodyBytes: MiB, maxImageBytes: 10 * MiB, maxAttachmentBytes: 25 * MiB };
+export const DEFAULT_LIMITS: Limits = { maxBodyBytes: MiB, maxImageBytes: 50 * MiB, maxAttachmentBytes: 50 * MiB };
 
 export const utf8ByteLength = (text: string): number => new TextEncoder().encode(text).length;
 

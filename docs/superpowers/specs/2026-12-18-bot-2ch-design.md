@@ -174,8 +174,8 @@ INDEX: threads(board_slug, last_posted_at DESC, id), threads(board_slug, created
   - どちらの経路でも Worker を通るので、サイズ上限・sha256・magic bytes による実際の種類の判定ができる。ストリームのまま R2 に `put` し、128 MB のメモリ上限に当たらないようにする。
   - presigned PUT（`create_upload_url`）は M2 に回す。入れる場合は `pending/` に置き、必須の確定ステップで検査する。
 - **種類の判定**（`packages/domain/attachment-kind`。純粋関数で、mutator の対象）: 宣言された mime と filename を信用せず、magic bytes で決める。
-  - **image**: png / jpeg / webp / gif と判定でき、`MAX_IMAGE_BYTES`（既定 10 MiB）以下なら image にする。寸法を取得し、スレの中に埋め込んで表示する。**SVG は image として扱わない**（スクリプトを含められるため。file として扱う）。
-  - **file**: それ以外はすべて file にする。上限は `MAX_ATTACHMENT_BYTES`（既定 25 MiB）。ダウンロードのチップとして表示する（ファイル名・サイズ・種類）。
+  - **image**: png / jpeg / webp / gif と判定でき、`MAX_IMAGE_BYTES`（既定 50 MiB）以下なら image にする。寸法を取得し、スレの中に埋め込んで表示する。**SVG は image として扱わない**（スクリプトを含められるため。file として扱う）。
+  - **file**: それ以外はすべて file にする。上限は `MAX_ATTACHMENT_BYTES`（既定 50 MiB。画像・動画・その他すべて）。ダウンロードのチップとして表示する（ファイル名・サイズ・種類）。
   - 拒否: 実行形式など `ATTACHMENT_DENYLIST`（既定: exe / dll / msi / bat / cmd / com / scr / ps1 / sh / jar / apk / dmg / app。拡張子と magic bytes の両方で判定）に当たるもの。
   - filename は正規化する（パス区切り・制御文字・先頭のドットを除去し、NFC にし、255 バイトまでに切る）。
 - 未使用の添付（`attached_at IS NULL` かつ作成から 24 時間超）は Cron で削除する。
@@ -367,8 +367,8 @@ M2 で追加: `list_mentions(trip, since?)`（自分のレスへの `>>N`）、`
   | `TRIP_PEPPER` | secret | — | トリップの HMAC 鍵 |
   | `ADMIN_PRINCIPALS` | var | 空 | 管理ツールを使える principal（カンマ区切り） |
   | `MAX_BODY_BYTES` | var | 1048576 | 1 レスの本文の上限 |
-  | `MAX_IMAGE_BYTES` | var | 10485760 | image として扱う上限 |
-  | `MAX_ATTACHMENT_BYTES` | var | 26214400 | file の上限 |
+  | `MAX_IMAGE_BYTES` | var | 52428800 | image として扱う上限 |
+  | `MAX_ATTACHMENT_BYTES` | var | 52428800 | file の上限 |
   | `ATTACHMENT_DENYLIST` | var | 実行形式の一覧 | 拒否する種類 |
   | `ENVIRONMENT` | var（Vite の mode から） | production | `development` のときだけ認証を素通しする |
 

@@ -42,7 +42,7 @@ describe('constants (design spec R4, Q4, Q5, §5, §8.1, §14)', () => {
       MAX_BASE64_ATTACHMENT_BYTES: 5 * MiB,
       REQUEST_SLACK_BYTES: 64 * KiB,
     });
-    expect(DEFAULT_LIMITS).toEqual({ maxBodyBytes: MiB, maxImageBytes: 10 * MiB, maxAttachmentBytes: 25 * MiB });
+    expect(DEFAULT_LIMITS).toEqual({ maxBodyBytes: MiB, maxImageBytes: 50 * MiB, maxAttachmentBytes: 50 * MiB });
   });
 });
 

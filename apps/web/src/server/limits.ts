@@ -8,7 +8,7 @@ export type Limits = {
   readonly maxAttachmentBytes: number;
 };
 
-export const DEFAULT_LIMITS: Limits = { maxBodyBytes: 1_048_576, maxImageBytes: 10_485_760, maxAttachmentBytes: 26_214_400 };
+export const DEFAULT_LIMITS: Limits = { maxBodyBytes: 1_048_576, maxImageBytes: 52_428_800, maxAttachmentBytes: 52_428_800 };
 
 /** upload_attachment's base64 path is for small files; larger ones go through `url`. The domain owns the value. */
 export const BASE64_UPLOAD_MAX_BYTES = MAX_BASE64_ATTACHMENT_BYTES;
