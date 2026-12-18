@@ -4,9 +4,9 @@ name: Mutation
 # (.claude/rules/mutator.md). Scope: mutator.config.json `include`. A pull request is measured against its base
 # branch, a push to main against the commit before the push; a diff without mutated source passes with 0 mutants.
 on:
+  # Pull requests from forks and manual runs only: everything pushed from here passes the push gate (.husky/pre-push).
   pull_request:
-  push:
-    branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -17,6 +17,7 @@ concurrency:
 
 jobs:
   mutate:
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name != github.repository }}
     name: Mutation gate
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -37,14 +38,11 @@ jobs:
         run: |
           case "$EVENT" in
             pull_request) echo "since=origin/$BASE_REF" ;;
-            *) [ "$BEFORE" = 0000000000000000000000000000000000000000 ] || echo "since=$BEFORE" ;;
+            *) echo "since=origin/main" ;;
           esac >> "$GITHUB_OUTPUT"
         env:
           EVENT: ${{ github.event_name }}
           BASE_REF: ${{ github.base_ref }}
-          BEFORE: ${{ github.event.before }}
-      - if: steps.base.outputs.since == ''
-        run: echo "mutation gate skipped (the push created the branch, so there is no commit before it to diff against)."
       - if: steps.base.outputs.since != ''
         run: pnpm exec mutator --since "$SINCE" --threshold-break 100
         env:

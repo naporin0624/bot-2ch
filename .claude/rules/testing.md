@@ -11,9 +11,11 @@ paths:
 
 | 層 | 対象 | 走る場所 | タイミング |
 | --- | --- | --- | --- |
-| 1 | `packages/domain`、`apps/web/src/server/services`、Hono routes / MCP tools | vitest（node） | pre-push, CI |
-| 2 | D1 リポジトリ、Durable Objects | vitest + `@cloudflare/vitest-pool-workers` | CI |
-| 3 | `packages/ui` の component | vitest browser mode（Playwright） | CI |
+| 1 | `packages/domain`、`apps/web/src/server/services`、Hono routes / MCP tools | vitest（node） | push gate（変更に関係するテスト） |
+| 2 | D1 リポジトリ、Durable Objects | vitest + `@cloudflare/vitest-pool-workers` | push gate（server・db・realtime・domain が変わったとき） |
+| 3 | `packages/ui` / `apps/web` の component | vitest browser mode（Playwright） | push gate（ui・features・routes が変わったとき） |
+
+GitHub Actions は fork からの PR と手動実行（workflow_dispatch）でだけ動く。
 
 Tests are colocated with the code they test（`naming.md`）。
 

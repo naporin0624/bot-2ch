@@ -1,11 +1,9 @@
 name: Security
 
 on:
+  # Pull requests from forks and manual runs only: everything pushed from here passes the push gate (.husky/pre-push).
   pull_request:
-  push:
-    branches: [main]
-  schedule:
-    - cron: '23 4 * * 1'
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -16,6 +14,7 @@ concurrency:
 
 jobs:
   gitleaks:
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name != github.repository }}
     name: Secrets in history (gitleaks)
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -30,6 +29,7 @@ jobs:
       - run: gitleaks git --no-banner --redact --verbose
 
   deployment-values:
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name != github.repository }}
     name: Deployment-specific values
     runs-on: ubuntu-latest
     timeout-minutes: 10

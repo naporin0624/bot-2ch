@@ -56,7 +56,7 @@ pnpm mutate                     # = mutator --since origin/main
 
 - Add a test for each survivor.
 - If a mutant is truly equivalent, accept it with the reason you checked: `pnpm exec mutator accept <key> --reason "<why>"`. The reason is reviewed.
-- The pre-push hook runs the gate. It skips itself while `origin/main` does not exist, refuses to run while a mutated source has uncommitted changes, and can be skipped on purpose with `MUTATOR_SKIP=1`. CI runs it on every pull request regardless.
+- The pre-push hook runs the gate. It skips itself while `origin/main` does not exist, refuses to run while a mutated source has uncommitted changes, and can be skipped on purpose with `MUTATOR_SKIP=1`. GitHub Actions run it on pull requests from forks.
 
 ### 5. No deployment-specific values
 

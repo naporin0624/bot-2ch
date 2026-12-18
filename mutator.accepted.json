@@ -427,6 +427,10 @@
     "reason": "never-default: the board-delete state and events are built only by its own driver and the dialog's typed callbacks, never taken from public input; unreachable",
     "where": "apps/web/src/features/board/board-delete/machine.ts:57:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
   },
+  "1zxvpwlzhfi": {
+    "reason": "never-default: GateStep comes only from GATE_STEPS via gateSteps in scripts/push-gate.ts; no public input reaches fixedCommand",
+    "where": "scripts/lib/push-gate.ts:61:14 { const unknownStep: never = step; throw new Error(`unknown… -> {}"
+  },
   "20jdqqvx1n9": {
     "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
     "where": "packages/domain/src/room.ts:80:10 'broadcasting' -> ''"
@@ -742,6 +746,10 @@
   "79ll7i6mr2": {
     "reason": "never-default: the state and event are built by the UI driver (and PostBody by our own REST API); never taken from public input",
     "where": "apps/web/src/features/thread/follow.ts:100:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
+  },
+  "7dqai94re4": {
+    "reason": "never-default: GateStep comes only from GATE_STEPS via gateSteps in scripts/push-gate.ts; no public input reaches fixedCommand",
+    "where": "scripts/lib/push-gate.ts:63:23 `unknown gate step ${String(unknownStep)}` -> ``"
   },
   "87lph8s0as": {
     "reason": "equivalent: an empty catch block also returns undefined",

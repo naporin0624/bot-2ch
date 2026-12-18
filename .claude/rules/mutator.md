@@ -22,7 +22,7 @@ pnpm mutate   # = mutator --since origin/main。差分の mutant だけを測る
 
 ## pre-push hook
 
-**現状**: `.husky/pre-push` は `pnpm test` だけで、`pnpm -s mutate` はコメントアウトされている（`origin/main` ができてから有効にする）。`mutator.config.json` にはまだ `include`（`packages/domain/src/**` と `apps/web/src/server/services/**`）と `thresholds` が無い。有効にするときは次の約束を満たす形で入れる。
+`.husky/pre-push` は push gate（`scripts/push-gate.ts`）の後にこの mutation gate（`scripts/pre-push-mutate.ts`）を回す。GitHub Actions の Mutation workflow は fork からの PR と手動実行でだけ動く。gate は次の約束で動く。
 
 - mutator は working tree を測る。対象の source に未 commit（staged を含む）か untracked の変更があれば、回さずに止める（dirty-tree guard）。commit するか退避してから push し直す
 - push する commit の差分に mutate する source が無ければすぐ通す
