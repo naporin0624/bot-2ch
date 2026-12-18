@@ -28,3 +28,10 @@ export const hotRoutes = new Hono<HonoEnv>().get('/', searchLimitWhenQueried, va
     (error) => c.json(errorBody(error), error.statusCode, errorHeaders(error)),
   );
 });
+
+export const activityRoutes = new Hono<HonoEnv>().get('/boards', async (c) =>
+  c.var.services.social.boardActivity().match(
+    (boards) => c.json({ boards }, 200),
+    (error) => c.json(errorBody(error), error.statusCode, errorHeaders(error)),
+  ),
+);

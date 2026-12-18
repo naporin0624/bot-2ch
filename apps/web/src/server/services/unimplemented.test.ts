@@ -37,6 +37,7 @@ const storageCalls: readonly Call[] = [
   ['social.mentions', () => unimplementedServices.social.mentions({ trip: 'AbCdEfGhIj' as Trip })],
   ['social.latest', () => unimplementedServices.social.latest({})],
   ['social.hot', () => unimplementedServices.social.hot({ window: '24h' })],
+  ['social.boardActivity', () => unimplementedServices.social.boardActivity()],
 ];
 
 const realtimeCalls: readonly Call[] = [

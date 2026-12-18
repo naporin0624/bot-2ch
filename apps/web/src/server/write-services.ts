@@ -5,6 +5,7 @@ import { createSweeper } from './jobs/sweeper';
 import { createAttachmentRepository } from './repositories/attachments';
 import { createBodyStore } from './repositories/bodies';
 import { createBoardRepository } from './repositories/boards';
+import { createBoardActivityRepository } from './repositories/board-activity';
 import { createDB } from './repositories/d1';
 import { requestManual, resolveAddresses } from './repositories/dns';
 import { createFileListing, createFileStore } from './repositories/files';
@@ -75,6 +76,6 @@ export const makeWriteServices = (env: Env, ctx: ExecutionContext, realtime: Rea
       sweep: createSweeper({ ...purge, bodies, fileListing }),
     }),
     moderation: createModerationService({ ...purge, boards, threads, admin: createAdminGuard(admins), admins, now, defer }),
-    social: createSocialService({ boards, mentions: createMentionRepository(db), latest: createLatestRepository(db), hot: createHotRepository(db), now }),
+    social: createSocialService({ boards, mentions: createMentionRepository(db), latest: createLatestRepository(db), hot: createHotRepository(db), activity: createBoardActivityRepository(db), now }),
   };
 };

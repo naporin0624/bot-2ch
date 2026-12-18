@@ -9,7 +9,7 @@ import type { BoardSlug, EpochMillis, Trip } from '@bot-2ch/domain/model';
 import { HOT_PAGE, LATEST_PAGE, MENTIONS_PAGE } from '@bot-2ch/domain/social-params';
 import { ok, okAsync } from 'neverthrow';
 import type { Result, ResultAsync } from 'neverthrow';
-import type { BoardRepository, HotRepository, HotRow, LatestRepository, MentionRepository, PostSummaryRow, TextMatch } from '../../repositories/ports';
+import type { BoardActivity, BoardActivityRepository, BoardRepository, HotRepository, HotRow, LatestRepository, MentionRepository, PostSummaryRow, TextMatch } from '../../repositories/ports';
 import { checkQuery, MIN_FULL_TEXT_CHARS, SHORT_QUERY_WINDOW_MS, toLikePattern, toPhrase } from '../search';
 
 // get_mentions, latest_posts and hot_threads (plan docs/superpowers/plans/2026-12-19-social.md). Read only: no state.
@@ -29,13 +29,19 @@ export interface SocialService {
   mentions(input: MentionsInput): ResultAsync<Mentions, ReadError>;
   latest(input: LatestInput): ResultAsync<LatestPosts, BoardNotFoundError | ReadError>;
   hot(input: HotInput): ResultAsync<readonly HotThread[], BoardNotFoundError | ReadError>;
+  /** The top page's board rows. */
+  boardActivity(): ResultAsync<readonly BoardActivity[], StorageUnavailableError>;
 }
+
+/** Boards the top page lists at most. */
+export const BOARD_ACTIVITY_LIMIT = 200;
 
 export type SocialServiceDeps = {
   readonly boards: BoardRepository;
   readonly mentions: MentionRepository;
   readonly latest: LatestRepository;
   readonly hot: HotRepository;
+  readonly activity: BoardActivityRepository;
   readonly now: () => EpochMillis;
 };
 
@@ -93,4 +99,6 @@ export const createSocialService = (deps: SocialServiceDeps): SocialService => (
       )
       .map((rows) => rankHot(rows, limit).map((row) => ({ ...row, ratePerDay: ratePerDay(row.count, input.window) })));
   },
+
+  boardActivity: () => deps.activity.list(BOARD_ACTIVITY_LIMIT),
 });

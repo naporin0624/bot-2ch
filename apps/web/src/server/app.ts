@@ -7,7 +7,7 @@ import { boardRoutes } from './routes/boards';
 import { fileRoutes } from './routes/files';
 import { realtimeRoutes } from './routes/realtime';
 import { searchRoutes, updatesRoutes } from './routes/search';
-import { hotRoutes, latestRoutes, mentionsRoutes } from './routes/social';
+import { activityRoutes, hotRoutes, latestRoutes, mentionsRoutes } from './routes/social';
 import { threadRoutes } from './routes/threads';
 import type { HonoEnv, MakeServices } from './services/types';
 
@@ -40,6 +40,7 @@ const apiRoutes = new Hono<HonoEnv>()
   .route('/api/mentions', mentionsRoutes)
   .route('/api/latest', latestRoutes)
   .route('/api/hot', hotRoutes)
+  .route('/api/activity', activityRoutes)
   .route('/ws', realtimeRoutes)
   .route('/files', fileRoutes)
   .route('/mcp', mcpRoutes);

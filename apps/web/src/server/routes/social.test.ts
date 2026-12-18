@@ -97,3 +97,14 @@ describe('the search budget on REST', () => {
     expect(limit).not.toHaveBeenCalled();
   });
 });
+
+describe('GET /api/activity/boards', () => {
+  it('lists the boards with their thread counts and latest activity', async () => {
+    const row = { board: { slug: SLUG, title: 'n', description: '', createdAt: 0 }, threadCount: 2, lastPostedAt: 5 };
+
+    const res = await requestApp('/api/activity/boards', { social: { boardActivity: () => okAsync([row]) } });
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ boards: [row] });
+  });
+});

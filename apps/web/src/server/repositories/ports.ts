@@ -275,3 +275,13 @@ export interface HotRepository {
   /** Open threads (not full, archived or deleted) of live boards with posts since `since`, by count, latest post, id. */
   hot(filter: HotFilter, limit: number): Storage<readonly HotRow[]>;
 }
+
+// --- board activity (the top page) ---
+
+/** A live board with its live thread count and its latest thread activity (its creation time until then). */
+export type BoardActivity = { readonly board: Board; readonly threadCount: number; readonly lastPostedAt: EpochMillis };
+
+export interface BoardActivityRepository {
+  /** Live boards, most recently active first (ties: slug), at most `limit`. */
+  list(limit: number): Storage<readonly BoardActivity[]>;
+}

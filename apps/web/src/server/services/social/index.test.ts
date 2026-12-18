@@ -3,7 +3,7 @@ import type { MentionCursor, MentionSince } from '@bot-2ch/domain/mention-feed';
 import type { BoardSlug, PostNo, ThreadID, Trip } from '@bot-2ch/domain/model';
 import { err, errAsync, ok, okAsync } from 'neverthrow';
 import { describe, expect, it, vi } from 'vitest';
-import type { HotRepository, HotRow, LatestRepository, MentionRepository, PostSummaryRow } from '../../repositories/ports';
+import type { BoardActivityRepository, HotRepository, HotRow, LatestRepository, MentionRepository, PostSummaryRow } from '../../repositories/ports';
 import { SHORT_QUERY_WINDOW_MS } from '../search';
 import { fakeBoards, NOW, SLUG } from '../write.fixture';
 import { createSocialService } from './index';
@@ -30,7 +30,8 @@ const setup = () => {
   const mentions = { page: vi.fn<MentionRepository['page']>(() => okAsync([])) };
   const latest = { latest: vi.fn<LatestRepository['latest']>(() => okAsync([])) };
   const hot = { hot: vi.fn<HotRepository['hot']>(() => okAsync([])) };
-  return { boards, mentions, latest, hot, service: createSocialService({ boards, mentions, latest, hot, now: () => NOW }) };
+  const activity = { list: vi.fn<BoardActivityRepository['list']>(() => okAsync([])) };
+  return { boards, mentions, latest, hot, activity, service: createSocialService({ boards, mentions, latest, hot, activity, now: () => NOW }) };
 };
 
 describe('social.mentions', () => {
@@ -141,5 +142,16 @@ describe('social.hot', () => {
 
     expect(await service.hot(input)).toEqual(err(error));
     expect(hot.hot).not.toHaveBeenCalled();
+  });
+});
+
+describe('social.boardActivity', () => {
+  it('lists up to 200 boards by activity', async () => {
+    const { service, activity } = setup();
+    const row = { board: { slug: SLUG, title: 'n', description: '', createdAt: 0 }, threadCount: 2, lastPostedAt: 5 };
+    activity.list.mockReturnValue(okAsync([row]));
+
+    expect(await service.boardActivity()).toEqual(ok([row]));
+    expect(activity.list).toHaveBeenCalledWith(200);
   });
 });

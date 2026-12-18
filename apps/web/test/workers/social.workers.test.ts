@@ -2,11 +2,15 @@ import { env } from 'cloudflare:workers';
 import type { BoardSlug, ThreadID, Trip } from '@bot-2ch/domain/model';
 import { ok } from 'neverthrow';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { createBoardActivityRepository } from '../../src/server/repositories/board-activity';
 import { createHotRepository, HOT_SQL } from '../../src/server/repositories/hot';
 import { createLatestRepository } from '../../src/server/repositories/latest';
 import type { HotRepository, LatestRepository, NewPost, PostRepository } from '../../src/server/repositories/ports';
 import { createPostRepository } from '../../src/server/repositories/posts';
+import { createDB } from '../../src/server/repositories/d1';
 import { ALICE, NOW, OTHER_THREAD, resetDB, SLUG, seedBoard, seedThread, THREAD } from './seed';
+
+const currentDB = async () => createDB(env.DB);
 
 const THIRD = '01JFZ8Y3X5K7M9N0P1Q2R3S4TC' as ThreadID;
 const OTHER_BOARD = 'other' as BoardSlug;
@@ -139,5 +143,31 @@ describe('hot threads', () => {
     const plan = await env.DB.prepare(`EXPLAIN QUERY PLAN ${HOT_SQL}`).bind(NOW, null, null, 10).all<{ detail: string }>();
 
     expect(plan.results.map((row) => row.detail).join('\n')).toMatch(/SEARCH posts USING COVERING INDEX posts_created_idx \(created_at>\?\)/);
+  });
+});
+
+describe('board activity', () => {
+  it('lists live boards by their latest live thread activity, with the live thread count', async () => {
+    await seedBoard('gone', { deletedAt: 1 });
+    await seedBoard('empty', { createdAt: NOW - 5 });
+    await env.DB.prepare('UPDATE threads SET last_posted_at = ?1 WHERE id = ?2')
+      .bind(NOW + 50, OTHER_THREAD)
+      .run();
+    await env.DB.prepare('UPDATE threads SET last_posted_at = ?1 WHERE id = ?2')
+      .bind(NOW + 9, THIRD)
+      .run();
+    await seedThread('01JFZ8Y3X5K7M9N0P1Q2R3S4TD', { lastPostedAt: NOW + 99, deletedAt: 1 });
+
+    const activity = await createBoardActivityRepository(await currentDB()).list(10);
+
+    expect(activity.map((rows) => rows.map((row) => [row.board.slug, row.threadCount, row.lastPostedAt]))).toEqual(
+      ok([
+        [OTHER_BOARD, 1, NOW + 50],
+        [SLUG, 2, NOW + 9],
+        ['empty', 0, NOW - 5],
+      ]),
+    );
+    expect(activity.map((rows) => rows[0]?.board)).toEqual(ok({ slug: OTHER_BOARD, title: 'OTHER', description: '', createdAt: NOW }));
+    expect((await createBoardActivityRepository(await currentDB()).list(1)).map((rows) => rows.length)).toEqual(ok(1));
   });
 });
