@@ -27,6 +27,11 @@ const renderDialog = async (isDisabled: boolean, onConfirm = vi.fn<() => void>()
 };
 
 describe('Dialog', () => {
+  it('is a dialog named by its title', async () => {
+    await renderDialog(false);
+    await expect.element(page.getByRole('dialog', { name: 'Delete' })).toBeInTheDocument();
+  });
+
   it('renders the actions and fires their handlers', async () => {
     const onConfirm = vi.fn<() => void>();
     const onClose = vi.fn<() => void>();

@@ -1,7 +1,7 @@
 import { memo } from 'react';
 import { createPortal } from 'react-dom';
 import type { ReactNode } from 'react';
-import { Button } from 'react-aria-components';
+import { Button, Dialog as AriaDialog } from 'react-aria-components';
 import * as styles from './styles.css';
 
 type DialogProps = {
@@ -18,11 +18,11 @@ export const Dialog = memo(({ isOpen, title, onClose, actions, children }: Dialo
   return createPortal(
     <>
       <div className={styles.overlay} onClick={onClose} role="presentation" />
-      <div className={styles.root} role="dialog" aria-label={title}>
+      <AriaDialog className={styles.root} aria-label={title}>
         <div className={styles.title}>{title}</div>
         {children}
         <div className={styles.actions}>{actions}</div>
-      </div>
+      </AriaDialog>
     </>,
     document.body,
   );
