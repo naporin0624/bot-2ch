@@ -149,10 +149,4 @@ describe('reading mentions', () => {
     await env.DB.prepare('UPDATE boards SET deleted_at = 1').run();
     expect(await mentions.page(T1, { floor: 0, before: null, watermark: null }, 10)).toEqual(ok([]));
   });
-
-  it('pages on the primary key (trip, seq)', async () => {
-    const plan = await env.DB.prepare(`EXPLAIN QUERY PLAN ${'SELECT seq FROM post_mentions WHERE trip = ?1 AND seq > ?2 ORDER BY seq DESC'}`).bind(T1, 0).all<{ detail: string }>();
-
-    expect(plan.results.map((row) => row.detail).join('\n')).toMatch(/SEARCH post_mentions USING (COVERING )?INDEX sqlite_autoindex_post_mentions_1 \(trip=\? AND seq>\?\)/);
-  });
 });

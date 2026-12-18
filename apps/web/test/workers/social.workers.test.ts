@@ -4,8 +4,9 @@ import { ok } from 'neverthrow';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { BOARD_ACTIVITY_SQL, createBoardActivityRepository } from '../../src/server/repositories/board-activity';
 import { createHotRepository, HOT_SQL } from '../../src/server/repositories/hot';
-import { createLatestRepository } from '../../src/server/repositories/latest';
-import type { HotRepository, LatestRepository, NewPost, PostRepository } from '../../src/server/repositories/ports';
+import { createLatestRepository, latestSQL } from '../../src/server/repositories/latest';
+import { MENTIONS_SQL } from '../../src/server/repositories/mentions';
+import type { HotRepository, LatestFilter, LatestRepository, NewPost, PostRepository } from '../../src/server/repositories/ports';
 import { createPostRepository } from '../../src/server/repositories/posts';
 import { createDB } from '../../src/server/repositories/d1';
 import { ALICE, NOW, OTHER_THREAD, resetDB, SLUG, seedBoard, seedThread, THREAD } from './seed';
@@ -84,6 +85,36 @@ describe('latest posts', () => {
 
     await env.DB.prepare('UPDATE boards SET deleted_at = 1 WHERE slug = ?').bind(SLUG).run();
     expect((await latest.latest({}, undefined, 10)).map(seqs)).toEqual(ok([]));
+  });
+});
+
+describe('latest posts: the query plans of the SQL the repository runs', () => {
+  const planOf = async (filter: LatestFilter) => {
+    const { sql, params } = latestSQL(filter, 10, 10);
+    const plan = await env.DB.prepare(`EXPLAIN QUERY PLAN ${sql}`)
+      .bind(...params)
+      .all<{ detail: string }>();
+    return plan.results.map((row) => row.detail).join('\n');
+  };
+
+  it.each<[string, LatestFilter, RegExp]>([
+    ['no filter walks posts newest first', {}, /SEARCH p USING INDEX posts_seq_idx \(seq<\?\)/],
+    ['a trip filter seeks posts_author_trip_idx', { trip: 'AbCdEfGhIj' as Trip }, /SEARCH p USING INDEX posts_author_trip_idx \(author_trip=\? AND seq<\?\)/],
+    ['a trip and a board still seek the trip', { trip: 'AbCdEfGhIj' as Trip, board: SLUG }, /SEARCH p USING INDEX posts_author_trip_idx \(author_trip=\? AND seq<\?\)/],
+    ['a board filter reads the board threads first', { board: SLUG }, /SEARCH t USING (COVERING )?INDEX threads_board_\w+ \(board_slug=\?\)/],
+    ['full text seeks the FTS index', { text: { kind: 'fullText', phrase: '"雑談ス"' } }, /SCAN f VIRTUAL TABLE INDEX/],
+  ])('%s', async (_name, filter, expected) => {
+    expect(await planOf(filter)).toMatch(expected);
+  });
+});
+
+describe('mentions: the query plan of the SQL the repository runs', () => {
+  it('pages on the primary key (trip, seq), then joins the post, thread and board by key', async () => {
+    const plan = await env.DB.prepare(`EXPLAIN QUERY PLAN ${MENTIONS_SQL}`).bind('AbCdEfGhIj', 0, 9, 10).all<{ detail: string }>();
+    const detail = plan.results.map((row) => row.detail).join('\n');
+
+    expect(detail).toMatch(/SEARCH m USING (COVERING )?INDEX sqlite_autoindex_post_mentions_1 \(trip=\? AND seq>\? AND seq<\?\)/);
+    expect(detail).not.toMatch(/SCAN|TEMP B-TREE/);
   });
 });
 

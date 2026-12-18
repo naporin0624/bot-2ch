@@ -33,16 +33,17 @@ const COLUMNS = 'p.seq, p.thread_id, t.board_slug, t.title, p.no, p.author_name,
 const LIVE = 'p.deleted_at IS NULL AND t.deleted_at IS NULL AND b.deleted_at IS NULL';
 const JOINS = 'JOIN threads t ON t.id = p.thread_id JOIN boards b ON b.slug = t.board_slug';
 
-/** ?1 board, ?2 before (seq), ?3 limit, ?4 / ?5 the text match, ?6 trip. */
-const sqlFor = (text: LatestTextMatch | undefined): string => {
-  const where = `(?1 IS NULL OR t.board_slug = ?1) AND (?2 IS NULL OR p.seq < ?2) AND (?6 IS NULL OR p.author_trip = ?6) AND ${LIVE}`;
+type Bound = string | number | null;
+
+/** The FROM and text predicate of each text match, with its bound values. */
+const textPart = (text: LatestTextMatch | undefined): { readonly from: string; readonly where: readonly string[]; readonly params: readonly Bound[] } => {
   switch (text?.kind) {
     case undefined:
-      return `SELECT ${COLUMNS} FROM posts p ${JOINS} WHERE ${where} ORDER BY p.seq DESC LIMIT ?3`;
+      return { from: `posts p ${JOINS}`, where: [], params: [] };
     case 'fullText':
-      return `SELECT ${COLUMNS} FROM posts_fts f JOIN posts p ON p.seq = f.rowid ${JOINS} WHERE posts_fts MATCH ?4 AND ${where} ORDER BY p.seq DESC LIMIT ?3`;
+      return { from: `posts_fts f JOIN posts p ON p.seq = f.rowid ${JOINS}`, where: ['posts_fts MATCH ?'], params: [text.phrase] };
     case 'substring':
-      return `SELECT ${COLUMNS} FROM posts p ${JOINS} WHERE p.excerpt LIKE ?4 ESCAPE '\\' AND p.created_at >= ?5 AND ${where} ORDER BY p.seq DESC LIMIT ?3`;
+      return { from: `posts p ${JOINS}`, where: ["p.excerpt LIKE ? ESCAPE '\\'", 'p.created_at >= ?'], params: [text.pattern, text.since] };
     default: {
       const _exhaustive: never = text;
       return _exhaustive;
@@ -50,31 +51,36 @@ const sqlFor = (text: LatestTextMatch | undefined): string => {
   }
 };
 
-/** ?4 and ?5, unused ones bound as NULL so ?6 keeps its place. */
-const textParams = (text: LatestTextMatch | undefined): readonly (string | number | null)[] => {
-  switch (text?.kind) {
-    case undefined:
-      return [null, null];
-    case 'fullText':
-      return [text.phrase, null];
-    case 'substring':
-      return [text.pattern, text.since];
-    default: {
-      const _exhaustive: never = text;
-      return _exhaustive;
-    }
-  }
+/**
+ * Only the filters given become predicates (no `? IS NULL OR …`), so SQLite can seek an index for them:
+ * a trip seeks posts_author_trip_idx (author_trip, seq), a board the threads of that board.
+ */
+export const latestSQL = (filter: LatestFilter, before: number | undefined, limit: number): { readonly sql: string; readonly params: readonly Bound[] } => {
+  const text = textPart(filter.text);
+  const optional: readonly (readonly [string, Bound] | undefined)[] = [
+    filter.board === undefined ? undefined : ['t.board_slug = ?', filter.board],
+    filter.trip === undefined ? undefined : ['p.author_trip = ?', filter.trip],
+    before === undefined ? undefined : ['p.seq < ?', before],
+  ];
+  const given = optional.filter((part) => part !== undefined);
+  const where = [...text.where, ...given.map(([predicate]) => predicate), LIVE].join(' AND ');
+  return {
+    sql: `SELECT ${COLUMNS} FROM ${text.from} WHERE ${where} ORDER BY p.seq DESC LIMIT ?`,
+    params: [...text.params, ...given.map(([, value]) => value), limit],
+  };
 };
 
 export const createLatestRepository = (db: DB): LatestRepository => {
   const d1 = db.$client;
   return {
-    latest: (filter: LatestFilter, before, limit) =>
-      fromStorage(
+    latest: (filter: LatestFilter, before, limit) => {
+      const { sql, params } = latestSQL(filter, before, limit);
+      return fromStorage(
         d1
-          .prepare(sqlFor(filter.text))
-          .bind(filter.board ?? null, before ?? null, limit, ...textParams(filter.text), filter.trip ?? null)
+          .prepare(sql)
+          .bind(...params)
           .all<PostSummaryDBRow>(),
-      ).map(({ results }) => results.map(toPostSummary)),
+      ).map(({ results }) => results.map(toPostSummary));
+    },
   };
 };
