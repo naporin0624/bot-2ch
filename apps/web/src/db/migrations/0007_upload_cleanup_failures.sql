@@ -1,0 +1,1 @@
+ALTER TABLE `attachment_uploads` ADD `cleanup_failed_at` integer;

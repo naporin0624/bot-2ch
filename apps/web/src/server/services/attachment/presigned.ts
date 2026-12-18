@@ -1,7 +1,7 @@
 import { detectKind } from '@bot-2ch/domain/attachment-kind';
 import type { KindLimits } from '@bot-2ch/domain/attachment-kind';
 import { UPLOAD_SESSION_TTL_MS, finishDeadlinePassed, fx, rejectionError, settledAnswer, transition } from '@bot-2ch/domain/attachment-upload';
-import type { SettledError, UploadEvent, UploadRejection, UploadSession } from '@bot-2ch/domain/attachment-upload';
+import type { SettledError, UploadEffect, UploadEvent, UploadRejection, UploadSession } from '@bot-2ch/domain/attachment-upload';
 import { AttachmentNotFoundError, StorageUnavailableError, UploadsUnavailableError, ValidationError } from '@bot-2ch/domain/errors';
 import type { AttachmentDeniedError, AttachmentTooLargeError } from '@bot-2ch/domain/errors';
 import { normalizeFilename } from '@bot-2ch/domain/filename';
@@ -69,23 +69,45 @@ const rejected = (rejection: UploadRejection): Inspection => ({ kind: 'rejected'
 const save = (deps: PresignedDeps, record: UploadRecord, to: UploadSession, now: EpochMillis, attachment?: Attachment): Storage<boolean> =>
   deps.uploads.save(record.id, record.session, to, now, attachment === undefined ? undefined : { attachment, r2Key: record.r2Key, uploadedBy: record.uploadedBy });
 
-/** fx(rejected | expired with cleanup requested): abort, then delete, then mark the cleanup done. */
+const runCleanupEffect = (deps: PresignedDeps, record: UploadRecord, effect: UploadEffect): Storage<void> => {
+  switch (effect.kind) {
+    case 'abortMultipart':
+      return deps.objects.abort(record.r2Key, record.uploadID);
+    case 'deleteObject':
+      return deps.objects.delete(record.r2Key);
+    case 'finish':
+      return okAsync(undefined);
+    default: {
+      const _exhaustive: never = effect;
+      return _exhaustive;
+    }
+  }
+};
+
+/** Runs every step in order, a failed one included, and fails with the first failure. */
+const allInOrder = (steps: readonly (() => Storage<void>)[]): Storage<void> =>
+  steps.reduce<Storage<void>>(
+    (acc, step) =>
+      new ResultAsync(
+        (async () => {
+          const before = await acc;
+          const result = await step();
+          return before.isErr() ? before : result;
+        })(),
+      ),
+    okAsync(undefined),
+  );
+
+const noteCleanupFailure = (deps: PresignedDeps, record: UploadRecord): Storage<void> =>
+  deps.uploads.cleanupFailed(record.id, deps.now()).orElse((error) => {
+    console.error('[upload] could not note a failed cleanup', record.id, error);
+    return okAsync(undefined);
+  });
+
+/** fx(rejected | expired with cleanup requested): abort, then delete even if the abort failed; done only when both are. */
 const cleanUp = (deps: PresignedDeps, record: UploadRecord): Storage<void> =>
-  fx(record.session)
-    .reduce<Storage<void>>((acc, effect) => {
-      switch (effect.kind) {
-        case 'abortMultipart':
-          return acc.andThen(() => deps.objects.abort(record.r2Key, record.uploadID));
-        case 'deleteObject':
-          return acc.andThen(() => deps.objects.delete(record.r2Key));
-        case 'finish':
-          return acc;
-        default: {
-          const _exhaustive: never = effect;
-          return _exhaustive;
-        }
-      }
-    }, okAsync(undefined))
+  allInOrder(fx(record.session).map((effect) => () => runCleanupEffect(deps, record, effect)))
+    .orElse((error) => noteCleanupFailure(deps, record).andThen(() => errAsync(error)))
     .andThen(() => save(deps, record, transition(record.session, { kind: 'cleaned' }), deps.now()))
     .map(() => undefined);
 
@@ -184,10 +206,20 @@ const finish = (deps: PresignedDeps, record: Claimed, parts: readonly UploadedPa
     });
 };
 
+/** A call that could not claim sweeps the session itself, so a bot past the expiry hears "expired" without waiting for the Cron. */
+const answerOrExpire = (deps: PresignedDeps, record: UploadRecord, now: EpochMillis): ResultAsync<Attachment, CompleteError> => {
+  const to = transition(record.session, { kind: 'sweep', now });
+  if (to === record.session) return answer(deps, record);
+  return save(deps, record, to, now).andThen((saved) => {
+    if (saved) deferCleanUp(deps, { ...record, session: to });
+    return reread(deps, record.id);
+  });
+};
+
 const claim = (deps: PresignedDeps, record: UploadRecord, parts: readonly UploadedPart[]): ResultAsync<Attachment, CompleteError> => {
   const now = deps.now();
   const to = transition(record.session, { kind: 'claim', now });
-  if (to === record.session || to.kind !== 'completing') return answer(deps, record);
+  if (to === record.session || to.kind !== 'completing') return answerOrExpire(deps, record, now);
   return save(deps, record, to, now).andThen((saved) => (saved ? finish(deps, { ...record, session: to }, parts) : reread(deps, record.id)));
 };
 

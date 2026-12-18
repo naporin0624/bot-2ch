@@ -141,6 +141,8 @@ export const attachmentUploads = sqliteTable(
     expiredAt: integer('expired_at'),
     /** The multipart upload was aborted and the object deleted (cleanup `done`). */
     cleanedAt: integer('cleaned_at'),
+    /** The last time a cleanup failed; the Cron retries the never-failed rows first, then the longest-failed. */
+    cleanupFailedAt: integer('cleanup_failed_at'),
   },
   (table) => [
     index('attachment_uploads_expiry_idx').on(table.verifiedAt, table.rejectedAt, table.expiredAt, table.expiresAt),

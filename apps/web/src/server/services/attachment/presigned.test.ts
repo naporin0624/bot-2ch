@@ -49,6 +49,7 @@ const setup = (options: { readonly guard?: WriteGuard; readonly signer?: 'none';
     save: vi.fn<UploadRepository['save']>(() => okAsync(true)),
     listExpired: vi.fn<UploadRepository['listExpired']>(() => okAsync([])),
     listCleanupRequested: vi.fn<UploadRepository['listCleanupRequested']>(() => okAsync([])),
+    cleanupFailed: vi.fn<UploadRepository['cleanupFailed']>(() => okAsync(undefined)),
   };
   const objects = {
     create: vi.fn<UploadObjects['create']>(() => okAsync('u-1')),
@@ -225,13 +226,40 @@ describe('complete (complete_attachment_upload)', () => {
   it.each<{ name: string; session: UploadSession; expected: unknown }>([
     { name: 'rejected', session: { kind: 'rejected', rejection: { kind: 'denied', reason: 'size-mismatch' }, cleanup: 'done' }, expected: new AttachmentDeniedError('size-mismatch') },
     { name: 'expired', session: { kind: 'expired', cleanup: 'requested' }, expected: new AttachmentExpiredError(A1) },
-    { name: 'issued past its expiry', session: { kind: 'issued', expiresAt: NOW }, expected: new AttachmentExpiredError(A1) },
     { name: 'completing within the lease', session: claimed(NOW - COMPLETE_LEASE_MS + 1), expected: new UploadInProgressError(A1) },
+    { name: 'completing past its expiry, within the lease', session: { kind: 'completing', since: NOW - 1, expiresAt: NOW }, expected: new UploadInProgressError(A1) },
   ])('answers a $name session from the row', async ({ session, expected }) => {
     const { service, uploads, objects } = setup();
     uploads.require.mockReturnValue(okAsync(record(session)));
     expect(await service.complete(ALICE, { attachmentID: A1, parts: PARTS })).toEqual(err(expected));
     expect(objects.complete).not.toHaveBeenCalled();
+    expect(uploads.save).not.toHaveBeenCalled();
+  });
+
+  const expiredRequested: UploadSession = { kind: 'expired', cleanup: 'requested' };
+
+  it.each<{ name: string; session: UploadSession }>([
+    { name: 'an issued session', session: { kind: 'issued', expiresAt: NOW } },
+    { name: 'a dead completer’s session (lease out)', session: { kind: 'completing', since: NOW - COMPLETE_LEASE_MS, expiresAt: NOW } },
+  ])('expires $name past its expiry at once, answers expired and cleans up', async ({ session }) => {
+    const { service, uploads, objects, settle } = setup();
+    uploads.require.mockReturnValueOnce(okAsync(record(session))).mockReturnValueOnce(okAsync(record(expiredRequested)));
+    expect(await service.complete(ALICE, { attachmentID: A1, parts: PARTS })).toEqual(err(new AttachmentExpiredError(A1)));
+    await settle();
+    expect(uploads.save.mock.calls.map(([, from, to, now]) => [from, to, now])).toEqual([
+      [session, expiredRequested, NOW],
+      [expiredRequested, { kind: 'expired', cleanup: 'done' }, NOW],
+    ]);
+    expect([objects.abort.mock.calls, objects.delete.mock.calls, objects.complete.mock.calls.length]).toEqual([[[KEY, 'u-1']], [[KEY]], 0]);
+  });
+
+  it('answers from the row, and cleans nothing, when the inline expiry lost the race', async () => {
+    const { service, uploads, objects, settle } = setup();
+    uploads.require.mockReturnValueOnce(okAsync(record({ kind: 'issued', expiresAt: NOW }))).mockReturnValueOnce(okAsync(record({ kind: 'expired', cleanup: 'done' })));
+    uploads.save.mockReturnValueOnce(okAsync(false));
+    expect(await service.complete(ALICE, { attachmentID: A1, parts: PARTS })).toEqual(err(new AttachmentExpiredError(A1)));
+    await settle();
+    expect([uploads.save.mock.calls.length, objects.abort.mock.calls.length, objects.delete.mock.calls.length]).toEqual([1, 0, 0]);
   });
 
   it('claims a session whose completer died once the lease ran out, and finds the object already completed', async () => {
@@ -347,17 +375,37 @@ describe('complete (complete_attachment_upload)', () => {
     expect([objects.abort.mock.calls.length, objects.delete.mock.calls.length]).toEqual([0, 0]);
   });
 
-  it('keeps the rejection marked requested when the cleanup fails (the Cron retries)', async () => {
+  it.each<{ name: string; abort: boolean; remove: boolean }>([
+    { name: 'the abort fails (the delete still runs)', abort: false, remove: true },
+    { name: 'the delete fails', abort: true, remove: false },
+    { name: 'both fail', abort: false, remove: false },
+  ])('keeps the rejection marked requested and notes the failure when $name (the Cron retries)', async ({ abort, remove }) => {
     const { service, uploads, objects, settle } = setup();
     uploads.require.mockReturnValue(okAsync(record(issuedAt(NOW))));
     objects.size.mockReturnValue(okAsync(undefined));
-    objects.abort.mockReturnValue(errAsync(new StorageUnavailableError()));
+    objects.abort.mockReturnValue(abort ? okAsync(undefined) : errAsync(new StorageUnavailableError()));
+    objects.delete.mockReturnValue(remove ? okAsync(undefined) : errAsync(new StorageUnavailableError()));
     const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     await service.complete(ALICE, { attachmentID: A1, parts: PARTS });
     await settle();
-    expect(objects.delete).not.toHaveBeenCalled();
+    expect([objects.abort.mock.calls, objects.delete.mock.calls]).toEqual([[[KEY, 'u-1']], [[KEY]]]);
+    expect(objects.abort.mock.invocationCallOrder[0]).toBeLessThan(objects.delete.mock.invocationCallOrder[0] ?? 0);
     expect(uploads.save).toHaveBeenCalledTimes(2);
+    expect(uploads.cleanupFailed.mock.calls).toEqual([[A1, NOW]]);
     expect(log).toHaveBeenCalledWith('[upload] cleanup failed', A1, expect.any(StorageUnavailableError));
+    log.mockRestore();
+  });
+
+  it('logs the cleanup failure even when noting it fails', async () => {
+    const { service, uploads, objects, settle } = setup();
+    uploads.require.mockReturnValue(okAsync(record(issuedAt(NOW))));
+    objects.size.mockReturnValue(okAsync(undefined));
+    objects.delete.mockReturnValue(errAsync(new StorageUnavailableError({ cause: new Error('delete') })));
+    uploads.cleanupFailed.mockReturnValue(errAsync(new StorageUnavailableError({ cause: new Error('note') })));
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    await service.complete(ALICE, { attachmentID: A1, parts: PARTS });
+    await settle();
+    expect(log).toHaveBeenCalledWith('[upload] cleanup failed', A1, new StorageUnavailableError({ cause: new Error('delete') }));
     log.mockRestore();
   });
 });
@@ -396,6 +444,17 @@ describe('sweep (Cron)', () => {
       ['[sweeper] expired upload failed', other],
       ['[sweeper] upload cleanup failed', other],
     ]);
+    log.mockRestore();
+  });
+
+  it('notes a failed cleanup so the next run tries the others first', async () => {
+    const { service, uploads, objects } = setup();
+    uploads.listCleanupRequested.mockReturnValue(okAsync([record({ kind: 'expired', cleanup: 'requested' })]));
+    objects.delete.mockReturnValue(errAsync(new StorageUnavailableError()));
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    expect(await service.sweep(NOW)).toEqual(ok(1));
+    expect(uploads.cleanupFailed.mock.calls).toEqual([[A1, NOW]]);
+    expect(uploads.save).not.toHaveBeenCalled();
     log.mockRestore();
   });
 

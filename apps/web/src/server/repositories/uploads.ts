@@ -1,3 +1,4 @@
+import { COMPLETE_LEASE_MS } from '@bot-2ch/domain/attachment-upload';
 import type { UploadRejection, UploadSession } from '@bot-2ch/domain/attachment-upload';
 import { AttachmentNotFoundError, StorageUnavailableError } from '@bot-2ch/domain/errors';
 import type { AttachmentID, EpochMillis, Principal } from '@bot-2ch/domain/model';
@@ -147,8 +148,21 @@ export const createUploadRepository = (db: DB): UploadRepository => {
         record === undefined ? errAsync(new AttachmentNotFoundError(attachmentID)) : okAsync(record),
       ),
     save: (attachmentID, from, to, now, attachment) => save(d1, attachmentID, from, to, now, attachment),
-    listExpired: (now, limit) => select(d1.prepare(`SELECT ${COLUMNS} FROM attachment_uploads WHERE ${UNSETTLED} AND expires_at <= ? ORDER BY expires_at LIMIT ?`).bind(now, limit)),
+    // A claim still inside its lease cannot be swept yet: leaving it out keeps it from filling the batch every run.
+    listExpired: (now, limit) =>
+      select(
+        d1
+          .prepare(`SELECT ${COLUMNS} FROM attachment_uploads WHERE ${UNSETTLED} AND expires_at <= ? AND (claimed_at IS NULL OR claimed_at <= ?) ORDER BY expires_at LIMIT ?`)
+          .bind(now, now - COMPLETE_LEASE_MS, limit),
+      ),
     listCleanupRequested: (limit) =>
-      select(d1.prepare(`SELECT ${COLUMNS} FROM attachment_uploads WHERE cleaned_at IS NULL AND (rejected_at IS NOT NULL OR expired_at IS NOT NULL) ORDER BY created_at LIMIT ?`).bind(limit)),
+      select(
+        d1
+          .prepare(
+            `SELECT ${COLUMNS} FROM attachment_uploads WHERE cleaned_at IS NULL AND (rejected_at IS NOT NULL OR expired_at IS NOT NULL) ORDER BY cleanup_failed_at IS NOT NULL, cleanup_failed_at, created_at LIMIT ?`,
+          )
+          .bind(limit),
+      ),
+    cleanupFailed: (attachmentID, now) => fromStorage(d1.prepare('UPDATE attachment_uploads SET cleanup_failed_at = ? WHERE id = ?').bind(now, attachmentID).run()).map(() => undefined),
   };
 };

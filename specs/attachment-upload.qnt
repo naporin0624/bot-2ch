@@ -11,9 +11,11 @@
  *   commit   — a D1 batch guarded by the claim: `verified` plus the attachments row when the object passed the
  *              checks (size, kind, denylist), `rejected` (object delete requested) when it did not, back to `issued`
  *              when the parts were not there yet (the bot may fix them and retry).
- * A completer can die anywhere; after LEASE another call may claim the session again. The Cron expires sessions past
- * their expiry (a claimed one only once its lease ran out) and, for `expired` / `rejected`, aborts the multipart
- * upload and then deletes the object, retrying until both are gone. An abandoned multipart upload whose session
+ * A completer can die anywhere; after LEASE another call may claim the session again, but only before the expiry, so
+ * every session settles by its expiry plus LEASE (file-object.qnt SESSION_SPAN). A call that cannot claim a session
+ * past its expiry sweeps it itself. The Cron expires sessions past their expiry (a claimed one only once its lease
+ * ran out) and, for `expired` / `rejected`, aborts the multipart upload and then deletes the object, the delete
+ * running even when the abort failed; the cleanup is done only once both succeeded, and the Cron retries until then. An abandoned multipart upload whose session
  * INSERT never landed is aborted by the driver at once and by R2's lifecycle after 7 days (not modelled).
  *
  * Mirrors attachment-upload.ts 1:1:
@@ -30,12 +32,16 @@
  *   mise exec -- quint run specs/attachment-upload.qnt --main=bugCommitUnguarded --invariant=attachableOnlyVerified --max-samples 100000 --max-steps 30                # violated (bug instance)
  *   mise exec -- quint run specs/attachment-upload.qnt --main=bugDeleteBeforeAbort --invariant=cleanedLeavesNothing --max-samples 100000 --max-steps 30             # violated (bug instance)
  *   mise exec -- quint run specs/attachment-upload.qnt --main=bugSignAnyUpload --invariant=partsBelongToTheirUpload --max-samples 10000            # violated (bug instance)
+ *   mise exec -- quint run specs/attachment-upload.qnt --main=bugReclaimAfterExpiry --invariant=claimsBeforeExpiry --max-samples 100000 --max-steps 30 # violated (bug instance)
+ *   mise exec -- quint run specs/attachment-upload.qnt --main=bugCleanedDespiteFailedAbort --invariant=cleanedLeavesNothing --max-samples 100000 --max-steps 30 # violated (bug instance)
  *   mise exec -- quint run specs/attachment-upload.qnt --main=correct --invariant=neverVerified --max-samples 10000                                 # violated by design (witness)
  *   mise exec -- quint run specs/attachment-upload.qnt --main=correct --invariant=neverRejected --max-samples 10000                                 # violated by design (witness)
  *   mise exec -- quint run specs/attachment-upload.qnt --main=correct --invariant=neverExpiredAndCleaned --max-samples 10000                        # violated by design (witness)
  *   mise exec -- quint run specs/attachment-upload.qnt --main=correct --invariant=neverReclaimed --max-samples 10000                                # violated by design (witness)
  *   mise exec -- quint run specs/attachment-upload.qnt --main=correct --invariant=neverReleased --max-samples 10000                                 # violated by design (witness)
  *   mise exec -- quint run specs/attachment-upload.qnt --main=correct --invariant=neverVerifiedAfterRetry --max-samples 10000                       # violated by design (witness)
+ *   mise exec -- quint run specs/attachment-upload.qnt --main=correct --invariant=neverExpiredByCall --max-samples 10000                            # violated by design (witness)
+ *   mise exec -- quint run specs/attachment-upload.qnt --main=correct --invariant=neverDeletedDespiteFailedAbort --max-samples 10000                # violated by design (witness)
  */
 module attachmentUpload {
   /** false models a commit that writes `verified` without looking at the checks. */
@@ -50,6 +56,10 @@ module attachmentUpload {
   const SWEEP_WAITS_FOR_LEASE: bool
   /** false models presigning an UploadPart URL for whichever upload the request names. */
   const SIGN_OWN_UPLOAD: bool
+  /** false models a claim that takes over a dead completer's session after its expiry. */
+  const RECLAIM_BEFORE_EXPIRY: bool
+  /** false models a cleanup that marks itself done after the delete although the abort failed. */
+  const DONE_ONLY_IF_BOTH: bool
 
   type Mark = Requested | Done
   type Session = Issued(int) | Completing({ since: int, expiresAt: int }) | Verified | Rejected({ reason: str, cleanup: Mark }) | Expired(Mark)
@@ -89,6 +99,11 @@ module attachmentUpload {
   var reclaimed: bool
   /** Cleanups between their two steps. */
   var cleaning: Set[int]
+  /** Cleanups between their two steps whose abort failed. */
+  var abortFailed: Set[int]
+  /** Ghost: witnesses. */
+  var expiredByCall: bool
+  var deletedDespiteAbort: bool
   var released: bool
   var clock: int
 
@@ -102,7 +117,7 @@ module attachmentUpload {
   // --- transition() ---
   pure def transitionClaim(s: Session, now: int): Session = match s {
     | Issued(expiresAt) => if (now < expiresAt) Completing({ since: now, expiresAt: expiresAt }) else s
-    | Completing(c) => if (now - c.since >= LEASE) Completing({ since: now, expiresAt: c.expiresAt }) else s
+    | Completing(c) => if ((now < c.expiresAt or not(RECLAIM_BEFORE_EXPIRY)) and now - c.since >= LEASE) Completing({ since: now, expiresAt: c.expiresAt }) else s
     | Verified => s
     | Rejected(_) => s
     | Expired(_) => s
@@ -154,7 +169,7 @@ module attachmentUpload {
     | _ => "none"
   }
 
-  action unchangedGhosts = all { badBytes' = badBytes, completedAs' = completedAs, reclaimed' = reclaimed, released' = released, cleaning' = cleaning }
+  action unchangedGhosts = all { badBytes' = badBytes, completedAs' = completedAs, reclaimed' = reclaimed, released' = released, cleaning' = cleaning, abortFailed' = abortFailed, expiredByCall' = expiredByCall, deletedDespiteAbort' = deletedDespiteAbort }
 
   action init = all {
     session' = Map(),
@@ -168,6 +183,9 @@ module attachmentUpload {
     reclaimed' = false,
     released' = false,
     cleaning' = Set(),
+    abortFailed' = Set(),
+    expiredByCall' = false,
+    deletedDespiteAbort' = false,
     clock' = 0,
   }
 
@@ -181,7 +199,7 @@ module attachmentUpload {
       answers' = answers.put(id, Set()),
       badBytes' = badBytes.put(id, false),
       objects' = objects, attachable' = attachable, completers' = completers,
-      completedAs' = completedAs, reclaimed' = reclaimed, released' = released, cleaning' = cleaning, clock' = clock,
+      completedAs' = completedAs, reclaimed' = reclaimed, released' = released, cleaning' = cleaning, abortFailed' = abortFailed, expiredByCall' = expiredByCall, deletedDespiteAbort' = deletedDespiteAbort, clock' = clock,
     }
   }
 
@@ -197,7 +215,7 @@ module attachmentUpload {
       uploads' = uploads.set(upload, { ...uploads.get(upload), parts: uploads.get(upload).parts.union(Set({ upload: upload, issuedFor: forID })) }),
       badBytes' = badBytes.set(forID, badBytes.get(forID) or bad),
       session' = session, objects' = objects, attachable' = attachable, completers' = completers, answers' = answers,
-      completedAs' = completedAs, reclaimed' = reclaimed, released' = released, cleaning' = cleaning, clock' = clock,
+      completedAs' = completedAs, reclaimed' = reclaimed, released' = released, cleaning' = cleaning, abortFailed' = abortFailed, expiredByCall' = expiredByCall, deletedDespiteAbort' = deletedDespiteAbort, clock' = clock,
     }
   }
 
@@ -213,12 +231,16 @@ module attachmentUpload {
         completers' = completers.union(Set({ id: id, since: clock, phase: Claimed })),
         reclaimed' = (reclaimed or wasClaimed),
         answers' = answers,
+        expiredByCall' = expiredByCall,
       } else all {
-        session' = session, completers' = completers, reclaimed' = reclaimed,
+        // No claim: the call sweeps the session itself (expired past its expiry), then answers from the row.
+        session' = session.set(id, transitionSweep(session.get(id), clock)),
+        expiredByCall' = (expiredByCall or transitionSweep(session.get(id), clock) != session.get(id)),
+        completers' = completers, reclaimed' = reclaimed,
         answers' = if (storedAnswer(session.get(id)) == "none") answers else answers.set(id, answers.get(id).union(Set(storedAnswer(session.get(id))))),
       },
       uploads' = uploads, objects' = objects, attachable' = attachable,
-      badBytes' = badBytes, completedAs' = completedAs, released' = released, cleaning' = cleaning, clock' = clock,
+      badBytes' = badBytes, completedAs' = completedAs, released' = released, cleaning' = cleaning, abortFailed' = abortFailed, deletedDespiteAbort' = deletedDespiteAbort, clock' = clock,
     }
   }
 
@@ -248,7 +270,7 @@ module attachmentUpload {
         completedAs' = if (hasParts) completedAs.put(c.id, answerOf(objectVerdict(good))) else completedAs,
       },
       session' = session, attachable' = attachable, answers' = answers,
-      badBytes' = badBytes, reclaimed' = reclaimed, released' = released, cleaning' = cleaning, clock' = clock,
+      badBytes' = badBytes, reclaimed' = reclaimed, released' = released, cleaning' = cleaning, abortFailed' = abortFailed, expiredByCall' = expiredByCall, deletedDespiteAbort' = deletedDespiteAbort, clock' = clock,
     }
   }
 
@@ -275,7 +297,7 @@ module attachmentUpload {
         released' = (released or (wins and v == NoParts)),
       },
       completers' = completers.exclude(Set(c)),
-      uploads' = uploads, objects' = objects, badBytes' = badBytes, completedAs' = completedAs, reclaimed' = reclaimed, cleaning' = cleaning, clock' = clock,
+      uploads' = uploads, objects' = objects, badBytes' = badBytes, completedAs' = completedAs, reclaimed' = reclaimed, cleaning' = cleaning, abortFailed' = abortFailed, expiredByCall' = expiredByCall, deletedDespiteAbort' = deletedDespiteAbort, clock' = clock,
     }
   }
 
@@ -300,40 +322,50 @@ module attachmentUpload {
     }
   }
 
-  /** fx(rejected | expired, cleanup requested), first step: abort the multipart upload (or, in the bug, delete the object). */
+  /** fx(rejected | expired, cleanup requested), first step: abort the multipart upload, which may fail (or, in the bug, delete the object). */
   action cleanupFirst = {
     nondet id = session.keys().filter(i => cleanupRequested(session.get(i)) and not(cleaning.contains(i))).oneOf()
+    nondet abortOK = Set(true, false).oneOf()
+    val aborted = ABORT_FIRST and abortOK
     all {
       session.keys().exists(i => cleanupRequested(session.get(i)) and not(cleaning.contains(i))),
       cleaning' = cleaning.union(Set(id)),
-      uploads' = if (ABORT_FIRST) uploads.keys().exclude(Set(uploadOf(id))).mapBy(u => uploads.get(u)) else uploads,
+      abortFailed' = if (ABORT_FIRST and not(abortOK)) abortFailed.union(Set(id)) else abortFailed.exclude(Set(id)),
+      uploads' = if (aborted) uploads.keys().exclude(Set(uploadOf(id))).mapBy(u => uploads.get(u)) else uploads,
       objects' = if (ABORT_FIRST) objects else objects.keys().exclude(Set(keyOf(id))).mapBy(k => objects.get(k)),
       session' = session, attachable' = attachable, completers' = completers, answers' = answers,
-      badBytes' = badBytes, completedAs' = completedAs, reclaimed' = reclaimed, released' = released, clock' = clock,
+      badBytes' = badBytes, completedAs' = completedAs, reclaimed' = reclaimed, released' = released,
+      expiredByCall' = expiredByCall, deletedDespiteAbort' = deletedDespiteAbort, clock' = clock,
     }
   }
 
-  /** Second step, then `cleaned`: the marker turns done. A failed step leaves the marker requested (the Cron retries). */
+  /** Second step (runs after a failed abort too), then `cleaned` only when the abort succeeded: the marker turns done. */
   action cleanupSecond = {
     nondet id = cleaning.oneOf()
+    val failedAbort = abortFailed.contains(id)
     all {
       cleaning != Set(),
       cleaning' = cleaning.exclude(Set(id)),
+      abortFailed' = abortFailed.exclude(Set(id)),
       uploads' = if (ABORT_FIRST) uploads else uploads.keys().exclude(Set(uploadOf(id))).mapBy(u => uploads.get(u)),
       objects' = if (ABORT_FIRST) objects.keys().exclude(Set(keyOf(id))).mapBy(k => objects.get(k)) else objects,
-      session' = session.set(id, transitionCleaned(session.get(id))),
+      session' = if (failedAbort and DONE_ONLY_IF_BOTH) session else session.set(id, transitionCleaned(session.get(id))),
+      deletedDespiteAbort' = (deletedDespiteAbort or failedAbort),
       attachable' = attachable, completers' = completers, answers' = answers,
-      badBytes' = badBytes, completedAs' = completedAs, reclaimed' = reclaimed, released' = released, clock' = clock,
+      badBytes' = badBytes, completedAs' = completedAs, reclaimed' = reclaimed, released' = released, expiredByCall' = expiredByCall, clock' = clock,
     }
   }
 
+  /** The second step fails: the marker stays requested (the Cron retries). */
   action cleanupFails = {
     nondet id = cleaning.oneOf()
     all {
       cleaning != Set(),
       cleaning' = cleaning.exclude(Set(id)),
+      abortFailed' = abortFailed.exclude(Set(id)),
       session' = session, uploads' = uploads, objects' = objects, attachable' = attachable, completers' = completers, answers' = answers,
-      badBytes' = badBytes, completedAs' = completedAs, reclaimed' = reclaimed, released' = released, clock' = clock,
+      badBytes' = badBytes, completedAs' = completedAs, reclaimed' = reclaimed, released' = released,
+      expiredByCall' = expiredByCall, deletedDespiteAbort' = deletedDespiteAbort, clock' = clock,
     }
   }
 
@@ -357,7 +389,9 @@ module attachmentUpload {
   val cleanedLeavesNothing = session.keys().forall(id => cleanedUp(session.get(id)) implies (not(objects.keys().contains(keyOf(id))) and not(uploads.keys().contains(uploadOf(id)))))
   /** A part lands only in the upload of the attachment its URL was issued for. */
   val partsBelongToTheirUpload = uploads.keys().forall(u => uploads.get(u).parts.forall(p => uploadOf(p.issuedFor) == u))
-  val safety = attachableOnlyVerified and oneVerdictPerUpload and retryKeepsVerdict and cleanedLeavesNothing and partsBelongToTheirUpload
+  /** No claim at or past the expiry: a session settles within its expiry plus LEASE (file-object.qnt SESSION_SPAN). */
+  val claimsBeforeExpiry = session.keys().forall(id => match session.get(id) { | Completing(c) => c.since < c.expiresAt | _ => true })
+  val safety = attachableOnlyVerified and oneVerdictPerUpload and retryKeepsVerdict and cleanedLeavesNothing and partsBelongToTheirUpload and claimsBeforeExpiry
 
   // --- reachability witnesses (violated by design) ---
   val neverVerified = attachable == Set()
@@ -366,28 +400,38 @@ module attachmentUpload {
   val neverReclaimed = not(reclaimed)
   val neverReleased = not(released)
   val neverVerifiedAfterRetry = not(reclaimed and attachable != Set())
+  val neverExpiredByCall = not(expiredByCall)
+  val neverDeletedDespiteFailedAbort = not(deletedDespiteAbort)
 }
 
 module correct {
-  import attachmentUpload(VERIFY_BEFORE_COMMIT = true, HEAD_FALLBACK = true, COMMIT_GUARDED = true, ABORT_FIRST = true, SWEEP_WAITS_FOR_LEASE = true, SIGN_OWN_UPLOAD = true).*
+  import attachmentUpload(VERIFY_BEFORE_COMMIT = true, HEAD_FALLBACK = true, COMMIT_GUARDED = true, ABORT_FIRST = true, SWEEP_WAITS_FOR_LEASE = true, SIGN_OWN_UPLOAD = true, RECLAIM_BEFORE_EXPIRY = true, DONE_ONLY_IF_BOTH = true).*
 }
 
 module bugCommitUnverified {
-  import attachmentUpload(VERIFY_BEFORE_COMMIT = false, HEAD_FALLBACK = true, COMMIT_GUARDED = true, ABORT_FIRST = true, SWEEP_WAITS_FOR_LEASE = true, SIGN_OWN_UPLOAD = true).*
+  import attachmentUpload(VERIFY_BEFORE_COMMIT = false, HEAD_FALLBACK = true, COMMIT_GUARDED = true, ABORT_FIRST = true, SWEEP_WAITS_FOR_LEASE = true, SIGN_OWN_UPLOAD = true, RECLAIM_BEFORE_EXPIRY = true, DONE_ONLY_IF_BOTH = true).*
 }
 
 module bugNoHeadFallback {
-  import attachmentUpload(VERIFY_BEFORE_COMMIT = true, HEAD_FALLBACK = false, COMMIT_GUARDED = true, ABORT_FIRST = true, SWEEP_WAITS_FOR_LEASE = true, SIGN_OWN_UPLOAD = true).*
+  import attachmentUpload(VERIFY_BEFORE_COMMIT = true, HEAD_FALLBACK = false, COMMIT_GUARDED = true, ABORT_FIRST = true, SWEEP_WAITS_FOR_LEASE = true, SIGN_OWN_UPLOAD = true, RECLAIM_BEFORE_EXPIRY = true, DONE_ONLY_IF_BOTH = true).*
 }
 
 module bugCommitUnguarded {
-  import attachmentUpload(VERIFY_BEFORE_COMMIT = true, HEAD_FALLBACK = true, COMMIT_GUARDED = false, ABORT_FIRST = true, SWEEP_WAITS_FOR_LEASE = true, SIGN_OWN_UPLOAD = true).*
+  import attachmentUpload(VERIFY_BEFORE_COMMIT = true, HEAD_FALLBACK = true, COMMIT_GUARDED = false, ABORT_FIRST = true, SWEEP_WAITS_FOR_LEASE = true, SIGN_OWN_UPLOAD = true, RECLAIM_BEFORE_EXPIRY = true, DONE_ONLY_IF_BOTH = true).*
 }
 
 module bugDeleteBeforeAbort {
-  import attachmentUpload(VERIFY_BEFORE_COMMIT = true, HEAD_FALLBACK = true, COMMIT_GUARDED = true, ABORT_FIRST = false, SWEEP_WAITS_FOR_LEASE = false, SIGN_OWN_UPLOAD = true).*
+  import attachmentUpload(VERIFY_BEFORE_COMMIT = true, HEAD_FALLBACK = true, COMMIT_GUARDED = true, ABORT_FIRST = false, SWEEP_WAITS_FOR_LEASE = false, SIGN_OWN_UPLOAD = true, RECLAIM_BEFORE_EXPIRY = true, DONE_ONLY_IF_BOTH = true).*
 }
 
 module bugSignAnyUpload {
-  import attachmentUpload(VERIFY_BEFORE_COMMIT = true, HEAD_FALLBACK = true, COMMIT_GUARDED = true, ABORT_FIRST = true, SWEEP_WAITS_FOR_LEASE = true, SIGN_OWN_UPLOAD = false).*
+  import attachmentUpload(VERIFY_BEFORE_COMMIT = true, HEAD_FALLBACK = true, COMMIT_GUARDED = true, ABORT_FIRST = true, SWEEP_WAITS_FOR_LEASE = true, SIGN_OWN_UPLOAD = false, RECLAIM_BEFORE_EXPIRY = true, DONE_ONLY_IF_BOTH = true).*
+}
+
+module bugReclaimAfterExpiry {
+  import attachmentUpload(VERIFY_BEFORE_COMMIT = true, HEAD_FALLBACK = true, COMMIT_GUARDED = true, ABORT_FIRST = true, SWEEP_WAITS_FOR_LEASE = true, SIGN_OWN_UPLOAD = true, RECLAIM_BEFORE_EXPIRY = false, DONE_ONLY_IF_BOTH = true).*
+}
+
+module bugCleanedDespiteFailedAbort {
+  import attachmentUpload(VERIFY_BEFORE_COMMIT = true, HEAD_FALLBACK = true, COMMIT_GUARDED = true, ABORT_FIRST = true, SWEEP_WAITS_FOR_LEASE = true, SIGN_OWN_UPLOAD = true, RECLAIM_BEFORE_EXPIRY = true, DONE_ONLY_IF_BOTH = false).*
 }

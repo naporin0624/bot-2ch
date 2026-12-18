@@ -283,9 +283,12 @@ export interface UploadRepository {
    * `verified` writes the attachments row in the same batch. `false` when another writer moved it first.
    */
   save(attachmentID: AttachmentID, from: UploadSession, to: UploadSession, now: EpochMillis, attachment: NewAttachment | undefined): Storage<boolean>;
-  /** Unsettled sessions past their expiry, and settled ones whose cleanup is still requested. */
+  /** Unsettled sessions past their expiry that a sweep can expire now (a claimed one only once its lease ran out). */
   listExpired(now: EpochMillis, limit: number): Storage<readonly UploadRecord[]>;
+  /** Settled sessions whose cleanup is still requested: never-failed first, then the longest-failed. */
   listCleanupRequested(limit: number): Storage<readonly UploadRecord[]>;
+  /** Note that a cleanup failed at `now`, so the next listing puts this row behind the others. */
+  cleanupFailed(attachmentID: AttachmentID, now: EpochMillis): Storage<void>;
 }
 
 /** A part the bot uploaded, as S3 UploadPart answered (the ETag without quotes). */

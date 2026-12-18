@@ -61,6 +61,14 @@ describe('transition (specs/attachment-upload.qnt)', () => {
     // completing
     { name: 'completing + claim within the lease → same', state: comp, event: { kind: 'claim', now: T + LEASE - 1 }, expected: comp },
     { name: 'completing + claim once the lease ran out → claimed again', state: comp, event: { kind: 'claim', now: T + LEASE }, expected: { kind: 'completing', since: T + LEASE, expiresAt: EXP } },
+    {
+      name: 'completing + claim, lease out, just before expiry → claimed again',
+      state: { ...comp, since: EXP - 1 - LEASE },
+      event: { kind: 'claim', now: EXP - 1 },
+      expected: { kind: 'completing', since: EXP - 1, expiresAt: EXP },
+    },
+    { name: 'completing + claim, lease out, at expiry → same', state: { ...comp, since: EXP - LEASE }, event: { kind: 'claim', now: EXP }, expected: { ...comp, since: EXP - LEASE } },
+    { name: 'completing + claim, lease out, past expiry → same', state: comp, event: { kind: 'claim', now: EXP + LEASE }, expected: comp },
     { name: 'completing + released → issued', state: comp, event: { kind: 'released' }, expected: iss },
     { name: 'completing + accepted → verified', state: comp, event: { kind: 'accepted' }, expected: ver },
     { name: 'completing + rejected → rejected', state: comp, event: { kind: 'rejected', rejection: tooLarge }, expected: { kind: 'rejected', rejection: tooLarge, cleanup: 'requested' } },

@@ -178,3 +178,38 @@ describe('upload objects (R2 binding)', () => {
     expect(await objects.complete('files/m', uploadID, [{ partNumber: 1, etag: 'x' }])).toEqual(ok({ kind: 'gone' }));
   });
 });
+
+describe('upload repository listings (real D1)', () => {
+  const EXP = NOW + UPLOAD_SESSION_TTL_MS;
+  const idOf = (n: number) => `01JFZ8Y3X5K7M9N0P1Q2R3S${String(900 + n)}` as AttachmentID;
+  const insert = (uploads: ReturnType<typeof createUploadRepository>, id: AttachmentID, createdAt: number) =>
+    uploads.insert({ id, r2Key: `files/${id}`, uploadID: `u-${id}`, filename: 'demo.mp4', bytes: 1, alt: undefined, uploadedBy: ALICE, createdAt, expiresAt: EXP });
+  const ids = (records: readonly { readonly id: AttachmentID }[]) => records.map((record) => record.id);
+
+  it('lists a claimed session past its expiry only once its lease ran out', async () => {
+    const { uploads } = await setup();
+    const [issued, claimed] = [idOf(1), idOf(2)];
+    await insert(uploads, issued, NOW);
+    await insert(uploads, claimed, NOW);
+    const since = EXP - 1;
+    expect(await uploads.save(claimed, { kind: 'issued', expiresAt: EXP }, { kind: 'completing', since, expiresAt: EXP }, since, undefined)).toEqual(ok(true));
+
+    expect((await uploads.listExpired(since + COMPLETE_LEASE_MS - 1, 10)).map(ids)).toEqual(ok([issued]));
+    expect((await uploads.listExpired(since + COMPLETE_LEASE_MS, 10)).map(ids).map((list) => list.toSorted())).toEqual(ok([issued, claimed]));
+  });
+
+  it('lists cleanups never-failed first, then the longest-failed, so failing rows cannot block the rest', async () => {
+    const { uploads } = await setup();
+    const [a, b, c] = [idOf(1), idOf(2), idOf(3)];
+    for (const [n, id] of [a, b, c].entries()) {
+      await insert(uploads, id, NOW + n);
+      await uploads.save(id, { kind: 'issued', expiresAt: EXP }, { kind: 'expired', cleanup: 'requested' }, EXP, undefined);
+    }
+    expect((await uploads.listCleanupRequested(10)).map(ids)).toEqual(ok([a, b, c]));
+
+    expect(await uploads.cleanupFailed(a, EXP + 10)).toEqual(ok(undefined));
+    expect(await uploads.cleanupFailed(b, EXP + 5)).toEqual(ok(undefined));
+    expect((await uploads.listCleanupRequested(10)).map(ids)).toEqual(ok([c, b, a]));
+    expect((await uploads.listCleanupRequested(1)).map(ids)).toEqual(ok([c]));
+  });
+});

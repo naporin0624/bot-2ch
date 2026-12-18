@@ -5,7 +5,7 @@ import type { AttachmentDenialReason, AttachmentID, EpochMillis } from './model'
 
 // Mirrors specs/attachment-upload.qnt. One presigned multipart upload, rebuilt from its attachment_uploads row
 // per request and per sweep: one transition, then fx once when the state changed. `completing` is a claim with a
-// lease: a completer that died lets the next call claim again once the lease ran out.
+// lease: a completer that died lets the next call claim again once the lease ran out, but only before the expiry.
 
 /** A session must be completed within this time of upload_attachment({ size }); its part URLs expire with it. */
 export const UPLOAD_SESSION_TTL_MS = 15 * 60 * 1000;
@@ -58,10 +58,13 @@ const onIssued = (state: Extract<UploadSession, { kind: 'issued' }>, event: Uplo
 
 const leaseRanOut = (since: EpochMillis, now: EpochMillis): boolean => now - since >= COMPLETE_LEASE_MS;
 
+/** Like issued: no claim at or past the expiry, so a session settles by expiresAt + lease (file-object.qnt SESSION_SPAN). */
+const canReclaim = (state: Extract<UploadSession, { kind: 'completing' }>, now: EpochMillis): boolean => now < state.expiresAt && leaseRanOut(state.since, now);
+
 const onCompleting = (state: Extract<UploadSession, { kind: 'completing' }>, event: UploadEvent): UploadSession => {
   switch (event.kind) {
     case 'claim':
-      return leaseRanOut(state.since, event.now) ? { ...state, since: event.now } : state;
+      return canReclaim(state, event.now) ? { ...state, since: event.now } : state;
     case 'released':
       return { kind: 'issued', expiresAt: state.expiresAt };
     case 'accepted':

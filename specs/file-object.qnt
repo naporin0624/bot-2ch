@@ -12,8 +12,8 @@
  * lifecycle's to drop), so "owned" only ever turns on.
  *
  * Presigned multipart uploads (specs/attachment-upload.qnt) make their object at CompleteMultipartUpload, and R2 may
- * date it from when the multipart upload was created: up to SESSION_SPAN (the session TTL plus the complete lease)
- * before it exists. The row follows within UPLOAD_DEADLINE of the completion, so the grace must outlast both.
+ * date it from when the multipart upload was created: up to SESSION_SPAN (the session TTL plus the complete lease;
+ * no claim starts at or past the expiry, attachment-upload.qnt claimsBeforeExpiry) before it exists. The row follows within UPLOAD_DEADLINE of the completion, so the grace must outlast both.
  *
  * Mirrors file-object.ts 1:1:
  *   Obj variants                      <-> FileObject (staged / owned / orphaned{object})
