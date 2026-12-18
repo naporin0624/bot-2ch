@@ -1,3 +1,5 @@
+import { clientNetwork } from '@bot-2ch/domain/client-ip';
+
 // Connection caps for the Room DO (design spec §2.3). The per-IP count is per room: it comes from
 // ctx.getWebSockets(ipTag(ip)) of the room the socket joins.
 
@@ -10,5 +12,5 @@ export type Admission = 'accept' | 'tooMany';
 
 export const admit = (counts: { readonly room: number; readonly fromIP: number }): Admission => (counts.room < MAX_ROOM_CONNECTIONS && counts.fromIP < MAX_IP_CONNECTIONS ? 'accept' : 'tooMany');
 
-/** The hibernation tag that counts one client's sockets (CF-Connecting-IP). */
-export const ipTag = (ip: string | undefined): string => `ip:${ip === undefined || ip === '' ? 'unknown' : ip}`;
+/** The hibernation tag that counts one client's sockets: the network of its CF-Connecting-IP (an IPv6 /64). */
+export const ipTag = (ip: string | undefined): string => `ip:${ip === undefined || ip === '' ? 'unknown' : clientNetwork(ip)}`;

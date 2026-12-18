@@ -26,7 +26,8 @@ afterEach(() => {
 describe('searchLimitKey', () => {
   it.each([
     [IP, `search:ip:${IP}`],
-    ['2001:db8::1', 'search:ip:2001:db8::1'],
+    ['2001:db8::1', 'search:ip:2001:db8:0:0::/64'],
+    ['2001:db8::ffff:1', 'search:ip:2001:db8:0:0::/64'],
     [undefined, undefined],
     ['', undefined],
   ])('%j → %j', (ip, key) => {

@@ -1,13 +1,13 @@
 import { RateLimitedError } from '@bot-2ch/domain/errors';
 import { createMiddleware } from 'hono/factory';
-import { okAsync } from 'neverthrow';
 import { errorBody, errorHeaders } from '../http-error';
 import { createRateLimit } from '../repositories/rate-limit';
 import { ipTag } from '../services/realtime/admission';
 import type { HonoEnv } from '../services/types';
 
 // Search is limited per client IP (design spec §6) with SEARCH_RATE_LIMITER. A missing or failing limiter lets the
-// search through (logged), like WS_RATE_LIMITER. Requests without CF-Connecting-IP (in-process SSR) are not counted.
+// search through (logged), like WS_RATE_LIMITER. The key is the client's network (an IPv6 /64). SSR forwards the page
+// request's CF-Connecting-IP, so /search?q= counts too; a request without one is not counted.
 
 /** The binding's period: a refused client may try again after it. */
 export const SEARCH_RETRY_AFTER_MS = 60_000;
@@ -18,12 +18,13 @@ export const searchLimitKey = (ip: string | undefined): string | undefined => (i
 export const searchLimit = createMiddleware<HonoEnv>(async (c, next) => {
   const key = searchLimitKey(c.req.header('cf-connecting-ip'));
   if (key === undefined) return next();
-  const allowed = await createRateLimit(c.env.SEARCH_RATE_LIMITER)(key)
-    .orElse((error) => {
+  const allowed = await createRateLimit(c.env.SEARCH_RATE_LIMITER)(key).match(
+    (ok) => ok,
+    (error) => {
       console.error('[search] rate limit unavailable', error);
-      return okAsync(true);
-    })
-    .unwrapOr(true);
+      return true;
+    },
+  );
   if (allowed) return next();
   const refused = new RateLimitedError(SEARCH_RETRY_AFTER_MS);
   return c.json(errorBody(refused), refused.statusCode, errorHeaders(refused));

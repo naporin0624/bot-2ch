@@ -19,7 +19,8 @@ describe('admit (connection caps per room and per IP within the room)', () => {
 describe('ipTag', () => {
   it.each<{ ip: string | undefined; expected: string }>([
     { ip: '203.0.113.7', expected: 'ip:203.0.113.7' },
-    { ip: '2001:db8::1', expected: 'ip:2001:db8::1' },
+    { ip: '2001:db8::1', expected: 'ip:2001:db8:0:0::/64' },
+    { ip: '2001:db8::2', expected: 'ip:2001:db8:0:0::/64' },
     { ip: undefined, expected: 'ip:unknown' },
     { ip: '', expected: 'ip:unknown' },
   ])('$ip → $expected', ({ ip, expected }) => {

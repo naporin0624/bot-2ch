@@ -3,8 +3,8 @@ import type { ApiFetch } from './client';
 // SSR reaches the API in process: a Worker cannot fetch its own route, and the page request already passed
 // accessAuth. server.ts builds this per request and hands it to Start as request context (`apiFetch`).
 
-/** Headers the API's accessAuth reads from the page request. */
-const FORWARDED_HEADERS = ['cookie', 'cf-access-jwt-assertion'] as const;
+/** Headers the API reads from the page request: accessAuth's, and the client IP the search limit counts (the edge sets it). */
+const FORWARDED_HEADERS = ['cookie', 'cf-access-jwt-assertion', 'cf-connecting-ip'] as const;
 
 const urlOf = (input: RequestInfo | URL): string => (input instanceof Request ? input.url : String(input));
 

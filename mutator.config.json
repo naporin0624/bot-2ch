@@ -3,6 +3,7 @@
   "include": [
     "packages/domain/src/**",
     "apps/web/src/server/services/**",
+    "apps/web/src/server/middleware/**",
     "apps/web/src/features/**",
     "apps/web/src/realtime/**",
     "apps/web/src/server/jobs/**",
@@ -23,5 +24,8 @@
     "apps/web/src/realtime/room.ts"
   ],
   "typecheck": false,
-  "vitestConfig": "vitest.mutator.config.ts"
+  "vitestConfig": "vitest.mutator.config.ts",
+  "thresholds": {
+    "break": 100
+  }
 }
