@@ -101,3 +101,46 @@ A reader pages a set of rows with a keyset cursor (`limit` + 1 probe) while a wr
    - migration on existing data (apply 0000-0003, seed, apply the rest)
 7. MCP tools + REST routes: input validation, contradictory combinations, rate limit spent only with `query`; `tools-list.json` (`vitest -u`) and `pnpm docs:tools`.
 8. Gates: lint, typecheck, test, test:workers, spec, mutator `--since origin/main`, smoke, build + `cf deploy --dry-run`, gitleaks, check:deployment-values.
+
+# UI: newest-first thread view
+
+The thread page shows the newest post at the top (decided by the user). The realtime contract (§2.3) stays: a signal
+triggers a pull with `after=lastSeenNo` (ascending; the API rejects `desc` with `after`). Only the presentation order
+and the older-page loading change.
+
+## Reads and cache
+
+- The first page is `tail` with `order=desc` (the SSR loader and the component share `threadPostsQueryOptions`).
+- Older pages are *next* pages: `before=<oldest loaded>&order=desc`, from "古いレスを読む" at the bottom
+  (`getNextPageParam`, `fetchNextPage`).
+- `pages[0]` is the newest read: `appendPosts` merges a pull into `pages[0]` (skipping loaded nos) and keeps its
+  thread metadata fresh; `latestThread` reads `pages[0]`. `flattenPosts` sorts descending.
+- The displayed posts stay a contiguous, duplicate-free range: pulls add above the newest, pages add below the oldest
+  (`specs/keyset-paging.qnt` already covers `before` + desc under inserts).
+
+## Follow automaton (`apps/web/src/features/thread/follow.ts`, `specs/thread-follow.qnt`)
+
+- `atTop{scroll, focus}`: the reader sees the start of the list; new posts show at the top, nothing to do.
+- `reading{seenNo, hold, focus}`: the reader scrolled down; posts arriving above get `hold: requested{topNo}` and
+  `fx` emits `holdPosition{topNo}`: the driver scrolls down by the offset of the previously newest post (`res-topNo`)
+  in the list, i.e. the height of what was inserted, so what the reader looks at does not move.
+- Native scroll anchoring is off on pages that show the thread (`html:has([data-scroll-anchoring="manual"])`), so the
+  compensation has exactly one owner (Chromium, Firefox and Safari 26.x/27 differ here).
+- `jump` (the sticky "▲ 新着 N 件" button) scrolls to the top (smooth unless reduced motion) and focuses the newest
+  post. Our smooth scroll moves up and our compensation moves down, so direction no longer tells the reader apart:
+  reader input (wheel, touch, keys, pointer) dispatches `userScrolled`.
+- The badge count is `lastNo - seenNo` while reading, 0 at the top (derived, not state).
+- Focus: when the last older page removes "古いレスを読む", focus moves to the first newly shown post (the newest of
+  that page), the post right below where the button was.
+- quint: correct instance plus bugs `bugNoHold` (no compensation: `noShift` fails), `bugHoldAtTop` (compensating at the
+  top hides the new post: `newestShownAtTop` fails), `bugLeaveWhileScrolling`, `bugIgnoreUserInput`, and the focus bugs;
+  witnesses for reading, holding, jumping back, focusing an older page.
+
+## Tests
+
+- Table tests: `transition` × events, `fx`, `unreadCount`; cache helpers (desc merge, latest thread, older window).
+- jsdom component test: order, older button at the bottom with `before=…&order=desc`, badge, focus.
+- Real browser (`apps/web/vitest.browser.config.ts`, Chromium, with the Panda stylesheet): the post the reader looks at
+  keeps its `getBoundingClientRect().top` across an arrival (also when `scrollY` is small), a reader at the top sees the
+  new post, the badge is sticky and pressing it scrolls to the top.
+- SSR loader test: the loader's request carries `tail=1&order=desc`.

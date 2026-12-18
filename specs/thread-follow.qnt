@@ -1,63 +1,68 @@
 // -*- mode: Bluespec; -*-
 /**
- * Thread view: follow the newest post or show a "新着 N 件" badge (design spec §9).
+ * Thread view, newest post first: new posts show at the top, or a sticky "▲ 新着 N 件" badge counts them while the
+ * reader holds their place further down (design spec §9, docs/superpowers/plans/2026-12-19-order-limit.md).
  *
- * One reader of one thread. New posts are appended at the end; when the reader is at the end the view follows
- * them (scrolls to the end), otherwise a badge counts posts after `seenNo`. The driver measures the distance
- * to the end on every `scroll` event (`atBottom` / `leftBottom`); appended content produces no scroll event.
- * A smooth scroll moves in steps: each step is a scroll event short of the end until it lands, measured on the
- * sentinel it aims at, so landing is always `atBottom`. Our scrolls only go down and appended posts fire no scroll
- * event, so a scroll event that moved the page up is the reader (wheel, keys, scrollbar, a `#res-N` jump): the
- * driver dispatches `userScrolled` then `leftBottom` from that one event, so nothing falls between them
- * (userScrollUp is atomic). userScrollToEnd is the reader scrolling back down to the end. The browser cancels a
- * smooth scroll when the reader scrolls. The page can also grow under a reader at the end without any scroll
- * event ("続きを読む", a resize): the driver measures again on every size change of the list (ResizeObserver),
- * which is a `leftBottom` while no scroll of ours runs (contentGrows).
+ * One reader of one thread. New posts are inserted above every loaded post. When the reader sees the top of the
+ * list they just appear there. When the reader has scrolled down, the insert pushes what they are reading down by
+ * the height of the new posts; the view holds the reader's place by scrolling down by exactly that height in the
+ * same commit, before paint (holdPosition), and the badge counts the posts after `seenNo`. Native scroll anchoring
+ * is off, so the hold has exactly one owner.
  *
- * Focus (design spec §9, a11y): a control the reader pressed that disappears must not drop focus to <body>.
- * The badge goes away when pressed, so focus moves to the newest post; "前のレスを読む" goes away after the last
- * older page, so focus moves to the first post. Focus moves only then: never on arriving posts, never while the
- * button is still there. The older page is in the DOM only after React commits, so the view dispatches
- * olderShown from a layout effect (olderLoads below), after olderRequested from the press.
+ * The driver measures the start sentinel on every scroll event and list resize: `seesTop` / `leftTop`. Our two
+ * scrolls go both ways (the badge's smooth scroll up, the instant hold down), so the reader is told apart by input
+ * events (wheel, touch, keys, pointer): `userScrolled`, dispatched before that scroll's measurement. A smooth-scroll
+ * step short of the top is a `leftTop` while our scroll runs; it must not count as the reader leaving, or a post
+ * arriving mid-jump would hold (scroll down) and cancel the jump. The browser cancels a smooth scroll on reader
+ * input, and an instant scroll of ours cancels it too.
+ *
+ * Focus (a11y): a control the reader pressed that disappears must not drop focus to <body>. The badge goes away when
+ * pressed, so focus moves to the newest post; "古いレスを読む" (at the bottom) goes away after the last older page,
+ * so focus moves to the first post shown by that page (the post right below where the button was). Focus moves only
+ * then: never on arriving posts, never while the button is still there.
  *
  * Mirrors apps/web/src/features/thread/follow.ts 1:1:
- *   Follow variants      <-> FollowState (following{scroll: idle | requested | started} / detached{seenNo})
+ *   Follow variants      <-> FollowState (atTop{scroll: idle | requested | started} / reading{seenNo, hold})
  *   focus                <-> FollowState.focus (none | awaitingOlder | requested{no}), kept by both variants
- *   transition()         <-> transition(); the `on*` helpers are its cases, onFocus its focus part
- *   fx()                 <-> fx() (following + requested -> scrollToBottom; focus requested -> focusPost)
- *   driverRun            <-> the driver: run fx, dispatch `issued` (a focus effect runs in the same dispatch)
+ *   transition()         <-> transition(); onFocus is its focus part
+ *   fx()                 <-> fx() (atTop + requested -> scrollToTop; reading + hold -> holdPosition; focus -> focusPost)
+ *   pressBadge / postsArrive <-> the driver: run fx in the same dispatch, then `issued`
  *
  * Commands (from the repo root, MISE_EXEC_AUTO_INSTALL=0):
  *   mise exec -- quint typecheck specs/thread-follow.qnt
- *   mise exec -- quint run specs/thread-follow.qnt --main=correct --invariant=safety --max-samples 10000 --max-steps 30                       # holds
- *   mise exec -- quint run specs/thread-follow.qnt --main=bugLeaveWhileScrolling --invariant=followsWhileNeverUp --max-samples 10000 --max-steps 30 # violated (bug instance)
- *   mise exec -- quint run specs/thread-follow.qnt --main=bugIgnoreUserInput --invariant=noYank --max-samples 10000 --max-steps 30                # violated (bug instance)
- *   mise exec -- quint run specs/thread-follow.qnt --main=bugNoMeasureOnGrow --invariant=noYank --max-samples 10000 --max-steps 30               # violated (bug instance)
- *   mise exec -- quint run specs/thread-follow.qnt --main=correct --invariant=neverDetached --max-samples 10000 --max-steps 30                    # violated by design (witness)
- *   mise exec -- quint run specs/thread-follow.qnt --main=correct --invariant=neverLanded --max-samples 10000 --max-steps 30                      # violated by design (witness)
- *   mise exec -- quint run specs/thread-follow.qnt --main=correct --invariant=neverJumpedBack --max-samples 10000 --max-steps 30                  # violated by design (witness)
- *   mise exec -- quint run specs/thread-follow.qnt --main=bugFocusOnArrival --invariant=focusOnlyWhenAsked --max-samples 10000 --max-steps 30      # violated (bug instance)
+ *   mise exec -- quint run specs/thread-follow.qnt --main=correct --invariant=safety --max-samples 10000 --max-steps 30                        # holds
+ *   mise exec -- quint run specs/thread-follow.qnt --main=bugNoHold --invariant=noShift --max-samples 10000 --max-steps 30                       # violated (bug instance)
+ *   mise exec -- quint run specs/thread-follow.qnt --main=bugHoldAlways --invariant=newestShownAtTop --max-samples 10000 --max-steps 30          # violated (bug instance)
+ *   mise exec -- quint run specs/thread-follow.qnt --main=bugLeaveWhileScrolling --invariant=noHoldWhileJumping --max-samples 10000 --max-steps 30 # violated (bug instance)
+ *   mise exec -- quint run specs/thread-follow.qnt --main=bugIgnoreUserInput --invariant=noShift --max-samples 10000 --max-steps 30              # violated (bug instance)
+ *   mise exec -- quint run specs/thread-follow.qnt --main=bugFocusOnArrival --invariant=focusOnlyWhenAsked --max-samples 10000 --max-steps 30     # violated (bug instance)
  *   mise exec -- quint run specs/thread-follow.qnt --main=bugFocusEveryOlderPage --invariant=focusOnlyWhenButtonGone --max-samples 10000 --max-steps 30 # violated (bug instance)
+ *   mise exec -- quint run specs/thread-follow.qnt --main=correct --invariant=neverReading --max-samples 10000 --max-steps 30                     # violated by design (witness)
+ *   mise exec -- quint run specs/thread-follow.qnt --main=correct --invariant=neverHeld --max-samples 10000 --max-steps 30                        # violated by design (witness)
+ *   mise exec -- quint run specs/thread-follow.qnt --main=correct --invariant=neverJumpedBack --max-samples 10000 --max-steps 30                  # violated by design (witness)
  *   mise exec -- quint run specs/thread-follow.qnt --main=correct --invariant=neverFocusedOlder --max-samples 10000 --max-steps 30                # violated by design (witness)
  */
 module threadFollow {
-  /** false models a view that detaches on any scroll event short of the end, even its own smooth scroll's. */
+  /** false models a view that lets inserted posts push the reader's place down (no compensation). */
+  const HOLD_WHILE_READING: bool
+  /** true models a view that holds the place even at the top (native anchoring left on): new posts land above it. */
+  const HOLD_ALWAYS: bool
+  /** false models a view that counts any scroll event short of the top as the reader leaving, even our jump's. */
   const IGNORE_LEFT_WHILE_SCROLLING: bool
-  /** false models a view that keeps its pending scroll when the user scrolls. */
+  /** false models a view that keeps its pending jump when the reader scrolls. */
   const USER_INPUT_CANCELS: bool
-  /** false models a view that measures only on scroll events, so growth under the reader goes unnoticed. */
-  const MEASURE_ON_GROW: bool
   /** true models a view that moves focus to the newest post whenever posts arrive. */
   const FOCUS_ON_ARRIVAL: bool
-  /** true models a view that moves focus to the first post after every older page, not only the last. */
+  /** true models a view that moves focus after every older page, not only the last. */
   const FOCUS_EVERY_OLDER_PAGE: bool
 
   type Scroll = Idle | Requested | Started
-  type Follow = Following(Scroll) | Detached(int)
+  type Hold = HNone | HRequested(int)
+  type Follow = AtTop(Scroll) | Reading({ seen: int, hold: Hold })
   type Focus = FNone | FAwaitingOlder | FRequested(int)
-  type Event = AtBottom | LeftBottom(int) | UserScrolled | PostsArrived | Jump(int) | Issued | OlderRequested | OlderShown(bool) | OlderFailed
-  /** Where the viewport is: at the end, at the old end after content grew, or scrolled up by the user. */
-  type View = AtEnd | Grown | Up
+  type Event = SeesTop | LeftTop(int) | UserScrolled | PostsArrived(int) | Jump(int) | Issued | OlderRequested | OlderShown({ no: int, more: bool }) | OlderFailed
+  /** Where the viewport is: at the start of the list, or further down. */
+  type View = Top | Down
 
   pure val MAX_POSTS = 6
   pure val OLDER_PAGES = 2
@@ -65,62 +70,61 @@ module threadFollow {
   var follow: Follow
   var lastNo: int
   var view: View
-  /** Environment: a smooth scroll the driver started that has not landed or been cancelled. */
+  /** Environment: a smooth scroll to the top the driver started that has not landed or been cancelled. */
   var scrollPending: bool
-  /** Ghost: the user scrolled up and has not come back down (or pressed the badge) since. */
-  var userUp: bool
-  /** Ghost: the user never scrolled up. */
-  var neverUp: bool
-  /** Ghost: a scroll landed while the user had scrolled up. */
-  var yanked: bool
-  /** Ghost: a scroll landed at least once / the badge was pressed at least once. */
-  var landed: bool
+  /** Ghosts: what a reader further down was reading moved / a hold hid new posts at the top / a hold ran mid-jump. */
+  var shifted: bool
+  var hiddenNewest: bool
+  var heldWhileJumping: bool
+  /** Ghosts (witnesses): a hold ran; the badge was pressed; a jump landed. */
+  var held: bool
   var jumped: bool
+  var landed: bool
   var focus: Focus
   /** Environment: older pages not loaded yet, and whether one is being fetched. */
   var olderLeft: int
   var olderPending: bool
-  /** Ghosts: focus moved without the reader asking / while the older button was still there / to the first post. */
+  /** Ghosts: focus moved without the reader asking / while the older button was still there / to an older page. */
   var focusUnasked: bool
   var focusWithButton: bool
   var focusedOlder: bool
 
   // --- transition() ---
-  pure def onFollowing(s: Scroll, e: Event): Follow = match e {
-    | AtBottom => if (s == Started) Following(Idle) else Following(s)
-    | LeftBottom(no) => if (s == Idle or not(IGNORE_LEFT_WHILE_SCROLLING)) Detached(no) else Following(s)
-    | UserScrolled => if (USER_INPUT_CANCELS) Following(Idle) else Following(s)
-    | PostsArrived => Following(Requested)
-    | Jump(_) => Following(Requested)
-    | Issued => if (s == Requested) Following(Started) else Following(s)
-    | OlderRequested => Following(s)
-    | OlderShown(_) => Following(s)
-    | OlderFailed => Following(s)
+  pure def onAtTop(s: Scroll, e: Event): Follow = match e {
+    | SeesTop => if (s == Started) AtTop(Idle) else AtTop(s)
+    | LeftTop(no) => if (s == Idle or not(IGNORE_LEFT_WHILE_SCROLLING)) Reading({ seen: no, hold: HNone }) else AtTop(s)
+    | UserScrolled => if (USER_INPUT_CANCELS) AtTop(Idle) else AtTop(s)
+    | PostsArrived(_) => AtTop(s)
+    | Jump(_) => AtTop(Requested)
+    | Issued => if (s == Requested) AtTop(Started) else AtTop(s)
+    | OlderRequested => AtTop(s)
+    | OlderShown(_) => AtTop(s)
+    | OlderFailed => AtTop(s)
   }
 
-  pure def onDetached(seen: int, e: Event): Follow = match e {
-    | AtBottom => Following(Idle)
-    | LeftBottom(_) => Detached(seen)
-    | UserScrolled => Detached(seen)
-    | PostsArrived => Detached(seen)
-    | Jump(_) => Following(Requested)
-    | Issued => Detached(seen)
-    | OlderRequested => Detached(seen)
-    | OlderShown(_) => Detached(seen)
-    | OlderFailed => Detached(seen)
+  pure def onReading(seen: int, h: Hold, e: Event): Follow = match e {
+    | SeesTop => AtTop(Idle)
+    | LeftTop(_) => Reading({ seen: seen, hold: h })
+    | UserScrolled => Reading({ seen: seen, hold: h })
+    | PostsArrived(top) => if (HOLD_WHILE_READING) Reading({ seen: seen, hold: HRequested(top) }) else Reading({ seen: seen, hold: h })
+    | Jump(_) => AtTop(Requested)
+    | Issued => Reading({ seen: seen, hold: HNone })
+    | OlderRequested => Reading({ seen: seen, hold: h })
+    | OlderShown(_) => Reading({ seen: seen, hold: h })
+    | OlderFailed => Reading({ seen: seen, hold: h })
   }
 
   pure def transition(f: Follow, e: Event): Follow = match f {
-    | Following(s) => onFollowing(s, e)
-    | Detached(seen) => onDetached(seen, e)
+    | AtTop(s) => onAtTop(s, e)
+    | Reading(r) => onReading(r.seen, r.hold, e)
   }
 
   /** The focus part of transition(): kept by both variants. */
   pure def onFocus(f: Focus, e: Event): Focus = match e {
     | Jump(no) => FRequested(no)
-    | PostsArrived => if (FOCUS_ON_ARRIVAL) FRequested(0) else f
+    | PostsArrived(top) => if (FOCUS_ON_ARRIVAL) FRequested(top + 1) else f
     | OlderRequested => FAwaitingOlder
-    | OlderShown(more) => if (f == FAwaitingOlder) { if (not(more) or FOCUS_EVERY_OLDER_PAGE) FRequested(1) else FNone } else f
+    | OlderShown(page) => if (f == FAwaitingOlder) { if (not(page.more) or FOCUS_EVERY_OLDER_PAGE) FRequested(page.no) else FNone } else f
     | OlderFailed => if (f == FAwaitingOlder) FNone else f
     | Issued => match f { | FRequested(_) => FNone | _ => f }
     | _ => f
@@ -130,120 +134,131 @@ module threadFollow {
 
   // --- fx() ---
   pure def wantsScroll(f: Follow): bool = match f {
-    | Following(s) => s == Requested
-    | Detached(_) => false
+    | AtTop(s) => s == Requested
+    | Reading(_) => false
+  }
+
+  pure def wantsHold(f: Follow): bool = match f {
+    | AtTop(_) => false
+    | Reading(r) => r.hold != HNone
   }
 
   pure def unread(f: Follow, last: int): int = match f {
-    | Following(_) => 0
-    | Detached(seen) => last - seen
+    | AtTop(_) => 0
+    | Reading(r) => last - r.seen
   }
 
-  action keepGhosts = all { neverUp' = neverUp, yanked' = yanked, landed' = landed, jumped' = jumped }
+  pure def isReading(f: Follow): bool = match f { | AtTop(_) => false | Reading(_) => true }
+
+  action keepGhosts = all { shifted' = shifted, hiddenNewest' = hiddenNewest, heldWhileJumping' = heldWhileJumping, held' = held, jumped' = jumped, landed' = landed }
   action keepFocus = all {
     focus' = focus, olderLeft' = olderLeft, olderPending' = olderPending,
     focusUnasked' = focusUnasked, focusWithButton' = focusWithButton, focusedOlder' = focusedOlder,
   }
-
-  action initFocus = all { focus' = FNone, olderLeft' = OLDER_PAGES, olderPending' = false, focusUnasked' = false, focusWithButton' = false, focusedOlder' = false }
-
-  action init = any {
-    all { follow' = Following(Idle), lastNo' = 1, view' = AtEnd, scrollPending' = false, userUp' = false, neverUp' = true, yanked' = false, landed' = false, jumped' = false, initFocus },
-    all { follow' = Detached(1), lastNo' = 1, view' = Up, scrollPending' = false, userUp' = true, neverUp' = false, yanked' = false, landed' = false, jumped' = false, initFocus },
+  action initGhosts = all {
+    shifted' = false, hiddenNewest' = false, heldWhileJumping' = false, held' = false, jumped' = false, landed' = false,
+    focus' = FNone, olderLeft' = OLDER_PAGES, olderPending' = false, focusUnasked' = false, focusWithButton' = false, focusedOlder' = false,
   }
 
-  /** The realtime hook appended a post; the layout effect dispatches postsArrived. */
+  action init = any {
+    all { follow' = AtTop(Idle), lastNo' = 1, view' = Top, scrollPending' = false, initGhosts },
+    all { follow' = Reading({ seen: 1, hold: HNone }), lastNo' = 1, view' = Down, scrollPending' = false, initGhosts },
+  }
+
+  /**
+   * The realtime hook put a new post above the list; the layout effect dispatches postsArrived(previous newest no)
+   * and runs fx before paint. A hold scrolls down by the inserted height (an instant scroll: it cancels a smooth one).
+   */
   action postsArrive = all {
     lastNo < MAX_POSTS,
-    lastNo' = lastNo + 1,
-    view' = if (view == AtEnd) Grown else view,
-    follow' = transition(follow, PostsArrived),
-    scrollPending' = scrollPending,
-    userUp' = userUp,
-    keepGhosts,
-    val f = onFocus(focus, PostsArrived)
+    val f = transition(follow, PostsArrived(lastNo))
+    val holds = wantsHold(f) or HOLD_ALWAYS
     all {
-      focus' = onFocus(f, Issued),
-      focusUnasked' = (focusUnasked or wantsFocus(f)),
+      follow' = if (wantsHold(f)) transition(f, Issued) else f,
+      shifted' = (shifted or (view == Down and not(scrollPending) and not(holds))),
+      hiddenNewest' = (hiddenNewest or (holds and view == Top)),
+      heldWhileJumping' = (heldWhileJumping or (holds and scrollPending)),
+      held' = (held or holds),
+      scrollPending' = (scrollPending and not(holds)),
+    },
+    lastNo' = lastNo + 1,
+    view' = view,
+    jumped' = jumped, landed' = landed,
+    val fo = onFocus(focus, PostsArrived(lastNo))
+    all {
+      focus' = onFocus(fo, Issued),
+      focusUnasked' = (focusUnasked or wantsFocus(fo)),
       olderLeft' = olderLeft, olderPending' = olderPending, focusWithButton' = focusWithButton, focusedOlder' = focusedOlder,
     },
   }
 
-  /** The driver runs fx: scrollToBottom starts a smooth scroll, then `issued`. */
-  action driverRun = all {
-    wantsScroll(follow),
-    follow' = transition(follow, Issued),
-    scrollPending' = true,
-    lastNo' = lastNo, view' = view, userUp' = userUp,
-    keepGhosts, keepFocus,
-  }
-
-  /** A smooth-scroll step short of the end fires a scroll event. */
+  /** A smooth-scroll step short of the top fires a scroll event. */
   action scrollStep = all {
     scrollPending,
-    follow' = transition(follow, LeftBottom(lastNo)),
+    follow' = transition(follow, LeftTop(lastNo)),
     scrollPending' = scrollPending,
-    lastNo' = lastNo, view' = view, userUp' = userUp,
+    lastNo' = lastNo, view' = view,
     keepGhosts, keepFocus,
   }
 
   action scrollLands = all {
     scrollPending,
-    follow' = transition(follow, AtBottom),
+    follow' = transition(follow, SeesTop),
     scrollPending' = false,
-    view' = AtEnd,
-    yanked' = (yanked or userUp),
+    view' = Top,
     landed' = true,
-    lastNo' = lastNo, userUp' = userUp, neverUp' = neverUp, jumped' = jumped,
+    lastNo' = lastNo, shifted' = shifted, hiddenNewest' = hiddenNewest, heldWhileJumping' = heldWhileJumping, held' = held, jumped' = jumped,
     keepFocus,
   }
 
-  action userScrollUp = all {
-    follow' = transition(transition(follow, UserScrolled), LeftBottom(lastNo)),
+  /** The reader scrolls down (input event, then the scroll event's measurement). */
+  action userScrollDown = all {
+    follow' = transition(transition(follow, UserScrolled), LeftTop(lastNo)),
     scrollPending' = false,
-    view' = Up,
-    userUp' = true,
-    neverUp' = false,
-    lastNo' = lastNo, yanked' = yanked, landed' = landed, jumped' = jumped,
-    keepFocus,
+    view' = Down,
+    lastNo' = lastNo,
+    keepGhosts, keepFocus,
   }
 
-  action userScrollToEnd = all {
-    follow' = transition(transition(follow, UserScrolled), AtBottom),
+  action userScrollToTop = all {
+    follow' = transition(transition(follow, UserScrolled), SeesTop),
     scrollPending' = false,
-    view' = AtEnd,
-    userUp' = false,
-    lastNo' = lastNo, neverUp' = neverUp, yanked' = yanked, landed' = landed, jumped' = jumped,
-    keepFocus,
+    view' = Top,
+    lastNo' = lastNo,
+    keepGhosts, keepFocus,
   }
 
-  /** The badge's button: the reader asks to go to the newest post. */
+  /**
+   * The badge's button (shown while it counts something): the reader asks for the newest post. The driver runs fx
+   * in the same dispatch: scrollToTop starts a smooth scroll, then `issued`.
+   */
   action pressBadge = all {
-    follow' = transition(follow, Jump(lastNo)),
-    userUp' = false,
+    unread(follow, lastNo) > 0,
+    val f = transition(follow, Jump(lastNo))
+    all { wantsScroll(f), follow' = transition(f, Issued) },
     jumped' = true,
-    scrollPending' = scrollPending, lastNo' = lastNo, view' = view,
-    neverUp' = neverUp, yanked' = yanked, landed' = landed,
+    scrollPending' = true, lastNo' = lastNo, view' = view,
+    shifted' = shifted, hiddenNewest' = hiddenNewest, heldWhileJumping' = heldWhileJumping, held' = held, landed' = landed,
     // The badge disappears: focus goes to the newest post in the same dispatch, then `issued`.
     focus' = onFocus(onFocus(focus, Jump(lastNo)), Issued),
     olderLeft' = olderLeft, olderPending' = olderPending, focusUnasked' = focusUnasked, focusWithButton' = focusWithButton, focusedOlder' = focusedOlder,
   }
 
-  /** The reader presses "前のレスを読む" (it exists while older pages are left and none is loading). */
+  /** The reader presses "古いレスを読む" (it exists while older pages are left and none is loading). */
   action pressOlder = all {
     olderLeft > 0,
     not(olderPending),
     focus' = onFocus(focus, OlderRequested),
     olderPending' = true,
-    follow' = follow, lastNo' = lastNo, view' = view, scrollPending' = scrollPending, userUp' = userUp, keepGhosts,
+    follow' = follow, lastNo' = lastNo, view' = view, scrollPending' = scrollPending, keepGhosts,
     olderLeft' = olderLeft, focusUnasked' = focusUnasked, focusWithButton' = focusWithButton, focusedOlder' = focusedOlder,
   }
 
-  /** The older page is committed; the layout effect dispatches olderShown(hasMore). */
+  /** The older page is committed; the layout effect dispatches olderShown(its newest no, hasMore). */
   action olderLoads = all {
     olderPending,
     val left = olderLeft - 1
-    val f = onFocus(focus, OlderShown(left > 0))
+    val f = onFocus(focus, OlderShown({ no: -left, more: left > 0 }))
     all {
       olderLeft' = left,
       focus' = onFocus(f, Issued),
@@ -251,7 +266,7 @@ module threadFollow {
       focusedOlder' = (focusedOlder or wantsFocus(f)),
     },
     olderPending' = false,
-    follow' = follow, lastNo' = lastNo, view' = view, scrollPending' = scrollPending, userUp' = userUp, keepGhosts,
+    follow' = follow, lastNo' = lastNo, view' = view, scrollPending' = scrollPending, keepGhosts,
     focusUnasked' = focusUnasked,
   }
 
@@ -259,71 +274,63 @@ module threadFollow {
     olderPending,
     focus' = onFocus(focus, OlderFailed),
     olderPending' = false,
-    follow' = follow, lastNo' = lastNo, view' = view, scrollPending' = scrollPending, userUp' = userUp, keepGhosts,
+    follow' = follow, lastNo' = lastNo, view' = view, scrollPending' = scrollPending, keepGhosts,
     olderLeft' = olderLeft, focusUnasked' = focusUnasked, focusWithButton' = focusWithButton, focusedOlder' = focusedOlder,
   }
 
-  /**
-   * The reader's own action grows the page while no scroll of ours runs ("続きを読む", a resize): the end moves
-   * below the viewport, so the reader now reads above it, without a scroll event.
-   */
-  action contentGrows = all {
-    not(scrollPending),
-    follow != Following(Requested),
-    follow' = if (MEASURE_ON_GROW) transition(follow, LeftBottom(lastNo)) else follow,
-    view' = Up,
-    userUp' = true,
-    neverUp' = false,
-    scrollPending' = scrollPending, lastNo' = lastNo, yanked' = yanked, landed' = landed, jumped' = jumped,
-    keepFocus,
-  }
-
-  action step = any { postsArrive, driverRun, scrollStep, scrollLands, userScrollUp, userScrollToEnd, pressBadge, contentGrows, pressOlder, olderLoads, olderFails }
+  action step = any { postsArrive, scrollStep, scrollLands, userScrollDown, userScrollToTop, pressBadge, pressOlder, olderLoads, olderFails }
 
   // --- invariants ---
-  /** A reader who scrolled up is never pulled down by an automatic scroll. */
-  val noYank = not(yanked)
-  /** A reader who stays at the end keeps following, however the content grows. */
-  val followsWhileNeverUp = neverUp implies match follow { | Following(_) => true | Detached(_) => false }
-  /** The badge counts posts after the last one seen; it is never negative and 0 while following. */
+  /** What a reader further down is reading never moves when posts arrive above it. */
+  val noShift = not(shifted)
+  /** A reader at the top sees new posts appear there: no hold pushes them above the viewport. */
+  val newestShownAtTop = not(hiddenNewest)
+  /** A jump to the top is never cancelled by our own hold. */
+  val noHoldWhileJumping = not(heldWhileJumping)
+  /** The badge counts posts after the last one seen; it is never negative and 0 at the top. */
   val badgeNonNegative = unread(follow, lastNo) >= 0
-  /** No scroll is pending while detached. */
-  val detachedNeverScrolls = match follow { | Detached(_) => not(scrollPending) | Following(_) => true }
-  /** Focus moves only after the reader pressed a control (the badge, "前のレスを読む"), never because posts arrived. */
+  /** A hold request never outlives the dispatch that made it; no jump of ours is pending while reading. */
+  val holdRunsOnce = not(wantsHold(follow))
+  val readingNeverJumps = isReading(follow) implies not(scrollPending)
+  /** Focus moves only after the reader pressed a control (the badge, "古いレスを読む"), never because posts arrived. */
   val focusOnlyWhenAsked = not(focusUnasked)
-  /** Focus leaves "前のレスを読む" only when the button is gone (the last older page). */
+  /** Focus leaves "古いレスを読む" only when the button is gone (the last older page). */
   val focusOnlyWhenButtonGone = not(focusWithButton)
   /** A focus request never outlives the dispatch that made it (one focus per press). */
   val focusRunsOnce = not(wantsFocus(focus))
-  val safety = noYank and followsWhileNeverUp and badgeNonNegative and detachedNeverScrolls and focusOnlyWhenAsked and focusOnlyWhenButtonGone and focusRunsOnce
+  val safety = noShift and newestShownAtTop and noHoldWhileJumping and badgeNonNegative and holdRunsOnce and readingNeverJumps and focusOnlyWhenAsked and focusOnlyWhenButtonGone and focusRunsOnce
 
   // --- reachability witnesses (violated by design) ---
-  val neverDetached = neverUp or match follow { | Following(_) => true | Detached(_) => false }
-  val neverLanded = not(landed)
+  val neverReading = not(isReading(follow) and unread(follow, lastNo) > 0)
+  val neverHeld = not(held)
   val neverJumpedBack = not(jumped and landed)
   val neverFocusedOlder = not(focusedOlder)
 }
 
 module correct {
-  import threadFollow(IGNORE_LEFT_WHILE_SCROLLING = true, USER_INPUT_CANCELS = true, MEASURE_ON_GROW = true, FOCUS_ON_ARRIVAL = false, FOCUS_EVERY_OLDER_PAGE = false).*
+  import threadFollow(HOLD_WHILE_READING = true, HOLD_ALWAYS = false, IGNORE_LEFT_WHILE_SCROLLING = true, USER_INPUT_CANCELS = true, FOCUS_ON_ARRIVAL = false, FOCUS_EVERY_OLDER_PAGE = false).*
+}
+
+module bugNoHold {
+  import threadFollow(HOLD_WHILE_READING = false, HOLD_ALWAYS = false, IGNORE_LEFT_WHILE_SCROLLING = true, USER_INPUT_CANCELS = true, FOCUS_ON_ARRIVAL = false, FOCUS_EVERY_OLDER_PAGE = false).*
+}
+
+module bugHoldAlways {
+  import threadFollow(HOLD_WHILE_READING = true, HOLD_ALWAYS = true, IGNORE_LEFT_WHILE_SCROLLING = true, USER_INPUT_CANCELS = true, FOCUS_ON_ARRIVAL = false, FOCUS_EVERY_OLDER_PAGE = false).*
 }
 
 module bugLeaveWhileScrolling {
-  import threadFollow(IGNORE_LEFT_WHILE_SCROLLING = false, USER_INPUT_CANCELS = true, MEASURE_ON_GROW = true, FOCUS_ON_ARRIVAL = false, FOCUS_EVERY_OLDER_PAGE = false).*
+  import threadFollow(HOLD_WHILE_READING = true, HOLD_ALWAYS = false, IGNORE_LEFT_WHILE_SCROLLING = false, USER_INPUT_CANCELS = true, FOCUS_ON_ARRIVAL = false, FOCUS_EVERY_OLDER_PAGE = false).*
 }
 
 module bugIgnoreUserInput {
-  import threadFollow(IGNORE_LEFT_WHILE_SCROLLING = true, USER_INPUT_CANCELS = false, MEASURE_ON_GROW = true, FOCUS_ON_ARRIVAL = false, FOCUS_EVERY_OLDER_PAGE = false).*
-}
-
-module bugNoMeasureOnGrow {
-  import threadFollow(IGNORE_LEFT_WHILE_SCROLLING = true, USER_INPUT_CANCELS = true, MEASURE_ON_GROW = false, FOCUS_ON_ARRIVAL = false, FOCUS_EVERY_OLDER_PAGE = false).*
+  import threadFollow(HOLD_WHILE_READING = true, HOLD_ALWAYS = false, IGNORE_LEFT_WHILE_SCROLLING = true, USER_INPUT_CANCELS = false, FOCUS_ON_ARRIVAL = false, FOCUS_EVERY_OLDER_PAGE = false).*
 }
 
 module bugFocusOnArrival {
-  import threadFollow(IGNORE_LEFT_WHILE_SCROLLING = true, USER_INPUT_CANCELS = true, MEASURE_ON_GROW = true, FOCUS_ON_ARRIVAL = true, FOCUS_EVERY_OLDER_PAGE = false).*
+  import threadFollow(HOLD_WHILE_READING = true, HOLD_ALWAYS = false, IGNORE_LEFT_WHILE_SCROLLING = true, USER_INPUT_CANCELS = true, FOCUS_ON_ARRIVAL = true, FOCUS_EVERY_OLDER_PAGE = false).*
 }
 
 module bugFocusEveryOlderPage {
-  import threadFollow(IGNORE_LEFT_WHILE_SCROLLING = true, USER_INPUT_CANCELS = true, MEASURE_ON_GROW = true, FOCUS_ON_ARRIVAL = false, FOCUS_EVERY_OLDER_PAGE = true).*
+  import threadFollow(HOLD_WHILE_READING = true, HOLD_ALWAYS = false, IGNORE_LEFT_WHILE_SCROLLING = true, USER_INPUT_CANCELS = true, FOCUS_ON_ARRIVAL = false, FOCUS_EVERY_OLDER_PAGE = true).*
 }
