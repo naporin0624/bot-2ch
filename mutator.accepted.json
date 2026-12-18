@@ -31,6 +31,10 @@
     "reason": "never-default of onConnectionEvent: transition() routes only the six connection kinds here, so it is unreachable even for an unknown runtime kind (that one hits transition's default)",
     "where": "packages/domain/src/thread-stream.ts:318:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
+  "1q4igcek4f6": {
+    "reason": "never-default: resolveAuthor switches on parseAuthor's own result (plain | tripped), never on public input; unreachable",
+    "where": "packages/domain/src/trip.ts:59:16 { const _exhaustive: never = parsed; return _exhaustive; } -> {}"
+  },
   "1sr84lbp7t8": {
     "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
     "where": "packages/domain/src/thread-stream.ts:224:10 'lagging' -> ''"
