@@ -47,6 +47,10 @@
     "reason": "equivalent: height (be16 at +5) is read before width (be16 at +7) in the head, so an undefined height implies an undefined width",
     "where": "apps/web/src/server/services/attachment/image-size.ts:20:26 height === undefined -> false"
   },
+  "17pf5eli5tc": {
+    "reason": "never-default: sort is the hook argument the board route takes from validateSearch / threadSortSchema (z.enum); not reachable unvalidated",
+    "where": "apps/web/src/server/services/realtime/board-cache.ts:13:14 { const _exhaustive: never = sort; return _exhaustive; } -> {}"
+  },
   "18i488us0lu": {
     "reason": "equivalent: cancelling an error body is fire-and-forget cleanup; awaiting it changes no result",
     "where": "apps/web/src/server/services/attachment/fetcher.ts:61:3 await response.body?.cancel() -> response.body?.cancel()"
@@ -123,6 +127,10 @@
     "reason": "equivalent: a deleted record has no bodyChars, so undefined <= maxChars is false and it is left out either way; the guard is kept for type narrowing",
     "where": "apps/web/src/server/services/thread/window.ts:31:40 record.state.kind === 'visible' -> true"
   },
+  "1j5vf4idle4": {
+    "reason": "equivalent: compareThreads returns 0 only for the same id, and a thread already in the page is replaced before belongs() runs",
+    "where": "apps/web/src/server/services/realtime/board-cache.ts:32:44 compareThreads(sort)(item, last) < 0 -> compareThreads(sort)(item, last) <= 0"
+  },
   "1k6jncj9c5e": {
     "reason": "unreachable: drive() returns only when fx(state) is empty, i.e. fetched or failed; checking / fetching never come back",
     "where": "apps/web/src/server/services/attachment/fetcher.ts:153:12 'checking' -> ''"
@@ -138,6 +146,10 @@
   "1mdlb97rlky": {
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
     "where": "packages/domain/src/room.ts:68:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
+  },
+  "1mitb3vsq15": {
+    "reason": "never-default: RoomRef is built by the /ws routes after zod validation of :id / :slug, or by roomDeliveries; not reachable from public input",
+    "where": "apps/web/src/server/services/realtime/route-signal.ts:15:14 { const _exhaustive: never = room; return _exhaustive; } -> {}"
   },
   "1nhtelhvk0": {
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
@@ -171,6 +183,10 @@
     "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
     "where": "apps/web/src/server/services/attachment/fetcher.ts:41:14 { const _exhaustive: never = host; return _exhaustive; } -> {}"
   },
+  "1sl39yojtpi": {
+    "reason": "never-default: the board batch state is rebuilt by the RoomDO driver from ctx.storage (written only by that driver) and the runtime alarm, and changes come from the notify RPC on the internal ROOM binding (RealtimeService builds them from typed signals); not reachable from public input",
+    "where": "apps/web/src/server/services/realtime/board-batch.ts:38:14 { const _exhaustive: never = change; return _exhaustive; } -> {}"
+  },
   "1telmmtaq8t": {
     "reason": "never-default: attachments, post bodies and post states are domain values returned by services (repositories parse D1 rows), not public input",
     "where": "apps/web/src/server/mcp/wire.ts:89:14 { const _exhaustive: never = post.state; return _exhaustive… -> {}"
@@ -190,6 +206,10 @@
   "1w5h1kwdo3f": {
     "reason": "equivalent: cancelling a redirect body is fire-and-forget cleanup; awaiting it changes no result",
     "where": "apps/web/src/server/services/attachment/fetcher.ts:57:5 await response.body?.cancel() -> response.body?.cancel()"
+  },
+  "1wp0qwy14c": {
+    "reason": "never-default: the board batch state is rebuilt by the RoomDO driver from ctx.storage (written only by that driver) and the runtime alarm, and changes come from the notify RPC on the internal ROOM binding (RealtimeService builds them from typed signals); not reachable from public input",
+    "where": "apps/web/src/server/services/realtime/board-batch.ts:120:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
   },
   "1x6rb4cjut4": {
     "reason": "equivalent: the id after /files/ must also be in imageIDs (26-character ULIDs from D1), which only a pathname of exactly '/files/' + id satisfies; the ^ anchor is defence in depth for design spec §7",
@@ -283,6 +303,10 @@
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
     "where": "packages/domain/src/thread-lifecycle.ts:103:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
+  "2aqfg045eyp": {
+    "reason": "never-default: RealtimeSignal is built by the write services from typed results, never from public input; unreachable",
+    "where": "apps/web/src/server/services/realtime/route-signal.ts:34:14 { const _exhaustive: never = signal; return _exhaustive; } -> {}"
+  },
   "2ayshosdjm8": {
     "reason": "equivalent: the prefix is padded with zeros, so [] and [0] are both 0.0.0.0/8",
     "where": "apps/web/src/server/services/attachment/ip-guard.ts:9:4 [0] -> []"
@@ -315,6 +339,22 @@
     "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
     "where": "apps/web/src/server/services/moderation/purge.ts:35:16 { const _exhaustive: never = effect.kind; return _exhaustiv… -> {}"
   },
+  "56ztcu9q8q": {
+    "reason": "never-default: the board batch state is rebuilt by the RoomDO driver from ctx.storage (written only by that driver) and the runtime alarm, and changes come from the notify RPC on the internal ROOM binding (RealtimeService builds them from typed signals); not reachable from public input",
+    "where": "apps/web/src/server/services/realtime/board-batch.ts:76:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
+  },
+  "5rr1rzsgea": {
+    "reason": "equivalent: the equal-id case returns 0 before this comparison, so < and <= only differ on equal ids, which never reach it",
+    "where": "apps/web/src/server/services/realtime/board-cache.ts:24:65 a.id < b.id -> a.id <= b.id"
+  },
+  "69ctzzzdwc": {
+    "reason": "never-default: the board batch state is rebuilt by the RoomDO driver from ctx.storage (written only by that driver) and the runtime alarm, and changes come from the notify RPC on the internal ROOM binding (RealtimeService builds them from typed signals); not reachable from public input",
+    "where": "apps/web/src/server/services/realtime/board-batch.ts:52:14 { const _exhaustive: never = current; return _exhaustive; } -> {}"
+  },
+  "6vlr9d3jvl": {
+    "reason": "never-default: the board batch state is rebuilt by the RoomDO driver from ctx.storage (written only by that driver) and the runtime alarm, and changes come from the notify RPC on the internal ROOM binding (RealtimeService builds them from typed signals); not reachable from public input",
+    "where": "apps/web/src/server/services/realtime/board-batch.ts:89:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
+  },
   "7zmb5z6sh6": {
     "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
     "where": "apps/web/src/server/services/attachment/fetcher.ts:107:14 { const _exhaustive: never = failure; return _exhaustive; } -> {}"
@@ -339,6 +379,10 @@
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
     "where": "packages/domain/src/thread-lifecycle.ts:88:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
+  "ei7rj5gefn": {
+    "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
+    "where": "apps/web/src/server/services/realtime/board-batch.ts:100:10 'queued' -> ''"
+  },
   "ewwv8gcgx4": {
     "reason": "equivalent: cancelling the rest of an oversized body is cleanup; the capped result is returned either way",
     "where": "apps/web/src/server/services/attachment/fetcher.ts:123:7 await reader.cancel() -> reader.cancel()"
@@ -358,6 +402,10 @@
   "grbb04fbt3": {
     "reason": "never-default: state and events are built by the useThreadStream driver from typed callbacks (WS messages are zod-parsed into signaled{lastNo} there), not taken from public input; unreachable",
     "where": "packages/domain/src/thread-stream.ts:269:14 { const _exhaustive: never = phase; return _exhaustive; } -> {}"
+  },
+  "h5gp1lhwv0": {
+    "reason": "equivalent: an empty catch block also makes parseJSON return undefined",
+    "where": "apps/web/src/server/services/realtime/wire.ts:58:11 { return undefined; } -> {}"
   },
   "j3zkq95gk3": {
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
@@ -383,13 +431,25 @@
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
     "where": "packages/domain/src/thread-lifecycle.ts:104:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
   },
+  "n4ea6geqid": {
+    "reason": "equivalent: a non-string frame (ArrayBuffer / Blob) stringifies to '[object ...]', which JSON.parse rejects, so decodeRoomMessage still returns undefined",
+    "where": "apps/web/src/server/services/realtime/wire.ts:65:7 typeof data !== 'string' -> false"
+  },
   "nrb5rq961h": {
     "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
     "where": "apps/web/src/server/services/attachment/url-fetch.ts:84:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
   },
+  "o5qlxhja71": {
+    "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
+    "where": "apps/web/src/server/services/realtime/board-batch.ts:101:10 'flushing' -> ''"
+  },
   "pvn4r9ekdh": {
     "reason": "never-default: attachments, post bodies and post states are domain values returned by services (repositories parse D1 rows), not public input",
     "where": "apps/web/src/server/mcp/wire.ts:55:14 { const _exhaustive: never = attachment; return _exhaustive… -> {}"
+  },
+  "qgxpfe2b0f": {
+    "reason": "never-default: the board batch state is rebuilt by the RoomDO driver from ctx.storage (written only by that driver) and the runtime alarm, and changes come from the notify RPC on the internal ROOM binding (RealtimeService builds them from typed signals); not reachable from public input",
+    "where": "apps/web/src/server/services/realtime/board-batch.ts:103:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
   },
   "qokaswlso7": {
     "reason": "unreachable: drive() returns only when fx(state) is empty, i.e. fetched or failed; checking / fetching never come back",
@@ -398,6 +458,10 @@
   "sax8jy3q26": {
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
     "where": "packages/domain/src/attachment-lifecycle.ts:117:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
+  },
+  "tpavwv4kj4": {
+    "reason": "never-default: BoardChange is built by roomDeliveries and stored by the RoomDO driver; not reachable from public input",
+    "where": "apps/web/src/server/services/realtime/wire.ts:22:14 { const _exhaustive: never = change; return _exhaustive; } -> {}"
   },
   "ubwsua4wbk": {
     "reason": "equivalent: no-op case label in fromAttachmentState (the attached case returns its input unchanged); with the label removed the never-default returns the same input",

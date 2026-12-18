@@ -1,0 +1,144 @@
+// @vitest-environment jsdom
+import type { ThreadID } from '@bot-2ch/domain/model';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act, cleanup, renderHook } from '@testing-library/react';
+import { createElement } from 'react';
+import type { ReactNode } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { THREAD_ID, no, thread, visiblePost } from '../server/domain.fixture';
+import type { ThreadPosts } from '../server/services/types';
+import { FakeSocket, socketFactory } from './fake-socket.fixture';
+import { useThreadStream } from './use-thread-stream';
+import type { ThreadStreamOptions } from './use-thread-stream';
+
+let sockets: ReturnType<typeof socketFactory>['sockets'];
+let openSocket: ReturnType<typeof socketFactory>['openSocket'];
+
+const wrapper = (client: QueryClient) =>
+  function Wrapper({ children }: { readonly children: ReactNode }) {
+    return createElement(QueryClientProvider, { client }, children);
+  };
+
+const post = (n: number) => ({ ...visiblePost, no: no(n) });
+const posts = (ns: readonly number[], nextAfterNo: number | null = null): ThreadPosts => ({ thread, posts: ns.map(post), nextAfterNo: nextAfterNo === null ? null : no(nextAfterNo) });
+
+const flush = async () =>
+  act(async () => {
+    for (let i = 0; i < 5; i += 1) await Promise.resolve();
+  });
+
+beforeEach(() => {
+  ({ sockets, openSocket } = socketFactory());
+  vi.useFakeTimers();
+});
+
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
+
+describe('useThreadStream', () => {
+  const key = ['thread', THREAD_ID, 'posts'] as const;
+
+  it('dials the thread room on the page host, pulls on open and appends to the cache', async () => {
+    const client = new QueryClient();
+    client.setQueryData(key, posts([1, 2]));
+    const fetchPage = vi.fn<ThreadStreamOptions['fetchPage']>(async (_id: ThreadID, afterNo: number) => (afterNo === 2 ? posts([3]) : posts([])));
+
+    renderHook(() => useThreadStream({ threadID: THREAD_ID, initialLastNo: 2, queryKey: key, fetchPage, openSocket }), { wrapper: wrapper(client) });
+    expect(sockets().map((s) => s.url)).toEqual([`ws://localhost:3000/ws/threads/${THREAD_ID}`]);
+
+    act(() => sockets()[0]?.fire('open'));
+    await flush();
+
+    expect(fetchPage).toHaveBeenCalledWith(THREAD_ID, 2, expect.any(AbortSignal));
+    expect(client.getQueryData<ThreadPosts>(key)?.posts.map((p) => p.no)).toEqual([1, 2, 3]);
+  });
+
+  it('pulls the posts a signal announces, following nextAfterNo', async () => {
+    const client = new QueryClient();
+    client.setQueryData(key, posts([1]));
+    const pages = new Map<number, ThreadPosts>([
+      [1, posts([2], 2)],
+      [2, posts([3])],
+    ]);
+    const fetchPage = vi.fn<ThreadStreamOptions['fetchPage']>(async (_id: ThreadID, afterNo: number) => pages.get(afterNo) ?? posts([]));
+
+    renderHook(() => useThreadStream({ threadID: THREAD_ID, initialLastNo: 1, queryKey: key, fetchPage, openSocket }), { wrapper: wrapper(client) });
+    act(() => sockets()[0]?.fire('open'));
+    await flush();
+    act(() => sockets()[0]?.fire('message', '{"type":"posted","lastNo":3}'));
+    await flush();
+
+    expect(client.getQueryData<ThreadPosts>(key)?.posts.map((p) => p.no)).toEqual([1, 2, 3]);
+  });
+
+  it('reconnects after a drop with backoff, and closes on unmount', () => {
+    const client = new QueryClient();
+    const { unmount } = renderHook(() => useThreadStream({ threadID: THREAD_ID, initialLastNo: 0, queryKey: key, fetchPage: async () => posts([]), openSocket }), {
+      wrapper: wrapper(client),
+    });
+    act(() => sockets()[0]?.fire('open'));
+    act(() => sockets()[0]?.fire('close'));
+
+    act(() => {
+      vi.advanceTimersByTime(500);
+    });
+    expect(sockets()).toHaveLength(2);
+
+    unmount();
+    expect(sockets()[1]?.closed).toBe(true);
+  });
+
+  it('closes while the tab is hidden and dials again when shown', () => {
+    const client = new QueryClient();
+    renderHook(() => useThreadStream({ threadID: THREAD_ID, initialLastNo: 0, queryKey: key, fetchPage: async () => posts([]), openSocket }), { wrapper: wrapper(client) });
+    act(() => sockets()[0]?.fire('open'));
+
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    expect(sockets()[0]?.closed).toBe(true);
+
+    visibility.mockReturnValue('visible');
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    expect(sockets()).toHaveLength(2);
+    visibility.mockRestore();
+  });
+
+  it('dials with WebSocket by default', () => {
+    let made: readonly FakeSocket[] = [];
+    vi.stubGlobal(
+      'WebSocket',
+      class extends FakeSocket {
+        constructor(url: string) {
+          super(url);
+          made = [...made, this];
+        }
+      },
+    );
+    renderHook(() => useThreadStream({ threadID: THREAD_ID, initialLastNo: 0, queryKey: key, fetchPage: async () => posts([]) }), { wrapper: wrapper(new QueryClient()) });
+    vi.unstubAllGlobals();
+
+    expect(made.map((s) => s.url)).toEqual([`ws://localhost:3000/ws/threads/${THREAD_ID}`]);
+  });
+
+  it('moves to another thread when the threadID changes', () => {
+    const other = '01JFZ8Y3X5K7M9N0P1Q2R3S4TZ' as ThreadID;
+    const fetchPage = async () => posts([]);
+    const { rerender } = renderHook(({ threadID }: { readonly threadID: ThreadID }) => useThreadStream({ threadID, initialLastNo: 0, queryKey: key, fetchPage, openSocket }), {
+      wrapper: wrapper(new QueryClient()),
+      initialProps: { threadID: THREAD_ID },
+    });
+
+    rerender({ threadID: other });
+
+    expect(sockets().map((s) => [s.url.endsWith(other), s.closed])).toEqual([
+      [false, true],
+      [true, false],
+    ]);
+  });
+});
