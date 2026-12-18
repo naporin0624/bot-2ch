@@ -2,7 +2,7 @@ import { MAX_RENDER_CHARS } from '@bot-2ch/domain/markdown-policy';
 import type { BoardSlug, PageCursor, PostNo, ThreadID, ThreadSort } from '@bot-2ch/domain/model';
 import { infiniteQueryOptions, queryOptions } from '@tanstack/react-query';
 import { threadListKey } from '../board/cache';
-import { olderWindow, threadPostsKey } from '../thread/cache';
+import { type ThreadPostsData, threadPostsKey } from '../thread/cache';
 import { type ApiClient, type PostsWindow, getBoard, getPost, listBoards, listThreads, readPosts, search } from './client';
 
 // One queryOptions factory per resource: the route loader and the component share them (declarative-data-loading).
@@ -19,16 +19,17 @@ export const threadListQueryOptions = (client: ApiClient, board: BoardSlug, sort
     getNextPageParam: (last) => last.nextCursor ?? undefined,
   });
 
-const TAIL: PostsWindow = { kind: 'tail' };
+const HEAD: PostsWindow = { kind: 'head' };
 
-/** Newest first; older pages are next pages. Bodies over MAX_RENDER_CHARS come back truncated ("続きを読む"). */
+/**
+ * The thread from >>1: the head page, then the pages the view's range reads (gaps, 最新へ) and the stream's pulls add
+ * to the same entry. Bodies over MAX_RENDER_CHARS come back truncated ("続きを読む").
+ */
 export const threadPostsQueryOptions = (client: ApiClient, threadID: ThreadID) =>
-  infiniteQueryOptions({
+  queryOptions({
     queryKey: threadPostsKey(threadID),
-    queryFn: async ({ pageParam }) => readPosts(client, threadID, pageParam, MAX_RENDER_CHARS),
-    initialPageParam: TAIL as PostsWindow,
-    getNextPageParam: (oldest) => olderWindow(oldest),
-    // New posts arrive through the realtime stream; a refetch would drop the appended ones.
+    queryFn: async (): Promise<ThreadPostsData> => ({ pages: [await readPosts(client, threadID, HEAD, MAX_RENDER_CHARS)], pageParams: [HEAD] }),
+    // Range reads and pulls are written into the entry; a refetch would drop them.
     staleTime: Number.POSITIVE_INFINITY,
   });
 

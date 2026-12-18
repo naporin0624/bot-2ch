@@ -1,206 +1,228 @@
 import { describe, expect, it } from 'vitest';
-import { type FollowEvent, type FollowFocus, type FollowState, fx, initialFollow, readerInputOf, transition, unreadCount } from './follow';
+import { type FollowEffect, type FollowEvent, type FollowFocus, type FollowState, type ReadingJump, fx, initialFollow, readerInputOf, seenNoOf, transition, unreadCount } from './follow';
 
-const none: FollowFocus = { kind: 'none' };
-const idle: FollowState = { kind: 'atTop', scroll: 'idle', focus: none };
-const requested: FollowState = { kind: 'atTop', scroll: 'requested', focus: none };
-const started: FollowState = { kind: 'atTop', scroll: 'started', focus: none };
-const reading: FollowState = { kind: 'reading', seenNo: 7, hold: { kind: 'none' }, residual: 0, movedBy: 'reader', focus: none };
-const holding: FollowState = { ...reading, hold: { kind: 'requested' } };
-const leftOver: FollowState = { ...reading, residual: 0.5 };
-const tabbed: FollowState = { ...reading, movedBy: 'focus' };
-const focusOn = (state: FollowState, focus: FollowFocus): FollowState => ({ ...state, focus });
-const awaiting: FollowFocus = { kind: 'awaitingOlder' };
-const focusPost = (no: number): FollowFocus => ({ kind: 'requested', no });
+const NO_FOCUS: FollowFocus = { kind: 'none' };
+const IDLE: ReadingJump = { kind: 'idle' };
+const AWAITING: ReadingJump = { kind: 'awaitingLatest', load: 'requested' };
+const LOADING: ReadingJump = { kind: 'awaitingLatest', load: 'issued' };
+const toPost = (no: number): ReadingJump => ({ kind: 'requested', no });
+const STARTED: ReadingJump = { kind: 'started' };
 
-const seesTop: FollowEvent = { kind: 'seesTop', lastNo: 10 };
-const seesTopAllRead: FollowEvent = { kind: 'seesTop', lastNo: 7 };
-const leftTop: FollowEvent = { kind: 'leftTop', lastNo: 12, down: false };
-const leftDown: FollowEvent = { kind: 'leftTop', lastNo: 12, down: true };
-const scrolled: FollowEvent = { kind: 'userScrolled', input: 'scroll' };
-const pressed: FollowEvent = { kind: 'userScrolled', input: 'press' };
-const tab: FollowEvent = { kind: 'userScrolled', input: 'focus' };
-const layoutChanged: FollowEvent = { kind: 'layoutChanged' };
-const jump: FollowEvent = { kind: 'jump', lastNo: 30 };
-const olderRequested: FollowEvent = { kind: 'olderRequested' };
-const olderMore: FollowEvent = { kind: 'olderShown', no: 50, hasMore: true };
-const olderLast: FollowEvent = { kind: 'olderShown', no: 50, hasMore: false };
-const olderFailed: FollowEvent = { kind: 'olderFailed' };
-const issued: FollowEvent = { kind: 'issued' };
-const held: FollowEvent = { kind: 'held', residual: 0.5 };
+type Following = Extract<FollowState, { kind: 'following' }>;
+type Reading = Extract<FollowState, { kind: 'reading' }>;
 
-const jumped = focusOn(requested, focusPost(30));
-const left = (focus: FollowFocus = none): FollowState => ({ kind: 'reading', seenNo: 12, hold: { kind: 'none' }, residual: 0, movedBy: 'reader', focus });
+const following = (scroll: Following['scroll'] = 'idle', patch: Partial<Omit<Following, 'kind' | 'scroll'>> = {}): FollowState => ({
+  kind: 'following',
+  scroll,
+  hold: { kind: 'none' },
+  residual: 0,
+  focus: NO_FOCUS,
+  ...patch,
+});
+const reading = (seenNo: number, jump: ReadingJump = IDLE, patch: Partial<Omit<Reading, 'kind' | 'seenNo' | 'jump'>> = {}): FollowState => ({
+  kind: 'reading',
+  seenNo,
+  jump,
+  hold: { kind: 'none' },
+  residual: 0,
+  focus: NO_FOCUS,
+  ...patch,
+});
+const HOLD = { hold: { kind: 'requested' } } as const;
+const focusOn = (no: number) => ({ focus: { kind: 'requested', no } }) as const;
+const awaitingGap = { focus: { kind: 'awaitingGap', from: 51, to: 850 } } as const;
+
+const SEES_END: FollowEvent = { kind: 'seesEnd' };
+const leftEnd = (lastNo: number, up = false): FollowEvent => ({ kind: 'leftEnd', lastNo, up });
+const SCROLL: FollowEvent = { kind: 'userScrolled', input: 'scroll' };
+const PRESS: FollowEvent = { kind: 'userScrolled', input: 'press' };
+const ARRIVED: FollowEvent = { kind: 'postsArrived' };
+const LAYOUT: FollowEvent = { kind: 'layoutChanged' };
+const SETTLED: FollowEvent = { kind: 'scrollSettled' };
+const ISSUED: FollowEvent = { kind: 'issued' };
+const held = (residual: number): FollowEvent => ({ kind: 'held', residual });
+const jumpUnread = (no: number, lastNo: number): FollowEvent => ({ kind: 'jumpUnread', no, lastNo });
+const jumpLatest = (lastNo: number, loaded: boolean): FollowEvent => ({ kind: 'jumpLatest', lastNo, loaded });
+const latestShown = (lastNo: number): FollowEvent => ({ kind: 'latestShown', lastNo });
+const LATEST_FAILED: FollowEvent = { kind: 'latestFailed' };
+const GAP_REQUESTED: FollowEvent = { kind: 'gapRequested', from: 51, to: 850 };
+const gapsShown = (...gaps: [number, number][]): FollowEvent => ({ kind: 'gapsShown', gaps: gaps.map(([from, to]) => ({ from, to })) });
+const GAP_FAILED: FollowEvent = { kind: 'gapFailed' };
 
 describe('initialFollow', () => {
-  it('starts reading at the last loaded post until the first measurement', () => {
-    expect(initialFollow(5)).toEqual({ kind: 'reading', seenNo: 5, hold: { kind: 'none' }, residual: 0, movedBy: 'reader', focus: none });
+  it('reads at the thread end the page opened with until the first measurement', () => {
+    expect(initialFollow(900)).toEqual(reading(900));
   });
 });
 
-describe('transition', () => {
+describe('transition: following (at the end with the newest post loaded)', () => {
   it.each<[string, FollowState, FollowEvent, FollowState]>([
-    ['atTop idle + seesTop', idle, seesTop, idle],
-    ['atTop idle + leftTop: the reader scrolled down', idle, leftTop, left()],
-    ['atTop idle + scroll input', idle, scrolled, idle],
-    ['atTop idle + layoutChanged: new posts show at the top', idle, layoutChanged, idle],
-    ['atTop idle + jump: scroll, and the newest post takes focus', idle, jump, jumped],
-    ['atTop idle + issued', idle, issued, idle],
-
-    ['atTop requested + seesTop', requested, seesTop, requested],
-    ['atTop requested + leftTop', requested, leftTop, requested],
-    ['atTop requested + scroll input', requested, scrolled, idle],
-    ['atTop requested + layoutChanged', requested, layoutChanged, requested],
-    ['atTop requested + jump', requested, jump, jumped],
-    ['atTop requested + issued', requested, issued, started],
-
-    ['atTop started + seesTop: the jump landed', started, seesTop, idle],
-    ['atTop started + leftTop moving up: a step of our own scroll', started, leftTop, started],
-    ['atTop started + leftTop moving down: the reader dragged the page', started, leftDown, left()],
-    ['atTop started + scroll input: the reader took over', started, scrolled, idle],
-    ['atTop started + Tab: the browser scrolls to the focus', started, tab, idle],
-    ['atTop started + a press: a click does not stop the jump', started, pressed, started],
-    ['atTop started + layoutChanged: no hold mid-jump', started, layoutChanged, started],
-    ['atTop started + jump', started, jump, jumped],
-    ['atTop started + issued', started, issued, started],
-
-    ['reading + seesTop', reading, seesTop, idle],
-    ['reading + leftTop: the count stays from where the reader left the top', reading, leftDown, reading],
-    ['reading + scroll input', reading, scrolled, reading],
-    ['reading + a press', reading, pressed, reading],
-    ['reading + Tab: the next top is reached by focus', reading, tab, tabbed],
-    ['reading + layoutChanged: hold the place', reading, layoutChanged, holding],
-    ['reading + jump', reading, jump, jumped],
-    ['reading + issued', reading, issued, reading],
-
-    ['Tab reaching the top keeps the badge', tabbed, seesTop, tabbed],
-    ['Tab reaching the top with nothing unread is the top: new posts show there', tabbed, seesTopAllRead, idle],
-    ['a scroll after Tab is the reader again', tabbed, scrolled, reading],
-    ['a press after Tab is the reader again', tabbed, pressed, reading],
-    ['Tab at the top still holds the place', tabbed, layoutChanged, { ...tabbed, hold: { kind: 'requested' } }],
-    ['the badge still jumps after Tab', tabbed, jump, jumped],
-
-    ['holding + seesTop', holding, seesTop, idle],
-    ['holding + leftTop', holding, leftTop, holding],
-    ['holding + scroll input', holding, scrolled, holding],
-    ['holding + layoutChanged', holding, layoutChanged, holding],
-    ['holding + jump', holding, jump, jumped],
-    ['holding + issued: the hold ran', holding, issued, reading],
-    ['holding + held', holding, held, { ...holding, residual: 0.5 }],
-
-    ['reading + held: keep the sub-pixel the scroll could not take', reading, held, leftOver],
-    ['atTop + held', idle, held, idle],
-    ['a reader scroll drops the sub-pixel', leftOver, scrolled, reading],
-    ['Tab drops the sub-pixel', leftOver, tab, tabbed],
-    ['leftTop keeps the sub-pixel', leftOver, leftTop, leftOver],
-    ['the next hold keeps the sub-pixel for the effect', leftOver, layoutChanged, { ...leftOver, hold: { kind: 'requested' } }],
-
-    ['olderRequested waits for the page', idle, olderRequested, focusOn(idle, awaiting)],
-    ['olderRequested while reading', reading, olderRequested, focusOn(reading, awaiting)],
-    ['a page with more left keeps focus on the button', focusOn(reading, awaiting), olderMore, reading],
-    ['the last page focuses the post below the button', focusOn(reading, awaiting), olderLast, focusOn(reading, focusPost(50))],
-    ['the last page at the top', focusOn(idle, awaiting), olderLast, focusOn(idle, focusPost(50))],
-    ['a page nobody waits for', reading, olderLast, reading],
-    ['a failed page lets go', focusOn(idle, awaiting), olderFailed, idle],
-    ['a failed page nobody waits for', focusOn(idle, focusPost(3)), olderFailed, focusOn(idle, focusPost(3))],
-    ['issued takes the focus request once', focusOn(reading, focusPost(1)), issued, reading],
-    ['issued takes the scroll and the focus together', jumped, issued, started],
-    ['issued keeps waiting for the older page', focusOn(requested, awaiting), issued, focusOn(started, awaiting)],
-    ['leaving the top keeps the focus part', focusOn(idle, awaiting), leftTop, left(awaiting)],
-    ['seesTop keeps the focus part', focusOn(reading, awaiting), seesTop, focusOn(idle, awaiting)],
-    ['a layout change never moves focus', focusOn(reading, awaiting), layoutChanged, focusOn(holding, awaiting)],
-  ])('%s', (_name, state, event, expected) => {
-    expect(transition(state, event)).toEqual(expected);
+    ['seesEnd lands our scroll', following('started'), SEES_END, following('idle')],
+    ['seesEnd while idle stays', following('idle'), SEES_END, following('idle')],
+    ['seesEnd keeps a scroll not yet issued', following('requested'), SEES_END, following('requested')],
+    ['leftEnd while idle: the reader left, the count starts at lastNo', following('idle'), leftEnd(7), reading(7)],
+    ['leftEnd keeps a residual-free reading and the focus', following('idle', { residual: 0.4, ...awaitingGap }), leftEnd(7), reading(7, IDLE, awaitingGap)],
+    ['leftEnd while our scroll runs is that scroll', following('started'), leftEnd(7), following('started')],
+    ['leftEnd moving up while our scroll runs is the reader dragging', following('started'), leftEnd(7, true), reading(7)],
+    ['a reader scroll cancels our scroll and drops the residual', following('started', { residual: 0.3 }), SCROLL, following('idle')],
+    ['a reader scroll while idle with no residual changes nothing', following('idle'), SCROLL, following('idle')],
+    ['a press does not cancel our scroll', following('started'), PRESS, following('started')],
+    ['posts arriving request a scroll to the end', following('idle'), ARRIVED, following('requested')],
+    ['posts arriving mid-scroll aim at the new end', following('started'), ARRIVED, following('requested')],
+    ['a layout change while idle holds the place', following('idle'), LAYOUT, following('idle', HOLD)],
+    ['a layout change while our scroll runs does not hold', following('started'), LAYOUT, following('started')],
+    ['a layout change with a hold pending stays', following('idle', HOLD), LAYOUT, following('idle', HOLD)],
+    ['held keeps the residual', following('idle'), held(0.25), following('idle', { residual: 0.25 })],
+    ['scrollSettled ends our scroll', following('started'), SETTLED, following('idle')],
+    ['scrollSettled while idle stays', following('idle'), SETTLED, following('idle')],
+    ['jumpUnread has nothing to count here', following('idle'), jumpUnread(5, 9), following('idle')],
+    ['jumpLatest with the newest loaded scrolls to the end and focuses it', following('idle'), jumpLatest(9, true), following('requested', focusOn(9))],
+    ['jumpLatest without the newest reads the tail first', following('idle'), jumpLatest(9, false), reading(9, AWAITING)],
+    ['latestShown with nothing asked stays', following('idle'), latestShown(9), following('idle')],
+    ['latestFailed with nothing asked stays', following('idle'), LATEST_FAILED, following('idle')],
+    ['issued starts the requested scroll and clears hold and focus', following('requested', { ...HOLD, ...focusOn(9) }), ISSUED, following('started')],
+    ['issued with nothing requested stays', following('started'), ISSUED, following('started')],
+  ])('%s', (_, state, event, next) => {
+    expect(transition(state, event)).toEqual(next);
   });
 });
 
-describe('transition identity', () => {
-  it.each<[FollowState, FollowEvent]>([
-    [idle, seesTop],
-    [requested, seesTop],
-    [idle, scrolled],
-    [idle, layoutChanged],
-    [started, layoutChanged],
-    [started, pressed],
-    [requested, leftTop],
-    [started, leftTop],
-    [idle, issued],
-    [started, issued],
-    [reading, leftTop],
-    [reading, scrolled],
-    [reading, pressed],
-    [tabbed, tab],
-    [tabbed, seesTop],
-    [reading, issued],
-    [holding, leftTop],
-    [holding, layoutChanged],
-    [leftOver, held],
-    [idle, olderMore],
-    [idle, olderLast],
-    [idle, olderFailed],
-    [focusOn(idle, awaiting), olderRequested],
-    [focusOn(idle, focusPost(3)), olderMore],
-    [focusOn(idle, focusPost(3)), olderFailed],
-  ])('keeps the same object for a no-op step (%o, %o)', (state, event) => {
-    expect(transition(state, event)).toBe(state);
+describe('transition: reading (above the end)', () => {
+  it.each<[string, FollowState, FollowEvent, FollowState]>([
+    ['seesEnd: the reader reached the end', reading(5, IDLE, { residual: 0.5 }), SEES_END, following('idle')],
+    ['seesEnd ends our jump too, keeping the focus', reading(5, STARTED, awaitingGap), SEES_END, following('idle', awaitingGap)],
+    ['leftEnd keeps the count', reading(5), leftEnd(9), reading(5)],
+    ['leftEnd moving up while our jump runs is the reader dragging', reading(5, STARTED), leftEnd(9, true), reading(5)],
+    ['leftEnd moving up cancels a jump not yet issued', reading(5, toPost(6)), leftEnd(9, true), reading(5)],
+    ['leftEnd moving up keeps a pending tail read (a hold may move up)', reading(5, LOADING), leftEnd(9, true), reading(5, LOADING)],
+    ['leftEnd moving down keeps our jump', reading(5, STARTED), leftEnd(9), reading(5, STARTED)],
+    ['a reader scroll cancels our jump and drops the residual', reading(5, STARTED, { residual: 0.3 }), SCROLL, reading(5)],
+    ['a reader scroll cancels a pending tail read', reading(5, LOADING), SCROLL, reading(5)],
+    ['a reader scroll with nothing pending stays', reading(5), SCROLL, reading(5)],
+    ['a press keeps our jump', reading(5, STARTED), PRESS, reading(5, STARTED)],
+    ['posts arriving hold the place', reading(5), ARRIVED, reading(5, IDLE, HOLD)],
+    ['posts arriving hold while the tail is read', reading(5, LOADING), ARRIVED, reading(5, LOADING, HOLD)],
+    ['posts arriving during our jump do not hold', reading(5, STARTED), ARRIVED, reading(5, STARTED)],
+    ['posts arriving with a hold pending stay', reading(5, IDLE, HOLD), ARRIVED, reading(5, IDLE, HOLD)],
+    ['a layout change holds the place', reading(5), LAYOUT, reading(5, IDLE, HOLD)],
+    ['a layout change during our jump does not hold', reading(5, toPost(6)), LAYOUT, reading(5, toPost(6))],
+    ['held keeps the residual', reading(5), held(-0.5), reading(5, IDLE, { residual: -0.5 })],
+    ['held with the same residual stays', reading(5, IDLE, { residual: 0.5 }), held(0.5), reading(5, IDLE, { residual: 0.5 })],
+    ['scrollSettled ends our jump', reading(5, STARTED), SETTLED, reading(5)],
+    ['scrollSettled keeps a pending tail read', reading(5, LOADING), SETTLED, reading(5, LOADING)],
+    ['jumpUnread scrolls to the first unread, focuses it and clears the count', reading(5, IDLE, HOLD), jumpUnread(6, 9), reading(9, toPost(6), focusOn(6))],
+    ['jumpLatest with the newest loaded follows at once', reading(5), jumpLatest(9, true), following('requested', focusOn(9))],
+    ['jumpLatest without the newest asks for the tail', reading(5), jumpLatest(9, false), reading(5, AWAITING)],
+    ['jumpLatest again while the tail is read keeps the read', reading(5, LOADING), jumpLatest(9, false), reading(5, LOADING)],
+    ['latestShown after 最新へ follows and focuses the newest', reading(5, LOADING), latestShown(12), following('requested', focusOn(12))],
+    ['latestShown not asked for (a pull reached the end) stays', reading(5), latestShown(12), reading(5)],
+    ['latestFailed ends the wait', reading(5, LOADING), LATEST_FAILED, reading(5)],
+    ['latestFailed not asked for stays', reading(5, STARTED), LATEST_FAILED, reading(5, STARTED)],
+    ['issued starts our jump and clears the hold', reading(5, toPost(6), HOLD), ISSUED, reading(5, STARTED)],
+    ['issued marks the tail read as issued', reading(5, AWAITING), ISSUED, reading(5, LOADING)],
+    ['issued with nothing requested stays', reading(5, LOADING), ISSUED, reading(5, LOADING)],
+  ])('%s', (_, state, event, next) => {
+    expect(transition(state, event)).toEqual(next);
+  });
+});
+
+describe('transition: focus of the gap buttons (both variants)', () => {
+  it.each<[string, FollowState, FollowEvent, FollowState]>([
+    ['a press waits for its gap', reading(5), GAP_REQUESTED, reading(5, IDLE, awaitingGap)],
+    ['a press while following waits too', following('idle'), GAP_REQUESTED, following('idle', awaitingGap)],
+    ['the gap closed: focus the post where the marker was', reading(5, IDLE, awaitingGap), gapsShown(), reading(5, IDLE, focusOn(51))],
+    ['the gap closed while another is left', following('idle', awaitingGap), gapsShown([900, 950]), following('idle', focusOn(51))],
+    ['the gap shrank: the button is still there', reading(5, IDLE, awaitingGap), gapsShown([101, 850]), reading(5)],
+    ['the gap shrank from its end', reading(5, IDLE, awaitingGap), gapsShown([51, 800]), reading(5)],
+    ['a gap overlapping only the start counts', reading(5, IDLE, awaitingGap), gapsShown([1, 51]), reading(5)],
+    ['a gap overlapping only the end counts', reading(5, IDLE, awaitingGap), gapsShown([850, 851]), reading(5)],
+    ['gaps shown without a press change nothing', reading(5), gapsShown(), reading(5)],
+    ['a failed read drops the wait', reading(5, IDLE, awaitingGap), GAP_FAILED, reading(5)],
+    ['a failure without a press changes nothing', reading(5, IDLE, focusOn(3)), GAP_FAILED, reading(5, IDLE, focusOn(3))],
+    ['issued takes a requested focus', reading(5, IDLE, focusOn(51)), ISSUED, reading(5)],
+    ['issued keeps a wait', reading(5, IDLE, awaitingGap), ISSUED, reading(5, IDLE, awaitingGap)],
+  ])('%s', (_, state, event, next) => {
+    expect(transition(state, event)).toEqual(next);
   });
 
-  it.each<[FollowState, FollowEvent]>([
-    [reading, layoutChanged],
-    [started, jump],
-    [started, scrolled],
-    [requested, issued],
-    [idle, leftTop],
-    [reading, seesTop],
-    [reading, tab],
-    [holding, issued],
-    [requested, jump],
-  ])('builds a new state for a real step (%o, %o)', (state, event) => {
-    expect(transition(state, event)).not.toBe(state);
+  it.each<[string, FollowState, FollowEvent]>([
+    ['following idle sees the end', following('idle'), SEES_END],
+    ['following mid-scroll leaves the end', following('started'), leftEnd(9)],
+    ['following presses', following('started'), PRESS],
+    ['following scrolls with nothing to cancel', following('idle'), SCROLL],
+    ['following holds again', following('idle', HOLD), LAYOUT],
+    ['following holds the same residual', following('idle', { residual: 0.5 }), held(0.5)],
+    ['following settles while idle', following('idle'), SETTLED],
+    ['reading leaves the end', reading(5), leftEnd(9)],
+    ['reading moves up with nothing running', reading(5), leftEnd(9, true)],
+    ['reading presses', reading(5, STARTED), PRESS],
+    ['reading scrolls with nothing to cancel', reading(5), SCROLL],
+    ['reading holds again', reading(5, IDLE, HOLD), LAYOUT],
+    ['reading settles while idle', reading(5), SETTLED],
+    ['reading issued with nothing requested', reading(5, LOADING), ISSUED],
+    ['following issued with nothing requested', following('started'), ISSUED],
+    ['a gap failure without a press', reading(5), GAP_FAILED],
+    ['gaps shown without a press', reading(5), gapsShown()],
+  ])('returns the same object when nothing changes (%s), so scroll events do not re-render', (_, state, event) => {
+    expect(transition(state, event)).toBe(state);
   });
 });
 
 describe('fx', () => {
-  it.each<[FollowState, ReturnType<typeof fx>]>([
-    [idle, []],
-    [requested, [{ kind: 'scrollToTop' }]],
-    [started, []],
-    [reading, []],
-    [holding, [{ kind: 'holdPosition', residual: 0 }]],
-    [{ ...holding, residual: -0.25 }, [{ kind: 'holdPosition', residual: -0.25 }]],
-    [focusOn(reading, awaiting), []],
-    [focusOn(reading, focusPost(1)), [{ kind: 'focusPost', no: 1 }]],
-    [jumped, [{ kind: 'scrollToTop' }, { kind: 'focusPost', no: 30 }]],
-  ])('%o', (state, effects) => {
+  it.each<[string, FollowState, readonly FollowEffect[]]>([
+    ['following idle', following('idle'), []],
+    ['following requested scrolls to the end', following('requested'), [{ kind: 'scrollToEnd' }]],
+    ['following started', following('started'), []],
+    ['following holding', following('idle', { ...HOLD, residual: 0.5 }), [{ kind: 'holdPosition', residual: 0.5 }]],
+    ['reading idle', reading(5), []],
+    ['reading holding', reading(5, IDLE, { ...HOLD, residual: -0.25 }), [{ kind: 'holdPosition', residual: -0.25 }]],
+    ['reading requested scrolls to the post', reading(9, toPost(6)), [{ kind: 'scrollToPost', no: 6 }]],
+    ['reading awaiting the tail asks for it', reading(5, AWAITING), [{ kind: 'loadLatest' }]],
+    ['reading with the tail read issued', reading(5, LOADING), []],
+    ['reading started', reading(5, STARTED), []],
+    [
+      'scroll before focus',
+      reading(9, toPost(6), focusOn(6)),
+      [
+        { kind: 'scrollToPost', no: 6 },
+        { kind: 'focusPost', no: 6 },
+      ],
+    ],
+    ['focus alone', following('idle', focusOn(4)), [{ kind: 'focusPost', no: 4 }]],
+    ['a focus wait is not an effect', following('idle', awaitingGap), []],
+  ])('%s', (_, state, effects) => {
     expect(fx(state)).toEqual(effects);
   });
 });
 
-describe('unreadCount', () => {
-  it('is 0 at the top', () => {
-    expect(unreadCount(idle, 30)).toBe(0);
-  });
-
-  it('counts the posts after the one seen when the reader left the top', () => {
-    expect(unreadCount(reading, 10)).toBe(3);
-    expect(unreadCount(tabbed, 10)).toBe(3);
-  });
-
-  it('is never negative', () => {
-    expect(unreadCount(reading, 7)).toBe(0);
-    expect(unreadCount(reading, 6)).toBe(0);
+describe('unreadCount and seenNoOf', () => {
+  it.each<[FollowState, number, number, number | undefined]>([
+    [following('idle'), 9, 0, undefined],
+    [reading(5), 9, 4, 5],
+    [reading(5), 5, 0, 5],
+    [reading(9), 5, 0, 9],
+  ])('%o at lastNo %i counts %i', (state, lastNo, count, seen) => {
+    expect(unreadCount(state, lastNo)).toBe(count);
+    expect(seenNoOf(state)).toBe(seen);
   });
 });
 
 describe('readerInputOf', () => {
-  it.each<[string, { readonly type: string; readonly key?: string }, ReturnType<typeof readerInputOf>]>([
-    ['the wheel scrolls', { type: 'wheel' }, 'scroll'],
-    ['a touch scrolls', { type: 'touchstart' }, 'scroll'],
-    ['Tab moves focus', { type: 'keydown', key: 'Tab' }, 'focus'],
-    ...['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '].map((key): [string, { type: string; key: string }, 'scroll'] => [`${key} scrolls`, { type: 'keydown', key }, 'scroll']),
-    ['another key is a press', { type: 'keydown', key: 'Enter' }, 'press'],
-    ['a pointer is a press', { type: 'pointerdown' }, 'press'],
-  ])('%s', (_name, event, input) => {
+  it.each<[{ type: string; key?: string }, 'scroll' | 'press']>([
+    [{ type: 'wheel' }, 'scroll'],
+    [{ type: 'touchstart' }, 'scroll'],
+    [{ type: 'keydown', key: 'ArrowDown' }, 'scroll'],
+    [{ type: 'keydown', key: 'ArrowUp' }, 'scroll'],
+    [{ type: 'keydown', key: 'PageDown' }, 'scroll'],
+    [{ type: 'keydown', key: 'PageUp' }, 'scroll'],
+    [{ type: 'keydown', key: 'Home' }, 'scroll'],
+    [{ type: 'keydown', key: 'End' }, 'scroll'],
+    [{ type: 'keydown', key: ' ' }, 'scroll'],
+    [{ type: 'keydown', key: 'Tab' }, 'scroll'],
+    [{ type: 'keydown', key: 'a' }, 'press'],
+    [{ type: 'keydown' }, 'press'],
+    [{ type: 'pointerdown' }, 'press'],
+  ])('%o is a %s', (event, input) => {
     expect(readerInputOf(event)).toBe(input);
   });
 });

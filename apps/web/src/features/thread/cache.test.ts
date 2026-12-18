@@ -4,11 +4,26 @@ import { THREAD_ID, deletedPost, thread, visiblePost } from '../../server/domain
 import type { ThreadPosts } from '../../server/services/types';
 import { MAX_POST_CHARS } from '../markdown/highlight/budget';
 import { MAX_PAGE_CHARS } from '../markdown/highlight/page-budget';
-import { type ThreadPostsData, appendPosts, findLoadedPost, flattenPosts, highlightAllowances, lastLoadedNo, latestThread, olderPageTop, olderWindow, replacePost, threadPostsKey } from './cache';
+import {
+  type ThreadPostsData,
+  appendPosts,
+  endOf,
+  findLoadedPost,
+  firstLoadedAfter,
+  flattenPosts,
+  highlightAllowances,
+  insertPage,
+  lastLoadedNo,
+  latestThread,
+  rangeWindow,
+  replacePost,
+  threadItems,
+  threadPostsKey,
+} from './cache';
 
 const post = (no: number): Post => ({ ...visiblePost, no: no as PostNo });
 const page = (...nos: number[]): ThreadPosts => ({ thread, posts: nos.map(post), nextAfterNo: null, nextBeforeNo: null });
-const data = (...pages: ThreadPosts[]): ThreadPostsData => ({ pages, pageParams: pages.map(() => ({ kind: 'tail' })) });
+const data = (...pages: ThreadPosts[]): ThreadPostsData => ({ pages, pageParams: pages.map(() => ({ kind: 'head' })) });
 
 describe('threadPostsKey', () => {
   it('is per thread', () => {
@@ -17,9 +32,9 @@ describe('threadPostsKey', () => {
 });
 
 describe('flattenPosts', () => {
-  it('orders the posts newest first and drops duplicates', () => {
-    expect(flattenPosts(data(page(4, 3), page(3, 2, 1))).map((p) => p.no)).toEqual([4, 3, 2, 1]);
-    expect(flattenPosts(data(page(1, 2))).map((p) => p.no)).toEqual([2, 1]);
+  it('orders the posts oldest first and drops duplicates', () => {
+    expect(flattenPosts(data(page(3, 4), page(1, 2, 3))).map((p) => p.no)).toEqual([1, 2, 3, 4]);
+    expect(flattenPosts(data(page(9, 8), page(1))).map((p) => p.no)).toEqual([1, 8, 9]);
   });
 });
 
@@ -40,50 +55,91 @@ describe('lastLoadedNo', () => {
 });
 
 describe('latestThread', () => {
-  it('is the newest page thread (the first page; pulls refresh it)', () => {
+  it('is the page thread with the most posts (the freshest read)', () => {
     const newer = { ...thread, postCount: 9 };
-    expect(latestThread(data({ ...page(3), thread: newer }, page(2), page(1)))).toBe(newer);
+    expect(latestThread(data(page(1), { ...page(8), thread: newer }, page(2)))).toBe(newer);
+    expect(latestThread(data(page(1), { ...page(2), thread: { ...thread } }))).toBe(thread);
     expect(latestThread(data())).toBeUndefined();
   });
 });
 
-describe('olderWindow', () => {
-  it('asks for the posts before the first one', () => {
-    expect(olderWindow(page(51, 52))).toEqual({ kind: 'before', before: 51 });
-    expect(olderWindow(page(3, 2))).toEqual({ kind: 'before', before: 2 });
-  });
-
-  it('stops at post 1 and on an empty page', () => {
-    expect(olderWindow(page(1, 2))).toBeUndefined();
-    expect(olderWindow(page())).toBeUndefined();
+describe('endOf', () => {
+  it('is the thread end the page opened with, or the newest loaded post past it', () => {
+    expect(endOf(data(page(1, 2)), 900)).toBe(900);
+    expect(endOf(data(page(1, 2), page(901)), 900)).toBe(901);
+    expect(endOf(data(page(1, 2)), 2)).toBe(2);
   });
 });
 
-describe('olderPageTop', () => {
-  it('is the newest post of the oldest page once an older page is loaded', () => {
-    expect(olderPageTop(data(page(9, 8), page(7, 6), page(5, 4)))).toBe(5);
-    expect(olderPageTop(data(page(9, 8), page(7, 6)))).toBe(7);
-    expect(olderPageTop(data(page(9, 8), page()))).toBeUndefined();
-  });
+const nos = (items: ReturnType<typeof threadItems>) => items.map((item) => (item.kind === 'post' ? item.post.no : `${item.from}-${item.to}`));
 
-  it('is nothing before any older page', () => {
-    expect(olderPageTop(data(page(9, 8)))).toBeUndefined();
-    expect(olderPageTop(data())).toBeUndefined();
+describe('threadItems', () => {
+  it.each<[string, number[], number, (number | string)[]]>([
+    ['nothing missing', [1, 2, 3], 3, [1, 2, 3]],
+    ['a trailing gap up to the end', [1, 2], 9, [1, 2, '3-9']],
+    ['a gap between the head and the tail', [1, 2, 8, 9], 9, [1, 2, '3-7', 8, 9]],
+    ['one missing post', [1, 3], 3, [1, '2-2', 3]],
+    ['several gaps', [1, 4, 7], 9, [1, '2-3', 4, '5-6', 7, '8-9']],
+    ['a leading gap', [5], 5, ['1-4', 5]],
+    ['an empty thread', [], 0, []],
+  ])('shows %s', (_, loaded, end, shown) => {
+    expect(nos(threadItems(loaded.map(post), end))).toEqual(shown);
+  });
+});
+
+describe('rangeWindow', () => {
+  const posts = (...loaded: number[]) => loaded.map(post);
+
+  it.each<[string, Parameters<typeof rangeWindow>[0], number[], number, ReturnType<typeof rangeWindow>]>([
+    ['forward reads a page after the gap start, bounded by its end', { kind: 'forward', to: 850 }, [1, 50, 851], 900, { kind: 'after', after: 50 as PostNo, until: 850 as PostNo }],
+    ['forward reads the gap that holds `to`', { kind: 'forward', to: 9 }, [1, 3, 4, 10], 10, { kind: 'after', after: 4 as PostNo, until: 9 as PostNo }],
+    ['forward from a leading gap reads from >>1', { kind: 'forward', to: 4 }, [5], 5, { kind: 'head' }],
+    ['backward reads the page before the gap end', { kind: 'backward', from: 51 }, [1, 50, 851], 900, { kind: 'before', before: 851 as PostNo }],
+    ['backward from a trailing gap reads the tail', { kind: 'backward', from: 51 }, [1, 50], 900, { kind: 'tail' }],
+    ['latest reads the tail', { kind: 'latest' }, [1, 2], 9, { kind: 'tail' }],
+    ['latest reads the tail even with nothing missing', { kind: 'latest' }, [1, 2], 2, { kind: 'tail' }],
+    ['forward with its gap gone reads nothing', { kind: 'forward', to: 5 }, [1, 2, 3, 4, 5], 5, undefined],
+    ['backward with its gap gone reads nothing', { kind: 'backward', from: 3 }, [1, 2, 3], 3, undefined],
+  ])('%s', (_, request, loaded, end, window) => {
+    expect(rangeWindow(request, posts(...loaded), end)).toEqual(window);
+  });
+});
+
+describe('insertPage', () => {
+  it('adds a range read as its own page with its window', () => {
+    const result = insertPage(data(page(1, 2)), page(8, 9), { kind: 'tail' });
+    expect(result.pages).toEqual([page(1, 2), page(8, 9)]);
+    expect(result.pageParams).toEqual([{ kind: 'head' }, { kind: 'tail' }]);
+  });
+});
+
+describe('firstLoadedAfter', () => {
+  it('is the first loaded post after a no, or nothing', () => {
+    expect(firstLoadedAfter([post(1), post(5), post(6)], 1)).toBe(5);
+    expect(firstLoadedAfter([post(1), post(5), post(6)], 5)).toBe(6);
+    expect(firstLoadedAfter([post(1)], 1)).toBeUndefined();
   });
 });
 
 describe('appendPosts', () => {
-  it('puts newer posts on top of the newest page and takes the thread and after cursor', () => {
+  it('adds newer posts to the page that holds the newest post and refreshes the thread on every page', () => {
     const newer = { ...thread, postCount: 5 };
-    const first: ThreadPosts = { ...page(3, 2), nextAfterNo: 3 as PostNo, nextBeforeNo: 2 as PostNo };
-    const result = appendPosts(data(first, page(1)), { thread: newer, posts: [post(3), post(4), post(5)], nextAfterNo: 5 as PostNo, nextBeforeNo: 3 as PostNo });
-    expect(result.pages).toEqual([{ thread: newer, posts: [post(5), post(4), post(3), post(2)], nextAfterNo: 5, nextBeforeNo: 2 }, page(1)]);
-    expect(result.pageParams).toEqual([{ kind: 'tail' }, { kind: 'tail' }]);
+    const tail: ThreadPosts = { ...page(2, 3), nextAfterNo: 3 as PostNo, nextBeforeNo: 2 as PostNo };
+    const result = appendPosts(data(page(1), tail), { thread: newer, posts: [post(3), post(4), post(5)], nextAfterNo: 5 as PostNo, nextBeforeNo: 3 as PostNo });
+    expect(result.pages).toEqual([
+      { ...page(1), thread: newer },
+      { thread: newer, posts: [post(2), post(3), post(4), post(5)], nextAfterNo: 5, nextBeforeNo: 2 },
+    ]);
+    expect(result.pageParams).toEqual([{ kind: 'head' }, { kind: 'head' }]);
   });
 
   it('keeps the thread fresh even when nothing new came', () => {
     const newer = { ...thread, postCount: 3 };
     expect(appendPosts(data(page(3)), { ...page(3), thread: newer }).pages).toEqual([{ ...page(3), thread: newer }]);
+  });
+
+  it('adds the posts to the last page when none is loaded yet', () => {
+    expect(appendPosts(data(page(), page()), page(1)).pages.map((p) => p.posts.map((x) => x.no))).toEqual([[], [1]]);
   });
 
   it('leaves an empty cache alone', () => {
@@ -95,7 +151,7 @@ describe('appendPosts', () => {
 describe('replacePost', () => {
   it('swaps the post with the same no wherever it is', () => {
     const deleted = { ...deletedPost, no: 2 as PostNo };
-    expect(replacePost(data(page(3), page(2, 1)), deleted).pages).toEqual([page(3), { ...page(1), posts: [deleted, post(1)] }]);
+    expect(replacePost(data(page(3), page(1, 2)), deleted).pages).toEqual([page(3), { ...page(1), posts: [post(1), deleted] }]);
   });
 });
 
@@ -124,9 +180,9 @@ describe('highlightAllowances', () => {
     expect([5, 4, 3, 2, 1].map((no) => allowances.get(no as PostNo))).toEqual([0, 0, MAX_POST_CHARS, MAX_POST_CHARS, MAX_POST_CHARS]);
   });
 
-  it('keeps what loaded posts may highlight when newer posts arrive on top', () => {
-    const before = highlightAllowances(data(pageOf(full(2), full(1))));
-    const after = highlightAllowances(appendPosts(data(pageOf(full(2), full(1))), pageOf(full(3), full(4))));
+  it('keeps what loaded posts may highlight when newer posts arrive below', () => {
+    const before = highlightAllowances(data(pageOf(full(1), full(2))));
+    const after = highlightAllowances(appendPosts(data(pageOf(full(1), full(2))), pageOf(full(3), full(4))));
     expect([after.get(1 as PostNo), after.get(2 as PostNo)]).toEqual([before.get(1 as PostNo), before.get(2 as PostNo)]);
     expect(after.get(4 as PostNo)).toBe(0);
   });

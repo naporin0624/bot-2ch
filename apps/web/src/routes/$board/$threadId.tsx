@@ -34,7 +34,7 @@ const ThreadPage = () => {
 
 const loadTitle = async (context: RouterContext, threadID: ThreadID): Promise<{ readonly title: string | undefined }> => {
   try {
-    const data = await context.queryClient.infiniteQuery(threadPostsQueryOptions(context.api, threadID));
+    const data = await context.queryClient.ensureQueryData(threadPostsQueryOptions(context.api, threadID));
     return { title: latestThread(data)?.title };
   } catch (error) {
     return rethrowNotFound(error);

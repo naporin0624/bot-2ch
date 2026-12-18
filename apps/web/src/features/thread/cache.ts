@@ -3,20 +3,66 @@ import type { InfiniteData } from '@tanstack/react-query';
 import type { ThreadPosts } from '../../server/services/types';
 import type { PostsWindow } from '../api/client';
 import { codeCharsBound, pageAllowances } from '../markdown/highlight/page-budget';
+import type { RangeRequest } from './paging';
 
-// The thread view's cache entry (the contract with the realtime stream): an infinite query keyed by
-// threadPostsKey(threadID), pages of ThreadPosts newest first: pages[0] read from the tail, older ones appended
-// with `before`. useThreadStream merges pulls into pages[0] (appendPosts); replacePost follows a postDeleted signal.
+// The thread view's cache entry (the contract with the realtime stream), keyed by threadPostsKey(threadID): the
+// head page read from >>1, then each range read (gaps, 最新へ) as a page of its own (insertPage). useThreadStream
+// merges pulls into the page holding the newest post (appendPosts); replacePost follows a postDeleted signal.
 
-export type ThreadPostsData = InfiniteData<ThreadPosts>;
+export type ThreadPostsData = InfiniteData<ThreadPosts, PostsWindow>;
+
+/** What the list shows: the loaded posts in order, and a marker for each run of posts not loaded. */
+export type ThreadItem = { readonly kind: 'post'; readonly post: Post } | { readonly kind: 'gap'; readonly from: number; readonly to: number };
 
 export const threadPostsKey = (threadID: ThreadID) => ['thread', threadID, 'posts'] as const;
 
-/** Every loaded post once, newest first. */
+/** Every loaded post once, oldest first. */
 export const flattenPosts = (data: ThreadPostsData): readonly Post[] => {
   const byNo = new Map(data.pages.flatMap((page) => page.posts).map((post) => [post.no, post]));
-  return [...byNo.values()].toSorted((a, b) => b.no - a.no);
+  return [...byNo.values()].toSorted((a, b) => a.no - b.no);
 };
+
+const gap = (from: number, to: number): readonly ThreadItem[] => (from <= to ? [{ kind: 'gap', from, to }] : []);
+
+/** Posts (oldest first) and a gap marker for every missing run in 1..end; range reads return deleted posts too. */
+export const threadItems = (posts: readonly Post[], end: number): readonly ThreadItem[] => {
+  const items = posts.flatMap((post, index) => [...gap((posts[index - 1]?.no ?? 0) + 1, post.no - 1), { kind: 'post', post } as const]);
+  return [...items, ...gap((posts.at(-1)?.no ?? 0) + 1, end)];
+};
+
+type Gap = Extract<ThreadItem, { kind: 'gap' }>;
+
+const gapHolding = (posts: readonly Post[], end: number, no: number): Gap | undefined => threadItems(posts, end).find((item): item is Gap => item.kind === 'gap' && item.from <= no && no <= item.to);
+
+const forwardWindow = (found: Gap): PostsWindow => (found.from === 1 ? { kind: 'head' } : { kind: 'after', after: (found.from - 1) as PostNo, until: found.to as PostNo });
+
+const backwardWindow = (found: Gap, end: number): PostsWindow => (found.to === end ? { kind: 'tail' } : { kind: 'before', before: (found.to + 1) as PostNo });
+
+/** The read a paging request makes now, from what is loaded; undefined when its gap is gone. */
+export const rangeWindow = (request: RangeRequest, posts: readonly Post[], end: number): PostsWindow | undefined => {
+  switch (request.kind) {
+    case 'forward': {
+      const found = gapHolding(posts, end, request.to);
+      return found === undefined ? undefined : forwardWindow(found);
+    }
+    case 'backward': {
+      const found = gapHolding(posts, end, request.from);
+      return found === undefined ? undefined : backwardWindow(found, end);
+    }
+    case 'latest':
+      return { kind: 'tail' };
+    default: {
+      const _exhaustive: never = request;
+      return _exhaustive;
+    }
+  }
+};
+
+/** Adds a range read as a page of its own (each page keeps its own highlight budget). */
+export const insertPage = (data: ThreadPostsData, page: ThreadPosts, window: PostsWindow): ThreadPostsData => ({ pages: [...data.pages, page], pageParams: [...data.pageParams, window] });
+
+/** The first loaded post after `no` (the badge's first unread). */
+export const firstLoadedAfter = (posts: readonly Post[], no: number): number | undefined => posts.find((post) => post.no > no)?.no;
 
 const bodySource = (body: PostBody): string => {
   switch (body.kind) {
@@ -64,23 +110,25 @@ export const findLoadedPost = (data: ThreadPostsData | undefined, no: number): P
 /** The highest loaded post no, 0 when nothing is loaded; the stream's initial lastSeenNo. */
 export const lastLoadedNo = (data: ThreadPostsData): number => Math.max(0, ...data.pages.flatMap((page) => page.posts.map((post) => post.no)));
 
-/** The newest thread metadata the pages carry (pages[0]: the tail read, refreshed by every pull). */
-export const latestThread = (data: ThreadPostsData): Thread | undefined => data.pages[0]?.thread;
+/** The freshest thread metadata: the page read last carries the most posts (pulls refresh every page). */
+export const latestThread = (data: ThreadPostsData): Thread | undefined =>
+  data.pages.reduce<Thread | undefined>((latest, page) => (latest === undefined || page.thread.postCount > latest.postCount ? page.thread : latest), undefined);
 
-/** The `before` window for the page older than `oldest`, or undefined at post 1. */
-export const olderWindow = (oldest: ThreadPosts): PostsWindow | undefined => {
-  const firstNo = Math.min(...oldest.posts.map((post) => post.no));
-  return Number.isFinite(firstNo) && firstNo > 1 ? { kind: 'before', before: firstNo as PostNo } : undefined;
-};
+/** The thread's end: the postCount the page opened with (`start`; the stream pulls everything after it), or the newest loaded post. */
+export const endOf = (data: ThreadPostsData, start: number): number => Math.max(start, lastLoadedNo(data));
 
-/** Puts a pulled page (`after=lastSeenNo`, ascending) on top of the newest page, skipping posts already loaded. */
+const holdsNo = (page: ThreadPosts, no: number): boolean => page.posts.some((post) => post.no === no);
+
+/** Adds a pulled page (`after=lastSeenNo`, ascending) below the newest post, skipping loaded posts; refreshes every page's thread. */
 export const appendPosts = (data: ThreadPostsData, pulled: ThreadPosts): ThreadPostsData => {
-  const [first, ...older] = data.pages;
-  if (first === undefined) return data;
   const loaded = lastLoadedNo(data);
-  const fresh = pulled.posts.filter((post) => post.no > loaded).toSorted((a, b) => b.no - a.no);
-  const newest: ThreadPosts = { thread: pulled.thread, posts: [...fresh, ...first.posts], nextAfterNo: pulled.nextAfterNo, nextBeforeNo: first.nextBeforeNo };
-  return { ...data, pages: [newest, ...older] };
+  const fresh = pulled.posts.filter((post) => post.no > loaded);
+  const holding = data.pages.findIndex((page) => holdsNo(page, loaded));
+  const newest = holding === -1 ? data.pages.length - 1 : holding;
+  const pages = data.pages.map((page, index) =>
+    index === newest ? { thread: pulled.thread, posts: [...page.posts, ...fresh], nextAfterNo: pulled.nextAfterNo, nextBeforeNo: page.nextBeforeNo } : { ...page, thread: pulled.thread },
+  );
+  return pages.length === 0 ? data : { ...data, pages };
 };
 
 /** Swaps a loaded post (a moderation delete, re-read with GET /api/threads/:id/posts/:no). */
@@ -88,9 +136,3 @@ export const replacePost = (data: ThreadPostsData, post: Post): ThreadPostsData 
   ...data,
   pages: data.pages.map((page) => ({ ...page, posts: page.posts.map((loaded) => (loaded.no === post.no ? post : loaded)) })),
 });
-
-/** The newest post of the oldest page, once an older page is loaded: where "古いレスを読む" hands focus. */
-export const olderPageTop = (data: ThreadPostsData): number | undefined => {
-  const [, ...older] = data.pages;
-  return older.at(-1)?.posts[0]?.no;
-};

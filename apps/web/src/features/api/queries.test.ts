@@ -34,16 +34,14 @@ describe('query options', () => {
     expect(urls()).toEqual(['/api/boards/news/threads?sort=bump', '/api/boards/news/threads?sort=bump&cursor=c9']);
   });
 
-  it('read a thread newest first from the tail, older pages as next pages', async () => {
-    const page = { thread, posts: [{ ...visiblePost, no: 51 as PostNo }], nextAfterNo: null, nextBeforeNo: null };
+  it('reads a thread from >>1 into one cache entry the range reads and the stream add to', async () => {
+    const page = { thread, posts: [{ ...visiblePost, no: 1 as PostNo }], nextAfterNo: 1, nextBeforeNo: null };
     const { client, urls, queryClient } = setup(page);
     const options = threadPostsQueryOptions(client, THREAD_ID);
     expect(options.queryKey).toEqual(['thread', THREAD_ID, 'posts']);
     expect(options.staleTime).toBe(Number.POSITIVE_INFINITY);
-    await queryClient.fetchInfiniteQuery(options);
-    expect(urls()).toEqual([`/api/threads/${THREAD_ID}/posts?limit=50&max_chars=20000&tail=1&order=desc`]);
-    expect(options.getNextPageParam(page, [page], { kind: 'tail' }, [{ kind: 'tail' }])).toEqual({ kind: 'before', before: 51 });
-    expect(options.getPreviousPageParam).toBeUndefined();
+    expect(await queryClient.fetchQuery(options)).toEqual({ pages: [page], pageParams: [{ kind: 'head' }] });
+    expect(urls()).toEqual([`/api/threads/${THREAD_ID}/posts?limit=50&max_chars=20000`]);
   });
 
   it('load one post and search results', async () => {

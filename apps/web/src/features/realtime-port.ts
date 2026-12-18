@@ -13,7 +13,7 @@ import { threadPostsKey } from './thread/cache';
 // threadPostsKey (appendPosts after an `after=lastSeenNo` pull, replacePost after a deletion), the post's preview
 // query (postQueryKey) and threadListKey (board-room frames).
 
-/** The last loaded no when this thread was first shown: later appends must not redial the socket. */
+/** The thread end when this thread was first shown (pulls start after it); later appends must not redial the socket. */
 const useInitialLastNo = (threadID: ThreadID, lastNo: number): number => {
   const [initial, setInitial] = useState({ threadID, lastNo });
   if (initial.threadID === threadID) return initial.lastNo;
@@ -21,9 +21,9 @@ const useInitialLastNo = (threadID: ThreadID, lastNo: number): number => {
   return lastNo;
 };
 
-export const useThreadStream = (threadID: ThreadID, lastLoadedNo: number): void => {
+export const useThreadStream = (threadID: ThreadID, endNo: number): void => {
   const client = useApiClient();
-  const initialLastNo = useInitialLastNo(threadID, lastLoadedNo);
+  const initialLastNo = useInitialLastNo(threadID, endNo);
   const queryKey = useMemo(() => threadPostsKey(threadID), [threadID]);
   const fetchPage = useCallback(async (id: ThreadID, afterNo: number) => readPosts(client, id, { kind: 'after', after: afterNo as PostNo }, MAX_RENDER_CHARS), [client]);
   const fetchPost = useCallback(async (id: ThreadID, no: PostNo) => getPost(client, id, no), [client]);

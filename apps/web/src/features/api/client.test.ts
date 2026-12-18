@@ -46,6 +46,8 @@ describe('requests', () => {
     [{ kind: 'tail' } as const, 'limit=50&max_chars=20000&tail=1&order=desc'],
     [{ kind: 'before', before: 51 as PostNo } as const, 'limit=50&max_chars=20000&before=51&order=desc'],
     [{ kind: 'after', after: 7 as PostNo } as const, 'limit=50&max_chars=20000&after=7'],
+    [{ kind: 'head' } as const, 'limit=50&max_chars=20000'],
+    [{ kind: 'after', after: 50 as PostNo, until: 80 as PostNo } as const, 'limit=50&max_chars=20000&after=50&until=80'],
   ])('reads posts in window %o', async (window, query) => {
     const posts = { thread, posts: [visiblePost], nextAfterNo: null };
     const { client, url } = setup(json(posts));

@@ -11,6 +11,7 @@ import { type ApiFetch, createApiClient } from '../../api/client';
 import type { CodeHighlighter } from '../../markdown/highlight/highlighter';
 import { CodeHighlighterProvider } from '../../markdown/highlight-context';
 import { appendPosts, threadPostsKey, type ThreadPostsData } from '../cache';
+import { FakeSocket } from '../../../realtime/fake-socket.fixture';
 import { ThreadView } from './index';
 
 const post = (no: number, markdown = `post ${no}`): Post => ({
@@ -21,17 +22,19 @@ const post = (no: number, markdown = `post ${no}`): Post => ({
 const page = (posts: readonly Post[], current: Thread = thread): ThreadPosts => ({ thread: current, posts, nextAfterNo: null, nextBeforeNo: null });
 
 const ids = () => [...document.querySelectorAll('article[id]')].map((article) => article.id);
+const gapTexts = () => [...document.querySelectorAll('[data-gap]')].map((gap) => gap.querySelector('p')?.textContent);
 
-let sentinelTop = -4000;
+/** jsdom has no layout: the end sentinel's bottom, relative to the viewport (innerHeight 768). Far below = reading above. */
+let endBottom = 5000;
 
-/** Fires a scroll event with the start sentinel's top at `top` (>= 0: the reader sees the start of the list). */
-const scrollTo = (top: number) => {
-  sentinelTop = top;
+/** Fires a scroll event with the end sentinel's bottom at `bottom` (<= 768 + 48: the reader sees the end). */
+const scrollTo = (bottom: number) => {
+  endBottom = bottom;
   fireEvent.scroll(window);
 };
 
-const windowScrollTo = vi.fn<(options?: ScrollToOptions) => void>();
 const windowScrollBy = vi.fn<(options?: ScrollToOptions) => void>();
+const scrolledInto = vi.fn<(id: string, options?: ScrollIntoViewOptions | boolean) => void>();
 
 let resized: readonly (() => void)[] = [];
 /** jsdom has no ResizeObserver: this one calls back when a test says the list grew. */
@@ -48,24 +51,43 @@ class FakeResizeObserver {
   }
 }
 
+let intersections: readonly ((entries: readonly { isIntersecting: boolean }[]) => void)[] = [];
+/** jsdom has no IntersectionObserver: a test says when a gap marker comes into view. */
+class FakeIntersectionObserver {
+  constructor(private readonly callback: (entries: readonly { isIntersecting: boolean }[]) => void) {}
+  observe(): void {
+    intersections = [...intersections, this.callback];
+  }
+  disconnect(): void {
+    intersections = intersections.filter((callback) => callback !== this.callback);
+  }
+}
+const gapInView = () =>
+  act(() => {
+    for (const callback of intersections) callback([{ isIntersecting: true }]);
+  });
+
 beforeEach(() => {
-  window.scrollTo = windowScrollTo as typeof window.scrollTo;
   window.scrollBy = windowScrollBy as typeof window.scrollBy;
+  Element.prototype.scrollIntoView = function scrollIntoView(this: Element, options?: ScrollIntoViewOptions | boolean) {
+    scrolledInto(this.id === '' ? (this === document.querySelector('ol')?.nextElementSibling ? 'end' : 'other') : this.id, options);
+  };
   // jsdom has no CSS.escape; react-aria's overlays use it.
   globalThis.CSS = { escape: (value: string) => value } as typeof CSS;
   window.matchMedia = (query: string) => ({ matches: true, media: query }) as MediaQueryList;
-  // jsdom has no layout: the start sentinel sits far above the viewport (the reader is down the page) unless a test moves it.
-  sentinelTop = -4000;
-  vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(() => ({ top: sentinelTop, bottom: sentinelTop + 1 }) as DOMRect);
+  endBottom = 5000;
+  vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(() => ({ top: endBottom - 1, bottom: endBottom }) as DOMRect);
   resized = [];
+  intersections = [];
   vi.stubGlobal('ResizeObserver', FakeResizeObserver);
+  vi.stubGlobal('IntersectionObserver', FakeIntersectionObserver);
 });
 
 afterEach(() => {
   vi.unstubAllGlobals();
   cleanup();
-  windowScrollTo.mockClear();
   windowScrollBy.mockClear();
+  scrolledInto.mockClear();
   vi.restoreAllMocks();
 });
 
@@ -74,10 +96,18 @@ const urlText = (input: RequestInfo | URL | undefined): string => (input instanc
 /** Colours every line of a block in one token, so a highlighted block has a span inside its code. */
 const colouring: CodeHighlighter = { highlight: (source) => source.split('\n').map((content) => [{ content, offset: 0, variants: { dark: { color: '#ffffff' } } }]) };
 
-const setup = (first: ThreadPosts, older?: ThreadPosts) => {
-  const fetch = vi.fn<ApiFetch>(async () => new Response(JSON.stringify(older), { headers: { 'content-type': 'application/json' } }));
+const json = (body: unknown) => new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } });
+
+/** Answers range reads with `reads` in order. */
+const setup = (first: ThreadPosts, ...reads: ThreadPosts[]) => {
+  let left = reads;
+  const fetch = vi.fn<ApiFetch>(async () => {
+    const [next, ...rest] = left;
+    left = rest;
+    return json(next);
+  });
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const data: ThreadPostsData = { pages: [first], pageParams: [{ kind: 'tail' }] };
+  const data: ThreadPostsData = { pages: [first], pageParams: [{ kind: 'head' }] };
   queryClient.setQueryData(threadPostsKey(THREAD_ID), data);
   render(
     <QueryClientProvider client={queryClient}>
@@ -90,20 +120,37 @@ const setup = (first: ThreadPosts, older?: ThreadPosts) => {
       </ApiClientProvider>
     </QueryClientProvider>,
   );
-  return { fetch, queryClient };
+  return { fetch, queryClient, urls: () => fetch.mock.calls.map(([input]) => urlText(input)) };
 };
 
-const append = async (queryClient: QueryClient, ...nos: number[]) =>
-  act(async () => {
-    queryClient.setQueryData<ThreadPostsData>(threadPostsKey(THREAD_ID), (data) => (data === undefined ? data : appendPosts(data, page(nos.map((no) => post(no))))));
+/** A pull lands; waits for its commit (the query notifies the view in a batch). */
+const append = async (queryClient: QueryClient, ...nos: number[]) => {
+  await act(async () => {
+    queryClient.setQueryData<ThreadPostsData>(threadPostsKey(THREAD_ID), (data) =>
+      data === undefined
+        ? data
+        : appendPosts(
+            data,
+            page(
+              nos.map((no) => post(no)),
+              { ...thread, postCount: Math.max(...nos) },
+            ),
+          ),
+    );
   });
+  await waitFor(() => expect(ids()).toContain(`res-${Math.max(...nos)}`));
+};
+
+const range = (from: number, to: number): readonly Post[] => Array.from({ length: to - from + 1 }, (_, index) => post(from + index));
+const ofThread = (postCount: number): Thread => ({ ...thread, postCount });
 
 describe('ThreadView', () => {
-  it('shows the title and the posts newest first, with a deleted placeholder', () => {
-    setup(page([{ ...deletedPost, no: 2 as PostNo }, post(1)]));
+  it('shows the title and the posts oldest first, with a deleted placeholder', () => {
+    setup(page([post(1), { ...deletedPost, no: 2 as PostNo }], ofThread(2)));
     expect(screen.getByRole('heading', { level: 1, name: '雑談スレ' })).toBeTruthy();
-    expect(ids()).toEqual(['res-2', 'res-1']);
+    expect(ids()).toEqual(['res-1', 'res-2']);
     expect(screen.getByText('このレスは削除されました')).toBeTruthy();
+    expect(gapTexts()).toEqual([]);
   });
 
   it.each<[Thread['state'], string]>([
@@ -111,118 +158,184 @@ describe('ThreadView', () => {
     [{ kind: 'archived' }, 'このスレッドは過去ログです。'],
     [{ kind: 'deleted', deletedAt: 1 }, 'このスレッドは削除されました。'],
   ])('tells the reader the thread is %o', (state, notice) => {
-    setup(page([post(1)], { ...thread, state }));
+    setup(page([post(1)], { ...thread, state, postCount: 1 }));
     expect(screen.getByText(notice)).toBeTruthy();
   });
 
-  it('pulls older posts newest first below the oldest loaded one on request', async () => {
-    const { fetch } = setup(page([post(52), post(51)]), page([post(50)]));
-    fireEvent.click(screen.getByRole('button', { name: '古いレスを読む' }));
-    await waitFor(() => expect(ids()).toEqual(['res-52', 'res-51', 'res-50']));
-    expect(urlText(fetch.mock.calls[0]?.[0])).toContain('before=51&order=desc');
+  it('pulls new posts from the thread end the page opened with, not from the last loaded post', async () => {
+    let sockets: readonly FakeSocket[] = [];
+    vi.stubGlobal(
+      'WebSocket',
+      class extends FakeSocket {
+        constructor(url: string) {
+          super(url);
+          sockets = [...sockets, this];
+        }
+      },
+    );
+    const { urls } = setup(page([post(1), post(2)], ofThread(200)), page([], ofThread(200)));
+    await waitFor(() => expect(sockets).toHaveLength(1));
+    act(() => sockets[0]?.fire('open'));
+    await waitFor(() => expect(urls()).toEqual([`/api/threads/${THREAD_ID}/posts?limit=50&max_chars=20000&after=200`]));
   });
 
-  it('puts the older button after the list', () => {
-    setup(page([post(52), post(51)]));
-    const older = screen.getByRole('button', { name: '古いレスを読む' });
-    const list = document.querySelector('ol');
-    expect(list?.compareDocumentPosition(older)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  it('marks the posts after the first page as a gap with a read from either side', () => {
+    setup(page([post(1), post(2)], ofThread(200)));
+    expect(gapTexts()).toEqual(['3〜200 の 198 件は読み込んでいません']);
+    expect(screen.getByRole('button', { name: '3〜52 を読む' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '151〜200 を読む' })).toBeTruthy();
   });
 
-  it('keeps focus on the older button while more pages are left', async () => {
-    setup(page([post(52), post(51)]), page([post(50)]));
-    const older = screen.getByRole('button', { name: '古いレスを読む' });
-    older.focus();
-    fireEvent.click(older);
-    await waitFor(() => expect(ids()).toEqual(['res-52', 'res-51', 'res-50']));
-    await waitFor(() => expect(screen.getByRole('button', { name: '古いレスを読む' })).toBeTruthy());
-    expect(document.activeElement?.id).not.toBe('res-50');
+  it('offers one read for a gap that fits a page', () => {
+    setup(page([post(1), post(2)], ofThread(9)));
+    expect(screen.getByRole('button', { name: '3〜9 を読む' })).toBeTruthy();
+    expect(screen.getAllByRole('button', { name: /を読む$/ })).toHaveLength(1);
   });
 
-  it('moves focus to the first post shown below when the last older page takes the button away', async () => {
-    setup(page([post(4), post(3)]), page([post(2), post(1)]));
-    fireEvent.click(screen.getByRole('button', { name: '古いレスを読む' }));
-    await waitFor(() => expect(screen.queryByRole('button', { name: '古いレスを読む' })).toBeNull());
-
-    expect(document.activeElement?.id).toBe('res-2');
+  it('reads the next page forward into the gap, keeping focus on its button while the gap is left', async () => {
+    const { urls } = setup(page([post(1), post(2)], ofThread(200)), page(range(3, 52), ofThread(200)));
+    const forward = screen.getByRole('button', { name: '3〜52 を読む' });
+    forward.focus();
+    fireEvent.click(forward);
+    await waitFor(() => expect(gapTexts()).toEqual(['53〜200 の 148 件は読み込んでいません']));
+    expect(urls()).toEqual([`/api/threads/${THREAD_ID}/posts?limit=50&max_chars=20000&after=2&until=200`]);
+    expect(ids().slice(0, 4)).toEqual(['res-1', 'res-2', 'res-3', 'res-4']);
+    expect(document.activeElement?.textContent).toBe('53〜102 を読む');
   });
 
-  it('does not move focus when the older page fails', async () => {
-    const { fetch } = setup(page([post(3), post(2)]), page([post(1)]));
+  it('reads the tail backward from a trailing gap', async () => {
+    const { urls } = setup(page([post(1), post(2)], ofThread(200)), page(range(151, 200), ofThread(200)));
+    fireEvent.click(screen.getByRole('button', { name: '151〜200 を読む' }));
+    await waitFor(() => expect(gapTexts()).toEqual(['3〜150 の 148 件は読み込んでいません']));
+    expect(urls()).toEqual([`/api/threads/${THREAD_ID}/posts?limit=50&max_chars=20000&tail=1&order=desc`]);
+    expect(ids().slice(1, 4)).toEqual(['res-2', 'res-151', 'res-152']);
+  });
+
+  it('moves focus to the post where the marker was when its read closes the gap', async () => {
+    setup(page([post(1), post(2)], ofThread(4)), page([post(3), post(4)], ofThread(4)));
+    fireEvent.click(screen.getByRole('button', { name: '3〜4 を読む' }));
+    await waitFor(() => expect(gapTexts()).toEqual([]));
+    expect(document.activeElement?.id).toBe('res-3');
+  });
+
+  it('says a read failed, keeps the gap and does not move focus', async () => {
+    const { fetch } = setup(page([post(1), post(2)], ofThread(9)));
     fetch.mockRejectedValueOnce(new Error('down'));
     const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    fireEvent.click(screen.getByRole('button', { name: '古いレスを読む' }));
-    await waitFor(() => expect(error).toHaveBeenCalledWith('[thread] older posts', expect.any(Error)));
-
-    expect(document.activeElement?.id).not.toBe('res-1');
-    expect(ids()).toEqual(['res-3', 'res-2']);
-  });
-
-  it('has no older button from post 1', () => {
-    setup(page([post(1)]));
-    expect(screen.queryByRole('button', { name: '古いレスを読む' })).toBeNull();
-  });
-
-  it('shows new posts at the top when the reader is there', async () => {
-    sentinelTop = 120;
-    const { queryClient } = setup(page([post(1)]));
-    await append(queryClient, 2);
-    await waitFor(() => expect(ids()).toEqual(['res-2', 'res-1']));
-    expect(screen.queryByRole('button', { name: /新着/ })).toBeNull();
-    expect(windowScrollTo).not.toHaveBeenCalled();
-    expect(windowScrollBy).not.toHaveBeenCalled();
-  });
-
-  it('counts new posts while the reader is down the page, and takes them to the top on request', async () => {
-    const { queryClient } = setup(page([post(1)]));
-    await append(queryClient, 2, 3);
-    const badge = await screen.findByRole('button', { name: '新着 2 件' });
-    expect(windowScrollTo).not.toHaveBeenCalled();
-    fireEvent.click(badge);
-    expect(windowScrollTo).toHaveBeenCalledWith({ top: 0, behavior: 'auto' });
-    expect(document.activeElement?.id).toBe('res-3');
-    expect(screen.queryByRole('button', { name: /新着/ })).toBeNull();
-  });
-
-  it('puts the badge before the list in a polite live region', async () => {
-    const { queryClient } = setup(page([post(1)]));
-    await append(queryClient, 2);
-    const badge = await screen.findByRole('button', { name: '新着 1 件' });
-    expect(badge.closest('[aria-live="polite"]')).toBeTruthy();
-    expect(badge.compareDocumentPosition(document.querySelector('ol') as Node)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
-  });
-
-  it('never moves focus when posts arrive', async () => {
-    const { queryClient } = setup(page([post(1)]));
-    await append(queryClient, 2);
-    await waitFor(() => expect(ids()).toEqual(['res-2', 'res-1']));
+    fireEvent.click(screen.getByRole('button', { name: '3〜9 を読む' }));
+    expect(await screen.findByText('読み込めませんでした。もう一度押してください。')).toBeTruthy();
+    expect(error).toHaveBeenCalledWith('[thread] range read', expect.any(Error));
+    expect(ids()).toEqual(['res-1', 'res-2']);
     expect(document.activeElement).toBe(document.body);
   });
 
-  it('stops counting once the reader scrolls back to the top', async () => {
-    const { queryClient } = setup(page([post(1)]));
+  it('reads forward by itself when the marker comes into view, but not again after a failure', async () => {
+    const { fetch, urls } = setup(page([post(1), post(2)], ofThread(200)), page(range(3, 52), ofThread(200)));
+    await gapInView();
+    await waitFor(() => expect(gapTexts()).toEqual(['53〜200 の 148 件は読み込んでいません']));
+    expect(urls()).toEqual([`/api/threads/${THREAD_ID}/posts?limit=50&max_chars=20000&after=2&until=200`]);
+    fetch.mockRejectedValueOnce(new Error('down'));
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    await gapInView();
+    expect(await screen.findByText('読み込めませんでした。もう一度押してください。')).toBeTruthy();
+    await gapInView();
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('最新へ with the newest post loaded scrolls to the end and focuses it', () => {
+    setup(page([post(1), post(2)], ofThread(2)));
+    fireEvent.click(screen.getByRole('button', { name: '最新へ' }));
+    expect(scrolledInto).toHaveBeenLastCalledWith('end', { block: 'end', behavior: 'auto' });
+    expect(document.activeElement?.id).toBe('res-2');
+  });
+
+  it('最新へ reads the tail first, then scrolls to the end and focuses the newest post', async () => {
+    const { urls } = setup(page([post(1), post(2)], ofThread(200)), page(range(151, 200), ofThread(200)));
+    fireEvent.click(screen.getByRole('button', { name: '最新へ' }));
+    expect(scrolledInto).not.toHaveBeenCalled();
+    await waitFor(() => expect(document.activeElement?.id).toBe('res-200'));
+    expect(urls()).toEqual([`/api/threads/${THREAD_ID}/posts?limit=50&max_chars=20000&tail=1&order=desc`]);
+    expect(scrolledInto).toHaveBeenLastCalledWith('end', { block: 'end', behavior: 'auto' });
+    expect(gapTexts()).toEqual(['3〜150 の 148 件は読み込んでいません']);
+  });
+
+  it('says when 最新へ could not read the tail', async () => {
+    const { fetch } = setup(page([post(1), post(2)], ofThread(200)));
+    fetch.mockRejectedValueOnce(new Error('down'));
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    fireEvent.click(screen.getByRole('button', { name: '最新へ' }));
+    expect(await screen.findByText('最新のレスを読み込めませんでした。もう一度押してください。')).toBeTruthy();
+    expect(scrolledInto).not.toHaveBeenCalled();
+  });
+
+  it('follows new posts at the end when the reader is there', async () => {
+    endBottom = 700;
+    const { queryClient } = setup(page([post(1)], ofThread(1)));
+    await append(queryClient, 2);
+    await waitFor(() => expect(ids()).toEqual(['res-1', 'res-2']));
+    expect(scrolledInto).toHaveBeenLastCalledWith('end', { block: 'end', behavior: 'auto' });
+    expect(screen.queryByRole('button', { name: /新着/ })).toBeNull();
+  });
+
+  it('counts new posts while the reader is above the end, and jumps to the first unread on request', async () => {
+    const { queryClient } = setup(page([post(1)], ofThread(1)));
+    await append(queryClient, 2, 3);
+    const badge = await screen.findByRole('button', { name: '新着 2 件' });
+    expect(scrolledInto).not.toHaveBeenCalled();
+    fireEvent.click(badge);
+    expect(scrolledInto).toHaveBeenLastCalledWith('res-2', { block: 'start', behavior: 'auto' });
+    expect(document.activeElement?.id).toBe('res-2');
+    expect(screen.queryByRole('button', { name: /新着/ })).toBeNull();
+  });
+
+  it('counts only arrivals, not the posts of a long thread not loaded yet', async () => {
+    const { queryClient } = setup(page([post(1), post(2)], ofThread(200)));
+    await append(queryClient, 201);
+    expect(await screen.findByRole('button', { name: '新着 1 件' })).toBeTruthy();
+    expect(gapTexts()).toEqual(['3〜200 の 198 件は読み込んでいません']);
+    expect(ids()).toEqual(['res-1', 'res-2', 'res-201']);
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it('puts the badge after the list in a polite live region', async () => {
+    const { queryClient } = setup(page([post(1)], ofThread(1)));
+    await append(queryClient, 2);
+    const badge = await screen.findByRole('button', { name: '新着 1 件' });
+    expect(badge.closest('[aria-live="polite"]')).toBeTruthy();
+    expect((document.querySelector('ol') as Node).compareDocumentPosition(badge)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
+  it('never moves focus when posts arrive', async () => {
+    const { queryClient } = setup(page([post(1)], ofThread(1)));
+    await append(queryClient, 2);
+    await waitFor(() => expect(ids()).toEqual(['res-1', 'res-2']));
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it('stops counting once the reader scrolls to the end', async () => {
+    const { queryClient } = setup(page([post(1)], ofThread(1)));
     await append(queryClient, 2);
     await screen.findByRole('button', { name: '新着 1 件' });
-    act(() => scrollTo(40));
+    act(() => scrollTo(760));
     await waitFor(() => expect(screen.queryByRole('button', { name: /新着/ })).toBeNull());
   });
 
-  it('keeps jumping through its own scroll steps, and lets the reader take over', async () => {
-    const { queryClient } = setup(page([post(1)]));
+  it('keeps following through its own scroll steps, and lets the reader take over', async () => {
+    endBottom = 700;
+    const { queryClient } = setup(page([post(1)], ofThread(1)));
     await append(queryClient, 2);
-    fireEvent.click(await screen.findByRole('button', { name: '新着 1 件' }));
-    act(() => scrollTo(-2000)); // a step of our smooth scroll, short of the top
+    act(() => scrollTo(2000)); // a step of our smooth scroll, short of the end
     await append(queryClient, 3);
     expect(screen.queryByRole('button', { name: /新着/ })).toBeNull();
-    fireEvent.wheel(window); // the reader takes over mid-jump
-    act(() => scrollTo(-2500));
+    fireEvent.wheel(window); // the reader takes over mid-scroll
+    act(() => scrollTo(1500));
     await append(queryClient, 4);
     expect(await screen.findByRole('button', { name: '新着 1 件' })).toBeTruthy();
   });
 
   it('measures again when the list resizes without a scroll event', async () => {
-    const { queryClient } = setup(page([post(1)]));
-    sentinelTop = 10;
+    const { queryClient } = setup(page([post(1)], ofThread(1)));
+    endBottom = 700;
     act(() => {
       for (const callback of resized) callback();
     });
@@ -231,22 +344,27 @@ describe('ThreadView', () => {
   });
 
   it('previews a >>N target from the loaded posts', async () => {
-    setup(page([post(2, 'see >>1'), post(1, 'first')]));
+    setup(page([post(1, 'first'), post(2, 'see >>1')], ofThread(2)));
     fireEvent.click(screen.getByRole('button', { name: '>>1' }));
     const dialog = await screen.findByRole('dialog', { name: 'レス 1' });
     expect(within(dialog).getByText('first')).toBeTruthy();
     expect(within(dialog).getByRole('link', { name: 'レス 1 へ移動' }).getAttribute('href')).toBe('#res-1');
   });
 
-  it('spends one page budget across the posts: once older posts use it up, a newer post is plain', () => {
+  it('spends one page budget from the oldest post: once it is used up, later posts are plain', () => {
     const block = `\`\`\`ts\n${`${'x'.repeat(99)}\n`.repeat(39)}\`\`\``;
-    setup(page([4, 3, 2, 1].map((no) => post(no, `${block}\n\n${block}`))));
+    setup(
+      page(
+        [1, 2, 3, 4].map((no) => post(no, `${block}\n\n${block}`)),
+        ofThread(4),
+      ),
+    );
     const highlighted = [...document.querySelectorAll('article[id]')].map((article) => [...article.querySelectorAll('pre code')].map((code) => code.querySelector('span') !== null));
     expect(highlighted).toEqual([
+      [true, true],
+      [true, true],
+      [true, true],
       [false, false],
-      [true, true],
-      [true, true],
-      [true, true],
     ]);
   });
 });

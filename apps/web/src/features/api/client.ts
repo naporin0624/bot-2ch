@@ -25,8 +25,15 @@ export const createApiClient = (fetch: ApiFetch) => hc<AppType>('/', { fetch });
 
 export type ApiClient = ReturnType<typeof createApiClient>;
 
-/** The posts a page of the thread view asks for: tail and before newest first, after (the realtime pull) ascending. */
-export type PostsWindow = { readonly kind: 'tail' } | { readonly kind: 'before'; readonly before: PostNo } | { readonly kind: 'after'; readonly after: PostNo };
+/**
+ * The posts a read of the thread view asks for: head (the first page from >>1) and after (a forward gap read bounded
+ * by `until`, or the realtime pull) ascending; tail and before (backward gap reads, 最新へ) newest first.
+ */
+export type PostsWindow =
+  | { readonly kind: 'head' }
+  | { readonly kind: 'tail' }
+  | { readonly kind: 'before'; readonly before: PostNo }
+  | { readonly kind: 'after'; readonly after: PostNo; readonly until?: PostNo };
 
 /** Posts per page of the thread view. */
 export const POSTS_PAGE_SIZE = 50;
@@ -54,12 +61,14 @@ const failure = async (response: Answer): Promise<ApiError> => new ApiError(resp
 const windowQuery = (window: PostsWindow, maxChars: number) => {
   const common = { limit: String(POSTS_PAGE_SIZE), max_chars: String(maxChars) };
   switch (window.kind) {
+    case 'head':
+      return common;
     case 'tail':
       return { ...common, tail: '1' as const, order: 'desc' as const };
     case 'before':
       return { ...common, before: String(window.before), order: 'desc' as const };
     case 'after':
-      return { ...common, after: String(window.after) };
+      return window.until === undefined ? { ...common, after: String(window.after) } : { ...common, after: String(window.after), until: String(window.until) };
     default: {
       const _exhaustive: never = window;
       return _exhaustive;

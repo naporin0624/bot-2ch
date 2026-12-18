@@ -73,7 +73,7 @@ describe('useThreadStream', () => {
     await flush();
 
     expect(fetchPage).toHaveBeenCalledWith(THREAD_ID, 2, expect.any(AbortSignal));
-    expect(loadedNos(client, key)).toEqual([3, 2, 1]);
+    expect(loadedNos(client, key)).toEqual([1, 2, 3]);
   });
 
   it('pulls the posts a signal announces, following nextAfterNo', async () => {
@@ -91,7 +91,7 @@ describe('useThreadStream', () => {
     act(() => sockets()[0]?.fire('message', '{"type":"posted","lastNo":3}'));
     await flush();
 
-    expect(loadedNos(client, key)).toEqual([3, 2, 1]);
+    expect(loadedNos(client, key)).toEqual([1, 2, 3]);
   });
 
   it('fails the pull while the posts are not cached, so the range is pulled again once they are', async () => {
@@ -109,7 +109,7 @@ describe('useThreadStream', () => {
     });
 
     expect(fetchPage.mock.calls.slice(0, 2).map(([, afterNo]) => afterNo)).toEqual([1, 1]);
-    expect(loadedNos(client, key)).toEqual([2, 1]);
+    expect(loadedNos(client, key)).toEqual([1, 2]);
   });
 
   it('reconnects after a drop with backoff, and closes on unmount (in the next microtask)', async () => {
@@ -198,7 +198,7 @@ describe('useThreadStream', () => {
 
     expect(fetchPost).toHaveBeenCalledWith(THREAD_ID, 2, expect.any(AbortSignal));
     const data = client.getQueryData<ThreadPostsData>(key);
-    expect(data === undefined ? [] : flattenPosts(data).map((p) => p.state.kind)).toEqual(['deleted', 'visible']);
+    expect(data === undefined ? [] : flattenPosts(data).map((p) => p.state.kind)).toEqual(['visible', 'deleted']);
     expect(client.getQueryData(previewKey)).toEqual({ ...deletedPost, no: no(2) });
   });
 
