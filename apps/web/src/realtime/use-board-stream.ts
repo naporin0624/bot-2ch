@@ -6,7 +6,7 @@ import type { ThreadListData } from '../features/board/cache';
 import { applyBoardFrameToList } from '../server/services/realtime/board-cache';
 import { browserDefer, browserTimer, runInPage } from './run-in-page';
 import { createStreamDriver } from './stream-driver';
-import type { StreamSocket } from './stream-driver';
+import type { RereadOutcome, StreamSocket } from './stream-driver';
 import { toWebSocketURL } from './ws-url';
 
 export type BoardStreamOptions = {
@@ -19,8 +19,8 @@ export type BoardStreamOptions = {
 
 const openWebSocket = (url: string): StreamSocket => new WebSocket(url);
 
-/** The board room sends no post deletions. */
-const noReread = async (): Promise<void> => undefined;
+/** Nothing to re-read: the board room sends no deletions, so any post asked for counts as gone. */
+const noReread = async (): Promise<RereadOutcome> => 'gone';
 
 /**
  * Keeps the cached thread list current (design spec §2.3). The board room's frames carry row metadata and go

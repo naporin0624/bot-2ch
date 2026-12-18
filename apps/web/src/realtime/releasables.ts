@@ -50,3 +50,5 @@ export const createReleasables = <S extends { close(): void }>() => {
     },
   };
 };
+
+export type Releasables<S extends { close(): void }> = ReturnType<typeof createReleasables<S>>;

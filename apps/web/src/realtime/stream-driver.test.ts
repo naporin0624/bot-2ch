@@ -1,7 +1,7 @@
 import { HEARTBEAT_IDLE_MS, HEARTBEAT_TIMEOUT_MS, PERIODIC_PULL_MS, RECONNECT_BASE_MS } from '@bot-2ch/domain/thread-stream';
 import { describe, expect, it, vi } from 'vitest';
 import { createStreamDriver } from './stream-driver';
-import type { PullOutcome } from './stream-driver';
+import type { PullOutcome, RereadOutcome } from './stream-driver';
 import { FakeSocket } from './fake-socket.fixture';
 import type { BoardFrame } from '../server/services/realtime/wire';
 
@@ -33,7 +33,7 @@ const fakeClock = () => {
 };
 
 type Deferred = { readonly afterNo: number; readonly signal: AbortSignal; readonly resolve: (outcome: PullOutcome) => void; readonly reject: (error: Error) => void };
-type Reread = { readonly no: number; readonly signal: AbortSignal; readonly resolve: () => void; readonly reject: (error: Error) => void };
+type Reread = { readonly no: number; readonly signal: AbortSignal; readonly resolve: (outcome: RereadOutcome) => void; readonly reject: (error: Error) => void };
 
 const setup = (initialLastNo = 10) => {
   let sockets: readonly FakeSocket[] = [];
@@ -63,7 +63,7 @@ const setup = (initialLastNo = 10) => {
       messages = [...messages, frame];
     },
     reread: async (no, signal) =>
-      new Promise<void>((resolve, reject) => {
+      new Promise<RereadOutcome>((resolve, reject) => {
         rereads = [...rereads, { no, signal, resolve, reject }];
       }),
   });
@@ -234,7 +234,7 @@ describe('createStreamDriver', () => {
       initialLastNo: 0,
       defer: () => undefined,
       applyFrame: () => undefined,
-      reread: async () => undefined,
+      reread: async () => 'updated' as const,
       openSocket: (url) => {
         order(`open ${sockets.length}`);
         const socket = new FakeSocket(url);
@@ -310,9 +310,25 @@ describe('createStreamDriver', () => {
 
     clock.advance(Math.floor(0.5 * RECONNECT_BASE_MS));
     expect(rereads().map((r) => r.no)).toEqual([3, 3]);
-    rereads()[1]?.resolve();
+    rereads()[1]?.resolve('updated');
     await flush();
     expect(driver.getState().rereads).toEqual([]);
+  });
+
+  it('gives a re-read up when the post is gone, without a retry timer', async () => {
+    const { driver, sockets, rereads, clock } = setup(10);
+    driver.start();
+    sockets()[0]?.fire('open');
+    sockets()[0]?.fire('message', '{"type":"deleted","no":3}');
+    const timers = clock.pending().length;
+
+    rereads()[0]?.resolve('gone');
+    await flush();
+
+    expect(driver.getState().rereads).toEqual([]);
+    expect(clock.pending()).toHaveLength(timers);
+    clock.advance(RECONNECT_BASE_MS);
+    expect(rereads().map((r) => r.no)).toEqual([3]);
   });
 
   it('aborts a re-read on dispose and ignores its late result', async () => {
@@ -323,7 +339,7 @@ describe('createStreamDriver', () => {
 
     driver.dispose();
     expect(rereads()[0]?.signal.aborted).toBe(true);
-    rereads()[0]?.resolve();
+    rereads()[0]?.resolve('updated');
     await flush();
 
     expect(driver.getState().rereads).toEqual([{ no: 3, retries: 0, step: { kind: 'inflight' } }]);
@@ -370,7 +386,7 @@ describe('createStreamDriver', () => {
       sockets()[1]?.fire('message', '{"type":"deleted","no":3}');
 
       pulls()[0]?.resolve({ lastNo: 20, hasMore: false });
-      rereads()[0]?.resolve();
+      rereads()[0]?.resolve('updated');
       await flush();
 
       expect(driver.getState()).toMatchObject({ lastSeenNo: 10, pull: { kind: 'inflight', afterNo: 10 }, rereads: [{ no: 3, retries: 0, step: { kind: 'inflight' } }] });
@@ -381,7 +397,7 @@ describe('createStreamDriver', () => {
       driver.start();
       sockets()[0]?.fire('open');
       sockets()[0]?.fire('message', '{"type":"deleted","no":3}');
-      rereads()[0]?.resolve();
+      rereads()[0]?.resolve('updated');
       await flush();
 
       driver.dispose();

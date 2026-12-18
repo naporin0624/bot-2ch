@@ -2,6 +2,7 @@ import type { Post, PostNo, ThreadID } from '@bot-2ch/domain/model';
 import { useQueryClient } from '@tanstack/react-query';
 import type { QueryKey } from '@tanstack/react-query';
 import { useEffect, useMemo } from 'react';
+import { ApiError } from '../features/api/client';
 import { appendPosts, replacePost } from '../features/thread/cache';
 import type { ThreadPostsData } from '../features/thread/cache';
 import { pageProgress } from '../server/services/realtime/thread-cache';
@@ -35,6 +36,16 @@ export class ThreadCacheMissingError extends Error {
 
 const openWebSocket = (url: string): StreamSocket => new WebSocket(url);
 
+/** A 404 (the post or its thread is gone) settles the read; any other failure still throws and is retried. */
+const goneOn404 = async <T>(pending: Promise<T>): Promise<T | 'gone'> => {
+  try {
+    return await pending;
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) return 'gone';
+    throw error;
+  }
+};
+
 /** Nothing to apply: the thread room sends no board frames. */
 const noFrames = (): void => undefined;
 
@@ -66,9 +77,11 @@ export const useThreadStream = ({ threadID, initialLastNo, queryKey, fetchPage, 
         },
         applyFrame: noFrames,
         reread: async (no, signal) => {
-          const post = await fetchPost(threadID, no as PostNo, signal);
+          const post = await goneOn404(fetchPost(threadID, no as PostNo, signal));
+          if (post === 'gone') return 'gone';
           queryClient.setQueryData<ThreadPostsData>(queryKey, (cached) => (cached === undefined ? cached : replacePost(cached, post)));
           queryClient.setQueryData<Post>(postKey(threadID, post.no), post);
+          return 'updated';
         },
       }),
     [threadID, initialLastNo, queryKey, fetchPage, fetchPost, postKey, openSocket, queryClient],
