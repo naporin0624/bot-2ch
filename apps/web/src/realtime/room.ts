@@ -1,7 +1,7 @@
 import { retryable } from 'cloudflare:durable-objects';
 import type { ThreadID } from '@bot-2ch/domain/model';
 import { DurableObject } from 'cloudflare:workers';
-import { fx as roomFx, restoreRoom, transition as roomTransition } from '@bot-2ch/domain/room';
+import { classifyFrame, fx as roomFx, restoreRoom, transition as roomTransition } from '@bot-2ch/domain/room';
 import type { RoomEffect, RoomEvent } from '@bot-2ch/domain/room';
 import { ADMISSION_RETRY_AFTER_MS, admit, ipTag } from '../server/services/realtime/admission';
 import { fx as batchFx, restoreBoardBatch, transition as batchTransition } from '../server/services/realtime/board-batch';
@@ -75,8 +75,8 @@ export class RoomDO extends DurableObject<Env> {
     await this.#board({ kind: 'alarm' });
   }
 
-  override async webSocketMessage(ws: WebSocket): Promise<void> {
-    await this.#room({ kind: 'message', socket: ws });
+  override async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
+    await this.#room({ kind: 'message', socket: ws, frame: classifyFrame(message) });
   }
 
   override async webSocketClose(ws: WebSocket, code: number, reason: string): Promise<void> {
