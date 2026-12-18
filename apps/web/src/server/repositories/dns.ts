@@ -19,4 +19,5 @@ export const resolveAddresses = async (hostname: string): Promise<readonly strin
 };
 
 /** fetch for the upload driver: redirects are followed by hand so every hop is checked. */
-export const requestManual = async (url: URL, signal: AbortSignal): Promise<Response> => fetch(url, { redirect: 'manual', signal });
+/** identity: the runtime would decode gzip / br and leave the encoded content-length R2 is sized by. */
+export const requestManual = async (url: URL, signal: AbortSignal): Promise<Response> => fetch(url, { redirect: 'manual', signal, headers: { 'accept-encoding': 'identity' } });

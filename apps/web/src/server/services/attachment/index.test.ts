@@ -118,15 +118,51 @@ describe('attachment.upload', () => {
     expect(attachments.insert).not.toHaveBeenCalled();
   });
 
-  it('deletes the object when the row cannot be written, even if that delete fails', async () => {
+  it('keeps the object when the row cannot be written (the insert may have committed)', async () => {
     const { service, files, attachments, deferred } = setup();
     const outage = new StorageUnavailableError();
     attachments.insert.mockReturnValue(errAsync(outage));
-    files.delete.mockReturnValue(errAsync(outage));
 
     expect(await service.upload(ALICE, { source: { kind: 'base64', data: base64Of(PNG_HEAD) }, filename: 'cat.png' })).toEqual(err(outage));
     await Promise.allSettled(deferred());
-    expect(files.delete).toHaveBeenCalledOnce();
+    expect(files.delete).not.toHaveBeenCalled();
+  });
+
+  it('logs a refused upload whose delete fails', async () => {
+    const { service, files, deferred } = setup();
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    files.put.mockReturnValue(okAsync({ sha256: 'hash', head: new TextEncoder().encode('MZ\u0090') }));
+    files.delete.mockReturnValue(errAsync(new StorageUnavailableError()));
+
+    await service.upload(ALICE, { source: { kind: 'base64', data: 'TVqQ' }, filename: 'notes.txt' });
+    await Promise.allSettled(deferred());
+    expect(error).toHaveBeenCalledWith('[attachment] failed to delete a refused upload', fileKey(A1), expect.any(StorageUnavailableError));
+    error.mockRestore();
+  });
+
+  it('reports a source that broke while streaming into R2 as fetch-failed, not a retryable storage error', async () => {
+    const { service, files, request } = setup();
+    request.mockResolvedValue(
+      new Response(
+        new ReadableStream<Uint8Array>({
+          pull(controller) {
+            controller.error(new Error('connection lost'));
+          },
+        }),
+        { headers: { 'content-length': '24' } },
+      ),
+    );
+    files.put.mockImplementation((_key, body) => ResultAsync.fromPromise(new Response(body).arrayBuffer(), () => new StorageUnavailableError()).map(() => ({ sha256: 'h', head: PNG_HEAD })));
+
+    expect(await service.upload(ALICE, { source: { kind: 'url', url: 'https://example.com/cat.png' }, filename: 'cat.png' })).toEqual(err(new AttachmentDeniedError('fetch-failed')));
+  });
+
+  it('keeps R2 failures retryable when the source was fine', async () => {
+    const { service, files } = setup();
+    const outage = new StorageUnavailableError();
+    files.put.mockReturnValue(errAsync(outage));
+
+    expect(await service.upload(ALICE, { source: { kind: 'url', url: 'https://example.com/cat.png' }, filename: 'cat.png' })).toEqual(err(outage));
   });
 
   it('refuses a file over the attachment cap before storing it', async () => {

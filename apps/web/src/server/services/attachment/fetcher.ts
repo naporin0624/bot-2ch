@@ -14,8 +14,8 @@ export type FetchPorts = {
   readonly timeoutMs: number;
 };
 
-/** A body of known size, ready to stream into R2. */
-export type FetchedBody = { readonly body: ReadableStream<Uint8Array>; readonly length: number };
+/** A body of known size, ready to stream into R2; `failed` tells whether the source broke while it was read. */
+export type FetchedBody = { readonly body: ReadableStream<Uint8Array>; readonly length: number; readonly failed: () => boolean };
 
 type FetchError = AttachmentDeniedError | AttachmentTooLargeError;
 
@@ -45,7 +45,14 @@ export const isSafeURL = async (url: URL, resolve: FetchPorts['resolve']): Promi
   }
 };
 
+/** The runtime decodes gzip / br bodies but keeps the encoded content-length, so an encoded length means nothing. */
+const isEncoded = (response: Response): boolean => {
+  const encoding = (response.headers.get('content-encoding') ?? '').trim().toLowerCase();
+  return encoding !== '' && encoding !== 'identity';
+};
+
 const declaredLength = (response: Response): number | undefined => {
+  if (isEncoded(response)) return undefined;
   const raw = response.headers.get('content-length') ?? '';
   return /^[0-9]+$/.test(raw) ? Number(raw) : undefined;
 };
@@ -135,11 +142,38 @@ export const streamOf = (chunks: readonly Uint8Array[]): ReadableStream<Uint8Arr
     },
   });
 
+const NEVER_FAILED = (): boolean => false;
+
+/**
+ * The source as R2 reads it, remembering whether the source itself broke (shorter than declared, the timeout
+ * mid-body): that is the sender's fault (fetch-failed), not a storage outage worth retrying.
+ */
+export const watchSource = (source: ReadableStream<Uint8Array>): { readonly body: ReadableStream<Uint8Array>; readonly failed: () => boolean } => {
+  const reader = source.getReader();
+  let broken = false;
+  const body = new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      try {
+        const chunk = await reader.read();
+        if (chunk.done) controller.close();
+        else controller.enqueue(chunk.value);
+      } catch (error) {
+        broken = true;
+        controller.error(error);
+      }
+    },
+    async cancel(reason) {
+      await reader.cancel(reason);
+    },
+  });
+  return { body, failed: () => broken };
+};
+
 /** A length is needed for R2: a body without one is read (up to the cap) first. */
 const sizedBody = (state: Extract<UrlFetch, { kind: 'fetched' }>, maxBytes: number): ResultAsync<FetchedBody, FetchError> => {
-  if (state.length !== undefined) return okAsync({ body: state.body, length: state.length });
+  if (state.length !== undefined) return okAsync({ ...watchSource(state.body), length: state.length });
   return ResultAsync.fromPromise(readCapped(state.body, maxBytes), () => new AttachmentDeniedError('fetch-failed')).andThen((collected) =>
-    collected.bytes > maxBytes ? errAsync(new AttachmentTooLargeError(collected.bytes, maxBytes)) : okAsync({ body: streamOf(collected.chunks), length: collected.bytes }),
+    collected.bytes > maxBytes ? errAsync(new AttachmentTooLargeError(collected.bytes, maxBytes)) : okAsync({ body: streamOf(collected.chunks), length: collected.bytes, failed: NEVER_FAILED }),
   );
 };
 

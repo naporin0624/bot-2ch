@@ -1,7 +1,7 @@
 import { AttachmentDeniedError, AttachmentTooLargeError } from '@bot-2ch/domain/errors';
 import { err, ok as okResult } from 'neverthrow';
 import { describe, expect, it, vi } from 'vitest';
-import { drive, FETCH_TIMEOUT_MS, fetchAttachment, isSafeURL, readCapped, streamOf, toFetchResponse } from './fetcher';
+import { drive, FETCH_TIMEOUT_MS, fetchAttachment, isSafeURL, readCapped, streamOf, toFetchResponse, watchSource } from './fetcher';
 import type { FetchPorts } from './fetcher';
 
 const PUBLIC = ['93.184.216.34'];
@@ -60,6 +60,16 @@ describe('toFetchResponse', () => {
     ['2xx with a location', new Response('x', { status: 299, headers: { location: '/x' } }), 'ok'],
   ] as const)('reads %s as %s', async (_name, response, kind) => {
     expect((await toFetchResponse(response)).kind).toBe(kind);
+  });
+
+  it.each(['gzip', 'br', 'deflate, gzip'])('ignores content-length under content-encoding %j (the runtime decodes the body)', async (encoding) => {
+    const response = await toFetchResponse(new Response('abc', { headers: { 'content-length': '2', 'content-encoding': encoding } }));
+    expect(response.kind === 'ok' ? response.length : response).toBeUndefined();
+  });
+
+  it('keeps content-length under content-encoding identity', async () => {
+    const response = await toFetchResponse(new Response('abc', { headers: { 'content-length': '3', 'content-encoding': 'Identity' } }));
+    expect(response.kind === 'ok' ? response.length : response).toBe(3);
   });
 
   it('treats a 400 with a location as an error', async () => {
@@ -182,5 +192,32 @@ describe('fetchAttachment', () => {
     const request = vi.fn<FetchPorts['request']>(async () => new Response(broken));
 
     expect(await fetchAttachment(new URL('https://example.com/a'), ports(request), 10)).toEqual(err(new AttachmentDeniedError('fetch-failed')));
+  });
+});
+
+describe('watchSource', () => {
+  it('passes the bytes through and reports no failure', async () => {
+    const watched = watchSource(streamOf([new Uint8Array([1, 2]), new Uint8Array([3])]));
+    expect(new Uint8Array(await new Response(watched.body).arrayBuffer())).toEqual(new Uint8Array([1, 2, 3]));
+    expect(watched.failed()).toBe(false);
+  });
+
+  it('remembers that the source broke mid-body (a short body, a timeout)', async () => {
+    const broken = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        controller.error(new Error('connection lost'));
+      },
+    });
+    const watched = watchSource(broken);
+    await expect(new Response(watched.body).arrayBuffer()).rejects.toThrow('connection lost');
+    expect(watched.failed()).toBe(true);
+  });
+
+  it('cancels the source when the reader gives up', async () => {
+    const cancel = vi.fn<(reason: unknown) => void>();
+    const watched = watchSource(new ReadableStream<Uint8Array>({ cancel }));
+    await watched.body.cancel('enough');
+    expect(cancel).toHaveBeenCalledWith('enough');
+    expect(watched.failed()).toBe(false);
   });
 });

@@ -1,7 +1,7 @@
 import { detectKind } from '@bot-2ch/domain/attachment-kind';
 import type { DetectedKind, KindLimits } from '@bot-2ch/domain/attachment-kind';
-import { AttachmentNotFoundError, AttachmentTooLargeError, ValidationError } from '@bot-2ch/domain/errors';
-import type { AttachmentDeniedError, StorageUnavailableError } from '@bot-2ch/domain/errors';
+import { AttachmentDeniedError, AttachmentNotFoundError, AttachmentTooLargeError, ValidationError } from '@bot-2ch/domain/errors';
+import type { StorageUnavailableError } from '@bot-2ch/domain/errors';
 import { normalizeFilename } from '@bot-2ch/domain/filename';
 import { ATTACHMENT_TTL_MS } from '@bot-2ch/domain/limits';
 import type { Attachment, AttachmentID, EpochMillis, Principal } from '@bot-2ch/domain/model';
@@ -47,7 +47,7 @@ const checkName = (filename: string, limits: KindLimits): Result<void, Attachmen
 const acquire = (source: AttachmentSource, deps: AttachmentServiceDeps): ResultAsync<FetchedBody, UploadError> => {
   switch (source.kind) {
     case 'base64':
-      return decodeBase64(source.data).asyncAndThen((bytes) => okAsync({ body: streamOf([bytes]), length: bytes.length }));
+      return decodeBase64(source.data).asyncAndThen((bytes) => okAsync({ body: streamOf([bytes]), length: bytes.length, failed: () => false }));
     case 'url':
       return URL.canParse(source.url)
         ? fetchAttachment(new URL(source.url), deps.fetch, deps.limits.maxAttachmentBytes)
@@ -80,25 +80,32 @@ export const toAttachment = (
   return size === undefined ? { ...base, kind: 'file' } : { ...base, kind: 'image', ...size, alt: upload.alt ?? null };
 };
 
+/** A refused upload has no row: nothing else would ever delete its object. */
+const deleteRefused = (deps: AttachmentServiceDeps, key: string): void =>
+  deps.defer(
+    deps.files.delete(key).match(
+      () => undefined,
+      (cause) => console.error('[attachment] failed to delete a refused upload', key, cause),
+    ),
+  );
+
 const store = (deps: AttachmentServiceDeps, principal: Principal, input: UploadAttachmentInput, filename: string, fetched: FetchedBody): ResultAsync<Attachment, UploadError> => {
   const id = deps.newID() as AttachmentID;
   const key = fileKey(id);
   const now = deps.now();
-  return deps.files.put(key, fetched.body, fetched.length, 'application/octet-stream').andThen((stored) =>
-    detectKind({ head: stored.head, bytes: fetched.length, filename }, deps.limits)
-      .map((detected) => toAttachment(id, detected, stored, { filename, bytes: fetched.length, now, alt: input.alt }))
-      .asyncAndThen((attachment) => deps.attachments.insert({ attachment, r2Key: key, uploadedBy: principal }).map(() => attachment))
-      .mapErr((error) => {
-        // The object has no row: nothing else would ever delete it.
-        deps.defer(
-          deps.files.delete(key).match(
-            () => undefined,
-            (cause) => console.error('[attachment] failed to delete a refused upload', key, cause),
-          ),
-        );
-        return error;
-      }),
-  );
+  return deps.files
+    .put(key, fetched.body, fetched.length, 'application/octet-stream')
+    .mapErr((error): UploadError => (fetched.failed() ? new AttachmentDeniedError('fetch-failed') : error))
+    .andThen((stored) =>
+      detectKind({ head: stored.head, bytes: fetched.length, filename }, deps.limits)
+        .mapErr((error) => {
+          deleteRefused(deps, key);
+          return error;
+        })
+        .map((detected) => toAttachment(id, detected, stored, { filename, bytes: fetched.length, now, alt: input.alt }))
+        // A failed insert may still have committed: the object stays (an orphan costs storage, a lost one breaks the row).
+        .asyncAndThen((attachment) => deps.attachments.insert({ attachment, r2Key: key, uploadedBy: principal }).map(() => attachment)),
+    );
 };
 
 const requireLive = (
