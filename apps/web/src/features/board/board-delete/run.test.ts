@@ -85,4 +85,18 @@ describe('createBoardDelete', () => {
 
     expect(calls()).toEqual(['delete news spam', 'forget news', 'home']);
   });
+
+  it('forgets the board but does not navigate when the answer comes after the control is gone', async () => {
+    let answer: () => void = () => undefined;
+    const { driver, fill, calls } = setup(async () => new Promise<void>((resolve) => (answer = resolve)));
+    fill();
+
+    driver.dispatch({ kind: 'submit' });
+    driver.dispatch({ kind: 'detached' });
+    answer();
+    await flush();
+
+    expect(calls()).toEqual(['delete news spam', 'forget news']);
+    expect(driver.getState()).toEqual({ kind: 'detached', board, answer: 'settled' });
+  });
 });

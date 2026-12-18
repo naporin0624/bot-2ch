@@ -14,6 +14,9 @@ const sent: BoardDeleteState = { kind: 'submitting', board, input: ready, reques
 const failed: BoardDeleteState = { kind: 'failed', board, input: ready, failure: 'unavailable' };
 const done: BoardDeleteState = { kind: 'done', board, nav: 'requested' };
 const navigated: BoardDeleteState = { kind: 'done', board, nav: 'issued' };
+const waiting: BoardDeleteState = { kind: 'detached', board, answer: 'waiting' };
+const deleted: BoardDeleteState = { kind: 'detached', board, answer: 'deleted' };
+const settled: BoardDeleteState = { kind: 'detached', board, answer: 'settled' };
 
 const open: BoardDeleteEvent = { kind: 'open' };
 const cancel: BoardDeleteEvent = { kind: 'cancel' };
@@ -24,6 +27,7 @@ const succeeded: BoardDeleteEvent = { kind: 'succeeded' };
 const forbidden: BoardDeleteEvent = { kind: 'rejected', failure: 'forbidden' };
 const notFound: BoardDeleteEvent = { kind: 'rejected', failure: 'notFound' };
 const issued: BoardDeleteEvent = { kind: 'issued' };
+const detached: BoardDeleteEvent = { kind: 'detached' };
 
 describe('initialBoardDelete', () => {
   it('starts closed', () => {
@@ -85,6 +89,31 @@ describe('transition', () => {
     ['done + rejected', done, forbidden, done],
     ['done + issued: navigation is out', done, issued, navigated],
     ['done issued + issued', navigated, issued, navigated],
+
+    ['idle + detached', idle, detached, settled],
+    ['confirming + detached', confirming, detached, settled],
+    ['failed + detached', failed, detached, settled],
+    ['submitting sent + detached: the answer is still on the wire', sent, detached, waiting],
+    ['submitting requested + detached', requested, detached, waiting],
+    ['done + detached: never navigate again', done, detached, settled],
+    ['done issued + detached', navigated, detached, settled],
+    ['detached waiting + succeeded: forget, but stay on the page', waiting, succeeded, deleted],
+    ['detached waiting + rejected notFound: already gone', waiting, notFound, deleted],
+    ['detached waiting + rejected forbidden', waiting, forbidden, settled],
+    ['detached waiting + issued', waiting, issued, waiting],
+    ['detached waiting + open', waiting, open, waiting],
+    ['detached waiting + cancel', waiting, cancel, waiting],
+    ['detached waiting + reasonChanged', waiting, reason, waiting],
+    ['detached waiting + typedChanged', waiting, typed, waiting],
+    ['detached waiting + submit', waiting, submit, waiting],
+    ['detached waiting + detached', waiting, detached, waiting],
+    ['detached deleted + issued: the caches are forgotten', deleted, issued, settled],
+    ['detached deleted + succeeded', deleted, succeeded, deleted],
+    ['detached deleted + detached', deleted, detached, deleted],
+    ['detached settled + succeeded', settled, succeeded, settled],
+    ['detached settled + rejected', settled, notFound, settled],
+    ['detached settled + issued', settled, issued, settled],
+    ['detached settled + open', settled, open, settled],
   ])('%s', (_name, state, event, expected) => {
     expect(transition(state, event)).toEqual(expected);
   });
@@ -94,6 +123,8 @@ describe('transition', () => {
     expect(transition(unready, submit)).toBe(unready);
     expect(transition(sent, issued)).toBe(sent);
     expect(transition(navigated, issued)).toBe(navigated);
+    expect(transition(waiting, issued)).toBe(waiting);
+    expect(transition(settled, succeeded)).toBe(settled);
   });
 });
 
@@ -106,6 +137,9 @@ describe('fx', () => {
     ['failed', failed, []],
     ['done requested: forget the board, then go home', done, [{ kind: 'forgetBoard', board }, { kind: 'navigateHome' }]],
     ['done issued', navigated, []],
+    ['detached waiting', waiting, []],
+    ['detached deleted: forget the board, no navigation', deleted, [{ kind: 'forgetBoard', board }]],
+    ['detached settled', settled, []],
   ])('%s', (_name, state, expected) => {
     expect(fx(state)).toEqual(expected);
   });
@@ -129,6 +163,7 @@ describe('canSubmit', () => {
     ['idle', idle, false],
     ['submitting', sent, false],
     ['done', done, false],
+    ['detached', waiting, false],
   ])('%s', (_name, state, expected) => {
     expect(canSubmit(state)).toBe(expected);
   });

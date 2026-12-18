@@ -2,7 +2,8 @@ import type { BoardSlug } from '@bot-2ch/domain/model';
 import { reasonSchema } from '@bot-2ch/domain/schemas';
 
 // The "板を削除" dialog and its request (specs/board-delete.qnt). A 404 answer means the board is already gone
-// (an earlier attempt whose answer was lost, or another admin), so it ends the flow like a success.
+// (an earlier attempt whose answer was lost, or another admin), so it ends the flow like a success. Once the control
+// unmounts (`detached`), a late answer only forgets the caches: the reader is never moved off the page they are on.
 
 export type BoardDeleteInput = { readonly reason: string; readonly typed: string };
 
@@ -14,7 +15,8 @@ export type BoardDeleteState =
   | { readonly kind: 'confirming'; readonly board: BoardSlug; readonly input: BoardDeleteInput }
   | { readonly kind: 'submitting'; readonly board: BoardSlug; readonly input: BoardDeleteInput; readonly request: 'requested' | 'sent' }
   | { readonly kind: 'failed'; readonly board: BoardSlug; readonly input: BoardDeleteInput; readonly failure: DeleteFailure }
-  | { readonly kind: 'done'; readonly board: BoardSlug; readonly nav: 'requested' | 'issued' };
+  | { readonly kind: 'done'; readonly board: BoardSlug; readonly nav: 'requested' | 'issued' }
+  | { readonly kind: 'detached'; readonly board: BoardSlug; readonly answer: 'waiting' | 'deleted' | 'settled' };
 
 export type BoardDeleteEvent =
   | { readonly kind: 'open' }
@@ -24,7 +26,8 @@ export type BoardDeleteEvent =
   | { readonly kind: 'submit' }
   | { readonly kind: 'succeeded' }
   | { readonly kind: 'rejected'; readonly failure: DeleteFailure | 'notFound' }
-  | { readonly kind: 'issued' };
+  | { readonly kind: 'issued' }
+  | { readonly kind: 'detached' };
 
 export type BoardDeleteEffect =
   | { readonly kind: 'deleteBoard'; readonly board: BoardSlug; readonly reason: string }
@@ -46,6 +49,7 @@ export const canSubmit = (state: BoardDeleteState): boolean => {
     case 'idle':
     case 'submitting':
     case 'done':
+    case 'detached':
       return false;
     default: {
       const _exhaustive: never = state;
@@ -65,6 +69,8 @@ const onInput = (state: Extract<BoardDeleteState, { kind: 'confirming' | 'failed
       return { kind: 'confirming', board: state.board, input: { ...state.input, typed: event.value } };
     case 'submit':
       return canSubmit(state) ? { kind: 'submitting', board: state.board, input: state.input, request: 'requested' } : state;
+    case 'detached':
+      return settledOf(state);
     case 'open':
     case 'succeeded':
     case 'rejected':
@@ -77,6 +83,8 @@ const onInput = (state: Extract<BoardDeleteState, { kind: 'confirming' | 'failed
   }
 };
 
+const settledOf = (state: BoardDeleteState): BoardDeleteState => ({ kind: 'detached', board: state.board, answer: 'settled' });
+
 const onAnswer = (state: Extract<BoardDeleteState, { kind: 'submitting' }>, failure: DeleteFailure | 'notFound'): BoardDeleteState =>
   failure === 'notFound' ? { kind: 'done', board: state.board, nav: 'requested' } : { kind: 'failed', board: state.board, input: state.input, failure };
 
@@ -88,6 +96,8 @@ const onSubmitting = (state: Extract<BoardDeleteState, { kind: 'submitting' }>, 
       return { kind: 'done', board: state.board, nav: 'requested' };
     case 'rejected':
       return onAnswer(state, event.failure);
+    case 'detached':
+      return { kind: 'detached', board: state.board, answer: 'waiting' };
     case 'open':
     case 'cancel':
     case 'reasonChanged':
@@ -105,6 +115,8 @@ const onIdle = (state: Extract<BoardDeleteState, { kind: 'idle' }>, event: Board
   switch (event.kind) {
     case 'open':
       return { kind: 'confirming', board: state.board, input: EMPTY };
+    case 'detached':
+      return settledOf(state);
     case 'cancel':
     case 'reasonChanged':
     case 'typedChanged':
@@ -124,6 +136,8 @@ const onDone = (state: Extract<BoardDeleteState, { kind: 'done' }>, event: Board
   switch (event.kind) {
     case 'issued':
       return state.nav === 'requested' ? { ...state, nav: 'issued' } : state;
+    case 'detached':
+      return settledOf(state);
     case 'open':
     case 'cancel':
     case 'reasonChanged':
@@ -131,6 +145,30 @@ const onDone = (state: Extract<BoardDeleteState, { kind: 'done' }>, event: Board
     case 'submit':
     case 'succeeded':
     case 'rejected':
+      return state;
+    default: {
+      const _exhaustive: never = event;
+      return _exhaustive;
+    }
+  }
+};
+
+/** After unmount: only the request's answer and the forget's `issued` move on. */
+const onDetached = (state: Extract<BoardDeleteState, { kind: 'detached' }>, event: BoardDeleteEvent): BoardDeleteState => {
+  switch (event.kind) {
+    case 'succeeded':
+      return state.answer === 'waiting' ? { ...state, answer: 'deleted' } : state;
+    case 'rejected':
+      if (state.answer !== 'waiting') return state;
+      return event.failure === 'notFound' ? { ...state, answer: 'deleted' } : { ...state, answer: 'settled' };
+    case 'issued':
+      return state.answer === 'deleted' ? { ...state, answer: 'settled' } : state;
+    case 'open':
+    case 'cancel':
+    case 'reasonChanged':
+    case 'typedChanged':
+    case 'submit':
+    case 'detached':
       return state;
     default: {
       const _exhaustive: never = event;
@@ -150,6 +188,8 @@ export const transition = (state: BoardDeleteState, event: BoardDeleteEvent): Bo
       return onSubmitting(state, event);
     case 'done':
       return onDone(state, event);
+    case 'detached':
+      return onDetached(state, event);
     default: {
       const _exhaustive: never = state;
       return _exhaustive;
@@ -163,6 +203,8 @@ export const fx = (state: BoardDeleteState): readonly BoardDeleteEffect[] => {
       return state.request === 'requested' ? [{ kind: 'deleteBoard', board: state.board, reason: state.input.reason.trim() }] : [];
     case 'done':
       return state.nav === 'requested' ? [{ kind: 'forgetBoard', board: state.board }, { kind: 'navigateHome' }] : [];
+    case 'detached':
+      return state.answer === 'deleted' ? [{ kind: 'forgetBoard', board: state.board }] : [];
     case 'idle':
     case 'confirming':
     case 'failed':

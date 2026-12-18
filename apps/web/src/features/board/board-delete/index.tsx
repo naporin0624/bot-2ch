@@ -2,12 +2,13 @@ import type { BoardSlug } from '@bot-2ch/domain/model';
 import { ConfirmDeleteDialog } from '@bot-2ch/ui/confirm-delete-dialog';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
-import { useCallback, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useApiClient } from '../../api/api-context';
 import { deleteBoard } from '../../api/client';
 import { boardQueryKey, boardsQueryOptions, viewerQueryOptions } from '../../api/queries';
+import { boardActivityQueryOptions } from '../../api/social';
 import { canSubmit } from './machine';
-import type { BoardDeleteInput, BoardDeleteState, DeleteFailure } from './machine';
+import type { BoardDeleteEvent, BoardDeleteInput, BoardDeleteState, DeleteFailure } from './machine';
 import { createBoardDelete } from './run';
 
 /** The bound of domain reasonSchema (text(500)); the server checks it again. */
@@ -45,11 +46,33 @@ const viewOf = (state: BoardDeleteState): DialogView => {
       return { input: state.input, isPending: false, error: failureMessage(state.failure) };
     case 'done':
       return { ...CLOSED, isPending: true };
+    case 'detached':
+      return CLOSED;
     default: {
       const _exhaustive: never = state;
       return _exhaustive;
     }
   }
+};
+
+/** Every 勢い ranking (hotQueryOptions keys start with it): `/` shows one. */
+const HOT_KEY = ['hot'] as const;
+
+/**
+ * Dispatches `detached` once the control is really gone: the cleanup waits a microtask, so StrictMode's
+ * unmount / mount (which mounts again before it runs) keeps the dialog.
+ */
+const useDetachOnUnmount = (dispatch: (event: BoardDeleteEvent) => void): void => {
+  const mounts = useRef(0);
+  useEffect(() => {
+    mounts.current += 1;
+    return () => {
+      mounts.current -= 1;
+      queueMicrotask(() => {
+        if (mounts.current === 0) dispatch({ kind: 'detached' });
+      });
+    };
+  }, [dispatch]);
 };
 
 const isOpenIn = (state: BoardDeleteState): boolean => state.kind !== 'idle';
@@ -64,6 +87,8 @@ const useBoardDelete = (board: BoardSlug) => {
       deleteBoard: async (slug, reason) => deleteBoard(client, slug, reason),
       forgetBoard: (slug) => {
         void queryClient.invalidateQueries({ queryKey: boardsQueryOptions(client).queryKey, refetchType: 'none' });
+        void queryClient.invalidateQueries({ queryKey: boardActivityQueryOptions(client).queryKey, refetchType: 'none' });
+        void queryClient.invalidateQueries({ queryKey: HOT_KEY, refetchType: 'none' });
         void queryClient.invalidateQueries({ queryKey: boardQueryKey(slug), refetchType: 'none' });
       },
       navigateHome: () => {
@@ -72,6 +97,7 @@ const useBoardDelete = (board: BoardSlug) => {
     }),
   );
   const state = useSyncExternalStore(driver.subscribe, driver.getState, driver.getState);
+  useDetachOnUnmount(driver.dispatch);
   return { state, dispatch: driver.dispatch };
 };
 
@@ -111,5 +137,6 @@ const DeleteControl = ({ board, title }: { readonly board: BoardSlug; readonly t
 export const BoardDeleteAction = ({ board, title }: { readonly board: BoardSlug; readonly title: string }) => {
   const client = useApiClient();
   const { data } = useQuery(viewerQueryOptions(client));
-  return data?.admin === true ? <DeleteControl board={board} title={title} /> : null;
+  // Keyed by the slug: the driver holds its board, so another board gets its own.
+  return data?.admin === true ? <DeleteControl key={board} board={board} title={title} /> : null;
 };
