@@ -22,9 +22,17 @@ const boxAt = (head: Uint8Array, start: number, limit: number): Box | undefined 
   return large === undefined || large < 16 ? undefined : { type, body: start + 16, end: start + large };
 };
 
+/** How many boxes one level of the walk reads: a head packed with tiny boxes must not cost more. */
+export const MAX_BOXES = 256;
+
 const boxesFrom = (head: Uint8Array, from: number, limit: number): readonly Box[] => {
-  const box = boxAt(head, from, limit);
-  return box === undefined ? [] : [box, ...boxesFrom(head, box.end, limit)];
+  let boxes: readonly Box[] = [];
+  let box = boxAt(head, from, limit);
+  while (box !== undefined && boxes.length < MAX_BOXES) {
+    boxes = [...boxes, box];
+    box = boxAt(head, box.end, limit);
+  }
+  return boxes;
 };
 
 /** The children of [from, to) as far as the head holds them. */
@@ -32,13 +40,39 @@ const childrenOf = (head: Uint8Array, from: number, to: number): readonly Box[] 
 
 const childOf = (head: Uint8Array, parent: Box, type: string): Box | undefined => childrenOf(head, parent.body, parent.end).find((box) => box.type === type);
 
-/** tkhd width / height (16.16 fixed) sit 76 bytes into a v0 body and 88 into a v1 body. */
+const MATRIX_BYTES = 36;
+
+type Orientation = 'upright' | 'turned' | 'unknown';
+
+/** From the matrix's a, b, c, d: a quarter turn shows the frame with width and height swapped. */
+const orientationOf = (head: Uint8Array, matrixAt: number): Orientation => {
+  const view = new DataView(head.buffer, head.byteOffset, head.byteLength);
+  const [a, b, c, d] = [0, 4, 12, 16].map((offset) => view.getInt32(matrixAt + offset));
+  if (b === 0 && c === 0 && a !== 0 && d !== 0) return 'upright';
+  if (a === 0 && d === 0 && b !== 0 && c !== 0) return 'turned';
+  return 'unknown';
+};
+
+/** tkhd width / height (16.16 fixed) sit 76 bytes into a v0 body and 88 into a v1 body, right after the matrix. */
 const trackSize = (head: Uint8Array, tkhd: Box): VideoSize | undefined => {
   const at = tkhd.body + (head[tkhd.body] === 1 ? 88 : 76);
   if (at + 8 > tkhd.end) return undefined;
   const width = Math.floor((be32(head, at) ?? 0) / 65_536);
   const height = Math.floor((be32(head, at + 4) ?? 0) / 65_536);
-  return width === 0 || height === 0 ? undefined : { width, height };
+  if (width === 0 || height === 0) return undefined;
+  const orientation = orientationOf(head, at - MATRIX_BYTES);
+  switch (orientation) {
+    case 'upright':
+      return { width, height };
+    case 'turned':
+      return { width: height, height: width };
+    case 'unknown':
+      return undefined;
+    default: {
+      const _exhaustive: never = orientation;
+      return _exhaustive;
+    }
+  }
 };
 
 const mp4Size = (head: Uint8Array): VideoSize | undefined => {

@@ -16,6 +16,7 @@ import { fetchAttachment, streamOf } from './fetcher';
 import { fx, transition } from './file-object';
 import type { FetchedBody, FetchPorts } from './fetcher';
 import { imageSize } from './image-size';
+import { measure } from './measure';
 import type { PresignedUploads } from './presigned';
 import { videoSize } from './video-size';
 
@@ -86,11 +87,11 @@ export const toAttachment = (
     case 'file':
       return { ...base, kind: 'file' };
     case 'video': {
-      const size = videoSize(detected.mime, stored.head);
+      const size = measure(videoSize)(detected.mime, stored.head);
       return { ...base, kind: 'video', width: size?.width ?? null, height: size?.height ?? null };
     }
     case 'image': {
-      const size = imageSize(detected.mime, stored.head);
+      const size = measure(imageSize)(detected.mime, stored.head);
       return size === undefined ? { ...base, kind: 'file' } : { ...base, kind: 'image', ...size, alt: upload.alt ?? null };
     }
     default: {

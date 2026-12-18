@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { videoSize } from './video-size';
+import { MAX_BOXES, videoSize } from './video-size';
 
 const ascii = (text: string): readonly number[] => Array.from(text, (char) => char.charCodeAt(0));
 const u32 = (value: number): readonly number[] => [(value >>> 24) & 0xff, (value >>> 16) & 0xff, (value >>> 8) & 0xff, value & 0xff];
@@ -13,9 +13,16 @@ const largeBox = (type: string, high: number, ...payload: readonly (readonly num
   return [...u32(1), ...ascii(type), ...u32(high), ...u32(16 + body.length), ...body];
 };
 const zeros = (length: number): readonly number[] => Array.from({ length }, () => 0);
+const ONE = 0x0001_0000;
+const MINUS_ONE = 0xffff_0000;
+/** The tkhd matrix's a, b, c, d (16.16 fixed); u, v, x, y stay 0 and w is 1.0 (2.30 fixed). */
+const matrix = (a: number, b: number, c: number, d: number): readonly number[] => [a, b, 0, c, d, 0, 0, 0, 0x4000_0000].flatMap(u32);
+const IDENTITY = matrix(ONE, 0, 0, ONE);
 /** tkhd with 16.16 fixed width / height; version 1 has 64-bit times and duration. */
-const tkhd = (version: 0 | 1, width: number, height: number): readonly number[] =>
-  box('tkhd', [version, 0, 0, 7], zeros(version === 0 ? 20 : 32), zeros(52), u32(Math.round(width * 65_536)), u32(Math.round(height * 65_536)));
+const tkhd = (version: 0 | 1, width: number, height: number, transform: readonly number[] = IDENTITY): readonly number[] =>
+  box('tkhd', [version, 0, 0, 7], zeros(version === 0 ? 20 : 32), zeros(16), transform, u32(Math.round(width * 65_536)), u32(Math.round(height * 65_536)));
+const free = box('free');
+const frees = (count: number): readonly number[] => Array.from({ length: count }, () => free).flat();
 /** A 64-bit size box declaring `large` bytes, followed by nothing of its own. */
 const largeHeader = (type: string, large: number): readonly number[] => [...u32(1), ...ascii(type), ...u32(0), ...u32(large)];
 const ftyp = box('ftyp', ascii('isom'), u32(512), ascii('isom'));
@@ -68,7 +75,7 @@ describe('videoSize', () => {
           'moov',
           box(
             'trak',
-            box('tkhd', [0, 0, 0, 7], zeros(20), zeros(52), u32(640 * 65_536)),
+            box('tkhd', [0, 0, 0, 7], zeros(20), zeros(16), IDENTITY, u32(640 * 65_536)),
             Array.from({ length: 8 }, () => 0x11),
           ),
         ),
@@ -82,6 +89,40 @@ describe('videoSize', () => {
 
   it('a box whose size runs to the end of the file (size 0)', () => {
     expect(videoSize('video/mp4', head(ftyp, [...u32(0), ...ascii('moov'), ...box('trak', tkhd(0, 400, 300))]))).toEqual({ width: 400, height: 300 });
+  });
+
+  it.each<{ name: string; transform: readonly number[]; expected: { width: number; height: number } | undefined }>([
+    { name: 'identity keeps the size', transform: IDENTITY, expected: { width: 1920, height: 1080 } },
+    { name: 'a 180° turn keeps the size', transform: matrix(MINUS_ONE, 0, 0, MINUS_ONE), expected: { width: 1920, height: 1080 } },
+    { name: 'a scale keeps the size', transform: matrix(2 * ONE, 0, 0, 2 * ONE), expected: { width: 1920, height: 1080 } },
+    { name: 'a 90° turn swaps width and height', transform: matrix(0, ONE, MINUS_ONE, 0), expected: { width: 1080, height: 1920 } },
+    { name: 'a 270° turn swaps width and height', transform: matrix(0, MINUS_ONE, ONE, 0), expected: { width: 1080, height: 1920 } },
+    { name: 'a skew gives no size', transform: matrix(ONE, ONE, 0, ONE), expected: undefined },
+    { name: 'a skew with a 0 diagonal on one side gives no size', transform: matrix(0, ONE, 0, ONE), expected: undefined },
+    { name: 'a turn missing one side gives no size', transform: matrix(0, 0, ONE, 0), expected: undefined },
+    { name: 'a flat matrix missing d gives no size', transform: matrix(ONE, 0, 0, 0), expected: undefined },
+    { name: 'a zero matrix gives no size', transform: matrix(0, 0, 0, 0), expected: undefined },
+  ])('tkhd matrix: $name', ({ transform, expected }) => {
+    expect(videoSize('video/mp4', head(ftyp, box('moov', box('trak', tkhd(0, 1920, 1080, transform)))))).toEqual(expected);
+    expect(videoSize('video/mp4', head(ftyp, box('moov', box('trak', tkhd(1, 1920, 1080, transform)))))).toEqual(expected);
+  });
+
+  it('walks a head packed with 8-byte boxes without throwing', () => {
+    const packed = head(ftyp, frees((64 * 1024 - ftyp.length) / 8 - 1));
+    expect(() => videoSize('video/mp4', packed)).not.toThrow();
+    expect(videoSize('video/mp4', packed)).toBeUndefined();
+  });
+
+  it.each([
+    { name: 'finds moov as the last box it looks at', before: MAX_BOXES - 2, expected: { width: 640, height: 480 } },
+    { name: 'stops looking after MAX_BOXES boxes', before: MAX_BOXES - 1, expected: undefined },
+  ])('$name', ({ before, expected }) => {
+    expect(videoSize('video/mp4', head(ftyp, frees(before), box('moov', box('trak', tkhd(0, 640, 480)))))).toEqual(expected);
+  });
+
+  it('caps the children of moov too', () => {
+    expect(videoSize('video/mp4', head(ftyp, box('moov', frees(MAX_BOXES - 1), box('trak', tkhd(0, 640, 480)))))).toEqual({ width: 640, height: 480 });
+    expect(videoSize('video/mp4', head(ftyp, box('moov', frees(MAX_BOXES), box('trak', tkhd(0, 640, 480)))))).toBeUndefined();
   });
 
   it('does not read WebM sizes', () => {

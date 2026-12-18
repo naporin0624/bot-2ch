@@ -82,7 +82,8 @@ const image = {
 describe('toAttachment (video)', () => {
   const u32 = (value: number) => [(value >>> 24) & 0xff, (value >>> 16) & 0xff, (value >>> 8) & 0xff, value & 0xff];
   const box = (type: string, body: readonly number[]) => [...u32(8 + body.length), ...Array.from(type, (char) => char.charCodeAt(0)), ...body];
-  const tkhd = box('tkhd', [0, 0, 0, 7, ...Array.from({ length: 72 }, () => 0), ...u32(640 * 65_536), ...u32(360 * 65_536)]);
+  const identity = [0x0001_0000, 0, 0, 0, 0x0001_0000, 0, 0, 0, 0x4000_0000].flatMap(u32);
+  const tkhd = box('tkhd', [0, 0, 0, 7, ...Array.from({ length: 36 }, () => 0), ...identity, ...u32(640 * 65_536), ...u32(360 * 65_536)]);
   const faststart = Uint8Array.from(box('moov', box('trak', tkhd)));
   const upload = { filename: 'demo.mp4', bytes: 500, alt: 'ignored', now: NOW };
   const base = { id: A1, filename: 'demo.mp4', bytes: 500, sha256: 'h', createdAt: NOW, state: { kind: 'pending', expiresAt: NOW + ATTACHMENT_TTL_MS } };
