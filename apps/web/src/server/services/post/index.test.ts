@@ -1,4 +1,5 @@
 import {
+  AttachmentDeniedError,
   AttachmentExpiredError,
   AttachmentNotFoundError,
   BodyTooLargeError,
@@ -75,6 +76,34 @@ describe('post.create', () => {
 
     expect(await service.create(ALICE, input({ idempotencyKey: KEY }))).toEqual(ok({ kind: 'duplicate', value: visibleRecordAsPost(5, 'earlier') }));
     expect(deps.posts.append).not.toHaveBeenCalled();
+  });
+
+  it('answers a resend that raced its first attempt (its attachments already attached by it) as the duplicate', async () => {
+    const { service, deps } = setup();
+    deps.posts.findByKey.mockReturnValueOnce(okAsync({ kind: 'miss' })).mockReturnValue(okAsync({ kind: 'hit', post: { threadID: THREAD_ID, no: no(5) } }));
+    deps.attachments.lookup.mockReturnValue(okAsync([{ ...pendingAttachment(), lifecycle: { kind: 'attached', attachedAt: NOW } }]));
+    deps.posts.require.mockReturnValue(okAsync(visibleRecord(5, 'first')));
+
+    expect(await service.create(ALICE, input({ attachmentIDs: [A1], idempotencyKey: KEY }))).toEqual(ok({ kind: 'duplicate', value: visibleRecordAsPost(5, 'first') }));
+    expect(deps.posts.append).not.toHaveBeenCalled();
+  });
+
+  it('still refuses an already-attached upload when the key is not taken, or when there is no key', async () => {
+    const { service, deps } = setup();
+    deps.attachments.lookup.mockReturnValue(okAsync([{ ...pendingAttachment(), lifecycle: { kind: 'attached', attachedAt: NOW } }]));
+
+    expect(await service.create(ALICE, input({ attachmentIDs: [A1], idempotencyKey: KEY }))).toEqual(err(new AttachmentDeniedError('already-attached')));
+    expect(deps.posts.findByKey).toHaveBeenCalledTimes(2);
+    expect(await service.create(ALICE, input({ attachmentIDs: [A1] }))).toEqual(err(new AttachmentDeniedError('already-attached')));
+    expect(deps.posts.findByKey).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not look the key up again for other attachment errors', async () => {
+    const { service, deps } = setup();
+    deps.attachments.lookup.mockReturnValue(okAsync([]));
+
+    expect(await service.create(ALICE, input({ attachmentIDs: [A1], idempotencyKey: KEY }))).toEqual(err(new AttachmentNotFoundError(A1)));
+    expect(deps.posts.findByKey).toHaveBeenCalledTimes(1);
   });
 
   it('answers a resend even when the thread filled since (the key wins over the cap)', async () => {

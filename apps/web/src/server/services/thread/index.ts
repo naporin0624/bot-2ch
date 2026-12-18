@@ -1,7 +1,7 @@
 import { BoardNotFoundError, StorageUnavailableError, ThreadNotFoundError } from '@bot-2ch/domain/errors';
 import type { ValidationError } from '@bot-2ch/domain/errors';
 import { decodeUpdatesCursor, encodeUpdatesCursor } from '@bot-2ch/domain/cursor';
-import type { BoardSlug, Post, Principal, Thread, ThreadID, UpdatesCursor } from '@bot-2ch/domain/model';
+import type { BoardSlug, Post, Principal, Thread, ThreadID, UpdatesCursor, WriteOutcome } from '@bot-2ch/domain/model';
 import { decideCreateThread } from '@bot-2ch/domain/thread-lifecycle';
 import type { CreateThreadDecision } from '@bot-2ch/domain/thread-lifecycle';
 import type { TripHMAC } from '@bot-2ch/domain/trip';
@@ -13,7 +13,7 @@ import { pageOf, readCursor } from '../page';
 import { loadText, prepareContent, stageBody, toNewPost } from '../post/content';
 import type { PreparedContent } from '../post/content';
 import { fitBody, toPost } from '../post/post-view';
-import { checkAttachments, created, duplicate, lookupKey, notAgain, readWholePost, rejectAttachments, settleBody } from '../post/writer';
+import { checkAttachments, created, duplicate, lookupKey, mayBeOwnResend, notAgain, readWholePost, rejectAttachments, settleBody } from '../post/writer';
 import type { WriteDeps } from '../post/writer';
 import type { CreatedThread, CreateThreadInput, ThreadService, Updates } from '../types';
 import { groupChanges, nextAfterOf, nextSeqOf, planBodies, toRange } from './window';
@@ -33,6 +33,7 @@ export type ThreadServiceDeps = WriteDeps & {
 };
 
 type CreateOutcome = ReturnType<ThreadService['create']>;
+type CreateError = Parameters<Parameters<CreateOutcome['orElse']>[0]>[0];
 
 const requireLive = (deps: ThreadServiceDeps, threadID: ThreadID): ResultAsync<ThreadRecord, ThreadNotFoundError | StorageUnavailableError> =>
   deps.threads.require(threadID).andThen((record) => (record.thread.state.kind === 'deleted' ? errAsync(new ThreadNotFoundError(threadID)) : okAsync(record)));
@@ -72,18 +73,30 @@ const afterCreate = (
   }
 };
 
+/** checkAttachments, except that a resend racing its first attempt is answered as that attempt's duplicate. */
+const attachOrResend = (deps: ThreadServiceDeps, principal: Principal, content: PreparedContent, now: number): ResultAsync<WriteOutcome<CreatedThread> | undefined, CreateError> =>
+  checkAttachments(deps, content.attachmentIDs, now, principal)
+    .map((): WriteOutcome<CreatedThread> | undefined => undefined)
+    .orElse((error) =>
+      mayBeOwnResend(error, content.idempotencyKey)
+        ? decide(deps, principal, content).andThen((decision) => (decision.kind === 'duplicate' ? readThreadAndFirst(deps, decision.threadID).map(duplicate) : errAsync(error)))
+        : errAsync(error),
+    );
+
+const insertThread = (deps: ThreadServiceDeps, principal: Principal, input: CreateThreadInput, content: PreparedContent, now: number): CreateOutcome => {
+  const threadID = deps.newID() as ThreadID;
+  return stageBody(content, deps.bodies, deps.newID).andThen((stored) =>
+    deps.posts.createThread({ id: threadID, board: input.board, title: input.title, post: toNewPost(content, stored, principal, now) }).andThen((outcome) => {
+      // As in post.create: the batch outcome decides the body object, not what happens after it.
+      settleBody(deps, stored, outcome.kind === 'created');
+      return afterCreate(deps, principal, threadID, input, content, now, outcome);
+    }),
+  );
+};
+
 const commitThread = (deps: ThreadServiceDeps, principal: Principal, input: CreateThreadInput, content: PreparedContent): CreateOutcome => {
   const now = deps.now();
-  const threadID = deps.newID() as ThreadID;
-  return checkAttachments(deps, content.attachmentIDs, now, principal)
-    .andThen(() => stageBody(content, deps.bodies, deps.newID))
-    .andThen((stored) =>
-      deps.posts.createThread({ id: threadID, board: input.board, title: input.title, post: toNewPost(content, stored, principal, now) }).andThen((outcome) => {
-        // As in post.create: the batch outcome decides the body object, not what happens after it.
-        settleBody(deps, stored, outcome.kind === 'created');
-        return afterCreate(deps, principal, threadID, input, content, now, outcome);
-      }),
-    );
+  return attachOrResend(deps, principal, content, now).andThen((resent) => (resent === undefined ? insertThread(deps, principal, input, content, now) : okAsync(resent)));
 };
 
 const createThread = (deps: ThreadServiceDeps, principal: Principal, input: CreateThreadInput): CreateOutcome =>

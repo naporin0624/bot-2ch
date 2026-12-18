@@ -1,6 +1,6 @@
 import { checkAttachable } from '@bot-2ch/domain/attachment-lifecycle';
-import { StorageUnavailableError } from '@bot-2ch/domain/errors';
-import type { AttachmentDeniedError, AttachmentExpiredError, AttachmentNotFoundError, ValidationError } from '@bot-2ch/domain/errors';
+import { AttachmentDeniedError, StorageUnavailableError } from '@bot-2ch/domain/errors';
+import type { AttachmentExpiredError, AttachmentNotFoundError, ValidationError } from '@bot-2ch/domain/errors';
 import type { AttachmentID, EpochMillis, IdempotencyKey, Post, PostBody, PostNo, Principal, ThreadID, WriteOutcome } from '@bot-2ch/domain/model';
 import type { EarlierPost } from '@bot-2ch/domain/thread-lifecycle';
 import { errAsync, okAsync } from 'neverthrow';
@@ -32,6 +32,13 @@ export const checkAttachments = (deps: WriteDeps, ids: readonly AttachmentID[], 
     return checkAttachable(ids, (id) => lifecycles.get(id), now, principal).map(() => undefined);
   });
 };
+
+/**
+ * A keyed resend that raced its own first attempt finds the attachments already attached (by that attempt).
+ * Only then is it worth deciding again: the key may now answer the first attempt as a duplicate.
+ */
+export const mayBeOwnResend = (error: AttachError | StorageUnavailableError, key: IdempotencyKey | undefined): boolean =>
+  key !== undefined && error instanceof AttachmentDeniedError && error.reason === 'already-attached';
 
 /** The batch rolled back over an attachment: report why, or retry later if the rows look attachable again. */
 export const rejectAttachments = <T>(deps: WriteDeps, ids: readonly AttachmentID[], now: EpochMillis, principal: Principal): ResultAsync<T, AttachError | StorageUnavailableError> =>

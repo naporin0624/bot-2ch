@@ -11,7 +11,7 @@ import type { WriteGuard } from '../moderation/write-guard';
 import type { PostChunk, PostService, PostWriteError, ReadPostChunkInput } from '../types';
 import { loadText, prepareContent, stageBody, toNewPost } from './content';
 import type { PreparedContent } from './content';
-import { checkAttachments, created, duplicate, lookupKey, notAgain, readWholePost, rejectAttachments, settleBody } from './writer';
+import { checkAttachments, created, duplicate, lookupKey, mayBeOwnResend, notAgain, readWholePost, rejectAttachments, settleBody } from './writer';
 import type { WriteDeps } from './writer';
 
 export type PostServiceDeps = WriteDeps & {
@@ -48,18 +48,29 @@ const afterAppend = (deps: WriteDeps, principal: Principal, threadID: ThreadID, 
   }
 };
 
+/** checkAttachments, except that a resend racing its first attempt is answered as that attempt's duplicate. */
+const attachOrResend = (deps: WriteDeps, principal: Principal, threadID: ThreadID, content: PreparedContent, now: number): ResultAsync<WriteOutcome<Post> | undefined, PostWriteError> =>
+  checkAttachments(deps, content.attachmentIDs, now, principal)
+    .map((): WriteOutcome<Post> | undefined => undefined)
+    .orElse((error) =>
+      mayBeOwnResend(error, content.idempotencyKey)
+        ? decide(deps, principal, threadID, content).andThen((decision) => (decision.kind === 'duplicate' ? answerDuplicate(deps, threadID, decision.no) : errAsync(error)))
+        : errAsync(error),
+    );
+
+const append = (deps: WriteDeps, principal: Principal, threadID: ThreadID, content: PreparedContent, now: number): Outcome =>
+  stageBody(content, deps.bodies, deps.newID).andThen((stored: StoredBody) =>
+    deps.posts.append(threadID, toNewPost(content, stored, principal, now)).andThen((outcome) => {
+      // The batch decides: a committed post keeps its body even if the read-back fails; a batch error leaves the
+      // object to the Cron's grace (it may have committed).
+      settleBody(deps, stored, outcome.kind === 'appended');
+      return afterAppend(deps, principal, threadID, content, now, outcome);
+    }),
+  );
+
 const commit = (deps: WriteDeps, principal: Principal, threadID: ThreadID, content: PreparedContent): Outcome => {
   const now = deps.now();
-  return checkAttachments(deps, content.attachmentIDs, now, principal)
-    .andThen(() => stageBody(content, deps.bodies, deps.newID))
-    .andThen((stored: StoredBody) =>
-      deps.posts.append(threadID, toNewPost(content, stored, principal, now)).andThen((outcome) => {
-        // The batch decides: a committed post keeps its body even if the read-back fails; a batch error leaves the
-        // object to the Cron's grace (it may have committed).
-        settleBody(deps, stored, outcome.kind === 'appended');
-        return afterAppend(deps, principal, threadID, content, now, outcome);
-      }),
-    );
+  return attachOrResend(deps, principal, threadID, content, now).andThen((resent) => (resent === undefined ? append(deps, principal, threadID, content, now) : okAsync(resent)));
 };
 
 export const appendPost = (deps: WriteDeps, principal: Principal, threadID: ThreadID, content: PreparedContent): Outcome =>
