@@ -9,7 +9,12 @@ export type FetchResponse =
   | { readonly kind: 'redirect'; readonly location: string }
   | { readonly kind: 'error' };
 
-export type FetchFailure = { readonly kind: 'unsafe' } | { readonly kind: 'tooManyRedirects' } | { readonly kind: 'tooLarge'; readonly bytes: number } | { readonly kind: 'error' };
+export type FetchFailure =
+  | { readonly kind: 'unsafe' }
+  | { readonly kind: 'unresolved' }
+  | { readonly kind: 'tooManyRedirects' }
+  | { readonly kind: 'tooLarge'; readonly bytes: number }
+  | { readonly kind: 'error' };
 
 export type UrlFetch =
   | { readonly kind: 'checking'; readonly url: URL; readonly redirects: number }
@@ -17,7 +22,10 @@ export type UrlFetch =
   | { readonly kind: 'fetched'; readonly length: number | undefined; readonly body: ReadableStream<Uint8Array> }
   | { readonly kind: 'failed'; readonly failure: FetchFailure };
 
-export type UrlFetchEvent = { readonly kind: 'checked'; readonly safe: boolean } | { readonly kind: 'responded'; readonly response: FetchResponse };
+/** The guard's answer: public only, refused (URL rules or a private address), or a name with no DNS answer. */
+export type CheckVerdict = 'safe' | 'unsafe' | 'unresolved';
+
+export type UrlFetchEvent = { readonly kind: 'checked'; readonly verdict: CheckVerdict } | { readonly kind: 'responded'; readonly response: FetchResponse };
 
 export type UrlFetchEffect = { readonly kind: 'check'; readonly url: URL } | { readonly kind: 'request'; readonly url: URL };
 
@@ -45,10 +53,25 @@ const onResponse = (state: Extract<UrlFetch, { kind: 'fetching' }>, response: Fe
   }
 };
 
+const onChecked = (state: Extract<UrlFetch, { kind: 'checking' }>, verdict: CheckVerdict): UrlFetch => {
+  switch (verdict) {
+    case 'safe':
+      return { kind: 'fetching', url: state.url, redirects: state.redirects };
+    case 'unsafe':
+      return { kind: 'failed', failure: { kind: 'unsafe' } };
+    case 'unresolved':
+      return { kind: 'failed', failure: { kind: 'unresolved' } };
+    default: {
+      const _exhaustive: never = verdict;
+      return _exhaustive;
+    }
+  }
+};
+
 const onChecking = (state: Extract<UrlFetch, { kind: 'checking' }>, event: UrlFetchEvent): UrlFetch => {
   switch (event.kind) {
     case 'checked':
-      return event.safe ? { kind: 'fetching', url: state.url, redirects: state.redirects } : { kind: 'failed', failure: { kind: 'unsafe' } };
+      return onChecked(state, event.verdict);
     case 'responded':
       return state;
     default: {

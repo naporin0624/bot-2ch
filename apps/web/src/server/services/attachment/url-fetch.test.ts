@@ -9,8 +9,9 @@ const fetching: UrlFetch = { kind: 'fetching', url, redirects: 1 };
 const fetched: UrlFetch = { kind: 'fetched', length: 3, body };
 const failed: UrlFetch = { kind: 'failed', failure: { kind: 'unsafe' } };
 
-const safe: UrlFetchEvent = { kind: 'checked', safe: true };
-const unsafe: UrlFetchEvent = { kind: 'checked', safe: false };
+const safe: UrlFetchEvent = { kind: 'checked', verdict: 'safe' };
+const unsafe: UrlFetchEvent = { kind: 'checked', verdict: 'unsafe' };
+const unresolved: UrlFetchEvent = { kind: 'checked', verdict: 'unresolved' };
 const responded = (response: Extract<UrlFetchEvent, { kind: 'responded' }>['response']): UrlFetchEvent => ({ kind: 'responded', response });
 const MAX = 10;
 
@@ -24,6 +25,7 @@ describe('transition', () => {
   it.each([
     ['checking + safe → fetching', checking, safe, fetching],
     ['checking + unsafe → failed', checking, unsafe, { kind: 'failed', failure: { kind: 'unsafe' } }],
+    ['checking + unresolved → failed apart from unsafe', checking, unresolved, { kind: 'failed', failure: { kind: 'unresolved' } }],
     ['ok within the cap → fetched', fetching, responded({ kind: 'ok', length: MAX, body }), { kind: 'fetched', length: MAX, body }],
     ['ok of unknown length → fetched', fetching, responded({ kind: 'ok', length: undefined, body }), { kind: 'fetched', length: undefined, body }],
     ['ok over the cap → tooLarge', fetching, responded({ kind: 'ok', length: MAX + 1, body }), { kind: 'failed', failure: { kind: 'tooLarge', bytes: MAX + 1 } }],
@@ -47,6 +49,7 @@ describe('transition', () => {
   it.each([
     [checking, responded({ kind: 'error' })],
     [fetching, safe],
+    [fetching, unresolved],
     [fetched, safe],
     [fetched, responded({ kind: 'error' })],
     [failed, safe],
