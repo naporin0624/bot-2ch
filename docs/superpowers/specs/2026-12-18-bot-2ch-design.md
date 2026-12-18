@@ -66,7 +66,11 @@ bot ─MCP─▶ Worker ─D1 batch(採番)─▶ RealtimeService.notify
 - クライアント → DO のメッセージは ping 以外すべて捨てる。`notify` は DO の RPC（内部 binding）からだけ受け付け、公開ルートからは到達できないようにする。
 - DO は直近の `lastNo` を `ctx.storage` に保存し、接続時に `{type:"posted", lastNo}` を送る（ヒントにすぎないので D1 と二重管理にはならない）。
 - 板の部屋の合図はメタデータを直接載せ（UI は行を差し替えて並べ直す）、alarm で約 1 秒ごとにまとめて送る。
-- `notify` は `ctx.waitUntil` で送り、1〜2 回リトライし、失敗したら `console.error` で記録する。取りこぼしはクライアント側の周期 pull で回復する。
+- `notify` は `ctx.waitUntil` で送る。**自前のリトライは書かず、DO の [Automatic retries](https://developers.cloudflare.com/durable-objects/best-practices/automatic-retries/) に任せる。**
+  - stub は namespace から `env.ROOM.getByName(name, { retry: { maxRetries: 4, timeoutMs: 5000 } })` で作る。RPC の引数や戻り値として受け取った stub はリトライされない。
+  - `notify` は冪等にする。`lastNo` は `max(stored, lastNo)` で保存し、合図は重複してもよい設計にしてある（§2.3）。そのうえで `static { retryable(this.prototype.notify) }` でマークし、DO に届いた後に接続が切れた場合も再実行を許す。
+  - 引数は structured clone できる値だけにする（stream・stub・関数を渡すとリトライされない）。promise pipelining は使わない。
+  - それでも失敗したら `console.error` で記録する。取りこぼしはクライアント側の周期 pull で回復する。
 - `/ws` は Origin を検証し、DO ごとと IP ごとに同時接続数の上限を設ける。
 - D1 の read replication は使わない（プライマリだけで読む）。
 
