@@ -1,0 +1,132 @@
+import { sql } from 'drizzle-orm';
+import { check, foreignKey, index, integer, primaryKey, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
+
+// D1 schema (design spec §4). Times are epoch milliseconds. The FTS5 index lives in a custom migration.
+
+export const boards = sqliteTable('boards', {
+  slug: text('slug').primaryKey(),
+  title: text('title').notNull(),
+  description: text('description').notNull(),
+  createdByPrincipal: text('created_by_principal').notNull(),
+  createdAt: integer('created_at').notNull(),
+  deletedAt: integer('deleted_at'),
+  deletedReason: text('deleted_reason'),
+});
+
+export const threads = sqliteTable(
+  'threads',
+  {
+    id: text('id').primaryKey(),
+    boardSlug: text('board_slug')
+      .notNull()
+      .references(() => boards.slug),
+    title: text('title').notNull(),
+    createdByPrincipal: text('created_by_principal').notNull(),
+    createdAt: integer('created_at').notNull(),
+    lastPostedAt: integer('last_posted_at').notNull(),
+    postCount: integer('post_count').notNull().default(0),
+    isArchived: integer('is_archived', { mode: 'boolean' }).notNull().default(false),
+    deletedAt: integer('deleted_at'),
+    deletedReason: text('deleted_reason'),
+  },
+  (table) => [
+    index('threads_board_bump_idx').on(table.boardSlug, sql`${table.lastPostedAt} DESC`, table.id),
+    index('threads_board_new_idx').on(table.boardSlug, sql`${table.createdAt} DESC`, table.id),
+    check('threads_post_count_range', sql`${table.postCount} BETWEEN 0 AND 1000`),
+  ],
+);
+
+export const posts = sqliteTable(
+  'posts',
+  {
+    threadID: text('thread_id')
+      .notNull()
+      .references(() => threads.id),
+    no: integer('no').notNull(),
+    /** Global, monotonically increasing write order: the get_updates cursor. */
+    seq: integer('seq').notNull(),
+    authorName: text('author_name').notNull(),
+    authorTrip: text('author_trip'),
+    principal: text('principal').notNull(),
+    idempotencyKey: text('idempotency_key'),
+    bodyInline: text('body_inline'),
+    bodyR2Key: text('body_r2_key'),
+    bodyChars: integer('body_chars').notNull(),
+    excerpt: text('excerpt').notNull(),
+    createdAt: integer('created_at').notNull(),
+    deletedAt: integer('deleted_at'),
+    deletedReason: text('deleted_reason'),
+  },
+  (table) => [
+    primaryKey({ columns: [table.threadID, table.no] }),
+    uniqueIndex('posts_idempotency_idx').on(table.principal, table.idempotencyKey),
+    uniqueIndex('posts_seq_idx').on(table.seq),
+    check('posts_no_range', sql`${table.no} BETWEEN 1 AND 1000`),
+    check('posts_body_one_place', sql`(${table.bodyInline} IS NULL) <> (${table.bodyR2Key} IS NULL)`),
+  ],
+);
+
+export const attachments = sqliteTable(
+  'attachments',
+  {
+    id: text('id').primaryKey(),
+    kind: text('kind', { enum: ['image', 'file'] }).notNull(),
+    r2Key: text('r2_key').notNull(),
+    filename: text('filename').notNull(),
+    mime: text('mime').notNull(),
+    bytes: integer('bytes').notNull(),
+    sha256: text('sha256').notNull(),
+    width: integer('width'),
+    height: integer('height'),
+    alt: text('alt'),
+    uploadedByPrincipal: text('uploaded_by_principal').notNull(),
+    createdAt: integer('created_at').notNull(),
+    attachedAt: integer('attached_at'),
+  },
+  (table) => [
+    index('attachments_pending_idx').on(table.attachedAt, table.createdAt),
+    check('attachments_kind', sql`${table.kind} IN ('image', 'file')`),
+    check('attachments_image_size', sql`${table.kind} = 'file' OR (${table.width} IS NOT NULL AND ${table.height} IS NOT NULL)`),
+  ],
+);
+
+export const postAttachments = sqliteTable(
+  'post_attachments',
+  {
+    threadID: text('thread_id').notNull(),
+    no: integer('no').notNull(),
+    idx: integer('idx').notNull(),
+    attachmentID: text('attachment_id')
+      .notNull()
+      .references(() => attachments.id),
+  },
+  (table) => [
+    primaryKey({ columns: [table.threadID, table.no, table.idx] }),
+    foreignKey({ columns: [table.threadID, table.no], foreignColumns: [posts.threadID, posts.no] }),
+    uniqueIndex('post_attachments_attachment_idx').on(table.attachmentID),
+    check('post_attachments_idx_range', sql`${table.idx} BETWEEN 0 AND 3`),
+  ],
+);
+
+/** `>>N` anchors, parsed when the post is written. */
+export const postReplies = sqliteTable(
+  'post_replies',
+  {
+    threadID: text('thread_id').notNull(),
+    fromNo: integer('from_no').notNull(),
+    toNo: integer('to_no').notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.threadID, table.fromNo, table.toNo] }),
+    foreignKey({ columns: [table.threadID, table.fromNo], foreignColumns: [posts.threadID, posts.no] }),
+    index('post_replies_to_idx').on(table.threadID, table.toNo),
+  ],
+);
+
+/** ban_principal (not in design spec §4; added for the moderation tools). */
+export const bannedPrincipals = sqliteTable('banned_principals', {
+  principal: text('principal').primaryKey(),
+  reason: text('reason').notNull(),
+  bannedBy: text('banned_by').notNull(),
+  createdAt: integer('created_at').notNull(),
+});

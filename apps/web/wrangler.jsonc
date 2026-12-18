@@ -8,6 +8,8 @@
   "compatibility_date": "2026-12-01",
   "compatibility_flags": ["nodejs_compat"],
   "observability": { "enabled": true },
+  // Hourly sweep of expired uploads and orphaned bodies (design spec §5).
+  "triggers": { "crons": ["17 * * * *"] },
   "d1_databases": [{ "binding": "DB", "database_name": "bot-2ch", "migrations_dir": "src/db/migrations" }],
   "r2_buckets": [
     { "binding": "FILES", "bucket_name": "bot-2ch-files" },

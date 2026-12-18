@@ -1,0 +1,121 @@
+import type { Board, BoardSlug } from '@bot-2ch/domain/model';
+import { okAsync } from 'neverthrow';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createApp, createPagesApp, defaultAppDeps } from './app';
+import { quietDeps, requestApp } from './app.fixture';
+import { fakeEnv, fakeExecutionContext } from './env.fixture';
+import { fakeServices } from './services/fake.fixture';
+import { type VerifyAccessToken } from './middleware/access-auth';
+import type { BoardService, MakeServices } from './services/types';
+
+const board: Board = { slug: 'news' as BoardSlug, title: 'ニュース', description: '', createdAt: 1 };
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe('createApp', () => {
+  it('builds services per request from that request’s env and ctx', async () => {
+    const makeServices = vi.fn<MakeServices>(() => fakeServices({ board: { get: () => okAsync(board) } }));
+    const app = createApp(makeServices, quietDeps);
+    const env = fakeEnv({ ENVIRONMENT: 'development' });
+    const ctx1 = fakeExecutionContext();
+    const ctx2 = fakeExecutionContext();
+
+    await app.request('/api/boards/news', {}, env, ctx1);
+    const res = await app.request('/api/boards/news', {}, env, ctx2);
+
+    expect(res.status).toBe(200);
+    expect(makeServices).toHaveBeenCalledTimes(2);
+    expect(makeServices.mock.calls[0]?.[0]).toBe(env);
+    expect(makeServices.mock.calls[0]?.[1]).toBe(ctx1);
+    expect(makeServices.mock.calls[1]?.[1]).toBe(ctx2);
+  });
+
+  it('rejects a request without an Access token before any route', async () => {
+    const get = vi.fn<BoardService['get']>(() => okAsync(board));
+    const app = createApp(() => fakeServices({ board: { get } }), quietDeps);
+
+    const res = await app.request('/api/boards/news', {}, fakeEnv(), fakeExecutionContext());
+
+    expect(res.status).toBe(401);
+    expect(await res.json()).toEqual({ error: 'UNAUTHORIZED' });
+    expect(get).not.toHaveBeenCalled();
+  });
+
+  it('uses the injected verifier and logs through the injected printer', async () => {
+    const print = vi.fn<(line: string) => void>();
+    const verifyAccessToken = vi.fn<VerifyAccessToken>(() => okAsync({ email: 'bot@example.com' }));
+    const app = createApp(() => fakeServices({ board: { get: () => okAsync(board) } }), { verifyAccessToken, print });
+
+    const res = await app.request('/api/boards/news', { headers: { 'cf-access-jwt-assertion': 'tok' } }, fakeEnv(), fakeExecutionContext());
+
+    expect(res.status).toBe(200);
+    expect(verifyAccessToken).toHaveBeenCalledOnce();
+    expect(print).toHaveBeenCalledWith(expect.stringMatching(/^GET \/api\/boards\/news -> 200 \d+ms$/));
+  });
+
+  it('answers unknown API paths with a JSON 404', async () => {
+    const res = await requestApp('/api/nope');
+
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ error: 'NOT_FOUND' });
+  });
+
+  it('turns an unexpected throw into a logged 500', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+    const res = await requestApp('/api/boards/news', {
+      board: {
+        get: () => {
+          throw new Error('boom');
+        },
+      },
+    });
+
+    expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({ error: 'INTERNAL' });
+    expect(error).toHaveBeenCalledWith('[app] unhandled error', new Error('boom'));
+  });
+});
+
+describe('createPagesApp', () => {
+  it('renders a page for an authorized request', async () => {
+    const render = vi.fn<(request: Request) => Response>((request) => new Response(`page ${new URL(request.url).pathname}`));
+    const app = createPagesApp(render, quietDeps);
+
+    const res = await app.request('/news', {}, fakeEnv({ ENVIRONMENT: 'development' }), fakeExecutionContext());
+
+    expect(await res.text()).toBe('page /news');
+  });
+
+  it('never renders a page without Access', async () => {
+    const render = vi.fn<(request: Request) => Response>(() => new Response('page'));
+    const app = createPagesApp(render, quietDeps);
+
+    const res = await app.request('/news', {}, fakeEnv(), fakeExecutionContext());
+
+    expect(res.status).toBe(401);
+    expect(render).not.toHaveBeenCalled();
+  });
+});
+
+describe('defaultAppDeps', () => {
+  it('prints request lines with console.info', () => {
+    const info = vi.spyOn(console, 'info').mockImplementation(() => undefined);
+
+    defaultAppDeps().print('GET / -> 200 1ms');
+
+    expect(info).toHaveBeenCalledWith('GET / -> 200 1ms');
+  });
+
+  it('verifies against the configured team domain', async () => {
+    const result = await defaultAppDeps().verifyAccessToken('not-a-jwt', {
+      issuer: 'https://example.cloudflareaccess.com',
+      audience: 'a',
+      certsURL: 'https://example.cloudflareaccess.com/cdn-cgi/access/certs',
+    });
+
+    expect(result.isErr()).toBe(true);
+  });
+});
