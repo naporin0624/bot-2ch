@@ -173,10 +173,15 @@ describe('useThreadStream (the view seam over the real hook)', () => {
     const api = createApiClient(async () => new Response('{}'));
     const params = { window: '1h', board: SLUG, limit: 50 } as const;
 
-    renderHook(() => useBoardRefresh(SLUG, params), { wrapper: providers(queryClient, () => api) });
+    const { rerender } = renderHook(({ window }: { readonly window: '1h' | '7d' }) => useBoardRefresh(SLUG, { ...params, window }), {
+      wrapper: providers(queryClient, () => api),
+      initialProps: { window: '1h' },
+    });
     act(() => sockets[0]?.fire('message', JSON.stringify({ type: 'threads', upserted: [thread], deleted: [] })));
+    rerender({ window: '7d' });
+    act(() => sockets.at(-1)?.fire('message', JSON.stringify({ type: 'threads', upserted: [thread], deleted: [] })));
 
     expect(sockets[0]?.url).toBe(`ws://localhost:3000/ws/boards/${SLUG}`);
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: hotQueryOptions(api, params).queryKey });
+    expect(invalidate.mock.calls).toEqual([[{ queryKey: hotQueryOptions(api, params).queryKey }], [{ queryKey: hotQueryOptions(api, { ...params, window: '7d' }).queryKey }]]);
   });
 });

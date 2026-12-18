@@ -58,6 +58,25 @@ describe('useBoardRefresh', () => {
     expect(invalidate.mock.calls).toEqual([[{ queryKey: key }]]);
   });
 
+  it('keeps one pull in flight: an online event while it runs only marks a follow-up', async () => {
+    const client = new QueryClient();
+    const invalidate = vi.spyOn(client, 'invalidateQueries').mockReturnValue(new Promise<void>(() => undefined));
+
+    renderHook(() => useBoardRefresh({ board: thread.board, queryKey: key, openSocket }), { wrapper: wrapper(client) });
+    act(() => sockets()[0]?.fire('open'));
+    await act(async () => {
+      for (let i = 0; i < 5; i += 1) await Promise.resolve();
+    });
+    act(() => {
+      window.dispatchEvent(new Event('online'));
+    });
+    await act(async () => {
+      for (let i = 0; i < 5; i += 1) await Promise.resolve();
+    });
+
+    expect(invalidate).toHaveBeenCalledOnce();
+  });
+
   it('dials with WebSocket by default', () => {
     let made: readonly FakeSocket[] = [];
     vi.stubGlobal(
