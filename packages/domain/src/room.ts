@@ -1,0 +1,110 @@
+// Thread Room DO automaton (design spec §2.3; the room side of specs/realtime-catchup.qnt).
+// The DO hibernates, so it keeps no state field: each handler rebuilds the state with restoreRoom(lastNo from
+// ctx.storage), runs one transition, runs fx once, and drops the state. Pings are answered by
+// setWebSocketAutoResponse and never reach the DO; every other client message is ignored.
+
+export type RoomSignal = { readonly type: 'posted'; readonly lastNo: number };
+
+/** S is the socket handle (WebSocket in the DO). */
+export type RoomState<S> =
+  | { readonly kind: 'idle'; readonly lastNo: number }
+  | { readonly kind: 'greeting'; readonly lastNo: number; readonly socket: S }
+  | { readonly kind: 'broadcasting'; readonly lastNo: number }
+  | { readonly kind: 'closing'; readonly lastNo: number; readonly socket: S; readonly code: number; readonly reason: string };
+
+export type RoomEvent<S> =
+  | { readonly kind: 'accept'; readonly socket: S }
+  | { readonly kind: 'message'; readonly socket: S }
+  | { readonly kind: 'closed'; readonly socket: S; readonly code: number; readonly reason: string }
+  | { readonly kind: 'errored'; readonly socket: S }
+  /** RPC from RealtimeService.notify (internal binding only). */
+  | { readonly kind: 'notify'; readonly lastNo: number };
+
+export type RoomEffect<S> =
+  | { readonly kind: 'send'; readonly socket: S; readonly signal: RoomSignal }
+  | { readonly kind: 'broadcast'; readonly signal: RoomSignal }
+  | { readonly kind: 'storeLastNo'; readonly lastNo: number }
+  | { readonly kind: 'closeSocket'; readonly socket: S; readonly code: number; readonly reason: string };
+
+const INTERNAL_ERROR = 1011;
+const NORMAL_CLOSURE = 1000;
+
+export const restoreRoom = (storedLastNo?: number): RoomState<never> => ({ kind: 'idle', lastNo: storedLastNo ?? 0 });
+
+/** close() rejects reserved codes (1004-1006, 1015) and out-of-range ones; fall back to a normal closure. */
+export const sendableCloseCode = (code: number): number => {
+  const sendable = (code >= 1001 && code <= 1003) || (code >= 1007 && code <= 1014) || (code >= 3000 && code <= 4999);
+  return sendable ? code : NORMAL_CLOSURE;
+};
+
+const onIdle = <S>(state: Extract<RoomState<S>, { kind: 'idle' }>, event: RoomEvent<S>): RoomState<S> => {
+  switch (event.kind) {
+    case 'accept':
+      return { kind: 'greeting', lastNo: state.lastNo, socket: event.socket };
+    case 'message':
+      return state;
+    case 'closed':
+      return { kind: 'closing', lastNo: state.lastNo, socket: event.socket, code: sendableCloseCode(event.code), reason: event.reason };
+    case 'errored':
+      return { kind: 'closing', lastNo: state.lastNo, socket: event.socket, code: INTERNAL_ERROR, reason: 'error' };
+    case 'notify':
+      return event.lastNo > state.lastNo ? { kind: 'broadcasting', lastNo: event.lastNo } : state;
+    default: {
+      const _exhaustive: never = event;
+      return _exhaustive;
+    }
+  }
+};
+
+/** A rebuilt state handles one event; every later event is a no-op. */
+const onHandled = <S>(state: Exclude<RoomState<S>, { kind: 'idle' }>, event: RoomEvent<S>): RoomState<S> => {
+  switch (event.kind) {
+    case 'accept':
+    case 'message':
+    case 'closed':
+    case 'errored':
+    case 'notify':
+      return state;
+    default: {
+      const _exhaustive: never = event;
+      return _exhaustive;
+    }
+  }
+};
+
+export const transition = <S>(state: RoomState<S>, event: RoomEvent<S>): RoomState<S> => {
+  switch (state.kind) {
+    case 'idle':
+      return onIdle(state, event);
+    case 'greeting':
+    case 'broadcasting':
+    case 'closing':
+      return onHandled(state, event);
+    default: {
+      const _exhaustive: never = state;
+      return _exhaustive;
+    }
+  }
+};
+
+const posted = (lastNo: number): RoomSignal => ({ type: 'posted', lastNo });
+
+export const fx = <S>(state: RoomState<S>): readonly RoomEffect<S>[] => {
+  switch (state.kind) {
+    case 'idle':
+      return [];
+    case 'greeting':
+      return state.lastNo > 0 ? [{ kind: 'send', socket: state.socket, signal: posted(state.lastNo) }] : [];
+    case 'broadcasting':
+      return [
+        { kind: 'storeLastNo', lastNo: state.lastNo },
+        { kind: 'broadcast', signal: posted(state.lastNo) },
+      ];
+    case 'closing':
+      return [{ kind: 'closeSocket', socket: state.socket, code: state.code, reason: state.reason }];
+    default: {
+      const _exhaustive: never = state;
+      return _exhaustive;
+    }
+  }
+};
