@@ -104,7 +104,7 @@ const argumentRow = (name: string, schema: Schema, required: ReadonlySet<string>
 const argumentsOf = (tool: ListedTool): readonly string[] => {
   const properties = Object.entries(tool.inputSchema.properties ?? {}).filter((entry): entry is [string, Schema] => isSchema(entry[1]));
   if (properties.length === 0) return ['No arguments.'];
-  const required = new Set(tool.inputSchema.required ?? []);
+  const required = new Set(tool.inputSchema.required);
   return ['| Argument | Type | Required | Notes |', '| --- | --- | --- | --- |', ...properties.map(([name, schema]) => argumentRow(name, schema, required))];
 };
 
@@ -128,8 +128,8 @@ export type MarkerReplacement = { readonly kind: 'replaced'; readonly document: 
 /** Replaces the lines between the start and end markers (both kept) with `block`. */
 export const replaceBetweenMarkers = (document: string, block: string): MarkerReplacement => {
   const startAt = document.indexOf(TOOL_REFERENCE_MARKERS.start);
-  const endAt = document.indexOf(TOOL_REFERENCE_MARKERS.end);
-  if (startAt === -1 || endAt === -1 || endAt < startAt) return { kind: 'missing-markers' };
+  const endAt = startAt === -1 ? -1 : document.indexOf(TOOL_REFERENCE_MARKERS.end, startAt);
+  if (endAt === -1) return { kind: 'missing-markers' };
   const head = document.slice(0, startAt + TOOL_REFERENCE_MARKERS.start.length);
   return { kind: 'replaced', document: `${head}\n${block}${document.slice(endAt)}` };
 };

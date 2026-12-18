@@ -93,6 +93,9 @@ describe('renderToolReference', () => {
     ['a boolean', { type: 'boolean' }, '| `a` | boolean | no |  |'],
     ['a schema without a type', {}, '| `a` | any | no |  |'],
     ['a pipe inside a pattern', { type: 'string', pattern: '^(a|b)$' }, '| `a` | string | no | pattern `^(a\\|b)$` |'],
+    ['non-string and non-number keywords as absent', { type: 'string', minLength: 'x', maxLength: null, description: 5, pattern: 7 }, '| `a` | string | no |  |'],
+    ['a union with a non-schema variant', { anyOf: ['x', { type: 'integer' }] }, '| `a` | integer | no |  |'],
+    ['an array whose items are not a schema', { type: 'array', items: 'x' }, '| `a` | any[] | no |  |'],
     ['a pipe inside a description', { type: 'string', description: 'x | y' }, '| `a` | string | no | x \\| y |'],
   ])('renders %s', (_case, schema, row) => {
     expect(rows(renderToolReference([withArgs({ a: schema })]))).toEqual([row]);
@@ -103,7 +106,7 @@ describe('renderToolReference', () => {
   });
 
   it('skips a property that is not a schema object', () => {
-    expect(rows(renderToolReference([withArgs({ a: { type: 'string' } }), tool({ inputSchema: { properties: { b: 'nope' } } })]))).toEqual(['| `a` | string | no |  |']);
+    expect(rows(renderToolReference([withArgs({ a: { type: 'string' } }), tool({ inputSchema: { properties: { b: 'nope', c: null, d: ['x'] } } })]))).toEqual(['| `a` | string | no |  |']);
   });
 });
 
