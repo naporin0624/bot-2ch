@@ -7,6 +7,7 @@ import { fakeServices, type ServiceOverrides } from './services/fake.fixture';
 export const quietDeps: AppDeps = {
   verifyAccessToken: () => errAsync(new UnauthorizedError()),
   print: () => undefined,
+  renderPage: () => new Response('page'),
 };
 
 /** The app as a signed-in developer sees it (ENVIRONMENT=development bypasses Access). */

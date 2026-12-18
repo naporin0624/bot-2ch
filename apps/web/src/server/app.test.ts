@@ -1,7 +1,7 @@
 import type { Board, BoardSlug } from '@bot-2ch/domain/model';
 import { okAsync } from 'neverthrow';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createApp, createPagesApp, defaultAppDeps } from './app';
+import { createApp, defaultAppDeps, type AppDeps, type RenderPage } from './app';
 import { quietDeps, requestApp } from './app.fixture';
 import { fakeEnv, fakeExecutionContext } from './env.fixture';
 import { fakeServices } from './services/fake.fixture';
@@ -46,7 +46,7 @@ describe('createApp', () => {
   it('uses the injected verifier and logs through the injected printer', async () => {
     const print = vi.fn<(line: string) => void>();
     const verifyAccessToken = vi.fn<VerifyAccessToken>(() => okAsync({ email: 'bot@example.com' }));
-    const app = createApp(() => fakeServices({ board: { get: () => okAsync(board) } }), { verifyAccessToken, print });
+    const app = createApp(() => fakeServices({ board: { get: () => okAsync(board) } }), { verifyAccessToken, print, renderPage: quietDeps.renderPage });
 
     const res = await app.request('/api/boards/news', { headers: { 'cf-access-jwt-assertion': 'tok' } }, fakeEnv(), fakeExecutionContext());
 
@@ -79,24 +79,79 @@ describe('createApp', () => {
   });
 });
 
-describe('createPagesApp', () => {
-  it('renders a page for an authorized request', async () => {
-    const render = vi.fn<(request: Request) => Response>((request) => new Response(`page ${new URL(request.url).pathname}`));
-    const app = createPagesApp(render, quietDeps);
+// Which part of the one Hono app answers a path: the API (JSON 404 when no route matches) or the SSR renderer.
+describe('createApp routing', () => {
+  const pageDeps = (renderPage: RenderPage): AppDeps => ({ ...quietDeps, renderPage });
+  const devRequest = async (app: ReturnType<typeof createApp>, path: string) => app.request(path, {}, fakeEnv({ ENVIRONMENT: 'development' }), fakeExecutionContext());
+  const answerOf = (by: 'api' | 'page', path: string) => {
+    switch (by) {
+      case 'api':
+        return { status: 404, body: JSON.stringify({ error: 'NOT_FOUND' }), renders: 0 };
+      case 'page':
+        return { status: 200, body: `page ${path}`, renders: 1 };
+    }
+  };
 
-    const res = await app.request('/news', {}, fakeEnv({ ENVIRONMENT: 'development' }), fakeExecutionContext());
+  it.each([
+    ['/api', 'api'],
+    ['/api/', 'api'],
+    ['/api/nope', 'api'],
+    ['/api/boards/news/nope/deeper', 'api'],
+    ['/mcp/nope', 'api'],
+    ['/ws', 'api'],
+    ['/ws/', 'api'],
+    ['/ws/nope', 'api'],
+    ['/files', 'api'],
+    ['/files/a/b', 'api'],
+    ['/', 'page'],
+    ['/apix', 'page'],
+    ['/mcpx', 'page'],
+    ['/wsx/threads', 'page'],
+    ['/filesystem', 'page'],
+    ['/news/01J0', 'page'],
+    ['/search', 'page'],
+    ['/board/api', 'page'],
+  ] as const)('%s is answered by the %s', async (path, expected) => {
+    const renderPage = vi.fn<RenderPage>((request) => new Response(`page ${new URL(request.url).pathname}`));
+    const app = createApp(() => fakeServices(), pageDeps(renderPage));
 
-    expect(await res.text()).toBe('page /news');
+    const res = await devRequest(app, path);
+
+    expect({ status: res.status, body: await res.text(), renders: renderPage.mock.calls.length }).toEqual(answerOf(expected, path));
+  });
+
+  it('lets a page reach the API in process through the dispatcher', async () => {
+    const renderPage: RenderPage = async (request, dispatchAPI) => {
+      const api = await dispatchAPI(new Request(new URL('/api/boards/news', request.url)));
+      return new Response(`page with ${api.status} ${JSON.stringify(await api.json())}`);
+    };
+    const app = createApp(() => fakeServices({ board: { get: () => okAsync(board) } }), pageDeps(renderPage));
+
+    const res = await devRequest(app, '/news');
+
+    expect(await res.text()).toBe(`page with 200 ${JSON.stringify(board)}`);
   });
 
   it('never renders a page without Access', async () => {
-    const render = vi.fn<(request: Request) => Response>(() => new Response('page'));
-    const app = createPagesApp(render, quietDeps);
+    const renderPage = vi.fn<RenderPage>(() => new Response('page'));
+    const app = createApp(() => fakeServices(), pageDeps(renderPage));
 
     const res = await app.request('/news', {}, fakeEnv(), fakeExecutionContext());
 
     expect(res.status).toBe(401);
-    expect(render).not.toHaveBeenCalled();
+    expect(renderPage).not.toHaveBeenCalled();
+  });
+
+  it('checks Access and logs a page request once', async () => {
+    const print = vi.fn<(line: string) => void>();
+    const verifyAccessToken = vi.fn<VerifyAccessToken>(() => okAsync({ email: 'bot@example.com' }));
+    const app = createApp(() => fakeServices(), { verifyAccessToken, print, renderPage: () => new Response('page') });
+
+    const res = await app.request('/news', { headers: { 'cf-access-jwt-assertion': 'tok' } }, fakeEnv(), fakeExecutionContext());
+
+    expect(await res.text()).toBe('page');
+    expect(verifyAccessToken).toHaveBeenCalledOnce();
+    expect(print).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/^GET \/news -> 200 \d+ms$/));
   });
 });
 
@@ -104,13 +159,13 @@ describe('defaultAppDeps', () => {
   it('prints request lines with console.info', () => {
     const info = vi.spyOn(console, 'info').mockImplementation(() => undefined);
 
-    defaultAppDeps().print('GET / -> 200 1ms');
+    defaultAppDeps(quietDeps.renderPage).print('GET / -> 200 1ms');
 
     expect(info).toHaveBeenCalledWith('GET / -> 200 1ms');
   });
 
   it('verifies against the configured team domain', async () => {
-    const result = await defaultAppDeps().verifyAccessToken('not-a-jwt', {
+    const result = await defaultAppDeps(quietDeps.renderPage).verifyAccessToken('not-a-jwt', {
       issuer: 'https://example.cloudflareaccess.com',
       audience: 'a',
       certsURL: 'https://example.cloudflareaccess.com/cdn-cgi/access/certs',

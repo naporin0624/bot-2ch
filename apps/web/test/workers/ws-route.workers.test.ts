@@ -22,6 +22,7 @@ const app = createApp(
   {
     verifyAccessToken: () => errAsync(new UnauthorizedError()),
     print: () => undefined,
+    renderPage: () => new Response('page'),
   },
 );
 
