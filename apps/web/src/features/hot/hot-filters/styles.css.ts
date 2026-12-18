@@ -72,3 +72,49 @@ export const status = css({
   color: 'text.muted',
   fontSize: 'sm',
 });
+
+export const select = css({
+  display: 'flex',
+  alignItems: 'center',
+  gap: '2',
+  // RAC marks the Select root focus-visible with its trigger: only the trigger shows the ring.
+  '&[data-focus-visible]::after': { content: 'none' },
+});
+
+export const selectTrigger = css({
+  display: 'flex',
+  alignItems: 'center',
+  justifyContent: 'space-between',
+  gap: '2',
+  minWidth: '[10rem]',
+  paddingBlock: '1',
+  paddingInline: '2',
+  bg: 'bg.canvas',
+  color: 'text.primary',
+  borderWidth: '1px',
+  borderStyle: 'solid',
+  borderColor: 'border.default',
+  fontSize: 'sm',
+  cursor: 'pointer',
+  '&[data-hovered]': { bg: 'bg.muted' },
+});
+
+export const popover = css({
+  bg: 'bg.surface',
+  borderWidth: '1px',
+  borderStyle: 'solid',
+  borderColor: 'border.subtle',
+  padding: '1',
+  maxHeight: '[16rem]',
+  overflowY: 'auto',
+});
+
+export const option = css({
+  paddingBlock: '1',
+  paddingInline: '2',
+  fontSize: 'sm',
+  color: 'text.secondary',
+  cursor: 'pointer',
+  '&[data-focused]': { bg: 'bg.muted', color: 'text.primary' },
+  '&[data-selected]': { color: 'accent.base', fontWeight: 'semibold' },
+});

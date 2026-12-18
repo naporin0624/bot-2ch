@@ -1,10 +1,9 @@
 import type { HotWindow } from '@bot-2ch/domain/hot';
 import type { BoardSlug } from '@bot-2ch/domain/model';
-import { SelectField } from '@bot-2ch/ui/select-field';
 import { useSuspenseQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { type FormEvent, useCallback, useMemo } from 'react';
-import { Button, Form, Input, Label, SearchField } from 'react-aria-components';
+import { Button, Form, Input, type Key, Label, ListBox, ListBoxItem, Popover, SearchField, Select, SelectValue } from 'react-aria-components';
 import { useApiClient } from '../../api/api-context';
 import { boardActivityQueryOptions } from '../../api/social';
 import { HOT_WINDOW_LABELS } from '../format-rate';
@@ -54,16 +53,35 @@ export const HotWindowSwitch = ({ search }: { readonly search: HotSearch }) => (
   </nav>
 );
 
-const ALL_BOARDS = '';
+/** The option for every board; `*` is never a board slug. */
+const ALL_BOARDS = '*';
 
 /** One board or every board; the options come from the board list. */
 export const HotBoardFilter = ({ board, onBoard }: { readonly board?: BoardSlug; readonly onBoard: (board: BoardSlug | undefined) => void }) => {
   const client = useApiClient();
   const { data } = useSuspenseQuery(boardActivityQueryOptions(client));
-  const options = useMemo(() => [{ id: ALL_BOARDS, label: 'すべての板' }, ...data.map((activity) => ({ id: activity.board.slug, label: activity.board.title }))], [data]);
-  const handleChange = useCallback((id: string) => onBoard(id === ALL_BOARDS ? undefined : (id as BoardSlug)), [onBoard]);
-  const handleReset = useCallback(() => onBoard(undefined), [onBoard]);
-  return <SelectField label="板" selectedKey={board ?? ALL_BOARDS} options={options} onChange={handleChange} modified={board !== undefined} onReset={handleReset} />;
+  const handleChange = useCallback((key: Key | null) => onBoard(key === null || key === ALL_BOARDS ? undefined : (String(key) as BoardSlug)), [onBoard]);
+  return (
+    <Select className={styles.select} selectedKey={board ?? ALL_BOARDS} onSelectionChange={handleChange}>
+      <Label className={styles.label}>板</Label>
+      <Button className={styles.selectTrigger}>
+        <SelectValue />
+        <span aria-hidden="true">▾</span>
+      </Button>
+      <Popover className={styles.popover}>
+        <ListBox>
+          <ListBoxItem className={styles.option} id={ALL_BOARDS}>
+            すべての板
+          </ListBoxItem>
+          {data.map((activity) => (
+            <ListBoxItem key={activity.board.slug} className={styles.option} id={activity.board.slug}>
+              {activity.board.title}
+            </ListBoxItem>
+          ))}
+        </ListBox>
+      </Popover>
+    </Select>
+  );
 };
 
 export const HotBoardFilterSkeleton = () => <p className={styles.status}>板を読み込み中…</p>;
