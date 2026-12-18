@@ -11,4 +11,6 @@ export default defineConfig({
   importMap: '#styled',
   outdir: 'styled-system',
   jsxFramework: 'react',
+  // The thread view holds the reader's place itself (follow.ts); native scroll anchoring would shift it twice.
+  globalCss: { 'html:has([data-scroll-anchoring="manual"])': { overflowAnchor: 'none' } },
 });

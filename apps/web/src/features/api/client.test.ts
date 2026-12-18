@@ -43,8 +43,8 @@ describe('requests', () => {
   });
 
   it.each([
-    [{ kind: 'tail' } as const, 'limit=50&max_chars=20000&tail=1'],
-    [{ kind: 'before', before: 51 as PostNo } as const, 'limit=50&max_chars=20000&before=51'],
+    [{ kind: 'tail' } as const, 'limit=50&max_chars=20000&tail=1&order=desc'],
+    [{ kind: 'before', before: 51 as PostNo } as const, 'limit=50&max_chars=20000&before=51&order=desc'],
     [{ kind: 'after', after: 7 as PostNo } as const, 'limit=50&max_chars=20000&after=7'],
   ])('reads posts in window %o', async (window, query) => {
     const posts = { thread, posts: [visiblePost], nextAfterNo: null };

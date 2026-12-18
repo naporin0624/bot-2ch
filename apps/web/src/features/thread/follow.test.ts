@@ -2,73 +2,85 @@ import { describe, expect, it } from 'vitest';
 import { type FollowEvent, type FollowFocus, type FollowState, fx, initialFollow, transition, unreadCount } from './follow';
 
 const none: FollowFocus = { kind: 'none' };
-const idle: FollowState = { kind: 'following', scroll: 'idle', focus: none };
-const requested: FollowState = { kind: 'following', scroll: 'requested', focus: none };
-const started: FollowState = { kind: 'following', scroll: 'started', focus: none };
-const detached: FollowState = { kind: 'detached', seenNo: 7, focus: none };
+const idle: FollowState = { kind: 'atTop', scroll: 'idle', focus: none };
+const requested: FollowState = { kind: 'atTop', scroll: 'requested', focus: none };
+const started: FollowState = { kind: 'atTop', scroll: 'started', focus: none };
+const reading: FollowState = { kind: 'reading', seenNo: 7, hold: { kind: 'none' }, focus: none };
+const holding: FollowState = { kind: 'reading', seenNo: 7, hold: { kind: 'requested', topNo: 9 }, focus: none };
 const focusOn = (state: FollowState, focus: FollowFocus): FollowState => ({ ...state, focus });
 const awaiting: FollowFocus = { kind: 'awaitingOlder' };
 const focusPost = (no: number): FollowFocus => ({ kind: 'requested', no });
 
-const atBottom: FollowEvent = { kind: 'atBottom' };
-const leftBottom: FollowEvent = { kind: 'leftBottom', lastNo: 12 };
+const seesTop: FollowEvent = { kind: 'seesTop' };
+const leftTop: FollowEvent = { kind: 'leftTop', lastNo: 12 };
 const userScrolled: FollowEvent = { kind: 'userScrolled' };
-const postsArrived: FollowEvent = { kind: 'postsArrived' };
+const postsArrived: FollowEvent = { kind: 'postsArrived', topNo: 9 };
 const jump: FollowEvent = { kind: 'jump', lastNo: 30 };
 const olderRequested: FollowEvent = { kind: 'olderRequested' };
-const olderMore: FollowEvent = { kind: 'olderShown', firstNo: 51, hasMore: true };
-const olderLast: FollowEvent = { kind: 'olderShown', firstNo: 1, hasMore: false };
+const olderMore: FollowEvent = { kind: 'olderShown', no: 50, hasMore: true };
+const olderLast: FollowEvent = { kind: 'olderShown', no: 50, hasMore: false };
 const olderFailed: FollowEvent = { kind: 'olderFailed' };
 const issued: FollowEvent = { kind: 'issued' };
 
+const jumped = focusOn(requested, focusPost(30));
+
 describe('initialFollow', () => {
-  it('starts detached at the last loaded post until the first measurement', () => {
-    expect(initialFollow(5)).toEqual({ kind: 'detached', seenNo: 5, focus: none });
+  it('starts reading at the last loaded post until the first measurement', () => {
+    expect(initialFollow(5)).toEqual({ kind: 'reading', seenNo: 5, hold: { kind: 'none' }, focus: none });
   });
 });
 
 describe('transition', () => {
   it.each<[string, FollowState, FollowEvent, FollowState]>([
-    ['following idle + atBottom', idle, atBottom, idle],
-    ['following idle + leftBottom', idle, leftBottom, { kind: 'detached', seenNo: 12, focus: none }],
-    ['following idle + userScrolled', idle, userScrolled, idle],
-    ['following idle + postsArrived', idle, postsArrived, requested],
-    ['following idle + jump: scroll, and the newest post takes focus', idle, jump, focusOn(requested, focusPost(30))],
-    ['following idle + issued', idle, issued, idle],
+    ['atTop idle + seesTop', idle, seesTop, idle],
+    ['atTop idle + leftTop: the reader scrolled down', idle, leftTop, { kind: 'reading', seenNo: 12, hold: { kind: 'none' }, focus: none }],
+    ['atTop idle + userScrolled', idle, userScrolled, idle],
+    ['atTop idle + postsArrived: they show at the top', idle, postsArrived, idle],
+    ['atTop idle + jump: scroll, and the newest post takes focus', idle, jump, jumped],
+    ['atTop idle + issued', idle, issued, idle],
 
-    ['following requested + atBottom', requested, atBottom, requested],
-    ['following requested + leftBottom', requested, leftBottom, requested],
-    ['following requested + userScrolled', requested, userScrolled, idle],
-    ['following requested + postsArrived', requested, postsArrived, requested],
-    ['following requested + jump: scroll, and the newest post takes focus', requested, jump, focusOn(requested, focusPost(30))],
-    ['following requested + issued', requested, issued, started],
+    ['atTop requested + seesTop', requested, seesTop, requested],
+    ['atTop requested + leftTop', requested, leftTop, requested],
+    ['atTop requested + userScrolled', requested, userScrolled, idle],
+    ['atTop requested + postsArrived', requested, postsArrived, requested],
+    ['atTop requested + jump', requested, jump, jumped],
+    ['atTop requested + issued', requested, issued, started],
 
-    ['following started + atBottom', started, atBottom, idle],
-    ['following started + leftBottom', started, leftBottom, started],
-    ['following started + userScrolled', started, userScrolled, idle],
-    ['following started + postsArrived', started, postsArrived, requested],
-    ['following started + jump: scroll, and the newest post takes focus', started, jump, focusOn(requested, focusPost(30))],
-    ['following started + issued', started, issued, started],
+    ['atTop started + seesTop: the jump landed', started, seesTop, idle],
+    ['atTop started + leftTop: a step of our own scroll', started, leftTop, started],
+    ['atTop started + userScrolled: the reader took over', started, userScrolled, idle],
+    ['atTop started + postsArrived: no hold mid-jump', started, postsArrived, started],
+    ['atTop started + jump', started, jump, jumped],
+    ['atTop started + issued', started, issued, started],
 
-    ['detached + atBottom', detached, atBottom, idle],
-    ['detached + leftBottom', detached, leftBottom, detached],
-    ['detached + userScrolled', detached, userScrolled, detached],
-    ['detached + postsArrived', detached, postsArrived, detached],
-    ['detached + jump: scroll, and the newest post takes focus', detached, jump, focusOn(requested, focusPost(30))],
-    ['detached + issued', detached, issued, detached],
+    ['reading + seesTop', reading, seesTop, idle],
+    ['reading + leftTop', reading, leftTop, reading],
+    ['reading + userScrolled', reading, userScrolled, reading],
+    ['reading + postsArrived: hold the place below the previous newest', reading, postsArrived, holding],
+    ['reading + jump', reading, jump, jumped],
+    ['reading + issued', reading, issued, reading],
+
+    ['holding + seesTop', holding, seesTop, idle],
+    ['holding + leftTop', holding, leftTop, holding],
+    ['holding + userScrolled', holding, userScrolled, holding],
+    ['holding + postsArrived', holding, { kind: 'postsArrived', topNo: 11 }, { ...holding, hold: { kind: 'requested', topNo: 11 } }],
+    ['holding + jump', holding, jump, jumped],
+    ['holding + issued: the hold ran', holding, issued, reading],
 
     ['olderRequested waits for the page', idle, olderRequested, focusOn(idle, awaiting)],
-    ['olderRequested while detached', detached, olderRequested, focusOn(detached, awaiting)],
-    ['a page with more left keeps focus on the button', focusOn(detached, awaiting), olderMore, detached],
-    ['the last page focuses its first post', focusOn(detached, awaiting), olderLast, focusOn(detached, focusPost(1))],
-    ['the last page while following', focusOn(idle, awaiting), olderLast, focusOn(idle, focusPost(1))],
+    ['olderRequested while reading', reading, olderRequested, focusOn(reading, awaiting)],
+    ['a page with more left keeps focus on the button', focusOn(reading, awaiting), olderMore, reading],
+    ['the last page focuses the post below the button', focusOn(reading, awaiting), olderLast, focusOn(reading, focusPost(50))],
+    ['the last page at the top', focusOn(idle, awaiting), olderLast, focusOn(idle, focusPost(50))],
+    ['a page nobody waits for', reading, olderLast, reading],
     ['a failed page lets go', focusOn(idle, awaiting), olderFailed, idle],
-    ['issued takes the focus request once', focusOn(detached, focusPost(1)), issued, detached],
-    ['issued takes the scroll and the focus together', focusOn(requested, focusPost(30)), issued, started],
+    ['a failed page nobody waits for', focusOn(idle, focusPost(3)), olderFailed, focusOn(idle, focusPost(3))],
+    ['issued takes the focus request once', focusOn(reading, focusPost(1)), issued, reading],
+    ['issued takes the scroll and the focus together', jumped, issued, started],
     ['issued keeps waiting for the older page', focusOn(requested, awaiting), issued, focusOn(started, awaiting)],
-    ['scrolling keeps the focus part', focusOn(idle, awaiting), leftBottom, { kind: 'detached', seenNo: 12, focus: awaiting }],
-    ['atBottom keeps the focus part', focusOn(detached, awaiting), atBottom, focusOn(idle, awaiting)],
-    ['posts arriving never move focus', focusOn(idle, awaiting), postsArrived, focusOn(requested, awaiting)],
+    ['leaving the top keeps the focus part', focusOn(idle, awaiting), leftTop, { kind: 'reading', seenNo: 12, hold: { kind: 'none' }, focus: awaiting }],
+    ['seesTop keeps the focus part', focusOn(reading, awaiting), seesTop, focusOn(idle, awaiting)],
+    ['posts arriving never move focus', focusOn(reading, awaiting), postsArrived, focusOn(holding, awaiting)],
   ])('%s', (_name, state, event, expected) => {
     expect(transition(state, event)).toEqual(expected);
   });
@@ -76,16 +88,19 @@ describe('transition', () => {
 
 describe('transition identity', () => {
   it.each<[FollowState, FollowEvent]>([
-    [idle, atBottom],
-    [requested, atBottom],
+    [idle, seesTop],
+    [requested, seesTop],
     [idle, userScrolled],
-    [requested, postsArrived],
-    [requested, leftBottom],
-    [started, leftBottom],
+    [idle, postsArrived],
+    [started, postsArrived],
+    [requested, leftTop],
+    [started, leftTop],
     [idle, issued],
     [started, issued],
-    [detached, leftBottom],
-    [detached, postsArrived],
+    [reading, leftTop],
+    [reading, userScrolled],
+    [reading, issued],
+    [holding, leftTop],
     [idle, olderMore],
     [idle, olderLast],
     [idle, olderFailed],
@@ -97,52 +112,45 @@ describe('transition identity', () => {
   });
 
   it.each<[FollowState, FollowEvent]>([
-    [idle, postsArrived],
+    [reading, postsArrived],
     [started, jump],
     [started, userScrolled],
     [requested, issued],
-    [idle, leftBottom],
-    [detached, atBottom],
-    [
-      { kind: 'detached', seenNo: 7, focus: none },
-      { kind: 'jump', lastNo: 7 },
-    ],
+    [idle, leftTop],
+    [reading, seesTop],
+    [holding, issued],
     [requested, jump],
   ])('builds a new state for a real step (%o, %o)', (state, event) => {
     expect(transition(state, event)).not.toBe(state);
-  });
-
-  it('tells a moved seenNo from the same one', () => {
-    // leftBottom from detached never moves seenNo, so compare a real detach against following.
-    expect(transition({ kind: 'following', scroll: 'idle', focus: none }, { kind: 'leftBottom', lastNo: 7 })).toEqual(detached);
   });
 });
 
 describe('fx', () => {
   it.each<[FollowState, ReturnType<typeof fx>]>([
     [idle, []],
-    [requested, [{ kind: 'scrollToBottom' }]],
+    [requested, [{ kind: 'scrollToTop' }]],
     [started, []],
-    [detached, []],
-    [focusOn(detached, awaiting), []],
-    [focusOn(detached, focusPost(1)), [{ kind: 'focusPost', no: 1 }]],
-    [focusOn(requested, focusPost(30)), [{ kind: 'scrollToBottom' }, { kind: 'focusPost', no: 30 }]],
+    [reading, []],
+    [holding, [{ kind: 'holdPosition', topNo: 9 }]],
+    [focusOn(reading, awaiting), []],
+    [focusOn(reading, focusPost(1)), [{ kind: 'focusPost', no: 1 }]],
+    [jumped, [{ kind: 'scrollToTop' }, { kind: 'focusPost', no: 30 }]],
   ])('%o', (state, effects) => {
     expect(fx(state)).toEqual(effects);
   });
 });
 
 describe('unreadCount', () => {
-  it('is 0 while following', () => {
+  it('is 0 at the top', () => {
     expect(unreadCount(idle, 30)).toBe(0);
   });
 
-  it('counts the posts after the one seen when the reader left the end', () => {
-    expect(unreadCount(detached, 10)).toBe(3);
+  it('counts the posts after the one seen when the reader left the top', () => {
+    expect(unreadCount(reading, 10)).toBe(3);
   });
 
   it('is never negative', () => {
-    expect(unreadCount(detached, 7)).toBe(0);
-    expect(unreadCount(detached, 6)).toBe(0);
+    expect(unreadCount(reading, 7)).toBe(0);
+    expect(unreadCount(reading, 6)).toBe(0);
   });
 });

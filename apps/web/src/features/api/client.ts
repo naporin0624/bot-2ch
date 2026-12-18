@@ -25,7 +25,7 @@ export const createApiClient = (fetch: ApiFetch) => hc<AppType>('/', { fetch });
 
 export type ApiClient = ReturnType<typeof createApiClient>;
 
-/** The posts a page of the thread view asks for. */
+/** The posts a page of the thread view asks for: tail and before newest first, after (the realtime pull) ascending. */
 export type PostsWindow = { readonly kind: 'tail' } | { readonly kind: 'before'; readonly before: PostNo } | { readonly kind: 'after'; readonly after: PostNo };
 
 /** Posts per page of the thread view. */
@@ -55,9 +55,9 @@ const windowQuery = (window: PostsWindow, maxChars: number) => {
   const common = { limit: String(POSTS_PAGE_SIZE), max_chars: String(maxChars) };
   switch (window.kind) {
     case 'tail':
-      return { ...common, tail: '1' as const };
+      return { ...common, tail: '1' as const, order: 'desc' as const };
     case 'before':
-      return { ...common, before: String(window.before) };
+      return { ...common, before: String(window.before), order: 'desc' as const };
     case 'after':
       return { ...common, after: String(window.after) };
     default: {

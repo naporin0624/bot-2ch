@@ -74,7 +74,7 @@ describe('useThreadStream (the view seam over the real hook)', () => {
     const pulled = requests.map((url) => new URL(url, 'http://localhost')).find((url) => url.searchParams.get('after') === '2');
     expect(pulled?.pathname).toBe(`/api/threads/${THREAD_ID}/posts`);
     expect([...(pulled?.searchParams.keys() ?? [])].toSorted()).toEqual(['after', 'limit', 'max_chars']);
-    expect(flattenPosts(queryClient.getQueryData(options.queryKey) ?? { pages: [], pageParams: [] }).map((p) => p.no)).toEqual([1, 2, 3]);
+    expect(flattenPosts(queryClient.getQueryData(options.queryKey) ?? { pages: [], pageParams: [] }).map((p) => p.no)).toEqual([3, 2, 1]);
     expect(sockets).toHaveLength(1);
   });
 
@@ -95,7 +95,7 @@ describe('useThreadStream (the view seam over the real hook)', () => {
     await flush();
 
     expect(requests).toContain(`/api/threads/${THREAD_ID}/posts/2`);
-    expect(flattenPosts(queryClient.getQueryData(options.queryKey) ?? { pages: [], pageParams: [] }).map((p) => p.state.kind)).toEqual(['visible', 'deleted']);
+    expect(flattenPosts(queryClient.getQueryData(options.queryKey) ?? { pages: [], pageParams: [] }).map((p) => p.state.kind)).toEqual(['deleted', 'visible']);
     expect(queryClient.getQueryData(postQueryKey(THREAD_ID, no(2)))).toEqual({ ...deletedPost, no: no(2) });
   });
 
@@ -146,7 +146,7 @@ describe('useThreadStream (the view seam over the real hook)', () => {
     expect(sockets.map((s) => s.url.endsWith(other))).toEqual([false, true]);
     expect(afters).toEqual([`/api/threads/${other}/posts?after=9`]);
     const loaded = (id: ThreadID) => flattenPosts(queryClient.getQueryData(threadPostsQueryOptions(api, id).queryKey) ?? { pages: [], pageParams: [] }).map((p) => p.no);
-    expect(loaded(other)).toEqual([1, 10]);
+    expect(loaded(other)).toEqual([10, 1]);
     expect(loaded(THREAD_ID)).toEqual([1]);
   });
 

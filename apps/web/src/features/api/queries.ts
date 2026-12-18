@@ -21,14 +21,13 @@ export const threadListQueryOptions = (client: ApiClient, board: BoardSlug, sort
 
 const TAIL: PostsWindow = { kind: 'tail' };
 
-/** Bodies over MAX_RENDER_CHARS come back truncated; the reader pulls the rest with "続きを読む". */
+/** Newest first; older pages are next pages. Bodies over MAX_RENDER_CHARS come back truncated ("続きを読む"). */
 export const threadPostsQueryOptions = (client: ApiClient, threadID: ThreadID) =>
   infiniteQueryOptions({
     queryKey: threadPostsKey(threadID),
     queryFn: async ({ pageParam }) => readPosts(client, threadID, pageParam, MAX_RENDER_CHARS),
     initialPageParam: TAIL as PostsWindow,
-    getNextPageParam: () => undefined,
-    getPreviousPageParam: (first) => olderWindow(first),
+    getNextPageParam: (oldest) => olderWindow(oldest),
     // New posts arrive through the realtime stream; a refetch would drop the appended ones.
     staleTime: Number.POSITIVE_INFINITY,
   });

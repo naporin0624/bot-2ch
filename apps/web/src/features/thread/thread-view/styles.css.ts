@@ -54,15 +54,20 @@ export const post = css({
   borderBlockEndColor: 'border.subtle',
 });
 
-export const end = css({
+export const start = css({
   height: '[1px]',
 });
 
+/** Zero-height and sticky: the badge floats over the list without taking space in it. */
 export const badgeRoot = css({
   position: 'sticky',
-  insetBlockEnd: '4',
+  insetBlockStart: '4',
+  zIndex: 'sticky',
+  height: '[0]',
   display: 'flex',
+  alignItems: 'flex-start',
   justifyContent: 'center',
+  overflow: 'visible',
   pointerEvents: 'none',
 });
 

@@ -7,26 +7,40 @@ import { threadPostsQueryOptions } from '../../api/queries';
 import { type Driver, createDriver } from '../../automaton/driver';
 import { useThreadStream } from '../../realtime-port';
 import { postElementID } from '../../markdown/reply-anchor';
-import { flattenPosts, highlightAllowances, lastLoadedNo, latestThread } from '../cache';
+import { flattenPosts, highlightAllowances, lastLoadedNo, latestThread, olderPageTop } from '../cache';
 import { type FollowEffect, type FollowEvent, type FollowState, fx, initialFollow, transition, unreadCount } from '../follow';
 import { PostItem } from '../post-item';
 import { ReplyAnchor } from '../reply-anchor';
 import { ThreadProvider } from '../thread-context';
 import * as styles from './styles.css';
 
-/** The end sentinel within this many pixels of the viewport bottom counts as "at the end". */
-const AT_END_PX = 48;
+/** The start sentinel this many pixels above the viewport top still counts as "at the top". */
+const AT_TOP_PX = 48;
 const ISSUED: FollowEvent = { kind: 'issued' };
+/** Reader input: a scroll after one of these is the reader's, not ours (ours go both ways). */
+const READER_INPUTS = ['wheel', 'touchstart', 'keydown', 'pointerdown'] as const;
 
-/** Measured on the sentinel scrollToBottom aims at, so a landed scroll always counts as at the end. */
-const isAtEnd = (end: HTMLElement | null): boolean => end !== null && end.getBoundingClientRect().bottom <= window.innerHeight + AT_END_PX;
+type Anchors = { readonly start: RefObject<HTMLDivElement | null>; readonly list: RefObject<HTMLOListElement | null> };
+
+const isAtTop = (start: HTMLElement | null): boolean => start !== null && start.getBoundingClientRect().top >= -AT_TOP_PX;
 
 const scrollBehavior = (): ScrollBehavior => (window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth');
 
-const runFollow = (effect: FollowEffect, end: RefObject<HTMLElement | null>): void => {
+/** Posts went in above `topNo`, the newest post before them: scroll down by their height, before paint. */
+const holdPosition = (topNo: number, list: HTMLOListElement | null): void => {
+  const item = document.getElementById(postElementID(topNo))?.closest('li');
+  if (item == null || list === null) return;
+  const inserted = item.getBoundingClientRect().top - list.getBoundingClientRect().top;
+  if (inserted > 0) window.scrollBy({ top: inserted, behavior: 'instant' });
+};
+
+const runFollow = (effect: FollowEffect, anchors: Anchors): void => {
   switch (effect.kind) {
-    case 'scrollToBottom':
-      end.current?.scrollIntoView({ block: 'end', behavior: scrollBehavior() });
+    case 'scrollToTop':
+      window.scrollTo({ top: 0, behavior: scrollBehavior() });
+      return;
+    case 'holdPosition':
+      holdPosition(effect.topNo, anchors.list.current);
       return;
     case 'focusPost':
       // The pressed control is gone: the reader goes on from that post. Our own scroll (if any) does the moving.
@@ -39,60 +53,66 @@ const runFollow = (effect: FollowEffect, end: RefObject<HTMLElement | null>): vo
   }
 };
 
-const createFollow = (lastNo: number, end: RefObject<HTMLElement | null>): Driver<FollowState, FollowEvent> =>
+const createFollow = (lastNo: number, anchors: Anchors): Driver<FollowState, FollowEvent> =>
   createDriver<FollowState, FollowEvent, FollowEffect>(initialFollow(lastNo), {
     transition,
     fx,
     issued: ISSUED,
-    run: (effect) => runFollow(effect, end),
+    run: (effect) => runFollow(effect, anchors),
   });
 
-/** Driver of the follow automaton: window scroll events and the reader's presses in; scrollIntoView and focus out. */
-const useFollow = (lastNo: number, firstNo: number, hasOlder: boolean) => {
-  const end = useRef<HTMLDivElement>(null);
-  const [driver] = useState(() => createFollow(lastNo, end));
-  const state = useSyncExternalStore(driver.subscribe, driver.getState, driver.getState);
-  // The last loaded no as of the last commit, for leftBottom events fired between renders.
-  const lastNoRef = useRef(lastNo);
+/** Calls back when the element resizes; returns the stop. A no-op where ResizeObserver is missing. */
+const observeResize = (element: HTMLElement | undefined, callback: () => void): (() => void) => {
+  if (element === undefined || typeof ResizeObserver === 'undefined') return () => undefined;
+  const observer = new ResizeObserver(callback);
+  observer.observe(element);
+  return () => observer.disconnect();
+};
 
+/** Window scroll, list resizes and reader input in; the automaton decides. */
+const useFollowMeasure = (driver: Driver<FollowState, FollowEvent>, start: RefObject<HTMLDivElement | null>, lastNo: RefObject<number>): void => {
   useEffect(() => {
-    // USEEFFECT_JUSTIFICATION: subscribes to window scroll (an external event) and only dispatches into the follow automaton
-    let lastY = window.scrollY;
-    const measure = () => {
-      // Our own scrolls only go down and appended posts fire no scroll event: moving up is the reader
-      // (wheel, keys, scrollbar, a `#res-N` jump).
-      const movedUp = window.scrollY < lastY;
-      lastY = window.scrollY;
-      if (movedUp) driver.dispatch({ kind: 'userScrolled' });
-      driver.dispatch(isAtEnd(end.current) ? { kind: 'atBottom' } : { kind: 'leftBottom', lastNo: lastNoRef.current });
-    };
+    // USEEFFECT_JUSTIFICATION: subscribes to window scroll, list resizes and reader input (external events) and only dispatches into the follow automaton
+    const measure = () => driver.dispatch(isAtTop(start.current) ? { kind: 'seesTop' } : { kind: 'leftTop', lastNo: lastNo.current });
+    const userScrolled = () => driver.dispatch({ kind: 'userScrolled' });
     window.addEventListener('scroll', measure, { passive: true });
-    // The page can grow under the reader with no scroll event ("続きを読む", a resize): measure again then.
-    const list = end.current?.parentElement;
-    const resize = typeof ResizeObserver === 'undefined' || list == null ? undefined : new ResizeObserver(measure);
-    resize?.observe(list as HTMLElement);
+    for (const input of READER_INPUTS) window.addEventListener(input, userScrolled, { passive: true });
+    const stopResize = observeResize(start.current?.parentElement ?? undefined, measure);
     measure();
     return () => {
       window.removeEventListener('scroll', measure);
-      resize?.disconnect();
+      for (const input of READER_INPUTS) window.removeEventListener(input, userScrolled);
+      stopResize();
     };
-  }, [driver]);
+  }, [driver, start, lastNo]);
+};
+
+/** Driver of the follow automaton: measurements and the reader's presses in; scrolls and focus out. */
+const useFollow = (lastNo: number, olderTop: number | undefined, hasOlder: boolean) => {
+  const start = useRef<HTMLDivElement>(null);
+  const list = useRef<HTMLOListElement>(null);
+  const [driver] = useState(() => createFollow(lastNo, { start, list }));
+  const state = useSyncExternalStore(driver.subscribe, driver.getState, driver.getState);
+  // The newest loaded no as of the last commit: for leftTop events between renders and the next arrival's topNo.
+  const lastNoRef = useRef(lastNo);
+  useFollowMeasure(driver, start, lastNoRef);
 
   useLayoutEffect(() => {
-    // USEEFFECT_JUSTIFICATION: new posts are in the DOM only after this commit; the automaton decides whether to follow them
+    // USEEFFECT_JUSTIFICATION: new posts are in the DOM only after this commit; the automaton decides whether to hold the reader's place before paint
+    const topNo = lastNoRef.current;
     lastNoRef.current = lastNo;
-    driver.dispatch({ kind: 'postsArrived' });
+    if (lastNo > topNo) driver.dispatch({ kind: 'postsArrived', topNo });
   }, [driver, lastNo]);
 
   useLayoutEffect(() => {
-    // USEEFFECT_JUSTIFICATION: an older page is in the DOM only after this commit; the automaton decides whether its first post takes focus
-    driver.dispatch({ kind: 'olderShown', firstNo, hasMore: hasOlder });
-  }, [driver, firstNo, hasOlder]);
+    // USEEFFECT_JUSTIFICATION: an older page is in the DOM only after this commit; the automaton decides whether its newest post takes focus
+    if (olderTop !== undefined) driver.dispatch({ kind: 'olderShown', no: olderTop, hasMore: hasOlder });
+  }, [driver, olderTop, hasOlder]);
 
   const jump = useCallback(() => driver.dispatch({ kind: 'jump', lastNo: lastNoRef.current }), [driver]);
   const olderRequested = useCallback(() => driver.dispatch({ kind: 'olderRequested' }), [driver]);
   const olderFailed = useCallback(() => driver.dispatch({ kind: 'olderFailed' }), [driver]);
-  return { end, unread: unreadCount(state, lastNo), jump, olderRequested, olderFailed };
+  return { start, list, unread: unreadCount(state, lastNo), jump, olderRequested, olderFailed };
 };
 
 const ThreadNotice = ({ thread }: { readonly thread: Thread }) => {
@@ -112,59 +132,60 @@ const ThreadNotice = ({ thread }: { readonly thread: Thread }) => {
   }
 };
 
+/** Always mounted (a polite live region) and zero-height, so the badge never shifts the list when it shows. */
 const NewPostsBadge = ({ unread, onJump }: { readonly unread: number; readonly onJump: () => void }) => (
   <div className={styles.badgeRoot} aria-live="polite">
     {unread > 0 ? (
       <Button className={styles.badge} onPress={onJump}>
-        新着 {unread} 件
+        <span aria-hidden="true">▲ </span>新着 {unread} 件
       </Button>
     ) : null}
   </div>
 );
 
-/** A thread (design spec §9): read from the tail, older posts on request, new posts followed or counted. */
+/** A thread (design spec §9): newest post first, older pages below on request, new posts shown at the top or counted. */
 export const ThreadView = ({ threadID }: { readonly threadID: ThreadID }) => {
   const client = useApiClient();
-  const { data, hasPreviousPage, fetchPreviousPage, isFetchingPreviousPage } = useSuspenseInfiniteQuery(threadPostsQueryOptions(client, threadID));
+  const { data, hasNextPage, fetchNextPage, isFetchingNextPage } = useSuspenseInfiniteQuery(threadPostsQueryOptions(client, threadID));
   const lastNo = lastLoadedNo(data);
   useThreadStream(threadID, lastNo);
   const posts = useMemo(() => flattenPosts(data), [data]);
   const allowances = useMemo(() => highlightAllowances(data), [data]);
   const thread = latestThread(data);
-  const { end, unread, jump, olderRequested, olderFailed } = useFollow(lastNo, posts[0]?.no ?? 0, hasPreviousPage);
+  const { start, list, unread, jump, olderRequested, olderFailed } = useFollow(lastNo, olderPageTop(data), hasNextPage);
   const handleOlder = useCallback(async () => {
     olderRequested();
     try {
-      await fetchPreviousPage({ throwOnError: true });
+      await fetchNextPage({ throwOnError: true });
     } catch (error) {
       olderFailed();
       console.error('[thread] older posts', error);
     }
-  }, [fetchPreviousPage, olderRequested, olderFailed]);
+  }, [fetchNextPage, olderRequested, olderFailed]);
 
   return (
     <ThreadProvider threadID={threadID}>
-      <article className={styles.root} aria-labelledby="thread-title">
+      <article className={styles.root} aria-labelledby="thread-title" data-scroll-anchoring="manual">
         <header className={styles.header}>
           <h1 className={styles.title} id="thread-title">
             {thread?.title ?? ''}
           </h1>
           {thread === undefined ? null : <ThreadNotice thread={thread} />}
         </header>
-        {hasPreviousPage ? (
-          <Button className={styles.older} onPress={handleOlder} isPending={isFetchingPreviousPage}>
-            {isFetchingPreviousPage ? '読み込み中…' : '前のレスを読む'}
-          </Button>
-        ) : null}
-        <ol className={styles.posts}>
+        <NewPostsBadge unread={unread} onJump={jump} />
+        <div ref={start} className={styles.start} />
+        <ol ref={list} className={styles.posts}>
           {posts.map((post) => (
             <li key={post.no} className={styles.post}>
               <PostItem threadID={threadID} post={post} anchor={ReplyAnchor} variant="list" highlightChars={allowances.get(post.no) ?? 0} />
             </li>
           ))}
         </ol>
-        <div ref={end} className={styles.end} />
-        <NewPostsBadge unread={unread} onJump={jump} />
+        {hasNextPage ? (
+          <Button className={styles.older} onPress={handleOlder} isPending={isFetchingNextPage}>
+            {isFetchingNextPage ? '読み込み中…' : '古いレスを読む'}
+          </Button>
+        ) : null}
       </article>
     </ThreadProvider>
   );
