@@ -11,7 +11,7 @@ import { CodeHighlighterProvider } from '../../markdown/highlight-context';
 import { threadPostsKey } from '../cache';
 import { ThreadProvider } from '../thread-context';
 import { MAX_PREVIEW_CHARS } from '../../markdown/highlight/budget';
-import { moveToPost, ReplyAnchor } from './index';
+import { ReplyAnchor } from './index';
 
 afterEach(cleanup);
 
@@ -20,6 +20,8 @@ globalThis.CSS = { escape: (value: string) => value } as typeof CSS;
 
 const colouring: CodeHighlighter = { highlight: (source) => source.split('\n').map((content) => [{ content, offset: 0, variants: { dark: { color: '#ffffff' } } }]) };
 
+const jumpToPost = vi.fn<(no: number) => void>();
+
 const renderAnchor = (target = visiblePost) => {
   const queryClient = new QueryClient();
   queryClient.setQueryData(threadPostsKey(THREAD_ID), { pages: [{ thread: {}, posts: [{ ...target, no: 5 }], nextAfterNo: null }], pageParams: [] });
@@ -27,7 +29,7 @@ const renderAnchor = (target = visiblePost) => {
     <CodeHighlighterProvider highlighter={colouring}>
       <QueryClientProvider client={queryClient}>
         <ApiClientProvider client={createApiClient(async () => Response.json({}))}>
-          <ThreadProvider threadID={THREAD_ID}>
+          <ThreadProvider threadID={THREAD_ID} jumpToPost={jumpToPost}>
             <article id="res-5" tabIndex={-1}>
               target
             </article>
@@ -45,9 +47,9 @@ describe('ReplyAnchor', () => {
     expect(screen.getByRole('button', { name: '>>5' })).toBeDefined();
   });
 
-  it('closes the popover and moves focus to the post when "レス N へ移動" is pressed', async () => {
+  it('closes the popover, keeps the hash and asks the thread view to move to the post when "レス N へ移動" is pressed', async () => {
     vi.useFakeTimers();
-    Element.prototype.scrollIntoView = vi.fn<Element['scrollIntoView']>();
+    jumpToPost.mockClear();
     renderAnchor();
     fireEvent.click(screen.getByRole('button', { name: '>>5' }));
     const jump = await vi.waitFor(() => screen.getByText('レス 5 へ移動'));
@@ -58,7 +60,7 @@ describe('ReplyAnchor', () => {
     });
 
     expect(screen.queryByRole('dialog')).toBeNull();
-    expect(document.activeElement?.id).toBe('res-5');
+    expect(jumpToPost).toHaveBeenCalledExactlyOnceWith(5);
     expect(window.location.hash).toBe('#res-5');
     vi.useRealTimers();
   });
@@ -73,12 +75,5 @@ describe('ReplyAnchor preview', () => {
     fireEvent.click(screen.getByRole('button', { name: '>>5' }));
     const dialog = await screen.findByRole('dialog');
     expect([...dialog.querySelectorAll('pre code')].map((code) => code.querySelector('span') !== null)).toEqual([true, false]);
-  });
-});
-
-describe('moveToPost', () => {
-  it('still sets the hash when the post is not on the page', () => {
-    moveToPost(999);
-    expect(window.location.hash).toBe('#res-999');
   });
 });

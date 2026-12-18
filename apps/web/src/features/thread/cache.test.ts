@@ -17,6 +17,7 @@ import {
   lastLoadedNo,
   latestThread,
   markThreadDeleted,
+  postPlace,
   rangeWindow,
   replacePost,
   threadItems,
@@ -98,6 +99,19 @@ describe('gapsOf', () => {
   });
 });
 
+describe('postPlace', () => {
+  it.each<[string, number[], number, number, 'loaded' | 'gap' | 'absent']>([
+    ['a loaded post', [1, 2, 3], 5, 2, 'loaded'],
+    ['a post in a gap', [1, 2, 9], 9, 5, 'gap'],
+    ['a post in the trailing gap', [1, 2], 9, 9, 'gap'],
+    ['>>1 not loaded', [5], 5, 1, 'gap'],
+    ['past the end', [1, 2], 9, 10, 'absent'],
+    ['>>0', [1, 2], 9, 0, 'absent'],
+  ])('%s', (_, loaded, end, no, place) => {
+    expect(postPlace(loaded.map(post), end, no)).toBe(place);
+  });
+});
+
 describe('rangeWindow', () => {
   const posts = (...loaded: number[]) => loaded.map(post);
 
@@ -112,6 +126,12 @@ describe('rangeWindow', () => {
     ['forward with its gap gone reads nothing', { kind: 'forward', to: 5 }, [1, 2, 3, 4, 5], 5, undefined],
     ['backward with its gap gone reads nothing', { kind: 'backward', from: 3 }, [1, 2, 3], 3, undefined],
     ['forward for a loaded post before a gap reads nothing', { kind: 'forward', to: 1 }, [1, 2], 5, undefined],
+    ['post reads from that post to its gap end', { kind: 'post', no: 775 }, [1, 50, 941, 990], 990, { kind: 'after', after: 774 as PostNo, until: 940 as PostNo }],
+    ['post at its gap start reads from there', { kind: 'post', no: 51 }, [1, 50], 990, { kind: 'after', after: 50 as PostNo, until: 990 as PostNo }],
+    ['post at its gap end reads that one post onward', { kind: 'post', no: 940 }, [1, 941], 990, { kind: 'after', after: 939 as PostNo, until: 940 as PostNo }],
+    ['post >>1 not loaded reads from >>1', { kind: 'post', no: 1 }, [5], 5, { kind: 'head' }],
+    ['post already loaded reads nothing', { kind: 'post', no: 2 }, [1, 2, 3], 5, undefined],
+    ['post past the end reads nothing', { kind: 'post', no: 9 }, [1], 5, undefined],
   ])('%s', (_, request, loaded, end, window) => {
     expect(rangeWindow(request, posts(...loaded), end)).toEqual(window);
   });

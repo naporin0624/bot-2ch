@@ -39,6 +39,9 @@ const gapHolding = (posts: readonly Post[], end: number, no: number): Gap | unde
 
 const forwardWindow = (found: Gap): PostsWindow => (found.from === 1 ? { kind: 'head' } : { kind: 'after', after: (found.from - 1) as PostNo, until: found.to as PostNo });
 
+/** From post `no` to its gap's end (`no` is in the gap): the jump's read starts at its post, not at the gap's start. */
+const postWindow = (found: Gap, no: number): PostsWindow => (no === 1 ? { kind: 'head' } : { kind: 'after', after: (no - 1) as PostNo, until: found.to as PostNo });
+
 const backwardWindow = (found: Gap, end: number): PostsWindow => (found.to === end ? { kind: 'tail' } : { kind: 'before', before: (found.to + 1) as PostNo });
 
 /** The read a paging request makes now, from what is loaded; undefined when its gap is gone. */
@@ -54,11 +57,23 @@ export const rangeWindow = (request: RangeRequest, posts: readonly Post[], end: 
     }
     case 'latest':
       return { kind: 'tail' };
+    case 'post': {
+      const found = gapHolding(posts, end, request.no);
+      return found === undefined ? undefined : postWindow(found, request.no);
+    }
     default: {
       const _exhaustive: never = request;
       return _exhaustive;
     }
   }
+};
+
+export type PostPlace = 'loaded' | 'gap' | 'absent';
+
+/** Where post `no` is now: loaded, in a gap marker, or not in the thread (1..end). */
+export const postPlace = (posts: readonly Post[], end: number, no: number): PostPlace => {
+  if (no < 1 || no > end) return 'absent';
+  return posts.some((post) => post.no === no) ? 'loaded' : 'gap';
 };
 
 /** Adds a range read as a page of its own (each page keeps its own highlight budget). */

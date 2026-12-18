@@ -9,7 +9,7 @@ import { MAX_PREVIEW_CHARS } from '../../markdown/highlight/budget';
 import { postElementID } from '../../markdown/reply-anchor';
 import { findLoadedPost, threadPostsKey, type ThreadPostsData } from '../cache';
 import { PostItem } from '../post-item';
-import { useThreadID } from '../thread-context';
+import { useJumpToPost, useThreadID } from '../thread-context';
 import * as styles from './styles.css';
 
 /** The post an anchor points at: from the loaded pages when it is there, else GET /api/threads/:id/posts/:no. */
@@ -23,24 +23,25 @@ const PreviewPost = ({ threadID, no }: { readonly threadID: ThreadID; readonly n
   return <PostItem threadID={threadID} post={post} anchor={ReplyAnchor} variant="preview" highlightChars={MAX_PREVIEW_CHARS} />;
 };
 
-/** Moves to the post: its article takes focus (so the popover's focus restore does not scroll back) and the URL keeps the hash. */
-export const moveToPost = (no: number): void => {
-  const target = document.getElementById(postElementID(no));
-  window.history.pushState(null, '', `#${postElementID(no)}`);
-  if (target === null) return;
-  target.focus({ preventScroll: true });
-  target.scrollIntoView({ block: 'start' });
-};
+/** The URL keeps the post's hash (a link to it, and the browser's back), like the plain anchor without JS. */
+const pushPostHash = (no: number): void => window.history.pushState(null, '', `#${postElementID(no)}`);
 
-/** In-page link to the post: closes the popover first, then moves once the popover has given focus back. */
+/**
+ * In-page link to the post: closes the popover first, then moves once the popover has given focus back (so its
+ * focus restore does not scroll back). The thread view scrolls and focuses, reading the post first if needed.
+ */
 const JumpLink = ({ no, onClose }: { readonly no: PostNo; readonly onClose: () => void }) => {
+  const jumpToPost = useJumpToPost();
   const handleClick = useCallback(
     (event: React.MouseEvent<HTMLAnchorElement>) => {
       event.preventDefault();
       onClose();
-      window.setTimeout(() => moveToPost(no), 0);
+      window.setTimeout(() => {
+        pushPostHash(no);
+        jumpToPost(no);
+      }, 0);
     },
-    [no, onClose],
+    [no, onClose, jumpToPost],
   );
   return (
     // An in-page fragment, not a route: a plain anchor keeps the router out of it (and works without JS).

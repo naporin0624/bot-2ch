@@ -1,12 +1,30 @@
 import type { Root } from 'mdast';
 import { describe, expect, it } from 'vitest';
-import { postElementID, remarkReplyAnchors, splitReplyRefs } from './reply-anchor';
+import { postElementID, postNoOfHash, remarkReplyAnchors, splitReplyRefs } from './reply-anchor';
 
 const anchor = (no: number, raw: string) => ({ type: 'text', value: raw, data: { hName: 'a', hProperties: { href: `#res-${no}`, dataReplyNo: no } } });
 
 describe('postElementID', () => {
   it('is res-N', () => {
     expect(postElementID(12)).toBe('res-12');
+  });
+});
+
+describe('postNoOfHash', () => {
+  it.each<[string, number | undefined]>([
+    ['#res-12', 12],
+    ['#res-1', 1],
+    ['#res-1000', 1000],
+    ['', undefined],
+    ['#res-', undefined],
+    ['#res-0', undefined],
+    ['#res-1001', undefined],
+    ['#res-12x', undefined],
+    ['#xres-12', undefined],
+    ['#res-01', undefined],
+    ['#thread-title', undefined],
+  ])('%s is %s', (hash, no) => {
+    expect(postNoOfHash(hash)).toBe(no);
   });
 });
 

@@ -51,6 +51,11 @@ const gapsShown = (...gaps: [number, number][]): FollowEvent => ({ kind: 'gapsSh
 const GAP_FAILED: FollowEvent = { kind: 'gapFailed' };
 const approached = (fromBelow: boolean): FollowEvent => ({ kind: 'gapApproached', to: 850, fromBelow });
 const AUTO = { autoRead: { kind: 'requested', to: 850 } } as const;
+const AWAIT_POST: ReadingJump = { kind: 'awaitingPost', no: 500, load: 'requested' };
+const LOADING_POST: ReadingJump = { kind: 'awaitingPost', no: 500, load: 'issued' };
+const jumpPost = (no: number, where: 'loaded' | 'gap' | 'absent', lastNo = 9): FollowEvent => ({ kind: 'jumpPost', no, lastNo, where });
+const postsShown = (...nos: number[]): FollowEvent => ({ kind: 'postsShown', nos });
+const POST_FAILED: FollowEvent = { kind: 'postFailed' };
 
 describe('initialFollow', () => {
   it('reads at the thread end the page opened with until the first measurement', () => {
@@ -198,6 +203,50 @@ describe('transition: reading on by itself (a gap marker near the viewport)', ()
   });
 });
 
+describe('transition: a jump to a post (>>N 移動, #res-N on open)', () => {
+  it.each<[string, FollowState, FollowEvent, FollowState]>([
+    ['from the end to a loaded post: read from there, scroll to it and focus it', following('idle'), jumpPost(4, 'loaded', 9), reading(9, toPost(4), focusOn(4))],
+    ['from the end to a post in a gap: wait for its read, keep counting from the end', following('idle', awaitingGap), jumpPost(500, 'gap', 990), reading(990, AWAIT_POST, awaitingGap)],
+    ['reading, to a loaded post: the count stays', reading(5), jumpPost(4, 'loaded'), reading(5, toPost(4), focusOn(4))],
+    ['reading, to a post in a gap: the count stays', reading(5, STARTED), jumpPost(500, 'gap'), reading(5, AWAIT_POST)],
+    ['a new jump replaces a waiting one', reading(5, LOADING_POST), jumpPost(4, 'loaded'), reading(5, toPost(4), focusOn(4))],
+    ['a jump replaces 最新へ waiting for the tail', reading(5, LOADING), jumpPost(500, 'gap'), reading(5, AWAIT_POST)],
+    ['a post outside the thread changes nothing (following)', following('idle'), jumpPost(9999, 'absent'), following('idle')],
+    ['a post outside the thread changes nothing (reading)', reading(5, LOADING_POST), jumpPost(9999, 'absent'), reading(5, LOADING_POST)],
+    ['issued marks the jump read as issued', reading(5, AWAIT_POST), ISSUED, reading(5, LOADING_POST)],
+    ['issued while the jump read runs stays', reading(5, LOADING_POST), ISSUED, reading(5, LOADING_POST)],
+    ['the post shown: scroll to it and focus it', reading(5, LOADING_POST), postsShown(1, 500, 501), reading(5, toPost(500), focusOn(500))],
+    ['other posts shown: keep waiting', reading(5, LOADING_POST), postsShown(1, 2, 499), reading(5, LOADING_POST)],
+    ['posts shown with no jump waiting change nothing', reading(5), postsShown(500), reading(5)],
+    ['posts shown while following change nothing', following('idle'), postsShown(500), following('idle')],
+    ['the jump read failed: stop waiting', reading(5, LOADING_POST), POST_FAILED, reading(5)],
+    ['a failure with no jump waiting changes nothing', reading(5, LOADING), POST_FAILED, reading(5, LOADING)],
+    ['a failure while following changes nothing', following('idle'), POST_FAILED, following('idle')],
+    ['the end in view keeps the wait (a jump from the end waits there)', reading(990, LOADING_POST), SEES_END, reading(990, LOADING_POST)],
+    ['a reader scroll ends the wait', reading(5, LOADING_POST), SCROLL, reading(5)],
+    ['a press keeps the wait', reading(5, LOADING_POST), PRESS, reading(5, LOADING_POST)],
+    ['moving up keeps the wait (a hold may move up)', reading(5, LOADING_POST), leftEnd(9, true), reading(5, LOADING_POST)],
+    ['height inserted above while waiting holds the place', reading(5, LOADING_POST), LAYOUT, reading(5, LOADING_POST, HOLD)],
+    ['a marker near while waiting does not read on', reading(5, LOADING_POST), approached(true), reading(5, LOADING_POST)],
+    ['a gap press ends the wait (its read may replace the jump read)', reading(5, LOADING_POST), GAP_REQUESTED, reading(5, IDLE, awaitingGap)],
+    ['a gap press ends 最新へ waiting for the tail too', reading(5, LOADING), GAP_REQUESTED, reading(5, IDLE, awaitingGap)],
+    ['a gap press keeps our running jump', reading(5, STARTED), GAP_REQUESTED, reading(5, STARTED, awaitingGap)],
+    ['latestShown does not end the wait', reading(5, LOADING_POST), latestShown(12), reading(5, LOADING_POST)],
+  ])('%s', (_, state, event, next) => {
+    expect(transition(state, event)).toEqual(next);
+  });
+
+  it.each<[string, FollowState, FollowEvent]>([
+    ['posts shown with no jump waiting', reading(5), postsShown(500)],
+    ['other posts shown while waiting', reading(5, LOADING_POST), postsShown(499)],
+    ['a failure with no jump waiting', reading(5, STARTED), POST_FAILED],
+    ['a post outside the thread', reading(5), jumpPost(0, 'absent')],
+    ['the end in view while waiting', reading(5, LOADING_POST), SEES_END],
+  ])('returns the same object when nothing changes (%s)', (_, state, event) => {
+    expect(transition(state, event)).toBe(state);
+  });
+});
+
 describe('fx', () => {
   it.each<[string, FollowState, readonly FollowEffect[]]>([
     ['following idle', following('idle'), []],
@@ -221,6 +270,8 @@ describe('fx', () => {
     ['focus alone', following('idle', focusOn(4)), [{ kind: 'focusPost', no: 4 }]],
     ['a focus wait is not an effect', following('idle', awaitingGap), []],
     ['reading on by itself', reading(5, IDLE, AUTO), [{ kind: 'readForward', to: 850 }]],
+    ['a jump to a post in a gap asks for its read', reading(5, AWAIT_POST), [{ kind: 'loadPost', no: 500 }]],
+    ['a jump read already issued asks for nothing', reading(5, LOADING_POST), []],
   ])('%s', (_, state, effects) => {
     expect(fx(state)).toEqual(effects);
   });

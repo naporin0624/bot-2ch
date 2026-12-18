@@ -13,6 +13,12 @@ export const postElementID = (no: number): string => `res-${no}`;
 
 const inRange = (no: number): boolean => no >= 1 && no <= MAX_POSTS_PER_THREAD;
 
+/** The post a `#res-N` location hash points at (a link to a post from outside); anything else is no post. */
+export const postNoOfHash = (hash: string): number | undefined => {
+  const no = /^#res-([1-9]\d*)$/.exec(hash)?.[1];
+  return no !== undefined && inRange(Number(no)) ? Number(no) : undefined;
+};
+
 const textSegment = (text: string): readonly ReplySegment[] => (text === '' ? [] : [{ kind: 'text', text }]);
 
 /** Splits text into plain runs and `>>N` refs; numbers outside 1..1000 stay text. */

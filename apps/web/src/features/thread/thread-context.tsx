@@ -1,11 +1,18 @@
 import type { ThreadID } from '@bot-2ch/domain/model';
-import { type ReactNode, createContext, use } from 'react';
+import { type ReactNode, createContext, use, useMemo } from 'react';
 
-// The thread a `>>N` anchor points into; markdown renders anchors without knowing the thread.
+// The thread a `>>N` anchor points into, and how to move to one of its posts; markdown renders anchors without
+// knowing the thread.
 
-const ThreadContext = createContext<ThreadID | undefined>(undefined);
+type ThreadContextValue = { readonly threadID: ThreadID; readonly jumpToPost: (no: number) => void };
 
-export const ThreadProvider = ({ threadID, children }: { readonly threadID: ThreadID; readonly children: ReactNode }) => <ThreadContext value={threadID}>{children}</ThreadContext>;
+const ThreadContext = createContext<ThreadContextValue | undefined>(undefined);
+
+/** `jumpToPost` must be stable (useCallback): every anchor of the thread reads it. */
+export const ThreadProvider = ({ threadID, jumpToPost, children }: { readonly threadID: ThreadID; readonly jumpToPost: (no: number) => void; readonly children: ReactNode }) => {
+  const value = useMemo(() => ({ threadID, jumpToPost }), [threadID, jumpToPost]);
+  return <ThreadContext value={value}>{children}</ThreadContext>;
+};
 
 export class MissingThreadError extends Error {
   override readonly name = 'MissingThreadError';
@@ -15,8 +22,13 @@ export class MissingThreadError extends Error {
   }
 }
 
-export const useThreadID = (): ThreadID => {
-  const threadID = use(ThreadContext);
-  if (threadID === undefined) throw new MissingThreadError();
-  return threadID;
+const useThreadContext = (): ThreadContextValue => {
+  const value = use(ThreadContext);
+  if (value === undefined) throw new MissingThreadError();
+  return value;
 };
+
+export const useThreadID = (): ThreadID => useThreadContext().threadID;
+
+/** Moves the thread view to post `no` (reading it first when it is not loaded). */
+export const useJumpToPost = (): ((no: number) => void) => useThreadContext().jumpToPost;

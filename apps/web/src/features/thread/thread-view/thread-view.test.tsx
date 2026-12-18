@@ -90,6 +90,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  window.history.replaceState(null, '', '/');
   vi.unstubAllGlobals();
   cleanup();
   windowScrollBy.mockClear();
@@ -380,6 +381,76 @@ describe('ThreadView', () => {
     const dialog = await screen.findByRole('dialog', { name: 'レス 1' });
     expect(within(dialog).getByText('first')).toBeTruthy();
     expect(within(dialog).getByRole('link', { name: 'レス 1 へ移動' }).getAttribute('href')).toBe('#res-1');
+  });
+
+  it('moves from >>N to a post not loaded: reads from that post, then scrolls to it and focuses it', async () => {
+    const { urls } = setup(page([post(1), post(2, 'see >>150')], ofThread(200)), post(150, 'target') as unknown as ThreadPosts, page(range(150, 199), ofThread(200)));
+    fireEvent.click(screen.getByRole('button', { name: '>>150' }));
+    const dialog = await screen.findByRole('dialog', { name: 'レス 150' });
+    await within(dialog).findByText('target');
+    fireEvent.click(within(dialog).getByRole('link', { name: 'レス 150 へ移動' }));
+    await waitFor(() => expect(document.activeElement?.id).toBe('res-150'));
+    expect(urls().at(-1)).toBe(`/api/threads/${THREAD_ID}/posts?limit=50&max_chars=20000&after=149&until=200`);
+    expect(scrolledInto).toHaveBeenLastCalledWith('res-150', { block: 'start', behavior: 'auto' });
+    expect(window.location.hash).toBe('#res-150');
+    expect(gapTexts()).toEqual(['3〜149 の 147 件は読み込んでいません', '200〜200 の 1 件は読み込んでいません']);
+  });
+
+  it('moves from >>N to a loaded post at once, without a read', async () => {
+    const { urls } = setup(page([post(1, 'first'), post(2, 'see >>1')], ofThread(2)));
+    fireEvent.click(screen.getByRole('button', { name: '>>1' }));
+    const dialog = await screen.findByRole('dialog', { name: 'レス 1' });
+    fireEvent.click(within(dialog).getByRole('link', { name: 'レス 1 へ移動' }));
+    await waitFor(() => expect(document.activeElement?.id).toBe('res-1'));
+    expect(scrolledInto).toHaveBeenLastCalledWith('res-1', { block: 'start', behavior: 'auto' });
+    expect(urls()).toEqual([]);
+  });
+
+  it('opens at a #res-N link to a post not loaded: reads it, then scrolls to it and focuses it', async () => {
+    window.history.replaceState(null, '', '#res-120');
+    const { urls } = setup(page([post(1), post(2)], ofThread(200)), page(range(120, 169), ofThread(200)));
+    await waitFor(() => expect(document.activeElement?.id).toBe('res-120'));
+    expect(urls()).toEqual([`/api/threads/${THREAD_ID}/posts?limit=50&max_chars=20000&after=119&until=200`]);
+    expect(scrolledInto).toHaveBeenLastCalledWith('res-120', { block: 'start', behavior: 'auto' });
+  });
+
+  it('opens at a #res-N link to a loaded post without a read', async () => {
+    window.history.replaceState(null, '', '#res-2');
+    const { urls } = setup(page([post(1), post(2)], ofThread(200)));
+    await waitFor(() => expect(document.activeElement?.id).toBe('res-2'));
+    expect(urls()).toEqual([]);
+  });
+
+  it('ignores a #res-N link past the thread end', async () => {
+    window.history.replaceState(null, '', '#res-300');
+    const { urls } = setup(page([post(1), post(2)], ofThread(200)));
+    await act(async () => undefined);
+    expect(urls()).toEqual([]);
+    expect(scrolledInto).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it('stops waiting when the jump read fails, and says so', async () => {
+    window.history.replaceState(null, '', '#res-120');
+    const { fetch } = setup(page([post(1), post(2)], ofThread(200)));
+    fetch.mockRejectedValueOnce(new Error('down'));
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    expect(await screen.findByText('レス 120 を読み込めませんでした。')).toBeTruthy();
+    expect(error).toHaveBeenCalledWith('[thread] range read', expect.any(Error));
+    expect(scrolledInto).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it('numbers each post by its no in the list, so a gap marker does not shift the positions', () => {
+    setup(page([post(1), post(2), post(9)], ofThread(10)));
+    const items = [...document.querySelectorAll('ol > li')];
+    expect(items.map((item) => [item.getAttribute('aria-posinset'), item.getAttribute('aria-setsize')])).toEqual([
+      ['1', '10'],
+      ['2', '10'],
+      [null, null],
+      ['9', '10'],
+      [null, null],
+    ]);
   });
 
   it('spends one page budget from the oldest post: once it is used up, later posts are plain', () => {

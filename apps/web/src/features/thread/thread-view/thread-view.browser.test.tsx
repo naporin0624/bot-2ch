@@ -112,7 +112,19 @@ const inViewport = (element: HTMLElement): boolean => {
 };
 
 afterEach(async () => {
+  window.history.replaceState(null, '', window.location.pathname);
   await scrollToY(0);
+});
+
+/** The post's top is at the viewport top less its scroll margin (scrollIntoView block start), give or take a pixel. */
+const atTop = (no: number): boolean => Math.abs(article(no).getBoundingClientRect().top - Number.parseFloat(getComputedStyle(article(no)).scrollMarginTop)) <= 1;
+
+/** `nos` with post `no` saying `>>ref`. */
+const withRef = (loaded: ThreadPosts, no: number, ref: number): ThreadPosts => ({
+  ...loaded,
+  posts: loaded.posts.map((one) =>
+    one.no === no ? { ...one, state: { kind: 'visible', author: { name: '名無し', trip: null }, body: { kind: 'full', markdown: `see >>${ref}`, chars: 10 }, attachments: [], replyTo: [] } } : one,
+  ),
 });
 
 describe('ThreadView in a browser', () => {
@@ -278,6 +290,27 @@ describe('ThreadView in a browser', () => {
     await expect.poll(() => inViewport(article(400)), { timeout: 8000 }).toBe(true);
     expect(requests().map((url) => new URL(url, 'http://x').search)).toEqual(['?limit=50&max_chars=20000&tail=1&order=desc']);
     expect(browser.getByText('51〜350 の 300 件は読み込んでいません').query()).not.toBeNull();
+  });
+
+  it('moves from >>N to a post not loaded: reads from it, then lands on it and focuses it', async () => {
+    const { requests } = await setup([withRef(page(range(1, 50), 400), 3, 200)], post(200) as unknown as ThreadPosts, page(range(200, 249), 400));
+
+    await browser.getByRole('button', { name: '>>200' }).click();
+    await browser.getByRole('link', { name: 'レス 200 へ移動' }).click();
+
+    await expect.poll(() => document.activeElement?.id, { timeout: 5000 }).toBe('res-200');
+    await expect.poll(() => atTop(200), { timeout: 8000 }).toBe(true);
+    expect(requests().at(-1)?.split('?')[1]).toBe('limit=50&max_chars=20000&after=199&until=400');
+    expect(window.location.hash).toBe('#res-200');
+  });
+
+  it('opens at a #res-N link to a post not loaded: reads it, then lands on it and focuses it', async () => {
+    window.history.replaceState(null, '', '#res-300');
+    const { requests } = await setup([page(range(1, 50), 400)], page(range(300, 349), 400));
+
+    await expect.poll(() => document.activeElement?.id, { timeout: 5000 }).toBe('res-300');
+    await expect.poll(() => atTop(300), { timeout: 8000 }).toBe(true);
+    expect(requests().map((url) => url.split('?')[1])).toEqual(['limit=50&max_chars=20000&after=299&until=400']);
   });
 
   it('reaches 最新へ from the keyboard at the top of the thread', async () => {

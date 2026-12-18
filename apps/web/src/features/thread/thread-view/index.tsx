@@ -8,8 +8,22 @@ import { threadPostsQueryOptions } from '../../api/queries';
 import { MAX_RENDER_CHARS } from '@bot-2ch/domain/markdown-policy';
 import { type Driver, createDriver } from '../../automaton/driver';
 import { useThreadStream } from '../../realtime-port';
-import { postElementID } from '../../markdown/reply-anchor';
-import { type Gap, type ThreadPostsData, endOf, gapsOf, firstLoadedAfter, flattenPosts, highlightAllowances, insertPage, latestThread, rangeWindow, threadItems, threadPostsKey } from '../cache';
+import { postElementID, postNoOfHash } from '../../markdown/reply-anchor';
+import {
+  type Gap,
+  type ThreadPostsData,
+  endOf,
+  gapsOf,
+  firstLoadedAfter,
+  flattenPosts,
+  highlightAllowances,
+  insertPage,
+  latestThread,
+  postPlace,
+  rangeWindow,
+  threadItems,
+  threadPostsKey,
+} from '../cache';
 import { type FollowEffect, type FollowEvent, type FollowGap, type FollowState, fx, initialFollow, readerInputOf, seenNoOf, transition, unreadCount } from '../follow';
 import * as paging from '../paging';
 import { PostItem } from '../post-item';
@@ -50,7 +64,21 @@ const readRange = async (source: RangeSource, request: paging.RangeRequest): Pro
 type Drivers = { readonly follow: Driver<FollowState, FollowEvent>; readonly paging: Driver<paging.PagingState, paging.PagingEvent> };
 
 /** The read failed: the paging automaton shows it; the follow automaton drops what waited on it. */
-const failedEvent = (request: paging.RangeRequest): FollowEvent => (request.kind === 'latest' ? { kind: 'latestFailed' } : { kind: 'gapFailed' });
+const failedEvent = (request: paging.RangeRequest): FollowEvent => {
+  switch (request.kind) {
+    case 'forward':
+    case 'backward':
+      return { kind: 'gapFailed' };
+    case 'latest':
+      return { kind: 'latestFailed' };
+    case 'post':
+      return { kind: 'postFailed' };
+    default: {
+      const _exhaustive: never = request;
+      return _exhaustive;
+    }
+  }
+};
 
 const fetchRange = async (source: RangeSource, drivers: Drivers, request: paging.RangeRequest): Promise<void> => {
   try {
@@ -63,19 +91,39 @@ const fetchRange = async (source: RangeSource, drivers: Drivers, request: paging
   }
 };
 
+type ReadEffect = Extract<FollowEffect, { kind: 'loadLatest' | 'loadPost' | 'readForward' }>;
+
+/** The follow automaton's read as a paging request: the reader's (最新へ, a jump), or one it makes by itself. */
+const readRequestOf = (effect: ReadEffect): paging.PagingEvent => {
+  switch (effect.kind) {
+    case 'loadLatest':
+      return { kind: 'requested', request: { kind: 'latest' }, origin: 'reader' };
+    case 'loadPost':
+      return { kind: 'requested', request: { kind: 'post', no: effect.no }, origin: 'reader' };
+    case 'readForward':
+      return { kind: 'requested', request: { kind: 'forward', to: effect.to }, origin: 'auto' };
+    default: {
+      const _exhaustive: never = effect;
+      return _exhaustive;
+    }
+  }
+};
+
+const READ_EFFECTS: ReadonlySet<FollowEffect['kind']> = new Set(['loadLatest', 'loadPost', 'readForward']);
+
+const isReadEffect = (effect: FollowEffect): effect is ReadEffect => READ_EFFECTS.has(effect.kind);
+
 const runFollow = (effect: FollowEffect, place: Place, end: RefObject<HTMLElement | null>, drivers: Drivers): void => {
+  if (isReadEffect(effect)) {
+    drivers.paging.dispatch(readRequestOf(effect));
+    return;
+  }
   switch (effect.kind) {
     case 'scrollToEnd':
       end.current?.scrollIntoView({ block: 'end', behavior: scrollBehavior() });
       return;
     case 'scrollToPost':
       document.getElementById(postElementID(effect.no))?.scrollIntoView({ block: 'start', behavior: scrollBehavior() });
-      return;
-    case 'loadLatest':
-      drivers.paging.dispatch({ kind: 'requested', request: { kind: 'latest' }, origin: 'reader' });
-      return;
-    case 'readForward':
-      drivers.paging.dispatch({ kind: 'requested', request: { kind: 'forward', to: effect.to }, origin: 'auto' });
       return;
     case 'holdPosition':
       drivers.follow.dispatch({ kind: 'held', residual: place.hold(effect.residual) });
@@ -120,7 +168,7 @@ const observeResize = (element: HTMLElement | undefined, callback: () => void): 
 };
 
 /** The latest values the window listeners read between renders. */
-type Latest = { readonly lastNo: number; readonly end: number; readonly newestLoaded: boolean; readonly gaps: readonly FollowGap[] };
+type Latest = { readonly posts: readonly Post[]; readonly lastNo: number; readonly end: number; readonly newestLoaded: boolean; readonly gaps: readonly FollowGap[] };
 
 type Measure = { readonly driver: Driver<FollowState, FollowEvent>; readonly place: Place; readonly end: RefObject<HTMLDivElement | null>; readonly latest: RefObject<Latest> };
 
@@ -160,11 +208,15 @@ type Commit = { readonly lastNo: number; readonly count: number; readonly newest
 
 const gapsKeyOf = (gaps: readonly FollowGap[]): string => gaps.map((gap) => `${gap.from}-${gap.to}`).join(',');
 
-/** After each commit, before paint: what changed in the list, as events (posts at the end, a range inserted, the newest loaded, the gaps). */
-const commitEvents = (previous: Commit, next: Commit, gaps: readonly FollowGap[]): readonly FollowEvent[] => [
+/**
+ * After each commit, before paint: what changed in the list, as events (posts at the end, a range inserted, the
+ * newest loaded, the gaps, the loaded posts).
+ */
+const commitEvents = (previous: Commit, next: Commit, gaps: readonly FollowGap[], posts: readonly Post[]): readonly FollowEvent[] => [
   ...(next.lastNo > previous.lastNo ? [POSTS_ARRIVED] : next.count === previous.count ? [] : [LAYOUT_CHANGED]),
   ...(next.newestLoaded && !previous.newestLoaded ? [{ kind: 'latestShown', lastNo: next.lastNo } as const] : []),
   ...(next.gapsKey === previous.gapsKey ? [] : [{ kind: 'gapsShown', gaps } as const]),
+  ...(next.count === previous.count ? [] : [{ kind: 'postsShown', nos: posts.map((post) => post.no) } as const]),
 ];
 
 type FollowInput = { readonly start: number; readonly posts: readonly Post[]; readonly end: number; readonly gaps: readonly FollowGap[]; readonly source: RangeSource };
@@ -173,21 +225,21 @@ type FollowInput = { readonly start: number; readonly posts: readonly Post[]; re
 const useCommits = (driver: Driver<FollowState, FollowEvent>, { posts, end, gaps }: Pick<FollowInput, 'posts' | 'end' | 'gaps'>): RefObject<Latest> => {
   const lastNo = posts.at(-1)?.no ?? 0;
   const newestLoaded = lastNo >= end;
-  const latest = useRef<Latest>({ lastNo, end, newestLoaded, gaps });
+  const latest = useRef<Latest>({ posts, lastNo, end, newestLoaded, gaps });
   const committed = useRef<Commit>({ lastNo, count: posts.length, newestLoaded, gapsKey: gapsKeyOf(gaps) });
   useLayoutEffect(() => {
     // USEEFFECT_JUSTIFICATION: posts and gap pages are in the DOM only after this commit; the automaton decides before paint whether to follow, hold or move focus
     const now = posts.at(-1)?.no ?? 0;
-    latest.current = { lastNo: now, end, newestLoaded: now >= end, gaps };
+    latest.current = { posts, lastNo: now, end, newestLoaded: now >= end, gaps };
     const next: Commit = { lastNo: now, count: posts.length, newestLoaded: now >= end, gapsKey: gapsKeyOf(gaps) };
-    const events = commitEvents(committed.current, next, gaps);
+    const events = commitEvents(committed.current, next, gaps, posts);
     committed.current = next;
     for (const event of events) driver.dispatch(event);
   }, [driver, posts, end, gaps]);
   return latest;
 };
 
-/** The reader's presses: the badge, 最新へ and the gap buttons (or a gap marker coming into view). */
+/** The reader's presses: the badge, 最新へ, the gap buttons (or a gap marker coming into view) and a jump to a post. */
 const usePresses = (drivers: Drivers, latest: RefObject<Latest>, posts: readonly Post[], seen: number | undefined) => {
   const jumpUnread = useCallback(() => {
     const now = latest.current;
@@ -209,7 +261,23 @@ const usePresses = (drivers: Drivers, latest: RefObject<Latest>, posts: readonly
     },
     [drivers, latest],
   );
-  return { jumpUnread, jumpLatest, readGap, approachGap };
+  const jumpToPost = useCallback(
+    (no: number) => {
+      const now = latest.current;
+      drivers.follow.dispatch({ kind: 'jumpPost', no, lastNo: now.end, where: postPlace(now.posts, now.end, no) });
+    },
+    [drivers, latest],
+  );
+  return { jumpUnread, jumpLatest, readGap, approachGap, jumpToPost };
+};
+
+/** A link to a post from outside (`#res-N`) moves there once the view is up, reading the post first if needed. */
+const useHashJump = (jumpToPost: (no: number) => void): void => {
+  useEffect(() => {
+    // USEEFFECT_JUSTIFICATION: reads the location hash (an external value) once after hydration and only dispatches into the follow automaton
+    const no = postNoOfHash(window.location.hash);
+    if (no !== undefined) jumpToPost(no);
+  }, [jumpToPost]);
 };
 
 /** Driver of the view's automata: measurements, commits and the reader's presses in; scrolls, focus and range reads out. */
@@ -222,9 +290,10 @@ const useThreadDrivers = ({ start, posts, end, gaps, source }: FollowInput) => {
   const pagingState = useSyncExternalStore(drivers.paging.subscribe, drivers.paging.getState, drivers.paging.getState);
   const latest = useCommits(drivers.follow, { posts, end, gaps });
   useFollowMeasure({ driver: drivers.follow, place, end: endRef, latest });
-  const { jumpUnread, jumpLatest, readGap, approachGap } = usePresses(drivers, latest, posts, seenNoOf(follow));
+  const { jumpUnread, jumpLatest, readGap, approachGap, jumpToPost } = usePresses(drivers, latest, posts, seenNoOf(follow));
+  useHashJump(jumpToPost);
   const awaitingLatest = follow.kind === 'reading' && follow.jump.kind === 'awaitingLatest';
-  return { endRef, list, unread: unreadCount(follow, end), awaitingLatest, paging: pagingState, jumpUnread, jumpLatest, readGap, approachGap };
+  return { endRef, list, unread: unreadCount(follow, end), awaitingLatest, paging: pagingState, jumpUnread, jumpLatest, readGap, approachGap, jumpToPost };
 };
 
 const ThreadNotice = ({ thread }: { readonly thread: Thread }) => {
@@ -254,6 +323,24 @@ const NewPostsBadge = ({ unread, onJump }: { readonly unread: number; readonly o
     ) : null}
   </div>
 );
+
+/** The header's notice for a failed read of 最新へ or of a jump (a gap's read says so at its marker). */
+const headerFailure = (request: paging.RangeRequest | undefined): string => {
+  switch (request?.kind) {
+    case 'latest':
+      return '最新のレスを読み込めませんでした。もう一度押してください。';
+    case 'post':
+      return `レス ${request.no} を読み込めませんでした。`;
+    case 'forward':
+    case 'backward':
+    case undefined:
+      return '';
+    default: {
+      const _exhaustive: never = request;
+      return _exhaustive;
+    }
+  }
+};
 
 const sameRequest = (a: paging.RangeRequest | undefined, b: paging.RangeRequest): boolean => JSON.stringify(a) === JSON.stringify(b);
 
@@ -338,10 +425,9 @@ export const ThreadView = ({ threadID }: { readonly threadID: ThreadID }) => {
   const thread = latestThread(data);
   const [source] = useState<RangeSource>(() => ({ queryClient, client, threadID, start }));
   const view = useThreadDrivers({ start, posts, end, gaps, source });
-  const latestFailed = paging.failedRequest(view.paging)?.kind === 'latest';
 
   return (
-    <ThreadProvider threadID={threadID}>
+    <ThreadProvider threadID={threadID} jumpToPost={view.jumpToPost}>
       <article className={styles.root} aria-labelledby="thread-title" data-scroll-anchoring="manual">
         <header className={styles.header}>
           <div className={styles.headerRow}>
@@ -353,12 +439,13 @@ export const ThreadView = ({ threadID }: { readonly threadID: ThreadID }) => {
             </Button>
           </div>
           {thread === undefined ? null : <ThreadNotice thread={thread} />}
-          <output className={styles.headerStatus}>{latestFailed ? '最新のレスを読み込めませんでした。もう一度押してください。' : ''}</output>
+          <output className={styles.headerStatus}>{headerFailure(paging.failedRequest(view.paging))}</output>
         </header>
         <ol ref={view.list} className={styles.posts}>
           {items.map((item) =>
             item.kind === 'post' ? (
-              <li key={item.post.no} className={styles.post}>
+              // Positions by post no: the gap markers between would shift the list's own count (52 件中 51 番目).
+              <li key={item.post.no} className={styles.post} aria-posinset={item.post.no} aria-setsize={end}>
                 <PostItem threadID={threadID} post={item.post} anchor={ReplyAnchor} variant="list" highlightChars={allowances.get(item.post.no) ?? 0} />
               </li>
             ) : (

@@ -1,7 +1,8 @@
 // Oldest post first (2ch order): at the end of the thread new posts are followed; above it the view holds the
 // reader's place through any layout change above and a sticky "▼ 新着 N 件" badge counts the arrivals (design spec §9).
 // Mirrors specs/thread-follow.qnt. The driver dispatches userScrolled on reader input, then seesEnd / leftEnd measured
-// on the end sentinel on each scroll event and list resize. It runs fx(state), then dispatches `issued`.
+// on the end sentinel on each scroll event and list resize. It runs fx(state), then dispatches `issued`. A jump to a
+// post not loaded (>>N's 移動, #res-N on open) waits for its read (paging `post`) before it scrolls.
 
 export type FollowScroll = 'idle' | 'requested' | 'started';
 
@@ -11,10 +12,14 @@ export type FollowFocus = { readonly kind: 'none' } | { readonly kind: 'awaiting
 /** requested: the height above the reader changed (posts, a gap page, a resize); keep their place once. */
 export type FollowHold = { readonly kind: 'none' } | { readonly kind: 'requested' };
 
-/** awaitingLatest: 最新へ is reading the tail (load: requested until fx ran it); requested / started: our scroll to a post. */
+/**
+ * awaitingLatest: 最新へ is reading the tail; awaitingPost: a jump is reading the window from post `no` (load:
+ * requested until fx ran it); requested / started: our scroll to a post.
+ */
 export type ReadingJump =
   | { readonly kind: 'idle' }
   | { readonly kind: 'awaitingLatest'; readonly load: 'requested' | 'issued' }
+  | { readonly kind: 'awaitingPost'; readonly no: number; readonly load: 'requested' | 'issued' }
   | { readonly kind: 'requested'; readonly no: number }
   | { readonly kind: 'started' };
 
@@ -66,12 +71,18 @@ export type FollowEvent =
   | { readonly kind: 'gapFailed' }
   /** A gap marker's top came near the viewport; fromBelow: it entered the look-ahead band below the viewport. */
   | { readonly kind: 'gapApproached'; readonly to: number; readonly fromBelow: boolean }
+  /** A jump to post `no` (>>N's 移動, #res-N on open); `where` it is now (cache.ts postPlace), `lastNo` the newest. */
+  | { readonly kind: 'jumpPost'; readonly no: number; readonly lastNo: number; readonly where: 'loaded' | 'gap' | 'absent' }
+  /** After a commit that changed the loaded posts: every loaded no. */
+  | { readonly kind: 'postsShown'; readonly nos: readonly number[] }
+  | { readonly kind: 'postFailed' }
   | { readonly kind: 'issued' };
 
 export type FollowEffect =
   | { readonly kind: 'scrollToEnd' }
   | { readonly kind: 'scrollToPost'; readonly no: number }
   | { readonly kind: 'loadLatest' }
+  | { readonly kind: 'loadPost'; readonly no: number }
   | { readonly kind: 'readForward'; readonly to: number }
   | { readonly kind: 'holdPosition'; readonly residual: number }
   | { readonly kind: 'focusPost'; readonly no: number };
@@ -170,10 +181,13 @@ const readingLeft = (state: Reading, up: boolean): FollowState => (up && isScrol
 
 const readingSettled = (state: Reading): FollowState => (state.jump.kind === 'started' ? withJump(state, IDLE) : state);
 
+/** A jump from the end waits there for its read: the end in view is not the reader coming back. */
+const readingSeesEnd = (state: Reading): FollowState => (state.jump.kind === 'awaitingPost' ? state : following('idle', state.focus));
+
 const onReadingMove = (state: Reading, event: MoveEvent): FollowState => {
   switch (event.kind) {
     case 'seesEnd':
-      return following('idle', state.focus);
+      return readingSeesEnd(state);
     case 'leftEnd':
       return readingLeft(state, event.up);
     case 'userScrolled':
@@ -234,7 +248,8 @@ const issuedJump = (jump: ReadingJump): ReadingJump => {
     case 'requested':
       return { kind: 'started' };
     case 'awaitingLatest':
-      return jump.load === 'requested' ? { kind: 'awaitingLatest', load: 'issued' } : jump;
+    case 'awaitingPost':
+      return jump.load === 'requested' ? { ...jump, load: 'issued' } : jump;
     case 'idle':
     case 'started':
       return jump;
@@ -278,11 +293,18 @@ const onGapsShown = (focus: FollowFocus, gaps: readonly FollowGap[]): FollowFocu
 /** `issued` takes a requested focus (one focus per press). */
 const focusOnIssued = (focus: FollowFocus): FollowFocus => (focus.kind === 'requested' ? NO_FOCUS : focus);
 
-/** Events about the gap buttons: only the focus changes. */
-const onGapEvent = (state: FollowState, event: Extract<FollowEvent, { kind: 'gapRequested' | 'gapsShown' | 'gapFailed' }>): FollowState => {
+const isWaiting = (jump: ReadingJump): boolean => jump.kind === 'awaitingLatest' || jump.kind === 'awaitingPost';
+
+/** A gap press may replace the read a wait is for (paging keeps the newest press): the wait ends here. */
+const endWait = (state: FollowState): FollowState => (state.kind === 'reading' && isWaiting(state.jump) ? withJump(state, IDLE) : state);
+
+type GapEvent = Extract<FollowEvent, { kind: 'gapRequested' | 'gapsShown' | 'gapFailed' | 'gapApproached' }>;
+
+/** Events about the gap buttons: the focus, and a gap press ends a wait. */
+const onGapEvent = (state: FollowState, event: Exclude<GapEvent, { kind: 'gapApproached' }>): FollowState => {
   switch (event.kind) {
     case 'gapRequested':
-      return withFocus(state, { kind: 'awaitingGap', from: event.from, to: event.to });
+      return withFocus(endWait(state), { kind: 'awaitingGap', from: event.from, to: event.to });
     case 'gapsShown':
       return withFocus(state, onGapsShown(state.focus, event.gaps));
     case 'gapFailed':
@@ -300,26 +322,87 @@ const onGapApproached = (state: FollowState, event: Extract<FollowEvent, { kind:
   return { ...state, autoRead: { kind: 'requested', to: event.to } };
 };
 
+type PostJump = Extract<FollowEvent, { kind: 'jumpPost' }>;
+
+/** A jump reads from where the reader is; from the end, the count starts at the newest post. */
+const readingFrom = (state: FollowState, seenNo: number): Reading =>
+  state.kind === 'reading' ? state : { kind: 'reading', seenNo, jump: IDLE, hold: NO_HOLD, residual: 0, autoRead: NO_AUTO_READ, focus: state.focus };
+
+/** To a loaded post: scroll and focus at once; to a post in a gap: wait for its read; outside the thread: nothing. */
+const onJumpPost = (state: FollowState, event: PostJump): FollowState => {
+  switch (event.where) {
+    case 'loaded':
+      return { ...readingFrom(state, event.lastNo), jump: { kind: 'requested', no: event.no }, focus: { kind: 'requested', no: event.no } };
+    case 'gap':
+      return { ...readingFrom(state, event.lastNo), jump: { kind: 'awaitingPost', no: event.no, load: 'requested' } };
+    case 'absent':
+      return state;
+    default: {
+      const _exhaustive: never = event.where;
+      return _exhaustive;
+    }
+  }
+};
+
+/** The post a jump waits for, if any. */
+const awaitedPost = (state: FollowState): number | undefined => (state.kind === 'reading' && state.jump.kind === 'awaitingPost' ? state.jump.no : undefined);
+
+const onPostsShown = (state: FollowState, nos: readonly number[]): FollowState => {
+  const no = awaitedPost(state);
+  if (state.kind !== 'reading' || no === undefined || !nos.includes(no)) return state;
+  return { ...state, jump: { kind: 'requested', no }, focus: { kind: 'requested', no } };
+};
+
+const onPostFailed = (state: FollowState): FollowState => (state.kind === 'reading' && state.jump.kind === 'awaitingPost' ? withJump(state, IDLE) : state);
+
+/** Events about a jump to a post. */
+const onPostEvent = (state: FollowState, event: Extract<FollowEvent, { kind: 'jumpPost' | 'postsShown' | 'postFailed' }>): FollowState => {
+  switch (event.kind) {
+    case 'jumpPost':
+      return onJumpPost(state, event);
+    case 'postsShown':
+      return onPostsShown(state, event.nos);
+    case 'postFailed':
+      return onPostFailed(state);
+    default: {
+      const _exhaustive: never = event;
+      return _exhaustive;
+    }
+  }
+};
+
+/** The presses of the badge and 最新へ (and the tail read they wait on), or else the moves (scroll, resize, input). */
+const onJumpOrMove = (state: FollowState, event: Exclude<FollowEvent, { kind: 'issued' | 'jumpPost' | 'postsShown' | 'postFailed' | GapEvent['kind'] }>): FollowState => {
+  switch (event.kind) {
+    case 'jumpUnread':
+    case 'jumpLatest':
+    case 'latestShown':
+    case 'latestFailed':
+      return onJump(state, event);
+    default:
+      // onMove's switches check the moves exhaustively.
+      return onMove(state, event);
+  }
+};
+
 export const transition = (state: FollowState, event: FollowEvent): FollowState => {
   switch (event.kind) {
+    case 'jumpPost':
+    case 'postsShown':
+    case 'postFailed':
+      return onPostEvent(state, event);
     case 'gapApproached':
       return onGapApproached(state, event);
     case 'gapRequested':
     case 'gapsShown':
     case 'gapFailed':
       return onGapEvent(state, event);
-    case 'jumpUnread':
-    case 'jumpLatest':
-    case 'latestShown':
-    case 'latestFailed':
-      return onJump(state, event);
     case 'issued': {
       const issued = onIssued(state);
       return withFocus(issued, focusOnIssued(issued.focus));
     }
     default:
-      // The moves (scroll, resize, input): onMove's switches check them exhaustively.
-      return onMove(state, event);
+      return onJumpOrMove(state, event);
   }
 };
 
@@ -329,6 +412,8 @@ const jumpFx = (jump: ReadingJump): readonly FollowEffect[] => {
       return [{ kind: 'scrollToPost', no: jump.no }];
     case 'awaitingLatest':
       return jump.load === 'requested' ? [{ kind: 'loadLatest' }] : [];
+    case 'awaitingPost':
+      return jump.load === 'requested' ? [{ kind: 'loadPost', no: jump.no }] : [];
     case 'idle':
     case 'started':
       return [];
