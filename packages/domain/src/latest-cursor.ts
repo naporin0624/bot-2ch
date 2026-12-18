@@ -4,7 +4,7 @@ import type { z } from 'zod';
 import { ValidationError } from './errors';
 
 // latest_posts paging: newest first by seq. A post written while paging gets a higher seq, so later pages
-// (strictly below the cursor) never repeat or skip a row (specs/keyset-paging.qnt on feat/order-limit, desc).
+// (strictly below the cursor) never repeat or skip a row (specs/keyset-paging.qnt, the correctDesc instance).
 
 export type LatestCursor = string & z.$brand<'LatestCursor'>;
 

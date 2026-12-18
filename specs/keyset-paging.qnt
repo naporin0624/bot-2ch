@@ -3,7 +3,8 @@
  * Keyset paging under concurrent inserts (plan docs/superpowers/plans/2026-12-19-order-limit.md).
  *
  * One reader pages a list with a cursor while writers insert rows between (and during) pages. It is the protocol behind
- * list_boards / list_threads (`p2_` cursor), read_thread `before_no` / `after_no`, and search `s1_` cursors:
+ * list_boards / list_threads (`p2_` cursor), read_thread `before_no` / `after_no`, search `s1_` cursors and latest_posts
+ * `l1_` cursors (seq, newest first: the correctDesc instance; domain latest-cursor.ts `latestPage`):
  * the server reads `limit + 1` rows strictly beyond the cursor in the chosen direction, returns `limit`, and hands back
  * the key of the last row it returned when the extra row exists (services/page.ts `pageOf`, the repositories' row-value
  * predicate `(key, id) < (?, ?)` / `>`). Keys are unique (the id breaks ties: the model's int key stands for the (key, id) pair) and do not change:
