@@ -6,10 +6,17 @@
  * list_boards / list_threads (`p2_` cursor), read_thread `before_no` / `after_no`, and search `s1_` cursors:
  * the server reads `limit + 1` rows strictly beyond the cursor in the chosen direction, returns `limit`, and hands back
  * the key of the last row it returned when the extra row exists (services/page.ts `pageOf`, the repositories' row-value
- * predicate `(key, id) < (?, ?)` / `>`). Keys are unique (the id breaks ties) and do not change:
- *   - seq / post no / created_at: a new row gets a key above every existing one (INSERT_ANYWHERE = false)
- *   - the search relevance score: document-intrinsic, so a new row can land anywhere (INSERT_ANYWHERE = true)
- * Bump / activity keys do move; MUTABLE_KEY models that and shows the guarantee that is lost.
+ * predicate `(key, id) < (?, ?)` / `>`). Keys are unique (the id breaks ties: the model's int key stands for the (key, id) pair) and do not change:
+ *   - seq / post no: a new row gets a key above every existing one (INSERT_ANYWHERE = false)
+ *   - created_at: usually above, but clock skew and equal timestamps can put a new (created_at, id) anywhere, and
+ *     the search relevance score is document-intrinsic, so a new row can land anywhere (INSERT_ANYWHERE = true)
+ * Rows can also be deleted while the reader pages (`remove`): a deleted row need not be returned, every other row
+ * of the first page's snapshot must be. Bump / activity keys do move; MUTABLE_KEY models that and shows the
+ * guarantee that is lost.
+ *
+ * Search relevance ranks only the RELEVANCE_WINDOW newest matches up to the ceiling seq its first page fixed (the
+ * cursor carries it), so later inserts never join and the window only grows into older rows as rows are deleted. The
+ * model's rows all fit in that window (8 < 1000); with more, "every row" means every row of the window.
  *
  * Reader automaton (mirrors the client loop; the server is stateless):
  *   Reader  <-> Idle | Paging(cursor) | Done
@@ -20,11 +27,13 @@
  *   mise exec -- quint run specs/keyset-paging.qnt --main=correctDesc --invariant=safety --max-samples 5000 --max-steps 14             # holds
  *   mise exec -- quint run specs/keyset-paging.qnt --main=correctAsc --invariant=safety --max-samples 5000 --max-steps 14              # holds
  *   mise exec -- quint run specs/keyset-paging.qnt --main=correctRelevance --invariant=safety --max-samples 5000 --max-steps 14        # holds
+ *   mise exec -- quint run specs/keyset-paging.qnt --main=correctAscAnywhere --invariant=safety --max-samples 5000 --max-steps 14      # holds
  *   mise exec -- quint run specs/keyset-paging.qnt --main=bugOffset --invariant=noDuplicates --max-samples 5000 --max-steps 14         # violated (bug instance)
  *   mise exec -- quint run specs/keyset-paging.qnt --main=bugInclusive --invariant=noDuplicates --max-samples 5000 --max-steps 14      # violated (bug instance)
  *   mise exec -- quint run specs/keyset-paging.qnt --main=bugMutableKey --invariant=initialRowsSeen --max-samples 5000 --max-steps 14  # violated (bug instance)
  *   mise exec -- quint run specs/keyset-paging.qnt --main=correctRelevance --invariant=neverDone --max-samples 5000 --max-steps 14      # violated by design (witness)
  *   mise exec -- quint run specs/keyset-paging.qnt --main=correctRelevance --invariant=neverInsertWhilePaging --max-samples 5000 --max-steps 14 # violated by design (witness)
+ *   mise exec -- quint run specs/keyset-paging.qnt --main=correctDesc --invariant=neverRemovedWhilePaging --max-samples 5000 --max-steps 14 # violated by design (witness)
  */
 module keysetPaging {
   /** true: the reader walks keys downwards (newest / highest score first). */
@@ -54,6 +63,9 @@ module keysetPaging {
   var seenKeys: List[int]
   var start: Set[int]
   var insertedWhilePaging: bool
+  /** Ghosts: ids deleted so far; the next free id (ids are never reused). */
+  var removed: Set[int]
+  var nextID: int
 
   // --- ordering helpers ---
   pure def before(a: int, b: int): bool = if (DESC) a > b else a < b
@@ -99,6 +111,7 @@ module keysetPaging {
     keyOf' = Map(1 -> 10, 2 -> 20, 3 -> 30, 4 -> 40, 5 -> 50),
     reader' = Idle,
     seen' = List(), seenKeys' = List(), start' = Set(), insertedWhilePaging' = false,
+    removed' = Set(), nextID' = 6,
   }
 
   action open = all {
@@ -106,6 +119,7 @@ module keysetPaging {
     reader' = transition(reader, Open),
     start' = keyOf.keys(),
     keyOf' = keyOf, seen' = seen, seenKeys' = seenKeys, insertedWhilePaging' = insertedWhilePaging,
+    removed' = removed, nextID' = nextID,
   }
 
   /** The driver runs fx: fetch the page at the cursor, then dispatch PageLoaded. */
@@ -119,19 +133,32 @@ module keysetPaging {
       seenKeys' = seenKeys.concat(a.items),
       keyOf' = keyOf, start' = start, insertedWhilePaging' = insertedWhilePaging,
     },
+    removed' = removed, nextID' = nextID,
   }
 
   action insert = all {
-    keyOf.keys().size() < 8,
+    nextID < 9,
     val used = keysIn(keyOf)
     val top = used.fold(0, (m, k) => if (k > m) k else m)
     val free = if (INSERT_ANYWHERE) 1.to(MAX_KEY).exclude(used) else Set(top + 1, top + 2)
     nondet k = free.oneOf()
     all {
-      keyOf' = keyOf.put(keyOf.keys().size() + 1, k),
+      keyOf' = keyOf.put(nextID, k),
       insertedWhilePaging' = (insertedWhilePaging or reader != Idle),
       reader' = reader, seen' = seen, seenKeys' = seenKeys, start' = start,
     },
+    nextID' = nextID + 1, removed' = removed,
+  }
+
+  /** A row is deleted (a moderation delete, or a soft delete the live filter hides). */
+  action remove = all {
+    keyOf.keys().size() > 1,
+    nondet i = keyOf.keys().oneOf()
+    all {
+      keyOf' = keyOf.keys().exclude(Set(i)).mapBy(j => keyOf.get(j)),
+      removed' = removed.union(Set(i)),
+    },
+    reader' = reader, seen' = seen, seenKeys' = seenKeys, start' = start, insertedWhilePaging' = insertedWhilePaging, nextID' = nextID,
   }
 
   /** A bump moves a row to the front of a desc reading (the highest key). */
@@ -143,16 +170,17 @@ module keysetPaging {
       keyOf' = keyOf.set(i, top + 1),
       reader' = reader, seen' = seen, seenKeys' = seenKeys, start' = start, insertedWhilePaging' = insertedWhilePaging,
     },
+    removed' = removed, nextID' = nextID,
   }
 
-  action step = any { open, readPage, insert, bump }
+  action step = any { open, readPage, insert, bump, remove }
 
   // --- invariants ---
   def distinct(l: List[int]): bool = l.length() == l.foldl(Set(), (s, x) => s.union(Set(x))).size()
   /** No row is returned twice. */
   val noDuplicates = distinct(seen)
-  /** Once done, every row that existed at the first page has been returned. */
-  val initialRowsSeen = reader != Done or start.forall(i => seen.foldl(false, (hit, x) => hit or x == i))
+  /** Once done, every row that existed at the first page and was not deleted has been returned. */
+  val initialRowsSeen = reader != Done or start.exclude(removed).forall(i => seen.foldl(false, (hit, x) => hit or x == i))
   /** Pages follow the order: each returned key comes strictly after the previous one. */
   val pagesFollowOrder = seenKeys.indices().exclude(Set(0)).forall(j => before(seenKeys[j - 1], seenKeys[j]))
   val safety = noDuplicates and initialRowsSeen and pagesFollowOrder
@@ -160,6 +188,7 @@ module keysetPaging {
   // --- reachability witnesses (violated by design) ---
   val neverDone = reader != Done
   val neverInsertWhilePaging = not(insertedWhilePaging)
+  val neverRemovedWhilePaging = not(reader != Idle and start.exists(i => removed.contains(i)))
 }
 
 module correctDesc {
@@ -172,6 +201,10 @@ module correctAsc {
 
 module correctRelevance {
   import keysetPaging(DESC = true, INSERT_ANYWHERE = true, OFFSET = false, INCLUSIVE = false, MUTABLE_KEY = false).*
+}
+
+module correctAscAnywhere {
+  import keysetPaging(DESC = false, INSERT_ANYWHERE = true, OFFSET = false, INCLUSIVE = false, MUTABLE_KEY = false).*
 }
 
 module bugOffset {
