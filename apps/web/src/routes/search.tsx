@@ -1,5 +1,5 @@
 import type { BoardSlug } from '@bot-2ch/domain/model';
-import { boardSlugSchema } from '@bot-2ch/domain/schemas';
+import { MAX_QUERY_CHARS, boardSlugSchema } from '@bot-2ch/domain/schemas';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { useCallback, useMemo } from 'react';
 import { z } from 'zod';
@@ -8,9 +8,7 @@ import { QueryBoundary } from '../components/query-boundary';
 import { searchQueryOptions } from '../features/api/queries';
 import { SearchForm, SearchResults, SearchResultsSkeleton } from '../features/search/search-view';
 
-/** Same cap as the API's MAX_QUERY_CHARS (design spec §6). */
-const MAX_QUERY_CHARS = 200;
-
+/** The API's cap (design spec §6); an empty query is allowed here and means no search. */
 const querySchema = z.string().trim().max(MAX_QUERY_CHARS);
 
 /** A missing or invalid query is an empty one (no search); an invalid board is ignored. */

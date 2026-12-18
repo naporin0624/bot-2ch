@@ -1,8 +1,8 @@
 import { z } from 'zod';
-import { boardSlugSchema, postNoSchema, principalSchema, threadIDSchema } from '@bot-2ch/domain/schemas';
+import { boardSlugSchema, postNoSchema, principalSchema, reasonSchema as domainReasonSchema, threadIDSchema } from '@bot-2ch/domain/schemas';
 import { defineTool, notifyAfterWrite, respond } from '../define-tool';
 
-const reasonSchema = z.string().trim().min(1).max(500).describe('Why; kept in the moderation record');
+const reasonSchema = domainReasonSchema.describe('Why; kept in the moderation record');
 const ADMIN_ONLY = 'Admins only (ADMIN_PRINCIPALS); others get FORBIDDEN.';
 const destructive = { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false } as const;
 

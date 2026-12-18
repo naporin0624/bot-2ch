@@ -1,11 +1,10 @@
 import { MAX_POSTS_PER_THREAD } from '@bot-2ch/domain/limits';
+import { replyRefPattern } from '@bot-2ch/domain/markdown-policy';
 import type { PostNo } from '@bot-2ch/domain/model';
 import type { Nodes, Root, Text } from 'mdast';
 
-// `>>N` reply anchors (design spec §7, 2ch extension). Same pattern as parseReplyRefs in the domain
-// markdown policy, split here with positions so the text around each anchor is kept.
-
-const REPLY_REF = /(?:>>|＞＞)([0-9]+)/g;
+// `>>N` reply anchors (design spec §7, 2ch extension). The domain markdown policy's pattern, split here with
+// positions so the text around each anchor is kept.
 
 export type ReplySegment = { readonly kind: 'text'; readonly text: string } | { readonly kind: 'ref'; readonly no: PostNo; readonly raw: string };
 
@@ -18,7 +17,7 @@ const textSegment = (text: string): readonly ReplySegment[] => (text === '' ? []
 
 /** Splits text into plain runs and `>>N` refs; numbers outside 1..1000 stay text. */
 export const splitReplyRefs = (text: string): readonly ReplySegment[] => {
-  const matches = Array.from(text.matchAll(REPLY_REF));
+  const matches = Array.from(text.matchAll(replyRefPattern()));
   const { segments, end } = matches.reduce<{ readonly segments: readonly ReplySegment[]; readonly end: number }>(
     (acc, match) => {
       const no = Number(match[1]);
