@@ -279,6 +279,10 @@
     "reason": "never-default: the walk / file-object state, event and effect are built by the sweep drivers (prefix-walk run(), fromListing, fx) and the upload path, never taken raw from public input; unreachable",
     "where": "apps/web/src/server/services/sweep/prefix-walk.ts:100:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
+  "1qqku1rfh4": {
+    "reason": "equivalent: window is a HotWindow (validated by hotWindowSchema in validateHotSearch) and HOT_WINDOW_LABELS lists every window (format-rate.test.ts), so find never misses; the ?. / '' fallback only satisfies the array type",
+    "where": "apps/web/src/features/hot/hot-search.ts:38:131 '' -> 'Stryker was here!'"
+  },
   "1qre1ads9yt": {
     "reason": "never-default: the walk / file-object state, event and effect are built by the sweep drivers (prefix-walk run(), fromListing, fx) and the upload path, never taken raw from public input; unreachable",
     "where": "apps/web/src/server/services/sweep/prefix-walk.ts:137:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
@@ -538,6 +542,10 @@
   "2gj4enf3lk5": {
     "reason": "equivalent: toThreadState 'full' returns {kind:'full'}; without the label the never-default returns the lifecycle {kind:'full'}, structurally the same ThreadState",
     "where": "packages/domain/src/thread-lifecycle.ts:148:10 'full' -> ''"
+  },
+  "2kdv5f9s6t": {
+    "reason": "equivalent: window is a HotWindow (validated by hotWindowSchema in validateHotSearch) and HOT_WINDOW_LABELS lists every window (format-rate.test.ts), so find never misses; the ?. / '' fallback only satisfies the array type",
+    "where": "apps/web/src/features/hot/hot-search.ts:38:120 ?. -> ."
   },
   "2q35rqgs68": {
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
