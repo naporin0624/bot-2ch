@@ -8,7 +8,8 @@ const other: Sock = { id: 2 };
 
 const requestedDial = (attempt = 0): StreamPhase<Sock> => ({ kind: 'connecting', attempt, dial: { kind: 'requested' } });
 const dialing = (attempt = 0, socket: Sock = sock): StreamPhase<Sock> => ({ kind: 'connecting', attempt, dial: { kind: 'dialing', socket } });
-const beat = (seq = 0, timer: 'requested' | 'started' = 'started', kind: Heartbeat['kind'] = 'quiet'): Heartbeat => ({ kind, seq, timer });
+const beat = (seq = 0, timer: 'requested' | 'started' = 'started', kind: Heartbeat['kind'] = 'quiet', framed = false): Heartbeat =>
+  kind === 'quiet' ? { kind, seq, timer, framed } : { kind, seq, timer };
 const open = (socket: Sock = sock, heartbeat: Heartbeat = beat()): StreamPhase<Sock> => ({ kind: 'open', socket, heartbeat });
 const backoff = (attempt = 0, delayMs = 100, timer: 'requested' | 'started' = 'started'): StreamPhase<Sock> => ({ kind: 'backoff', attempt, delayMs, timer });
 const hidden: StreamPhase<Sock> = { kind: 'hidden' };
@@ -25,7 +26,7 @@ const requested = (retries = 0): Pull => ({ kind: 'requested', retries });
 const inflight = (afterNo = 5, followUp: 'none' | 'needed' = 'none', retries = 0, since: readonly Frame[] = []): Pull => ({ kind: 'inflight', afterNo, followUp, retries, since });
 const lagging = (retries = 1, delayMs = 100, timer: 'requested' | 'started' = 'started'): Pull => ({ kind: 'lagging', retries, delayMs, timer });
 
-const ticking = (seq = 0, timer: 'requested' | 'started' = 'started'): Ticker => ({ seq, timer });
+const ticking = (seq = 0, timer: 'requested' | 'started' = 'started', bumped = false): Ticker => ({ seq, timer, bumped });
 const running: Life = { kind: 'running' };
 
 type Extra = { readonly ticker?: Ticker; readonly frames?: readonly Frame[]; readonly rereads?: readonly Reread[]; readonly life?: Life };
@@ -42,8 +43,8 @@ const st = (phase: StreamPhase<Sock>, pull: Pull = idle, lastSeenNo = 5, targetN
   life: extra.life ?? running,
 });
 
-/** A signal restarts the 45 s tick. */
-const restarted = { ticker: ticking(1, 'requested') };
+/** A signal bumps the started 45 s tick: its firing re-arms instead of pulling (no new timer per message). */
+const restarted = { ticker: ticking(0, 'started', true) };
 
 type Row = { readonly name: string; readonly state: State; readonly event: Event; readonly expected: State };
 const run = (rows: readonly Row[]) =>
@@ -161,10 +162,22 @@ describe('transition: signaled', () => {
     { name: 'an old (reordered) lastNo keeps the higher target', state: st(open(), inflight(), 5, 9), event: signaled(7), expected: st(open(), inflight(5, 'needed'), 5, 9, [], restarted) },
     { name: 'an old lastNo below lastSeenNo does not pull', state: st(open(), idle, 5, 5), event: signaled(3), expected: st(open(), idle, 5, 5, [], restarted) },
     {
-      name: 'the tick restarts from its current seq',
+      name: 'a signal only bumps the started tick, asking for no timer',
       state: st(open(), idle, 5, 5, [], { ticker: ticking(4) }),
       event: signaled(3),
-      expected: st(open(), idle, 5, 5, [], { ticker: ticking(5, 'requested') }),
+      expected: st(open(), idle, 5, 5, [], { ticker: ticking(4, 'started', true) }),
+    },
+    {
+      name: 'a bumped tick stays bumped',
+      state: st(open(), idle, 5, 5, [], { ticker: ticking(4, 'started', true) }),
+      event: signaled(3),
+      expected: st(open(), idle, 5, 5, [], { ticker: ticking(4, 'started', true) }),
+    },
+    {
+      name: 'a requested tick timer is new already: nothing to bump',
+      state: st(open(), idle, 5, 5, [], { ticker: ticking(4, 'requested') }),
+      event: signaled(3),
+      expected: st(open(), idle, 5, 5, [], { ticker: ticking(4, 'requested') }),
     },
   ]);
 });
@@ -231,6 +244,13 @@ describe('transition: visible / hidden / online / tick', () => {
     { name: 'tick: during a pull marks a follow-up', state: st(open(), inflight()), event: tick, expected: st(open(), inflight(5, 'needed'), 5, 5, [], ticked) },
     { name: 'tick: backoff still pulls over HTTP', state: st(backoff()), event: tick, expected: st(backoff(), requested(), 5, 5, [], ticked) },
     { name: 'tick: hidden only asks for the next tick', state: st(hidden), event: tick, expected: st(hidden, idle, 5, 5, [], ticked) },
+    { name: 'tick: a bumped tick re-arms without pulling', state: st(open(), idle, 5, 5, [], { ticker: ticking(0, 'started', true) }), event: tick, expected: st(open(), idle, 5, 5, [], ticked) },
+    {
+      name: 'tick: a stale bumped tick is ignored',
+      state: st(open(), idle, 5, 5, [], { ticker: ticking(1, 'started', true) }),
+      event: tick,
+      expected: st(open(), idle, 5, 5, [], { ticker: ticking(1, 'started', true) }),
+    },
     { name: 'tick: a stale tick (restarted since) is ignored', state: st(open(), idle, 5, 5, [], { ticker: ticking(1) }), event: tick, expected: st(open(), idle, 5, 5, [], { ticker: ticking(1) }) },
   ]);
 });
@@ -312,7 +332,16 @@ describe('transition: frame / heartbeatDue (the heartbeat of the open socket)', 
   const due = (seq: number, socket: Sock = sock, jitter = 0.5): Event => ({ kind: 'heartbeatDue', socket, seq, jitter });
   run([
     { name: 'a frame proves the socket alive: quiet again with a new timer', state: st(open(sock, beat(3, 'started', 'pinging'))), event: frame(), expected: st(open(sock, beat(4, 'requested'))) },
-    { name: 'a frame while quiet restarts the quiet timer', state: st(open(sock, beat(3))), event: frame(), expected: st(open(sock, beat(4, 'requested'))) },
+    { name: 'a frame while quiet only marks it framed (no new timer)', state: st(open(sock, beat(3))), event: frame(), expected: st(open(sock, beat(3, 'started', 'quiet', true))) },
+    { name: 'a frame while framed stays framed', state: st(open(sock, beat(3, 'started', 'quiet', true))), event: frame(), expected: st(open(sock, beat(3, 'started', 'quiet', true))) },
+    { name: 'a frame before the quiet timer started changes nothing', state: st(open(sock, beat(3, 'requested'))), event: frame(), expected: st(open(sock, beat(3, 'requested'))) },
+    { name: 'a framed quiet timer re-arms instead of pinging', state: st(open(sock, beat(3, 'started', 'quiet', true))), event: due(3), expected: st(open(sock, beat(4, 'requested'))) },
+    {
+      name: 'a stale timer of a framed quiet heartbeat is ignored',
+      state: st(open(sock, beat(3, 'started', 'quiet', true))),
+      event: due(2),
+      expected: st(open(sock, beat(3, 'started', 'quiet', true))),
+    },
     { name: 'a frame from another socket changes nothing', state: st(open(sock, beat(3))), event: frame(other), expected: st(open(sock, beat(3))) },
     { name: 'a frame while connecting changes nothing', state: st(dialing(0, sock)), event: frame(), expected: st(dialing(0, sock)) },
     { name: 'a frame in backoff changes nothing', state: st(backoff()), event: frame(), expected: st(backoff()) },
@@ -541,9 +570,23 @@ describe('driver loop', () => {
     const b = dispatch(a.state, { kind: 'signaled', lastNo: 7 });
     const c = dispatch(b.state, { kind: 'pulled', lastNo: 6, hasMore: false, jitter: 0 });
     const d = dispatch(c.state, { kind: 'pulled', lastNo: 7, hasMore: false, jitter: 0 });
-    const tick = (seq: number): Effect => ({ kind: 'scheduleTick', seq, delayMs: PERIODIC_PULL_MS });
-    expect([a.effects, b.effects, c.effects, d.effects]).toEqual([[tick(1), { kind: 'pull', afterNo: 5 }], [tick(2)], [{ kind: 'pull', afterNo: 6 }], []]);
-    expect(d.state).toEqual(st(open(), idle, 7, 7, [], { ticker: ticking(2) }));
+    expect([a.effects, b.effects, c.effects, d.effects]).toEqual([[{ kind: 'pull', afterNo: 5 }], [], [{ kind: 'pull', afterNo: 6 }], []]);
+    expect(d.state).toEqual(st(open(), idle, 7, 7, [], { ticker: ticking(0, 'started', true) }));
+  });
+
+  it('a burst of frames asks for no timer; the bumped tick and framed heartbeat each re-arm once', () => {
+    const burst = Array.from({ length: 1000 }, (_v, i): Event => (i % 2 === 0 ? { kind: 'frame', socket: sock } : { kind: 'framed', frame: 'x' }));
+    const after = burst.reduce<Step>(
+      (step, event) => ({ state: dispatch(step.state, event).state, effects: [...step.effects, ...dispatch(step.state, event).effects.filter((e) => e.kind !== 'applyFrame')] }),
+      { state: st(open()), effects: [] },
+    );
+    expect(after.effects).toEqual([]);
+    const beatDue = dispatch(after.state, { kind: 'heartbeatDue', socket: sock, seq: 0, jitter: 0 });
+    const tickDue = dispatch(beatDue.state, { kind: 'tick', seq: 0 });
+    expect([beatDue.effects, tickDue.effects]).toEqual([
+      [{ kind: 'scheduleHeartbeat', socket: sock, seq: 1, delayMs: HEARTBEAT_IDLE_MS }],
+      [{ kind: 'scheduleTick', seq: 1, delayMs: PERIODIC_PULL_MS }],
+    ]);
   });
 
   // Regression (found by the review, now `bugLateOpenHides` in specs/realtime-catchup.qnt): a dial that

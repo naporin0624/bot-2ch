@@ -7,9 +7,12 @@
  * list is refetched, and the re-read of a deleted post.
  *
  * Every timer the automaton asks for carries a sequence number (and the heartbeat its socket). The driver never
- * cancels a timer for correctness: a stale one fires late and the transition ignores it.
+ * cancels a timer for correctness: a stale one fires late and the transition ignores it. A frame or signal while a
+ * timer runs is only recorded (framed / bumped) and the timer re-arms when it fires, so pending timers stay bounded
+ * however many messages come.
  *
- *   module heartbeat   <-> StreamPhase open{socket, heartbeat: quiet|pinging{seq}}; events frame / heartbeatDue
+ *   module heartbeat   <-> StreamPhase open{socket, heartbeat: quiet{framed}|pinging{seq}}; events frame / heartbeatDue
+ *   module ticker      <-> StreamState.ticker {seq, bumped}; events signaled / framed / postDeleted (bump) and tick
  *   module life        <-> StreamState.life running | terminating | terminated; terminateRequested /
  *                          terminateCancelled{visibility} / teardownDue (a microtask), runInPage's order
  *                          (hidden, cancelTerminate, start) and the tab's visibility
@@ -20,7 +23,12 @@
  *   mise exec -- quint typecheck specs/stream-lifecycle.qnt
  *   mise exec -- quint run specs/stream-lifecycle.qnt --main=heartbeatCorrect --invariant=safety --max-samples 10000 --max-steps 30        # holds
  *   mise exec -- quint run specs/stream-lifecycle.qnt --main=heartbeatBugNoSeq --invariant=noDropByStaleTimer --max-samples 10000 --max-steps 30 # violated (bug instance)
+ *   mise exec -- quint run specs/stream-lifecycle.qnt --main=heartbeatBugTimerPerFrame --invariant=boundedTimers --max-samples 10000 --max-steps 30 # violated (bug instance)
  *   mise exec -- quint run specs/stream-lifecycle.qnt --main=heartbeatCorrect --invariant=neverDropped --max-samples 10000 --max-steps 30  # violated by design (witness)
+ *   mise exec -- quint run specs/stream-lifecycle.qnt --main=heartbeatCorrect --invariant=neverRearmed --max-samples 10000 --max-steps 30  # violated by design (witness)
+ *   mise exec -- quint run specs/stream-lifecycle.qnt --main=tickerCorrect --invariant=safety --max-samples 10000 --max-steps 30           # holds
+ *   mise exec -- quint run specs/stream-lifecycle.qnt --main=tickerBugTimerPerSignal --invariant=boundedTimers --max-samples 10000 --max-steps 30 # violated (bug instance)
+ *   mise exec -- quint run specs/stream-lifecycle.qnt --main=tickerCorrect --invariant=neverPulled --max-samples 10000 --max-steps 30      # violated by design (witness)
  *   mise exec -- quint run specs/stream-lifecycle.qnt --main=lifeCorrect --invariant=safety --max-samples 10000 --max-steps 30             # holds
  *   mise exec -- quint run specs/stream-lifecycle.qnt --main=lifeBugTeardownIgnoresCancel --invariant=mountedIsLive --max-samples 10000 --max-steps 30 # violated (bug instance)
  *   mise exec -- quint run specs/stream-lifecycle.qnt --main=lifeBugStartDials --invariant=noRedial --max-samples 10000 --max-steps 30     # violated (bug instance)
@@ -35,10 +43,14 @@
 module heartbeat {
   /** false models a transition that takes any heartbeat timer as the current one. */
   const CHECK_SEQ: bool
+  /** true models asking for a new idle timer on every frame (one more pending timer per socket message). */
+  const REARM_ON_FRAME: bool
 
   pure val MAX_SEQ = 8
+  pure val MAX_FRAMES = 6
 
-  type Beat = Quiet(int) | Pinging(int)
+  /** Quiet(seq, framed): framed = a frame came after the idle timer was asked for; its firing re-arms, no ping. */
+  type Beat = Quiet({ seq: int, framed: bool }) | Pinging(int)
   type Phase = Open(Beat) | Dropped
 
   var phase: Phase
@@ -49,31 +61,49 @@ module heartbeat {
   /** Ghost: the seq of the latest ping's timeout timer, and whether a drop came from another timer. */
   var pingTimer: int
   var staleDrop: bool
+  var frames: int
+  /** Ghost: a quiet timer fired after a frame and asked for a new one instead of pinging. */
+  var sawRearm: bool
+  /** Ghost: pings sent so far. */
+  var pings: int
 
-  pure def seqOf(b: Beat): int = match b { | Quiet(s) => s | Pinging(s) => s }
+  pure def seqOf(b: Beat): int = match b { | Quiet(q) => q.seq | Pinging(s) => s }
 
   // --- transition() ---
-  pure def onFrame(p: Phase): Phase = match p { | Open(b) => Open(Quiet(seqOf(b) + 1)) | Dropped => Dropped }
+  pure def onFrame(p: Phase): Phase = match p {
+    | Open(b) => match b {
+      | Quiet(q) => if (REARM_ON_FRAME) Open(Quiet({ seq: q.seq + 1, framed: false })) else Open(Quiet({ ...q, framed: true }))
+      | Pinging(s) => Open(Quiet({ seq: s + 1, framed: false }))
+    }
+    | Dropped => Dropped
+  }
 
   pure def onDue(p: Phase, seq: int): Phase = match p {
     | Open(b) =>
       if (CHECK_SEQ and seq != seqOf(b)) p
-      else match b { | Quiet(s) => Open(Pinging(s + 1)) | Pinging(_) => Dropped }
+      else match b {
+        | Quiet(q) => if (q.framed) Open(Quiet({ seq: q.seq + 1, framed: false })) else Open(Pinging(q.seq + 1))
+        | Pinging(_) => Dropped
+      }
     | Dropped => Dropped
   }
 
-  // --- fx(): the timer the new state asks for (scheduleHeartbeat{seq}); pinging also sends the ping ---
-  pure def timerOf(p: Phase): Set[int] = match p { | Open(b) => Set(seqOf(b)) | Dropped => Set() }
+  // --- fx(): the timer a new seq asks for (scheduleHeartbeat{seq}); pinging also sends the ping ---
+  pure def asked(before: Phase, after: Phase): Set[int] = match after {
+    | Open(b) => match before { | Open(x) => if (seqOf(x) == seqOf(b)) Set() else Set(seqOf(b)) | Dropped => Set(seqOf(b)) }
+    | Dropped => Set()
+  }
 
-  action init = all { phase' = Open(Quiet(0)), timers' = Set(0), alive' = true, pingTimer' = -1, staleDrop' = false }
+  action init = all { phase' = Open(Quiet({ seq: 0, framed: false })), timers' = Set(0), alive' = true, pingTimer' = -1, staleDrop' = false, frames' = 0, sawRearm' = false, pings' = 0 }
 
   /** Any frame on the socket: a signal, or the auto-response pong to our ping. */
   action frame = all {
     alive,
     phase != Dropped,
+    frames < MAX_FRAMES,
     val after = onFrame(phase)
-    all { seqOf(match after { | Open(b) => b | Dropped => Quiet(0) }) <= MAX_SEQ, phase' = after, timers' = timers.union(timerOf(after)) },
-    alive' = alive, pingTimer' = pingTimer, staleDrop' = staleDrop,
+    all { seqOf(match after { | Open(b) => b | Dropped => Pinging(0) }) <= MAX_SEQ, phase' = after, timers' = timers.union(asked(phase, after)) },
+    alive' = alive, pingTimer' = pingTimer, staleDrop' = staleDrop, frames' = frames + 1, sawRearm' = sawRearm, pings' = pings,
   }
 
   /** Any pending timer fires, possibly long after a newer one was asked for. */
@@ -83,14 +113,16 @@ module heartbeat {
     all {
       timers.size() > 0,
       phase' = after,
-      timers' = timers.exclude(Set(seq)).union(if (after != phase) timerOf(after) else Set()),
+      timers' = timers.exclude(Set(seq)).union(asked(phase, after)),
       pingTimer' = match after { | Open(b) => match b { | Pinging(s) => if (after != phase) s else pingTimer | Quiet(_) => pingTimer } | Dropped => pingTimer },
       staleDrop' = (staleDrop or (after == Dropped and phase != Dropped and seq != pingTimer)),
-      alive' = alive,
+      alive' = alive, frames' = frames,
+      pings' = pings + match after { | Open(b) => match b { | Pinging(_) => if (after != phase) 1 else 0 | Quiet(_) => 0 } | Dropped => 0 },
+      sawRearm' = (sawRearm or match phase { | Open(b) => match b { | Quiet(q) => q.framed and seq == q.seq | Pinging(_) => false } | Dropped => false }),
     }
   }
 
-  action goHalfOpen = all { alive, alive' = false, phase' = phase, timers' = timers, pingTimer' = pingTimer, staleDrop' = staleDrop }
+  action goHalfOpen = all { alive, alive' = false, phase' = phase, timers' = timers, pingTimer' = pingTimer, staleDrop' = staleDrop, frames' = frames, sawRearm' = sawRearm, pings' = pings }
 
   action step = any { frame, fire, goHalfOpen }
 
@@ -98,9 +130,65 @@ module heartbeat {
   val noDropByStaleTimer = not(staleDrop)
   /** While open, the automaton always has a live timer: a half-open socket cannot stay open for good. */
   val openHasTimer = match phase { | Open(b) => timers.contains(seqOf(b)) | Dropped => true }
-  val safety = noDropByStaleTimer and openHasTimer
+  /** Frames ask for no timers: beside the current one, only a ping's timeout (gone within 10 s) can be pending. */
+  val boundedTimers = timers.size() <= pings + 1
+  val safety = noDropByStaleTimer and openHasTimer and boundedTimers
 
   val neverDropped = phase != Dropped
+  /** Witness: a frame during a quiet timer makes its firing re-arm instead of ping. */
+  val neverRearmed = not(sawRearm)
+}
+
+/**
+ * The periodic pull's timer (StreamState.ticker {seq, timer, bumped}): a signal, board frame or deletion notice
+ * only marks the started timer bumped; its firing then asks for a new one instead of pulling. A tick of another
+ * seq is stale and ignored.
+ */
+module ticker {
+  /** true models asking for a new tick timer on every signal (one more pending timer per message). */
+  const RESTART_ON_SIGNAL: bool
+
+  pure val MAX_SIGNALS = 6
+  pure val MAX_SEQ = 8
+
+  var seq: int
+  var bumped: bool
+  var timers: Set[int]
+  var signals: int
+  var pulls: int
+
+  action init = all { seq' = 0, bumped' = false, timers' = Set(0), signals' = 0, pulls' = 0 }
+
+  action signal = all {
+    signals < MAX_SIGNALS,
+    seq < MAX_SEQ,
+    signals' = signals + 1,
+    if (RESTART_ON_SIGNAL) all { seq' = seq + 1, bumped' = false, timers' = timers.union(Set(seq + 1)) }
+    else all { seq' = seq, bumped' = true, timers' = timers },
+    pulls' = pulls,
+  }
+
+  action fire = {
+    nondet t = timers.oneOf()
+    all {
+      timers.size() > 0,
+      seq < MAX_SEQ,
+      signals' = signals,
+      if (t != seq) all { seq' = seq, bumped' = bumped, timers' = timers.exclude(Set(t)), pulls' = pulls }
+      else all { seq' = seq + 1, bumped' = false, timers' = timers.exclude(Set(t)).union(Set(seq + 1)), pulls' = if (bumped) pulls else pulls + 1 },
+    }
+  }
+
+  action step = any { signal, fire }
+
+  /** The current seq always has a pending timer, so the periodic pull never stops. */
+  val tickerHasTimer = timers.contains(seq)
+  /** One pending tick timer however many signals came. */
+  val boundedTimers = timers.size() <= 1
+  val safety = tickerHasTimer and boundedTimers
+
+  /** Witness: a quiet stream still pulls on the tick. */
+  val neverPulled = pulls == 0
 }
 
 module life {
@@ -398,11 +486,23 @@ module reread {
 }
 
 module heartbeatCorrect {
-  import heartbeat(CHECK_SEQ = true).*
+  import heartbeat(CHECK_SEQ = true, REARM_ON_FRAME = false).*
 }
 
 module heartbeatBugNoSeq {
-  import heartbeat(CHECK_SEQ = false).*
+  import heartbeat(CHECK_SEQ = false, REARM_ON_FRAME = false).*
+}
+
+module heartbeatBugTimerPerFrame {
+  import heartbeat(CHECK_SEQ = true, REARM_ON_FRAME = true).*
+}
+
+module tickerCorrect {
+  import ticker(RESTART_ON_SIGNAL = false).*
+}
+
+module tickerBugTimerPerSignal {
+  import ticker(RESTART_ON_SIGNAL = true).*
 }
 
 module lifeCorrect {

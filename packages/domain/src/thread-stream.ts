@@ -3,11 +3,13 @@
 // post re-reads, StrictMode teardown). Long-lived driver: dispatch(event) = transition, effects = fx(state),
 // transition(state, issued), then run the effects in order. `issued` acknowledges every effect except `connect`:
 // the driver creates the socket while running `connect` and dispatches `dialed` with it before returning.
-// Every timer carries a seq (the heartbeat its socket too): a stale timer fires and is ignored here.
+// Every timer carries a seq (the heartbeat its socket too): a stale timer fires and is ignored here. A frame or
+// signal while a timer runs is only recorded (framed / bumped); the timer re-arms when it fires, so a busy room
+// never piles up pending timers.
 
 export const RECONNECT_BASE_MS = 500;
 export const RECONNECT_CAP_MS = 30_000;
-/** The driver dispatches `tick` this often; every signal restarts the timer. */
+/** The driver dispatches `tick` this often; a signal defers the next pull by one period. */
 export const PERIODIC_PULL_MS = 45_000;
 /** Quiet time on an open socket before the client pings; the room answers `pong` without waking (auto-response). */
 export const HEARTBEAT_IDLE_MS = 30_000;
@@ -19,8 +21,11 @@ export type Mark = 'requested' | 'started';
 /** S is the socket handle; it is compared by identity. */
 export type Dial<S> = { readonly kind: 'requested' } | { readonly kind: 'dialing'; readonly socket: S };
 
-/** quiet: waiting HEARTBEAT_IDLE_MS for any frame; pinging: a ping is out, waiting HEARTBEAT_TIMEOUT_MS for any frame. */
-export type Heartbeat = { readonly kind: 'quiet' | 'pinging'; readonly seq: number; readonly timer: Mark };
+/**
+ * quiet: waiting HEARTBEAT_IDLE_MS for any frame (`framed`: one came after the timer started, so it re-arms instead
+ * of pinging); pinging: a ping is out, waiting HEARTBEAT_TIMEOUT_MS for any frame.
+ */
+export type Heartbeat = { readonly kind: 'quiet'; readonly seq: number; readonly timer: Mark; readonly framed: boolean } | { readonly kind: 'pinging'; readonly seq: number; readonly timer: Mark };
 
 export type StreamPhase<S> =
   | { readonly kind: 'connecting'; readonly attempt: number; readonly dial: Dial<S> }
@@ -35,8 +40,8 @@ export type StreamPull<F> =
   | { readonly kind: 'inflight'; readonly afterNo: number; readonly followUp: 'none' | 'needed'; readonly retries: number; readonly since: readonly F[] }
   | { readonly kind: 'lagging'; readonly retries: number; readonly delayMs: number; readonly timer: Mark };
 
-/** The periodic pull's timer: only the tick with the current seq counts. */
-export type Ticker = { readonly seq: number; readonly timer: Mark };
+/** The periodic pull's timer: only the tick with the current seq counts; a bumped one re-arms instead of pulling. */
+export type Ticker = { readonly seq: number; readonly timer: Mark; readonly bumped: boolean };
 
 /** Re-reading a post a moderator deleted (the `deleted` signal); a failed read is retried with backoff. */
 export type Reread = {
@@ -121,7 +126,7 @@ export const initialStream = <S, F = never>(lastSeenNo: number): StreamState<S, 
   targetNo: lastSeenNo,
   pull: { kind: 'idle' },
   discard: [],
-  ticker: { seq: 0, timer: 'requested' },
+  ticker: { seq: 0, timer: 'requested', bumped: false },
   frames: [],
   rereads: [],
   life: RUNNING,
@@ -153,8 +158,14 @@ type Pick<S, F, K extends Event<S, F>['kind']> = Extract<Event<S, F>, { kind: K 
 
 const discard = <S, F>(state: State<S, F>, socket: S): State<S, F> => ({ ...state, discard: [...state.discard, socket] });
 
-/** A signal restarts the periodic tick (design spec §2.3). */
-const restartTick = <S, F>(state: State<S, F>): State<S, F> => ({ ...state, ticker: { seq: state.ticker.seq + 1, timer: 'requested' } });
+/** A quiet heartbeat with a new timer. */
+const quietFrom = (seq: number): Heartbeat => ({ kind: 'quiet', seq, timer: 'requested', framed: false });
+
+/** The next periodic tick: a new seq and timer. */
+const restartTick = <S, F>(state: State<S, F>): State<S, F> => ({ ...state, ticker: { seq: state.ticker.seq + 1, timer: 'requested', bumped: false } });
+
+/** A signal defers the periodic pull (design spec §2.3): the started timer re-arms when it fires. */
+const bumpTick = <S, F>(state: State<S, F>): State<S, F> => (state.ticker.timer === 'started' ? { ...state, ticker: { ...state.ticker, bumped: true } } : state);
 
 /** The dial or open socket the phase is waiting on, if any. */
 const currentSocket = <S>(phase: StreamPhase<S>): S | undefined => {
@@ -187,7 +198,7 @@ const onDialed = <S, F>(state: State<S, F>, socket: S): State<S, F> => {
 const onOpened = <S, F>(state: State<S, F>, socket: S): State<S, F> => {
   const { phase } = state;
   if (currentSocket(phase) !== socket) return discard(state, socket);
-  return phase.kind === 'open' ? state : { ...state, phase: { kind: 'open', socket, heartbeat: { kind: 'quiet', seq: 0, timer: 'requested' } }, pull: wantPull(state.pull) };
+  return phase.kind === 'open' ? state : { ...state, phase: { kind: 'open', socket, heartbeat: quietFrom(0) }, pull: wantPull(state.pull) };
 };
 
 const onDropped = <S, F>(state: State<S, F>, socket: S, jitter: number): State<S, F> => {
@@ -210,24 +221,38 @@ const onVisible = <S, F>(state: State<S, F>): State<S, F> => (state.phase.kind =
 
 const whenVisible = <S, F>(state: State<S, F>): StreamPull<F> => (isVisible(state.phase) ? wantPull(state.pull) : state.pull);
 
-/** Any frame on the open socket proves it alive: quiet again, with a new timer. */
+/** A frame proves the socket alive: pinging → quiet with a new timer; quiet → marked framed, keeping its timer. */
+const heartbeatOnFrame = (heartbeat: Heartbeat): Heartbeat => {
+  switch (heartbeat.kind) {
+    case 'quiet':
+      return heartbeat.timer === 'started' ? { ...heartbeat, framed: true } : heartbeat;
+    case 'pinging':
+      return quietFrom(heartbeat.seq + 1);
+    default: {
+      const _exhaustive: never = heartbeat;
+      return _exhaustive;
+    }
+  }
+};
+
 const onFrame = <S, F>(state: State<S, F>, socket: S): State<S, F> => {
   const { phase } = state;
   if (phase.kind !== 'open' || phase.socket !== socket) return state;
-  return { ...state, phase: { ...phase, heartbeat: { kind: 'quiet', seq: phase.heartbeat.seq + 1, timer: 'requested' } } };
+  return { ...state, phase: { ...phase, heartbeat: heartbeatOnFrame(phase.heartbeat) } };
 };
 
 /** The current heartbeat timer: quiet → ping; pinging (no frame since the ping) → the socket is half-open. */
 const onHeartbeatDue = <S, F>(state: State<S, F>, event: Pick<S, F, 'heartbeatDue'>): State<S, F> => {
   const { phase } = state;
   if (phase.kind !== 'open' || phase.socket !== event.socket || phase.heartbeat.seq !== event.seq) return state;
-  switch (phase.heartbeat.kind) {
+  const { heartbeat } = phase;
+  switch (heartbeat.kind) {
     case 'quiet':
-      return { ...state, phase: { ...phase, heartbeat: { kind: 'pinging', seq: event.seq + 1, timer: 'requested' } } };
+      return { ...state, phase: { ...phase, heartbeat: heartbeat.framed ? quietFrom(event.seq + 1) : { kind: 'pinging', seq: event.seq + 1, timer: 'requested' } } };
     case 'pinging':
       return backoffFrom(discard(state, phase.socket), 0, event.jitter);
     default: {
-      const _exhaustive: never = phase.heartbeat.kind;
+      const _exhaustive: never = heartbeat;
       return _exhaustive;
     }
   }
@@ -280,17 +305,20 @@ const onPullFailed = <S, F>(state: State<S, F>, jitter: number): State<S, F> => 
 const onLagRetry = <S, F>(state: State<S, F>): State<S, F> => (state.pull.kind === 'lagging' ? { ...state, pull: { kind: 'requested', retries: state.pull.retries } } : state);
 
 const onSignaled = <S, F>(state: State<S, F>, lastNo: number): State<S, F> => ({
-  ...restartTick(state),
+  ...bumpTick(state),
   targetNo: Math.max(state.targetNo, lastNo),
   pull: lastNo > state.lastSeenNo ? wantPull(state.pull) : state.pull,
 });
 
-const onTick = <S, F>(state: State<S, F>, seq: number): State<S, F> => (seq === state.ticker.seq ? { ...restartTick(state), pull: whenVisible(state) } : state);
+const onTick = <S, F>(state: State<S, F>, seq: number): State<S, F> => {
+  if (seq !== state.ticker.seq) return state;
+  return state.ticker.bumped ? restartTick(state) : { ...restartTick(state), pull: whenVisible(state) };
+};
 
 /** A board frame goes into the cache now, and again after a refetch that is reading while it came. */
 const onFramed = <S, F>(state: State<S, F>, frame: F): State<S, F> => {
   const { pull } = state;
-  return { ...restartTick(state), frames: [...state.frames, frame], pull: pull.kind === 'inflight' ? { ...pull, since: [...pull.since, frame] } : pull };
+  return { ...bumpTick(state), frames: [...state.frames, frame], pull: pull.kind === 'inflight' ? { ...pull, since: [...pull.since, frame] } : pull };
 };
 
 /** Events about pulling posts and board rows. */
@@ -324,7 +352,7 @@ const updateReread = <S, F>(state: State<S, F>, no: number, update: (reread: Rer
 };
 
 const onPostDeleted = <S, F>(state: State<S, F>, no: number): State<S, F> => {
-  const restarted = restartTick(state);
+  const restarted = bumpTick(state);
   return state.rereads.some((reread) => reread.no === no) ? restarted : { ...restarted, rereads: [...state.rereads, { no, retries: 0, step: { kind: 'requested' } }] };
 };
 
@@ -468,7 +496,7 @@ const restart = <S, F>(state: State<S, F>, visibility: 'visible' | 'hidden'): St
   ...initialStream<S, F>(state.lastSeenNo),
   phase: visibility === 'hidden' ? { kind: 'hidden' } : requestDial(0),
   targetNo: state.targetNo,
-  ticker: { seq: state.ticker.seq + 1, timer: 'requested' },
+  ticker: { seq: state.ticker.seq + 1, timer: 'requested', bumped: false },
 });
 
 /** Everything is released: only the release mark and a remount change anything. */
@@ -535,7 +563,7 @@ const heartbeatFx = <S, F>(socket: S, heartbeat: Heartbeat): readonly StreamEffe
         { kind: 'scheduleHeartbeat', socket, seq: heartbeat.seq, delayMs: HEARTBEAT_TIMEOUT_MS },
       ];
     default: {
-      const _exhaustive: never = heartbeat.kind;
+      const _exhaustive: never = heartbeat;
       return _exhaustive;
     }
   }

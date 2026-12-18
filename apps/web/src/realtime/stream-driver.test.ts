@@ -163,7 +163,7 @@ describe('createStreamDriver', () => {
     expect(sockets()).toHaveLength(2);
   });
 
-  it(`pulls every ${PERIODIC_PULL_MS / 1000} s, and a signal restarts the timer`, async () => {
+  it(`pulls every ${PERIODIC_PULL_MS / 1000} s, and a signal defers the next pull by one period`, async () => {
     const { driver, sockets, pulls, clock } = setup(10);
     driver.start();
     sockets()[0]?.fire('open');
@@ -177,8 +177,23 @@ describe('createStreamDriver', () => {
     clock.advance(1000);
     expect(pulls()).toHaveLength(1);
 
-    clock.advance(PERIODIC_PULL_MS - 1000);
+    clock.advance(PERIODIC_PULL_MS - 1);
+    expect(pulls()).toHaveLength(1);
+    clock.advance(1);
     expect(pulls()).toHaveLength(2);
+  });
+
+  it('keeps the pending timers bounded however many frames arrive', async () => {
+    const { driver, sockets, pulls, clock } = setup(10);
+    driver.start();
+    sockets()[0]?.fire('open');
+    pulls()[0]?.resolve({ hasMore: false });
+    await flush();
+
+    for (let i = 0; i < 1000; i += 1) sockets()[0]?.fire('message', '{"type":"posted","lastNo":3}');
+    expect(clock.pending()).toHaveLength(2);
+    clock.advance(PERIODIC_PULL_MS);
+    expect(clock.pending()).toHaveLength(2);
   });
 
   it('retries a failed pull after a lag backoff', async () => {
