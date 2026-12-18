@@ -99,11 +99,14 @@ describe('useThreadStream (the view seam over the real hook)', () => {
     const invalidate = vi.spyOn(queryClient, 'invalidateQueries').mockResolvedValue(undefined);
     const wrapper = ({ children }: { readonly children: ReactNode }) => createElement(QueryClientProvider, { client: queryClient }, children);
 
-    renderHook(() => useBoardStream(SLUG, 'new'), { wrapper });
+    const { rerender } = renderHook(({ sort }: { readonly sort: 'bump' | 'new' }) => useBoardStream(SLUG, sort), { wrapper, initialProps: { sort: 'new' } });
     act(() => sockets[0]?.fire('open'));
+    await flush();
+    rerender({ sort: 'bump' });
+    act(() => sockets[1]?.fire('open'));
     await flush();
 
     expect(sockets[0]?.url).toBe(`ws://localhost:3000/ws/boards/${SLUG}`);
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['board', SLUG, 'threads', 'new'] });
+    expect(invalidate.mock.calls).toEqual([[{ queryKey: ['board', SLUG, 'threads', 'new'] }], [{ queryKey: ['board', SLUG, 'threads', 'bump'] }]]);
   });
 });
