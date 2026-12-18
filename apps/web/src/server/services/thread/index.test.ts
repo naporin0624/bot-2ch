@@ -1,4 +1,4 @@
-import { AttachmentDeniedError, BoardNotFoundError, PrincipalBannedError, StorageUnavailableError, ThreadNotFoundError, ValidationError } from '@bot-2ch/domain/errors';
+import { AttachmentDeniedError, AttachmentNotFoundError, BoardNotFoundError, PrincipalBannedError, StorageUnavailableError, ThreadNotFoundError, ValidationError } from '@bot-2ch/domain/errors';
 import { encodePageCursor, encodeUpdatesCursor } from '@bot-2ch/domain/cursor';
 import type { Board, BoardSlug, IdempotencyKey, PageCursor, UpdatesCursor } from '@bot-2ch/domain/model';
 import { err, errAsync, ok, okAsync } from 'neverthrow';
@@ -120,6 +120,14 @@ describe('thread.create', () => {
     expect(await service.create(ALICE, input({ attachmentIDs: [A1], idempotencyKey: KEY }))).toEqual(err(new AttachmentDeniedError('already-attached')));
     expect(await service.create(ALICE, input({ attachmentIDs: [A1] }))).toEqual(err(new AttachmentDeniedError('already-attached')));
     expect(deps.posts.findByKey).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not look the key up again on create_thread for other attachment errors', async () => {
+    const { service, deps } = setup();
+    deps.attachments.lookup.mockReturnValue(okAsync([]));
+
+    expect((await service.create(ALICE, input({ attachmentIDs: [A1], idempotencyKey: KEY })))._unsafeUnwrapErr()).toBeInstanceOf(AttachmentNotFoundError);
+    expect(deps.posts.findByKey).toHaveBeenCalledTimes(1);
   });
 
   it('refuses a key held by a later post', async () => {

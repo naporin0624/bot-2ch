@@ -26,6 +26,15 @@ describe('prepareMarkdown: a line-leading >>N stays a reply, not a nested quote'
 
   it('closes a fence only with a fence at least as long', () => {
     expect(prepareMarkdown(['````', '```', '>>1', '````', '>>2'].join('\n'))).toBe(['````', '```', '>>1', '````', '\\>\\>2'].join('\n'));
+    expect(prepareMarkdown(['~~~~', '~~~', '>>1', '~~~~', '>>2'].join('\n'))).toBe(['~~~~', '~~~', '>>1', '~~~~', '\\>\\>2'].join('\n'));
+    expect(prepareMarkdown(['```', '>>1', '`````', '>>2'].join('\n'))).toBe(['```', '>>1', '`````', '\\>\\>2'].join('\n'));
+  });
+
+  it.each([
+    ['an indented fence (up to 3 spaces) opens', ['   ```', '>>1', '   ```', '>>2'], ['   ```', '>>1', '   ```', '\\>\\>2']],
+    ['backticks after text open nothing', ['x ```', '>>1'], ['x ```', '\\>\\>1']],
+  ])('%s', (_name, input, expected) => {
+    expect(prepareMarkdown(input.join('\n'))).toBe(expected.join('\n'));
   });
 });
 
@@ -53,9 +62,26 @@ describe('prepareMarkdown: containers deeper than the cap become text before par
     expect(prepareMarkdown(`${'>'.repeat(max + 3)} x`)).toBe(`${'>'.repeat(max)}\\>${'>'.repeat(2)} x`);
   });
 
-  it('does not break a thematic break made of many markers', () => {
-    const rule = Array.from({ length: max + 4 }, () => '-').join(' ');
+  it.each([
+    ['spaced', Array.from({ length: max + 4 }, () => '-').join(' ')],
+    ['double spaced', Array.from({ length: max + 4 }, () => '-').join('  ')],
+    ['indented', `   ${Array.from({ length: max + 4 }, () => '*').join(' ')}`],
+    ['with trailing spaces', `${Array.from({ length: max + 4 }, () => '-').join(' ')}  `],
+  ])('does not break a %s thematic break made of many markers', (_name, rule) => {
     expect(prepareMarkdown(rule)).toBe(rule);
+  });
+
+  it('escapes deep quotes even when the line ends like a thematic break', () => {
+    expect(prepareMarkdown(`${'>'.repeat(max + 1)} - - -`)).toBe(`${'>'.repeat(max)}\\> - - -`);
+  });
+
+  it.each([
+    ['an indented first marker', `   ${'> '.repeat(max + 1)}x`, `   ${'> '.repeat(max)}\\> x`],
+    ['a dash glued to text is no marker', `${'> '.repeat(max)}-x`, `${'> '.repeat(max)}-x`],
+    ['a number glued to text is no marker', `${'> '.repeat(max)}1.5`, `${'> '.repeat(max)}1.5`],
+    ['a multi-digit number is a marker', `${'> '.repeat(max)}12. x`, `${'> '.repeat(max)}12\\. x`],
+  ])('%s', (_name, input, expected) => {
+    expect(prepareMarkdown(input)).toBe(expected);
   });
 
   it('handles 19 000 nested markers in one line without recursion', () => {

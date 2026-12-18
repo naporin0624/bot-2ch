@@ -311,6 +311,18 @@ describe('createStreamDriver', () => {
       expect(sockets()).toHaveLength(2);
     });
 
+    it('stops the heartbeat of a socket the automaton closes (the tab was hidden)', () => {
+      const { driver, clock, sockets } = setup();
+      driver.start();
+      sockets()[0]?.fire('open');
+
+      driver.dispatch({ kind: 'hidden' });
+      clock.advance(HEARTBEAT_IDLE_MS + HEARTBEAT_TIMEOUT_MS);
+
+      expect(sockets()[0]?.sent).toEqual([]);
+      expect(sockets()).toHaveLength(1);
+    });
+
     it('does not ping before the socket opens, nor after it dropped or the driver was disposed', () => {
       const { driver, clock, sockets } = setup();
       driver.start();

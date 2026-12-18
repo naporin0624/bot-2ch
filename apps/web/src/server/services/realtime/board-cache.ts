@@ -55,8 +55,9 @@ export const applyBoardFrame = (cached: Page<Thread> | undefined, frame: BoardFr
  * loaded); later pages lose the deleted rows and any row the first page now holds.
  */
 export const applyBoardFrameToList = (cached: InfiniteData<Page<Thread>> | undefined, frame: BoardFrame, sort: ThreadSort): InfiniteData<Page<Thread>> | undefined => {
-  const [first, ...rest] = cached?.pages ?? [];
-  if (cached === undefined || first === undefined) return cached;
+  if (cached === undefined) return undefined;
+  const [first, ...rest] = cached.pages;
+  if (first === undefined) return cached;
   const head = applyToPage(first, frame, sort);
   const taken = new Set<string>([...frame.deleted, ...head.items.map((item) => item.id)]);
   const later = rest.map((page) => ({ ...page, items: page.items.filter((item) => !taken.has(item.id)) }));

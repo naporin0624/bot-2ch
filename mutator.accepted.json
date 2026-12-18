@@ -27,10 +27,6 @@
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
     "where": "packages/domain/src/thread-lifecycle.ts:153:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
   },
-  "13tj4s9chqz": {
-    "reason": "equivalent: a missing content-length falls back to a string that fails /^[0-9]+$/ either way; both mean unknown length",
-    "where": "apps/web/src/server/services/attachment/fetcher.ts:49:57 '' -> 'Stryker was here!'"
-  },
   "142kx27afr": {
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
     "where": "packages/domain/src/thread-lifecycle.ts:73:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
@@ -54,14 +50,6 @@
   "17pf5eli5tc": {
     "reason": "never-default: sort is the hook argument the board route takes from validateSearch / threadSortSchema (z.enum); not reachable unvalidated",
     "where": "apps/web/src/server/services/realtime/board-cache.ts:13:14 { const _exhaustive: never = sort; return _exhaustive; } -> {}"
-  },
-  "18i488us0lu": {
-    "reason": "equivalent: cancelling an error body is fire-and-forget cleanup; awaiting it changes no result",
-    "where": "apps/web/src/server/services/attachment/fetcher.ts:61:3 await response.body?.cancel() -> response.body?.cancel()"
-  },
-  "18ogvhp4lg9": {
-    "reason": "equivalent: the 'committed' case returns its input unchanged; without the label the never-default returns the same state",
-    "where": "apps/web/src/server/services/post/body-object.ts:52:10 'committed' -> ''"
   },
   "18sgrreisr6": {
     "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
@@ -95,6 +83,10 @@
     "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
     "where": "apps/web/src/server/services/thread/index.ts:106:20 { const _exhaustive: never = decision; return _exhaustive; } -> {}"
   },
+  "1e8sfco34fz": {
+    "reason": "equivalent: the stream automaton reads a missing hasMore as false (the board list is never cut)",
+    "where": "apps/web/src/realtime/use-board-stream.ts:47:16 { hasMore: false } -> {}"
+  },
   "1ebyu9781xp": {
     "reason": "equivalent: hc joins '' and '/' with the route path to the same '/api/...' URL",
     "where": "apps/web/src/features/api/client.ts:24:65 '/' -> ''"
@@ -106,14 +98,6 @@
   "1f2q6cz4rjf": {
     "reason": "never-default: state and events are built by the useThreadStream driver from typed callbacks (WS messages are zod-parsed into signaled{lastNo} there), not taken from public input; unreachable",
     "where": "packages/domain/src/thread-stream.ts:286:14 { const _exhaustive: never = pull; return _exhaustive; } -> {}"
-  },
-  "1fpxl9nh6fs": {
-    "reason": "equivalent: fx emits purgeAttachments only for a deleted state, so the guard (kept for type narrowing) is always true there",
-    "where": "apps/web/src/server/services/moderation/purge.ts:73:16 state.kind === 'deleted' -> true"
-  },
-  "1gpxidxjs5t": {
-    "reason": "equivalent: undefined > maxBytes is false, so an unknown length is never refused here either way",
-    "where": "apps/web/src/server/services/attachment/url-fetch.ts:31:14 response.length !== undefined -> true"
   },
   "1gxz0u2wy7i": {
     "reason": "equivalent: an undefined var becomes the fallback either way, since any non-digit string fails the digits-only check just like the empty string",
@@ -175,10 +159,6 @@
     "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
     "where": "packages/domain/src/room.ts:79:10 'greeting' -> ''"
   },
-  "1npje5ylcji": {
-    "reason": "equivalent: the 'fetched' case returns its input unchanged; without the label the never-default returns the same state",
-    "where": "apps/web/src/server/services/attachment/url-fetch.ts:81:10 'fetched' -> ''"
-  },
   "1nxem2bw23x": {
     "reason": "never-default: the state and event are built by the UI driver (and PostBody by our own REST API); never taken from public input",
     "where": "apps/web/src/features/thread/follow.ts:42:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
@@ -227,10 +207,6 @@
     "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
     "where": "apps/web/src/server/services/post/index.ts:77:16 { const _exhaustive: never = decision; return _exhaustive; } -> {}"
   },
-  "1w5h1kwdo3f": {
-    "reason": "equivalent: cancelling a redirect body is fire-and-forget cleanup; awaiting it changes no result",
-    "where": "apps/web/src/server/services/attachment/fetcher.ts:57:5 await response.body?.cancel() -> response.body?.cancel()"
-  },
   "1wp0qwy14c": {
     "reason": "never-default: the board batch state is rebuilt by the RoomDO driver from ctx.storage (written only by that driver) and the runtime alarm, and changes come from the notify RPC on the internal ROOM binding (RealtimeService builds them from typed signals); not reachable from public input",
     "where": "apps/web/src/server/services/realtime/board-batch.ts:120:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
@@ -267,9 +243,9 @@
     "reason": "never-default: state and events are built by the useThreadStream driver from typed callbacks (WS messages are zod-parsed into signaled{lastNo} there), not taken from public input; unreachable",
     "where": "packages/domain/src/thread-stream.ts:104:14 { const _exhaustive: never = phase; return _exhaustive; } -> {}"
   },
-  "217uvkea5o": {
-    "reason": "never-default: sort comes from the route's validateSearch (z.enum) or a literal; not reachable unvalidated",
-    "where": "apps/web/src/features/board/cache.ts:44:14 { const _exhaustive: never = sort; return _exhaustive; } -> {}"
+  "21duh9lystk": {
+    "reason": "equivalent: () => undefined is as falsy as () => false for fetched.failed()",
+    "where": "apps/web/src/server/services/attachment/index.ts:50:135 false -> undefined"
   },
   "22lny6iogi3": {
     "reason": "equivalent: Hono registers a sub-app route path of empty string the same as slash, so the mounted path is unchanged",
@@ -282,6 +258,10 @@
   "23ibtqwctve": {
     "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
     "where": "apps/web/src/server/services/attachment/url-fetch.ts:67:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
+  },
+  "23zprhwvl6m": {
+    "reason": "never-default: the message comes from decodeRoomMessage, which validates every WebSocket frame with zod; unreachable",
+    "where": "apps/web/src/realtime/stream-driver.ts:88:16 { const _exhaustive: never = message; return _exhaustive; } -> {}"
   },
   "24u4ngyksou": {
     "reason": "never-default: state and events are built by the useThreadStream driver from typed callbacks (WS messages are zod-parsed into signaled{lastNo} there), not taken from public input; unreachable",
@@ -367,6 +347,10 @@
     "reason": "equivalent: toThreadState 'full' returns {kind:'full'}; without the label the never-default returns the lifecycle {kind:'full'}, structurally the same ThreadState",
     "where": "packages/domain/src/thread-lifecycle.ts:148:10 'full' -> ''"
   },
+  "30ofgvvfjz": {
+    "reason": "equivalent: the error is swallowed by the driver's settle (pullFailed); its message is never shown",
+    "where": "apps/web/src/realtime/use-thread-stream.ts:27:11 'the thread posts query is not in the cache' -> ''"
+  },
   "3kmf4dxoig": {
     "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
     "where": "apps/web/src/server/services/post/body-object.ts:41:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
@@ -391,6 +375,14 @@
     "reason": "never-default: the board batch state is rebuilt by the RoomDO driver from ctx.storage (written only by that driver) and the runtime alarm, and changes come from the notify RPC on the internal ROOM binding (RealtimeService builds them from typed signals); not reachable from public input",
     "where": "apps/web/src/server/services/realtime/board-batch.ts:52:14 { const _exhaustive: never = current; return _exhaustive; } -> {}"
   },
+  "69zmjl3llq": {
+    "reason": "equivalent: cancel's promise only settles the source; the stream reader's cancel resolves the same either way",
+    "where": "apps/web/src/server/services/attachment/fetcher.ts:166:7 await reader.cancel(reason) -> reader.cancel(reason)"
+  },
+  "6ni8itvlo7": {
+    "reason": "equivalent: every pull resets sinceRefetch before it awaits the refetch, so the initial value is never replayed",
+    "where": "apps/web/src/realtime/use-board-stream.ts:36:47 [] -> [\"Stryker was here!\"]"
+  },
   "6vlr9d3jvl": {
     "reason": "never-default: the board batch state is rebuilt by the RoomDO driver from ctx.storage (written only by that driver) and the runtime alarm, and changes come from the notify RPC on the internal ROOM binding (RealtimeService builds them from typed signals); not reachable from public input",
     "where": "apps/web/src/server/services/realtime/board-batch.ts:89:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
@@ -411,9 +403,9 @@
     "reason": "never-default: the state and event are built by the UI driver (and PostBody by our own REST API); never taken from public input",
     "where": "apps/web/src/features/markdown/read-more.ts:86:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
-  "afw8ig9x5x": {
-    "reason": "never-default: board signals reach applyBoardSignal only after the realtime stream parses the WS message into RealtimeSignal",
-    "where": "apps/web/src/features/board/cache.ts:62:14 { const _exhaustive: never = signal; return _exhaustive; } -> {}"
+  "91v4scwa2e": {
+    "reason": "equivalent: without the check appendPosts(undefined) throws a TypeError, which settle turns into the same pullFailed",
+    "where": "apps/web/src/realtime/use-thread-stream.ts:54:13 cached === undefined -> false"
   },
   "b4i7sjqein": {
     "reason": "never-default: state and events are built by the useThreadStream driver from typed callbacks (WS messages are zod-parsed into signaled{lastNo} there), not taken from public input; unreachable",
@@ -435,6 +427,14 @@
     "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
     "where": "apps/web/src/server/services/post/content.ts:72:14 { const _exhaustive: never = body; return _exhaustive; } -> {}"
   },
+  "csymdipkno": {
+    "reason": "equivalent: an empty catch also makes settle return undefined (a failed pull)",
+    "where": "apps/web/src/realtime/stream-driver.ts:48:11 { return undefined; } -> {}"
+  },
+  "ddbffygf1w": {
+    "reason": "equivalent: the error is swallowed by the driver's settle (pullFailed); its name is never read",
+    "where": "apps/web/src/realtime/use-thread-stream.ts:28:17 'ThreadCacheMissingError' -> ''"
+  },
   "doo5is1r5v": {
     "reason": "never-default: PostsWindow is built by the query options (tail literal or olderWindow); never from input",
     "where": "apps/web/src/features/api/client.ts:70:14 { const _exhaustive: never = window; return _exhaustive; } -> {}"
@@ -446,18 +446,6 @@
   "ei7rj5gefn": {
     "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
     "where": "apps/web/src/server/services/realtime/board-batch.ts:100:10 'queued' -> ''"
-  },
-  "ewwv8gcgx4": {
-    "reason": "equivalent: cancelling the rest of an oversized body is cleanup; the capped result is returned either way",
-    "where": "apps/web/src/server/services/attachment/fetcher.ts:123:7 await reader.cancel() -> reader.cancel()"
-  },
-  "fc5vv0a13r": {
-    "reason": "equivalent: past the end head[at] is undefined !== 0xff, so the walk returns undefined either way",
-    "where": "apps/web/src/server/services/attachment/image-size.ts:66:10 at + 1 -> at - 1"
-  },
-  "fm7kmbm6pa": {
-    "reason": "equivalent: a Response status is always 200-599 (fetch and the Response constructor reject 1xx), so >= 200 is always true",
-    "where": "apps/web/src/server/services/attachment/fetcher.ts:60:7 response.status >= 200 -> true"
   },
   "fqi7u0pufj": {
     "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
@@ -483,13 +471,13 @@
     "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
     "where": "apps/web/src/server/services/post/body-object.ts:27:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
+  "kp3l3elp68": {
+    "reason": "never-default: ThreadState comes from Thread rows parsed with zod (rows.ts) or the notify RPC our own services send; unreachable",
+    "where": "apps/web/src/server/services/realtime/board-batch.ts:64:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
+  },
   "l5sho7nxyg": {
     "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
     "where": "apps/web/src/server/services/attachment/image-size.ts:95:14 { const _exhaustive: never = mime; return _exhaustive; } -> {}"
-  },
-  "lvu58qkk48": {
-    "reason": "equivalent: toFetchResponse only rejects if body.cancel rejects, which it does not for a fetched Response; the result is the same",
-    "where": "apps/web/src/server/services/attachment/fetcher.ts:67:12 await toFetchResponse(await ports.request(url, signal)) -> toFetchResponse(await ports.request(url, signal))"
   },
   "m8d3c0bxyo": {
     "reason": "never-default: the state and event are built by the UI driver (and PostBody by our own REST API); never taken from public input",
@@ -510,6 +498,10 @@
   "n6l9fpcaqx": {
     "reason": "equivalent: without the 'complete' label the state falls to the never-default, which also returns the state unchanged",
     "where": "apps/web/src/features/markdown/read-more.ts:95:10 'complete' -> ''"
+  },
+  "nat6v6gwvj": {
+    "reason": "never-default: effects are built by fx of the domain thread-stream automaton, never taken from input; unreachable",
+    "where": "apps/web/src/realtime/stream-driver.ts:156:16 { const _exhaustive: never = effect; return _exhaustive; } -> {}"
   },
   "nrb5rq961h": {
     "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
@@ -590,10 +582,6 @@
   "xof3p1ycn7": {
     "reason": "never-default: attachments, post bodies and post states are domain values returned by services (repositories parse D1 rows), not public input",
     "where": "apps/web/src/server/files/headers.ts:13:14 { const _exhaustive: never = attachment; return _exhaustive… -> {}"
-  },
-  "y127ci1qu6": {
-    "reason": "equivalent: extractable only allows exporting the HMAC key; the key is never exported, so signatures are identical",
-    "where": "apps/web/src/server/services/post/content.ts:82:105 false -> true"
   },
   "y7f4ms8yyx": {
     "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",

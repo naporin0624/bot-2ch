@@ -50,8 +50,9 @@ export const prepareMarkdown = (markdown: string, max: number = MAX_RENDER_DEPTH
       if (closes(open, line)) open = undefined;
       return line;
     }
+    // A fence line itself is never a reply or a container, so it goes through prepareLine unchanged.
     open = fenceOf(line);
-    return open === undefined ? prepareLine(line, max) : line;
+    return prepareLine(line, max);
   });
   return lines.join('\n');
 };

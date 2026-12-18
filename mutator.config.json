@@ -3,7 +3,9 @@
   "include": [
     "packages/domain/src/**",
     "apps/web/src/server/services/**",
-    "apps/web/src/features/**"
+    "apps/web/src/features/**",
+    "apps/web/src/realtime/**",
+    "apps/web/src/server/jobs/**"
   ],
   "exclude": [
     "**/*.tsx",
@@ -16,7 +18,8 @@
     "**/routeTree.gen.ts",
     "**/worker-configuration.d.ts",
     "tests/**",
-    "specs/**"
+    "specs/**",
+    "apps/web/src/realtime/room.ts"
   ],
   "typecheck": false,
   "vitestConfig": "vitest.mutator.config.ts"

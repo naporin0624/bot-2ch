@@ -1,0 +1,106 @@
+// @vitest-environment jsdom
+import type { ThreadID } from '@bot-2ch/domain/model';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act, cleanup, renderHook } from '@testing-library/react';
+import { createElement } from 'react';
+import type { ReactNode } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { FakeSocket } from '../realtime/fake-socket.fixture';
+import { no, SLUG, THREAD_ID, thread, visiblePost } from '../server/domain.fixture';
+import type { ThreadPosts } from '../server/services/types';
+import { ApiClientProvider } from './api/api-context';
+import { createApiClient } from './api/client';
+import { threadPostsQueryOptions } from './api/queries';
+import { flattenPosts } from './thread/cache';
+import { useBoardStream, useThreadStream } from './realtime-port';
+
+const page = (ns: readonly number[]): ThreadPosts => ({ thread, posts: ns.map((n) => ({ ...visiblePost, no: no(n) })), nextAfterNo: null });
+
+let sockets: readonly FakeSocket[] = [];
+
+beforeEach(() => {
+  sockets = [];
+  vi.stubGlobal(
+    'WebSocket',
+    class extends FakeSocket {
+      constructor(url: string) {
+        super(url);
+        sockets = [...sockets, this];
+      }
+    },
+  );
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+const flush = async () =>
+  act(async () => {
+    for (let i = 0; i < 10; i += 1) await Promise.resolve();
+  });
+
+describe('useThreadStream (the view seam over the real hook)', () => {
+  it('appends a signalled post to the thread view query and keeps one socket while posts arrive', async () => {
+    const requests: string[] = [];
+    const api = createApiClient(async (input) => {
+      const url = String(input instanceof Request ? input.url : input);
+      requests.push(url);
+      return Response.json(new URL(url, 'http://localhost').searchParams.get('after') === '2' ? page([3]) : page([]));
+    });
+    const queryClient = new QueryClient();
+    const options = threadPostsQueryOptions(api, THREAD_ID);
+    queryClient.setQueryData(options.queryKey, { pages: [page([1, 2])], pageParams: [{ kind: 'tail' }] });
+    const wrapper = ({ children }: { readonly children: ReactNode }) => createElement(QueryClientProvider, { client: queryClient }, createElement(ApiClientProvider, { client: api, children }));
+    const lastNo = () => Math.max(...flattenPosts(queryClient.getQueryData(options.queryKey) ?? { pages: [], pageParams: [] }).map((p) => p.no));
+
+    const { rerender } = renderHook(({ id }: { readonly id: ThreadID }) => useThreadStream(id, lastNo()), { wrapper, initialProps: { id: THREAD_ID } });
+    act(() => sockets[0]?.fire('open'));
+    await flush();
+    act(() => sockets[0]?.fire('message', JSON.stringify({ type: 'posted', lastNo: 3 })));
+    await flush();
+    rerender({ id: THREAD_ID });
+
+    const pulled = requests.map((url) => new URL(url, 'http://localhost')).find((url) => url.searchParams.get('after') === '2');
+    expect(pulled?.pathname).toBe(`/api/threads/${THREAD_ID}/posts`);
+    expect([...(pulled?.searchParams.keys() ?? [])].toSorted()).toEqual(['after', 'limit', 'max_chars']);
+    expect(flattenPosts(queryClient.getQueryData(options.queryKey) ?? { pages: [], pageParams: [] }).map((p) => p.no)).toEqual([1, 2, 3]);
+    expect(sockets).toHaveLength(1);
+  });
+
+  it("starts over from the new thread's last no when the thread changes", async () => {
+    const other = '01JFZ8Y3X5K7M9N0P1Q2R3S4TZ' as ThreadID;
+    const afters: string[] = [];
+    const api = createApiClient(async (input) => {
+      const url = new URL(String(input instanceof Request ? input.url : input), 'http://localhost');
+      afters.push(`${url.pathname}?after=${url.searchParams.get('after') ?? ''}`);
+      return Response.json(page([]));
+    });
+    const queryClient = new QueryClient();
+    for (const id of [THREAD_ID, other]) queryClient.setQueryData(threadPostsQueryOptions(api, id).queryKey, { pages: [page([1])], pageParams: [{ kind: 'tail' }] });
+    const wrapper = ({ children }: { readonly children: ReactNode }) => createElement(QueryClientProvider, { client: queryClient }, createElement(ApiClientProvider, { client: api, children }));
+
+    const { rerender } = renderHook(({ id, last }: { readonly id: ThreadID; readonly last: number }) => useThreadStream(id, last), { wrapper, initialProps: { id: THREAD_ID, last: 7 } });
+    rerender({ id: other, last: 9 });
+    rerender({ id: other, last: 12 });
+    act(() => sockets.at(-1)?.fire('open'));
+    await flush();
+
+    expect(sockets.map((s) => s.url.endsWith(other))).toEqual([false, true]);
+    expect(afters).toEqual([`/api/threads/${other}/posts?after=9`]);
+  });
+
+  it('dials the board room of the list it shows and refetches that list on open', async () => {
+    const queryClient = new QueryClient();
+    const invalidate = vi.spyOn(queryClient, 'invalidateQueries').mockResolvedValue(undefined);
+    const wrapper = ({ children }: { readonly children: ReactNode }) => createElement(QueryClientProvider, { client: queryClient }, children);
+
+    renderHook(() => useBoardStream(SLUG, 'new'), { wrapper });
+    act(() => sockets[0]?.fire('open'));
+    await flush();
+
+    expect(sockets[0]?.url).toBe(`ws://localhost:3000/ws/boards/${SLUG}`);
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['board', SLUG, 'threads', 'new'] });
+  });
+});

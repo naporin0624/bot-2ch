@@ -157,6 +157,18 @@ describe('attachment.upload', () => {
     expect(await service.upload(ALICE, { source: { kind: 'url', url: 'https://example.com/cat.png' }, filename: 'cat.png' })).toEqual(err(new AttachmentDeniedError('fetch-failed')));
   });
 
+  it.each([
+    ['a base64 upload', { kind: 'base64', data: base64Of(PNG_HEAD) }],
+    ['a url upload of unknown length (read up front)', { kind: 'url', url: 'https://example.com/cat.png' }],
+  ] as const)('keeps an R2 failure of %s retryable', async (_name, source) => {
+    const { service, files, request } = setup();
+    request.mockResolvedValue(new Response(PNG_HEAD));
+    const outage = new StorageUnavailableError();
+    files.put.mockReturnValue(errAsync(outage));
+
+    expect(await service.upload(ALICE, { source, filename: 'cat.png' })).toEqual(err(outage));
+  });
+
   it('keeps R2 failures retryable when the source was fine', async () => {
     const { service, files } = setup();
     const outage = new StorageUnavailableError();
