@@ -19,6 +19,7 @@ const limiter = (success: boolean): Limiter => ({ limit: vi.fn<RateLimit['limit'
 const productionDeps: AppDeps = {
   verifyAccessToken: (token) => (token === JWT ? okAsync({ email: ALICE }) : errAsync(new UnauthorizedError())),
   print: () => undefined,
+  renderPage: quietDeps.renderPage,
 };
 
 const searchApp = (deps: AppDeps = quietDeps) => {

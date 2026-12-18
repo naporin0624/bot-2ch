@@ -1,6 +1,5 @@
 import { RateLimitedError, RealtimeUnavailableError } from '@bot-2ch/domain/errors';
 import type { StorageUnavailableError } from '@bot-2ch/domain/errors';
-import type { Principal } from '@bot-2ch/domain/model';
 import { rateLimitKey } from '@bot-2ch/domain/rate-limit-key';
 import { err, errAsync, ok, okAsync, ResultAsync } from 'neverthrow';
 import type { Result } from 'neverthrow';
