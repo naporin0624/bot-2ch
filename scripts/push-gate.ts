@@ -4,7 +4,7 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { classifyPush } from './lib/pre-push';
-import { GATE_STEPS, gatePlan, gateSteps, stepCommand, type GateStep } from './lib/push-gate';
+import { GATE_STEPS, gatePlan, gateSteps, stepCommand, toolchainOf, type GateStep } from './lib/push-gate';
 
 const base = process.env['GATE_BASE'] ?? 'origin/main';
 const baseExists = spawnSync('git', ['rev-parse', '--verify', '--quiet', `${base}^{commit}`]).status === 0;
@@ -14,9 +14,10 @@ const changed = baseExists
       .filter((path) => path !== '')
   : [];
 const steps: readonly GateStep[] = baseExists ? gateSteps(changed) : GATE_STEPS;
+const toolchain = toolchainOf(spawnSync('mise', ['--version'], { stdio: 'ignore' }).status === 0);
 
 const run = (step: GateStep): boolean => {
-  const [command = 'pnpm', ...args] = stepCommand(step, base);
+  const [command = 'pnpm', ...args] = stepCommand(step, base, toolchain);
   console.warn(`\npush gate: ${step} (${[command, ...args].join(' ')})`);
   return spawnSync(command, args, { stdio: 'inherit' }).status === 0;
 };

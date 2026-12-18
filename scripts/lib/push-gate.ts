@@ -68,8 +68,18 @@ const fixedCommand = (step: FixedStep): readonly string[] => {
   }
 };
 
-/** The command a step runs; related tests are measured against the base the gate compares with. */
-export const stepCommand = (step: GateStep, base: string): readonly string[] => (step === 'related-tests' ? ['pnpm', 'exec', 'vitest', 'run', '--changed', base] : fixedCommand(step));
+/** Where the tools come from: quint (and java) may live only in mise, outside the hook's PATH. */
+export type Toolchain = 'mise' | 'path';
+
+export const toolchainOf = (miseOnPath: boolean): Toolchain => (miseOnPath ? 'mise' : 'path');
+
+const throughToolchain = (command: readonly string[], toolchain: Toolchain): readonly string[] => (toolchain === 'mise' ? ['mise', 'exec', '--', ...command] : command);
+
+/** The command a step runs; related tests are measured against the base, and the spec step runs through mise when it is there. */
+export const stepCommand = (step: GateStep, base: string, toolchain: Toolchain): readonly string[] => {
+  if (step === 'related-tests') return ['pnpm', 'exec', 'vitest', 'run', '--changed', base];
+  return step === 'spec' ? throughToolchain(fixedCommand(step), toolchain) : fixedCommand(step);
+};
 
 export type GatePlan = 'run' | 'skip' | 'refuse';
 

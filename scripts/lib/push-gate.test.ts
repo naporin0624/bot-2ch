@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Pushed } from './pre-push';
-import { GATE_STEPS, gatePlan, gateSteps, stepCommand, type GatePlan, type GateStep } from './push-gate';
+import { GATE_STEPS, gatePlan, gateSteps, stepCommand, toolchainOf, type GatePlan, type GateStep, type Toolchain } from './push-gate';
 
 describe('gateSteps: what the push gate runs for the changed paths', () => {
   it.each<{ name: string; changed: readonly string[]; expected: readonly GateStep[] }>([
@@ -85,16 +85,34 @@ describe('stepCommand: the command each step runs', () => {
     { step: 'smoke', expected: ['pnpm', 'smoke'] },
     { step: 'ui-browser', expected: ['pnpm', '-F', '@bot-2ch/ui', 'test:browser'] },
     { step: 'web-browser', expected: ['pnpm', '-F', '@bot-2ch/web', 'test:browser'] },
-  ])('$step', ({ step, expected }) => {
-    expect(stepCommand(step, 'origin/main')).toEqual(expected);
+  ])('$step without mise', ({ step, expected }) => {
+    expect(stepCommand(step, 'origin/main', 'path')).toEqual(expected);
+  });
+
+  it.each<{ step: GateStep; toolchain: Toolchain; expected: readonly string[] }>([
+    { step: 'spec', toolchain: 'mise', expected: ['mise', 'exec', '--', 'pnpm', 'spec:run'] },
+    { step: 'spec', toolchain: 'path', expected: ['pnpm', 'spec:run'] },
+    { step: 'lint', toolchain: 'mise', expected: ['pnpm', 'lint'] },
+    { step: 'related-tests', toolchain: 'mise', expected: ['pnpm', 'exec', 'vitest', 'run', '--changed', 'origin/main'] },
+  ])('$step with the $toolchain toolchain', ({ step, toolchain, expected }) => {
+    expect(stepCommand(step, 'origin/main', toolchain)).toEqual(expected);
   });
 
   it('measures related tests against the base it is given', () => {
-    expect(stepCommand('related-tests', 'abc123')).toEqual(['pnpm', 'exec', 'vitest', 'run', '--changed', 'abc123']);
+    expect(stepCommand('related-tests', 'abc123', 'path')).toEqual(['pnpm', 'exec', 'vitest', 'run', '--changed', 'abc123']);
   });
 
   it('has a command for every step', () => {
-    expect(GATE_STEPS.map((step) => stepCommand(step, 'b').length > 0)).toEqual(GATE_STEPS.map(() => true));
+    expect(GATE_STEPS.map((step) => stepCommand(step, 'b', 'path').length > 0)).toEqual(GATE_STEPS.map(() => true));
+  });
+});
+
+describe('toolchainOf: whether quint comes through mise', () => {
+  it.each<{ miseOnPath: boolean; expected: Toolchain }>([
+    { miseOnPath: true, expected: 'mise' },
+    { miseOnPath: false, expected: 'path' },
+  ])('mise on PATH: $miseOnPath', ({ miseOnPath, expected }) => {
+    expect(toolchainOf(miseOnPath)).toBe(expected);
   });
 });
 
