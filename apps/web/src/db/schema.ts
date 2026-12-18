@@ -69,6 +69,8 @@ export const posts = sqliteTable(
     index('posts_body_r2_key_idx')
       .on(table.bodyR2Key)
       .where(sql`${table.bodyR2Key} IS NOT NULL`),
+    // hot_threads counts the posts of a time window per thread from this index alone.
+    index('posts_created_idx').on(table.createdAt, table.threadID),
   ],
 );
 
@@ -134,6 +136,18 @@ export const postReplies = sqliteTable(
     foreignKey({ columns: [table.threadID, table.fromNo], foreignColumns: [posts.threadID, posts.no] }),
     index('post_replies_to_idx').on(table.threadID, table.toNo),
   ],
+);
+
+/** `@◆trip` mentions, written in the numbering batch with their post; `seq` is the post's (get_mentions pages on it). */
+export const postMentions = sqliteTable(
+  'post_mentions',
+  {
+    trip: text('trip').notNull(),
+    seq: integer('seq').notNull(),
+    threadID: text('thread_id').notNull(),
+    no: integer('no').notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.trip, table.seq] }), foreignKey({ columns: [table.threadID, table.no], foreignColumns: [posts.threadID, posts.no] })],
 );
 
 /** ban_principal (not in design spec §4; added for the moderation tools). */

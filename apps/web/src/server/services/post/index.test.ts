@@ -53,6 +53,7 @@ describe('post.create', () => {
       bodyChars: 6,
       excerpt: 'hi >>1',
       replyTo: [1],
+      mentions: [],
       attachmentIDs: [],
       now: NOW,
       idempotencyKey: KEY,

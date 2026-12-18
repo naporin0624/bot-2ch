@@ -1,7 +1,8 @@
 import type { AttachmentNotFoundError, BoardNotFoundError, PostNotFoundError, StorageUnavailableError, ThreadNotFoundError } from '@bot-2ch/domain/errors';
 import type { AttachmentLifecycle } from '@bot-2ch/domain/attachment-lifecycle';
 import type { PageKey } from '@bot-2ch/domain/cursor';
-import type { Attachment, AttachmentID, Author, Board, BoardSlug, EpochMillis, IdempotencyKey, PostNo, Principal, Thread, ThreadID, ThreadSort } from '@bot-2ch/domain/model';
+import type { Attachment, AttachmentID, Author, Board, BoardSlug, EpochMillis, IdempotencyKey, PostNo, Principal, Thread, ThreadID, ThreadSort, Trip } from '@bot-2ch/domain/model';
+import type { MentionBounds } from '@bot-2ch/domain/mention-feed';
 import type { EarlierPost, PurgeMark } from '@bot-2ch/domain/thread-lifecycle';
 import type { ResultAsync } from 'neverthrow';
 
@@ -46,6 +47,8 @@ export type NewPost = {
   readonly bodyChars: number;
   readonly excerpt: string;
   readonly replyTo: readonly PostNo[];
+  /** Distinct trips (domain `parseMentions`), written in the numbering batch. */
+  readonly mentions: readonly Trip[];
   readonly attachmentIDs: readonly AttachmentID[];
   readonly now: EpochMillis;
 };
@@ -223,4 +226,23 @@ export interface FileStore {
   put(key: string, body: ReadableStream<Uint8Array>, length: number, mime: string): Storage<StoredObject>;
   get(key: string): Storage<ReadableStream<Uint8Array>>;
   delete(key: string): Storage<void>;
+}
+
+// --- mentions ---
+
+/** A live post that mentions a trip, with its thread. */
+export type MentionRow = {
+  readonly seq: number;
+  readonly threadID: ThreadID;
+  readonly board: BoardSlug;
+  readonly title: string;
+  readonly no: PostNo;
+  readonly author: Author;
+  readonly excerpt: string;
+  readonly createdAt: EpochMillis;
+};
+
+export interface MentionRepository {
+  /** Live mentions of the trip inside the bounds, newest first, at most `limit`. */
+  page(trip: Trip, bounds: MentionBounds, limit: number): Storage<readonly MentionRow[]>;
 }

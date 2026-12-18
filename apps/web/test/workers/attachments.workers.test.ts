@@ -114,7 +114,7 @@ describe('attachment repository', () => {
     await seedThread(THREAD);
     for (const id of [A1, A2, A3]) await seedAttachment(id);
     const posts = createPostRepository(db);
-    const post = { principal: ALICE, author: { name: 'a', trip: null }, body: { kind: 'inline' as const, text: 'x' }, bodyChars: 1, excerpt: 'x', replyTo: [], now: NOW };
+    const post = { principal: ALICE, author: { name: 'a', trip: null }, body: { kind: 'inline' as const, text: 'x' }, bodyChars: 1, excerpt: 'x', replyTo: [], mentions: [], now: NOW };
     await posts.append(THREAD, { ...post, attachmentIDs: [A2, A1] });
     await posts.append(THREAD, { ...post, attachmentIDs: [A3] });
 
@@ -156,7 +156,17 @@ describe('body store', () => {
     await seedBoard();
     await seedThread(THREAD);
     const posts = createPostRepository(db);
-    await posts.append(THREAD, { principal: ALICE, author: { name: 'a', trip: null }, body: { kind: 'r2', key: 'bodies/used' }, bodyChars: 1, excerpt: 'x', replyTo: [], attachmentIDs: [], now: NOW });
+    await posts.append(THREAD, {
+      principal: ALICE,
+      author: { name: 'a', trip: null },
+      body: { kind: 'r2', key: 'bodies/used' },
+      bodyChars: 1,
+      excerpt: 'x',
+      replyTo: [],
+      mentions: [],
+      attachmentIDs: [],
+      now: NOW,
+    });
 
     expect(await bodies.referenced(['bodies/used', 'bodies/orphan'])).toEqual(ok(new Set(['bodies/used'])));
     expect(await bodies.referenced([])).toEqual(ok(new Set()));
