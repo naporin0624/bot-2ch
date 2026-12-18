@@ -33,7 +33,7 @@ const setup = (fetch: ApiFetch, { strict = false }: { readonly strict?: boolean 
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const routeTree = rootRoute.addChildren([
     createRoute({ getParentRoute: () => rootRoute, path: '/', component: () => <p>板一覧のページ</p> }),
-    createRoute({ getParentRoute: () => rootRoute, path: '/elsewhere/page', component: () => <p>別のページ</p> }),
+    createRoute({ getParentRoute: () => rootRoute, path: '/search', component: () => <p>別のページ</p> }),
     boardRoute,
   ]);
   const router = createRouter({ routeTree, history: createMemoryHistory({ initialEntries: ['/news'] }) });
@@ -123,7 +123,7 @@ describe('BoardDeleteAction', () => {
     const { router } = setup(fakeAPI(true, () => json({})));
     await screen.findByRole('button', { name: '板を削除' });
 
-    await act(async () => router.navigate({ to: '/$board', params: { board: 'tech' } }));
+    await act(async () => router.navigate({ to: '/$board', params: { board: 'tech' as BoardSlug } }));
     await fill('tech');
 
     expect(screen.getByRole('button', { name: '削除する' }).hasAttribute('disabled')).toBe(false);
@@ -140,12 +140,12 @@ describe('BoardDeleteAction', () => {
     queryClient.setQueryData(['activity', 'boards'], []);
 
     await fillAndSubmit();
-    await act(async () => router.navigate({ to: '/elsewhere/page' }));
+    await act(async () => router.navigate({ to: '/search' }));
     await screen.findByText('別のページ');
     await act(async () => answer(json({ deleted: { board: 'news' } })));
 
     await waitFor(() => expect(queryClient.getQueryState(['activity', 'boards'])?.isInvalidated).toBe(true));
-    expect(router.state.location.pathname).toBe('/elsewhere/page');
+    expect(router.state.location.pathname).toBe('/search');
   });
 
   it('keeps the dialog open with an alert when the delete fails', async () => {
