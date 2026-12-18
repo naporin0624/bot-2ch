@@ -82,7 +82,6 @@ describe('BoardDeleteAction', () => {
   it('deletes the board for an admin, forgets the board list and goes to /', async () => {
     const fetch = fakeAPI(true, () => json({ deleted: { board: 'news' } }));
     const { queryClient, router } = setup(fetch);
-    queryClient.setQueryData(['boards'], { items: [], nextCursor: null });
     queryClient.setQueryData(['activity', 'boards'], []);
     queryClient.setQueryData(['hot', '24h', null, null, 8], { threads: [] });
 
@@ -93,7 +92,6 @@ describe('BoardDeleteAction', () => {
     const sent = fetch.mock.calls.find(([, init]) => init?.method === 'DELETE');
     expect(sent === undefined ? undefined : urlText(sent[0])).toBe('/api/boards/news');
     expect(fetch.mock.calls.filter(([, init]) => init?.method === 'DELETE')).toHaveLength(1);
-    expect(queryClient.getQueryState(['boards'])?.isInvalidated).toBe(true);
     // `/` lists boards from the activity query and shows the hot threads: both drop the deleted board.
     expect(queryClient.getQueryState(['activity', 'boards'])?.isInvalidated).toBe(true);
     expect(queryClient.getQueryState(['hot', '24h', null, null, 8])?.isInvalidated).toBe(true);

@@ -1,10 +1,9 @@
 import { MAX_RENDER_CHARS } from '@bot-2ch/domain/markdown-policy';
-import { PERIODIC_PULL_MS } from '@bot-2ch/domain/thread-stream';
 import type { BoardSlug, PageCursor, PostNo, ThreadID, ThreadSort } from '@bot-2ch/domain/model';
 import { infiniteQueryOptions, isServer, queryOptions } from '@tanstack/react-query';
 import { threadListKey } from '../board/cache';
 import { olderWindow, threadPostsKey } from '../thread/cache';
-import { type ApiClient, ApiError, type PostsWindow, getBoard, getPost, getViewer, listBoards, listThreads, readPosts, search } from './client';
+import { type ApiClient, ApiError, type PostsWindow, getBoard, getPost, getViewer, listThreads, readPosts, search } from './client';
 
 const MAX_RETRIES = 3;
 
@@ -18,9 +17,6 @@ export const retryUnlessNotFound =
 
 /** Whether the admin controls show; the server checks the principal again on every write. */
 export const viewerQueryOptions = (client: ApiClient) => queryOptions({ queryKey: ['viewer'] as const, queryFn: async () => getViewer(client) });
-
-/** `/` has no room to signal it: it pulls on the same period as the streams, so a deleted board drops out. */
-export const boardsQueryOptions = (client: ApiClient) => queryOptions({ queryKey: ['boards'] as const, queryFn: async () => listBoards(client), refetchInterval: PERIODIC_PULL_MS });
 
 export const boardQueryKey = (slug: BoardSlug) => ['board', slug] as const;
 

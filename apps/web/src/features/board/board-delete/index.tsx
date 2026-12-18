@@ -5,7 +5,7 @@ import { useNavigate } from '@tanstack/react-router';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useApiClient } from '../../api/api-context';
 import { deleteBoard } from '../../api/client';
-import { boardQueryKey, boardsQueryOptions, viewerQueryOptions } from '../../api/queries';
+import { boardQueryKey, viewerQueryOptions } from '../../api/queries';
 import { boardActivityQueryOptions } from '../../api/social';
 import { canSubmit } from './machine';
 import type { BoardDeleteEvent, BoardDeleteInput, BoardDeleteState, DeleteFailure } from './machine';
@@ -65,6 +65,8 @@ const HOT_KEY = ['hot'] as const;
 const useDetachOnUnmount = (dispatch: (event: BoardDeleteEvent) => void): void => {
   const mounts = useRef(0);
   useEffect(() => {
+    // USEEFFECT_JUSTIFICATION: the component's lifetime is the external event; the cleanup only dispatches `detached`
+    // into the automaton, which decides what a late answer does (the counter only filters StrictMode's remount).
     mounts.current = mounts.current + 1;
     return () => {
       mounts.current = mounts.current - 1;
@@ -86,7 +88,6 @@ const useBoardDelete = (board: BoardSlug) => {
     createBoardDelete(board, {
       deleteBoard: async (slug, reason) => deleteBoard(client, slug, reason),
       forgetBoard: (slug) => {
-        void queryClient.invalidateQueries({ queryKey: boardsQueryOptions(client).queryKey, refetchType: 'none' });
         void queryClient.invalidateQueries({ queryKey: boardActivityQueryOptions(client).queryKey, refetchType: 'none' });
         void queryClient.invalidateQueries({ queryKey: HOT_KEY, refetchType: 'none' });
         void queryClient.invalidateQueries({ queryKey: boardQueryKey(slug), refetchType: 'none' });

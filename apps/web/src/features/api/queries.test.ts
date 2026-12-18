@@ -1,20 +1,9 @@
 import type { PageCursor, PostNo } from '@bot-2ch/domain/model';
-import { PERIODIC_PULL_MS } from '@bot-2ch/domain/thread-stream';
 import { QueryClient } from '@tanstack/react-query';
 import { describe, expect, it, vi } from 'vitest';
 import { SLUG, THREAD_ID, board, thread, visiblePost } from '../../server/domain.fixture';
 import { ApiError, type ApiFetch, createApiClient } from './client';
-import {
-  boardQueryKey,
-  boardQueryOptions,
-  boardsQueryOptions,
-  retryUnlessNotFound,
-  viewerQueryOptions,
-  postQueryOptions,
-  searchQueryOptions,
-  threadListQueryOptions,
-  threadPostsQueryOptions,
-} from './queries';
+import { boardQueryKey, boardQueryOptions, retryUnlessNotFound, viewerQueryOptions, postQueryOptions, searchQueryOptions, threadListQueryOptions, threadPostsQueryOptions } from './queries';
 
 const urlText = (input: RequestInfo | URL | undefined): string => (input instanceof Request ? input.url : String(input instanceof URL ? input.href : input));
 
@@ -46,15 +35,11 @@ describe('retryUnlessNotFound', () => {
 });
 
 describe('query options', () => {
-  it('load boards and a board', async () => {
-    const page = { items: [board], nextCursor: null };
-    const { client, urls, queryClient } = setup(page);
-    expect(boardsQueryOptions(client).queryKey).toEqual(['boards']);
-    expect(boardsQueryOptions(client).refetchInterval).toBe(PERIODIC_PULL_MS);
-    expect(await queryClient.fetchQuery(boardsQueryOptions(client))).toEqual(page);
+  it('load a board', async () => {
+    const { client, urls, queryClient } = setup(board);
     expect(boardQueryOptions(client, SLUG).queryKey).toEqual(['board', SLUG]);
-    await queryClient.fetchQuery(boardQueryOptions(client, SLUG));
-    expect(urls()).toEqual(['/api/boards', '/api/boards/news']);
+    expect(await queryClient.fetchQuery(boardQueryOptions(client, SLUG))).toEqual(board);
+    expect(urls()).toEqual(['/api/boards/news']);
   });
 
   it('load the viewer', async () => {
