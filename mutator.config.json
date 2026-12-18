@@ -16,5 +16,6 @@
     "tests/**",
     "specs/**"
   ],
-  "typecheck": false
+  "typecheck": false,
+  "vitestConfig": "vitest.mutator.config.ts"
 }

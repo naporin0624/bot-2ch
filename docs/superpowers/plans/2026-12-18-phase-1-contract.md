@@ -21,6 +21,7 @@
 
 - 依存はすべて入れてある。どちらのストリームも `package.json` と `pnpm-lock.yaml` を変えない（足りなければ integrator に頼む）
 - `mutator.config.json` の `include` は `packages/domain/src/**` と `apps/web/src/server/services/**`。`mutator.accepted.json` は各ストリームが自分の mutant についてだけ足す
+- mutator は `vitest.mutator.config.ts`（domain と `apps/web/src/server/**` の node テストだけを 1 project で走らせる）を使う。`mise exec -- pnpm exec mutator --since main` で回す（ui の jsdom テストは mutator の計測下で `CSS.escape` が無く落ちるため外した）
 
 ## 約束
 
