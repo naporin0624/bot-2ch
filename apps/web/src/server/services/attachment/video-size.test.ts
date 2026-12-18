@@ -60,6 +60,21 @@ describe('videoSize', () => {
       ),
       expected: undefined,
     },
+    {
+      name: 'does not read a height that lies past the tkhd',
+      head: head(
+        ftyp,
+        box(
+          'moov',
+          box(
+            'trak',
+            box('tkhd', [0, 0, 0, 7], zeros(20), zeros(52), u32(640 * 65_536)),
+            Array.from({ length: 8 }, () => 0x11),
+          ),
+        ),
+      ),
+      expected: undefined,
+    },
     { name: 'a 64-bit header cut by the end of the head', head: head(ftyp, [...u32(1), ...ascii('moov'), ...u32(0)]), expected: undefined },
   ])('$name', ({ head: bytes, expected }) => {
     expect(videoSize('video/mp4', bytes)).toEqual(expected);

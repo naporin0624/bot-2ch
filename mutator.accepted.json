@@ -427,6 +427,10 @@
     "reason": "never-default: the state and event are built by the UI driver (and PostBody by our own REST API); never taken from public input",
     "where": "apps/web/src/features/thread/follow.ts:141:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
   },
+  "237t75g72g0": {
+    "reason": "equivalent in effect: a 64-bit size under 16 ends before its own body, so the box has no children, and the next box would start inside this header, whose size field reads back as the same small size; no track becomes reachable",
+    "where": "apps/web/src/server/services/attachment/video-size.ts:22:33 large < 16 -> false"
+  },
   "23d35sy5o5w": {
     "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
     "where": "apps/web/src/server/services/post/writer.ts:49:16 { const _exhaustive: never = lookup; return _exhaustive; } -> {}"
