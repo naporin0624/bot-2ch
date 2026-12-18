@@ -249,7 +249,7 @@ const checkSocialPages = async (slug: string, threadID: string, trip: string): P
   const top = await get('/');
   const topHTML = await top.text();
   check(
-    top.status === 200 && topHTML.includes('Threads (24h)') && topHTML.includes('role="radiogroup"') && topHTML.includes('スモークのスレ') && topHTML.includes('role="tablist"'),
+    top.status === 200 && topHTML.includes('Hot (24h)') && topHTML.includes('role="radiogroup"') && topHTML.includes('スモークのスレ') && topHTML.includes('role="tablist"'),
     'the top page shows the boards, hot threads with the Hot | Latest switch and the mobile tabs',
   );
   const hotPage = await get(`/hot?window=1h&board=${slug}`);

@@ -15,7 +15,7 @@ export const HotSortSwitch = ({ sort, onSort }: { readonly sort: HotSort; readon
     [onSort, sort],
   );
   return (
-    <ToggleButtonGroup className={styles.root} selectionMode="single" disallowEmptySelection selectedKeys={selectedKeys} onSelectionChange={handleChange} aria-label="Order" lang="en">
+    <ToggleButtonGroup className={styles.root} selectionMode="single" disallowEmptySelection selectedKeys={selectedKeys} onSelectionChange={handleChange} aria-label="Sort threads by" lang="en">
       <ToggleButton className={styles.option} id="momentum">
         Hot
       </ToggleButton>

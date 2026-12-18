@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SLUG, THREAD_ID } from '../../../server/domain.fixture';
@@ -17,7 +17,10 @@ vi.mock('@tanstack/react-router', () => ({
   ),
 }));
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
 const api = createApiClient(async () => {
   throw new Error('no fetch in this test');
@@ -69,13 +72,13 @@ describe('HomeLayout', () => {
         .getAttribute('href'),
     ).toBe('/$board');
     expect(within(wideBoards ?? document.body).getByText('3 threads')).toBeTruthy();
-    expect(within(wideHot ?? document.body).getByRole('heading', { name: 'Threads (24h)' })).toBeTruthy();
+    expect(within(wideHot ?? document.body).getByRole('heading', { name: 'Hot (24h)' })).toBeTruthy();
     expect(within(wideHot ?? document.body).getByRole('link', { name: '盛り上がりスレ' })).toBeTruthy();
     expect(within(wideHot ?? document.body).getByText('6.0 posts/day')).toBeTruthy();
     expect(within(wideHot ?? document.body).getByRole('list', { name: 'Most active threads, past 24 hours' })).toBeTruthy();
     expect(
       within(wideHot ?? document.body)
-        .getByRole('link', { name: 'More threads →' })
+        .getByRole('link', { name: 'More hot threads →' })
         .getAttribute('href'),
     ).toBe('/hot');
   });
@@ -83,7 +86,7 @@ describe('HomeLayout', () => {
   it('offers Hot | Latest in the hot block header, Hot selected by default, and reports a change', () => {
     const { onSortChange } = renderHome('hot');
 
-    const [wideOrder] = screen.getAllByRole('radiogroup', { name: 'Order' });
+    const [wideOrder] = screen.getAllByRole('radiogroup', { name: 'Sort threads by' });
     expect(
       within(wideOrder ?? document.body)
         .getByRole('radio', { name: 'Hot' })
@@ -113,12 +116,32 @@ describe('HomeLayout', () => {
     ).toBe('true');
   });
 
+  it('leaves the error of one order behind when the other order is picked', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const queryClient = seeded('momentum');
+    queryClient.setDefaultOptions({ queries: { retry: false } });
+    const tree = (sort: 'momentum' | 'latest') => (
+      <QueryClientProvider client={queryClient}>
+        <ApiClientProvider client={api}>
+          <HomeLayout tab="hot" onTabChange={vi.fn<(tab: 'hot' | 'boards') => void>()} sort={sort} onSortChange={vi.fn<(sort: 'momentum' | 'latest') => void>()} />
+        </ApiClientProvider>
+      </QueryClientProvider>
+    );
+    const { rerender } = render(tree('latest'));
+    expect((await screen.findAllByRole('button', { name: 'Retry' })).length).toBeGreaterThan(0);
+
+    rerender(tree('momentum'));
+
+    await waitFor(() => expect(screen.queryAllByRole('button', { name: 'Retry' })).toEqual([]));
+    expect(screen.getAllByRole('link', { name: '盛り上がりスレ' }).length).toBeGreaterThan(0);
+  });
+
   it('selects 話題 in the narrow tabs by default and shows only its panel', () => {
     renderHome('hot');
 
     expect(screen.getByRole('tab', { name: 'Hot' }).getAttribute('aria-selected')).toBe('true');
     expect(screen.getByRole('tab', { name: 'Boards' }).getAttribute('aria-selected')).toBe('false');
-    expect(within(screen.getByRole('tabpanel')).getByRole('heading', { name: 'Threads (24h)' })).toBeTruthy();
+    expect(within(screen.getByRole('tabpanel')).getByRole('heading', { name: 'Hot (24h)' })).toBeTruthy();
   });
 
   it('shows the 板 panel when the URL asks for it, and reports a tab change', () => {

@@ -18,7 +18,7 @@ describe('HotSortSwitch in a browser', () => {
     await userEvent.keyboard(' ');
 
     expect(onSort.mock.calls).toEqual([['latest']]);
-    await expect.element(page.getByRole('radiogroup', { name: 'Order' })).toBeInTheDocument();
+    await expect.element(page.getByRole('radiogroup', { name: 'Sort threads by' })).toBeInTheDocument();
   });
 
   it('keeps the selected order selected when it is pressed again', async () => {

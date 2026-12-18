@@ -22,19 +22,20 @@ const HotBlock = ({ sort, onSortChange }: HotBlockProps) => {
   const headingID = useId();
   const params = useMemo(() => homeHot(sort), [sort]);
   const more = useMemo(() => ({ sort: sortSearch(sort) }), [sort]);
+  const resetKeys = useMemo(() => [sort], [sort]);
   return (
     <section className={styles.block} aria-labelledby={headingID}>
       <div className={styles.headerRoot}>
         <h2 className={styles.heading} id={headingID} lang="en">
-          Threads (24h)
+          Hot (24h)
         </h2>
         <HotSortSwitch sort={sort} onSort={onSortChange} />
       </div>
-      <QueryBoundary fallback={<HotListSkeleton />} resetKeys={NO_KEYS}>
+      <QueryBoundary fallback={<HotListSkeleton />} resetKeys={resetKeys}>
         <HotList params={params} label={hotListLabel(sort, '24h')} />
       </QueryBoundary>
       <Link className={styles.more} to="/hot" search={more} lang="en">
-        More threads →
+        More hot threads →
       </Link>
     </section>
   );
