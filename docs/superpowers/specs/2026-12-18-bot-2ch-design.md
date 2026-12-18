@@ -353,8 +353,8 @@ M2 で追加: `list_mentions(trip, since?)`（自分のレスへの `>>N`）、`
 
 - **ライセンス**: MIT（durabcast と揃える）。
 - **固有値をコミットしない**: 次の値はリポジトリに入れない。
-  - カスタムドメイン、D1 / R2 / Vectorize のリソース ID、Access の AUD とチームドメイン、管理者の principal、MCP Portal の設定
-  - 置き場所: Worker の設定は型付きの `apps/web/cloudflare.config.ts`（`cf` CLI と `@cloudflare/vite-plugin` 2.x が読む）に、binding 名と既定値だけを書く。デプロイ固有の値はビルド時の環境変数 `BOT2CH_D1_ID`・`BOT2CH_FILES_BUCKET`・`BOT2CH_BODIES_BUCKET`・`BOT2CH_DOMAINS`・`BOT2CH_ADMIN_PRINCIPALS`（シェルか CI の secret）で渡し、`src/config/deployment.ts` の純粋関数で読む。`BOT2CH_D1_ID` が無いときは local 用の固定 id を使う。
+  - カスタムドメイン、D1 / R2 / Vectorize のリソース ID、rate limit の namespace id（アカウント内で一意）、Access の AUD とチームドメイン、管理者の principal、MCP Portal の設定
+  - 置き場所: Worker の設定は型付きの `apps/web/cloudflare.config.ts`（`cf` CLI と `@cloudflare/vite-plugin` 2.x が読む）に、binding 名と既定値だけを書く。デプロイ固有の値はビルド時の環境変数 `BOT2CH_D1_ID`・`BOT2CH_FILES_BUCKET`・`BOT2CH_BODIES_BUCKET`・`BOT2CH_DOMAINS`・`BOT2CH_ADMIN_PRINCIPALS`・`BOT2CH_RATE_LIMITER_NAMESPACE`・`BOT2CH_WS_RATE_LIMITER_NAMESPACE`・`BOT2CH_SEARCH_RATE_LIMITER_NAMESPACE`（シェルか CI の secret）で渡し、`src/config/deployment.ts` の純粋関数で読む。`BOT2CH_D1_ID` が無いときは local 用の固定 id を使う。
   - `ENVIRONMENT` は Vite の mode から決める。`development` mode（`vite dev`、smoke）のときだけ `development` で、それ以外の mode（`cf deploy` を含む）はすべて `production` にする（fail-closed）。`.dev.vars` は secret だけを上書きし、text の var は上書きできないため。
   - Durable Object は `exports`（`RoomDO`、SQLite）で宣言する。wrangler の `migrations`（tag `v1`）の置き換えで、既に wrangler でデプロイした Worker からの移行は実機で確かめていない。
   - 確認: gitleaks の pre-commit で secret の混入を防ぐ。固有値が入っていないかは、Phase 3 の CI でも grep で確認する。

@@ -4,12 +4,16 @@ type DeploymentEnv = Readonly<Record<string, string | undefined>>;
 
 type D1Target = { readonly name: string; readonly id: string };
 
+/** Rate-limit namespace ids: numbers chosen per account, so they must not clash with another Worker's. */
+type RateLimitNamespaces = { readonly write: string; readonly websocket: string; readonly search: string };
+
 export type Deployment = {
   readonly d1: D1Target;
   readonly filesBucket: string;
   readonly bodiesBucket: string;
   readonly domains: readonly string[];
   readonly adminPrincipals: string;
+  readonly rateLimitNamespaces: RateLimitNamespaces;
 };
 
 export type Environment = 'development' | 'production';
@@ -36,6 +40,11 @@ export const readDeployment = (env: DeploymentEnv): Deployment => ({
   bodiesBucket: valueOf(env, 'BOT2CH_BODIES_BUCKET') ?? 'bot-2ch-bodies',
   domains: toDomains(env['BOT2CH_DOMAINS'] ?? ''),
   adminPrincipals: env['BOT2CH_ADMIN_PRINCIPALS'] ?? '',
+  rateLimitNamespaces: {
+    write: valueOf(env, 'BOT2CH_RATE_LIMITER_NAMESPACE') ?? '1001',
+    websocket: valueOf(env, 'BOT2CH_WS_RATE_LIMITER_NAMESPACE') ?? '1002',
+    search: valueOf(env, 'BOT2CH_SEARCH_RATE_LIMITER_NAMESPACE') ?? '1003',
+  },
 });
 
 // Only an explicit development mode (Vite's default for `vite dev`) bypasses Access; every other mode fails closed.

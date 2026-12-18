@@ -4,7 +4,7 @@ import { environmentForMode, readDeployment } from './src/config/deployment.ts';
 import * as entrypoint from './src/server.ts' with { type: 'cf-worker' };
 
 // Generic config: binding names and defaults only. Deployment-specific values (custom domain, D1 id, bucket
-// names, admin principals) come from BOT2CH_* environment variables at build time (src/config/deployment.ts).
+// names, admin principals, rate-limit namespaces) come from BOT2CH_* environment variables at build time (src/config/deployment.ts).
 // Design spec §14.
 
 // The Worker's identity, shared with the ROOM binding so the stub is typed as RoomDO.
@@ -41,11 +41,11 @@ export default defineConfig(({ mode }) => {
         BODIES: bindings.r2({ name: deployment.bodiesBucket }),
         ROOM: bindings.durableObject({ worker: self, exportName: 'RoomDO' }),
         // namespace is a user-chosen number scoped to the account, not a resource ID.
-        RATE_LIMITER: bindings.rateLimit({ namespace: '1001', simple: { limit: 30, period: 60 } }),
+        RATE_LIMITER: bindings.rateLimit({ namespace: deployment.rateLimitNamespaces.write, simple: { limit: 30, period: 60 } }),
         // WebSocket upgrade attempts per Access principal across all rooms (reconnects back off, so this is generous).
-        WS_RATE_LIMITER: bindings.rateLimit({ namespace: '1002', simple: { limit: 60, period: 60 } }),
+        WS_RATE_LIMITER: bindings.rateLimit({ namespace: deployment.rateLimitNamespaces.websocket, simple: { limit: 60, period: 60 } }),
         // Searches per Access principal (design spec §6).
-        SEARCH_RATE_LIMITER: bindings.rateLimit({ namespace: '1003', simple: { limit: 30, period: 60 } }),
+        SEARCH_RATE_LIMITER: bindings.rateLimit({ namespace: deployment.rateLimitNamespaces.search, simple: { limit: 30, period: 60 } }),
       },
     },
   };

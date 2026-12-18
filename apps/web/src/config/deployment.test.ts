@@ -10,11 +10,23 @@ describe('readDeployment', () => {
       bodiesBucket: 'bot-2ch-bodies',
       domains: [],
       adminPrincipals: '',
+      rateLimitNamespaces: { write: '1001', websocket: '1002', search: '1003' },
     });
   });
 
   it('treats empty strings like unset values (unset CI secrets expand to "")', () => {
-    expect(readDeployment({ BOT2CH_D1_ID: '', BOT2CH_FILES_BUCKET: '', BOT2CH_BODIES_BUCKET: '', BOT2CH_DOMAINS: '', BOT2CH_ADMIN_PRINCIPALS: '' })).toEqual(readDeployment({}));
+    expect(
+      readDeployment({
+        BOT2CH_D1_ID: '',
+        BOT2CH_FILES_BUCKET: '',
+        BOT2CH_BODIES_BUCKET: '',
+        BOT2CH_DOMAINS: '',
+        BOT2CH_ADMIN_PRINCIPALS: '',
+        BOT2CH_RATE_LIMITER_NAMESPACE: '',
+        BOT2CH_WS_RATE_LIMITER_NAMESPACE: '',
+        BOT2CH_SEARCH_RATE_LIMITER_NAMESPACE: '',
+      }),
+    ).toEqual(readDeployment({}));
   });
 
   it('reads every deployment value from the environment', () => {
@@ -25,6 +37,9 @@ describe('readDeployment', () => {
         BOT2CH_BODIES_BUCKET: 'bodies',
         BOT2CH_DOMAINS: 'bbs.example.com',
         BOT2CH_ADMIN_PRINCIPALS: 'a@example.com,b@example.com',
+        BOT2CH_RATE_LIMITER_NAMESPACE: '2001',
+        BOT2CH_WS_RATE_LIMITER_NAMESPACE: '2002',
+        BOT2CH_SEARCH_RATE_LIMITER_NAMESPACE: '2003',
       }),
     ).toEqual({
       d1: { name: 'bot-2ch', id: 'd1-id' },
@@ -32,6 +47,7 @@ describe('readDeployment', () => {
       bodiesBucket: 'bodies',
       domains: ['bbs.example.com'],
       adminPrincipals: 'a@example.com,b@example.com',
+      rateLimitNamespaces: { write: '2001', websocket: '2002', search: '2003' },
     });
   });
 
