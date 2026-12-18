@@ -156,10 +156,11 @@ describe('issue (upload_attachment with size)', () => {
     expect(objects.abort).toHaveBeenCalledWith(KEY, 'u-1');
   });
 
-  it('reports a signing failure as a storage error', async () => {
+  it('reports a signing failure as a storage error carrying its cause', async () => {
     const { service, sign } = setup();
-    sign.mockRejectedValueOnce(new Error('no crypto'));
-    expect(await service.issue(ALICE, { filename: 'a.bin', bytes: 1 })).toEqual(err(expect.any(StorageUnavailableError)));
+    const cause = new Error('no crypto');
+    sign.mockRejectedValueOnce(cause);
+    expect((await service.issue(ALICE, { filename: 'a.bin', bytes: 1 })).mapErr((error) => [error.constructor, error.cause])).toEqual(err([StorageUnavailableError, cause]));
   });
 });
 
@@ -270,7 +271,9 @@ describe('complete (complete_attachment_upload)', () => {
   it('gives up without calling R2 once its lease ran out', async () => {
     const { service, uploads, objects } = setup({ clock: [NOW, NOW + COMPLETE_LEASE_MS] });
     uploads.require.mockReturnValue(okAsync(record(issuedAt(NOW))));
-    expect(await service.complete(ALICE, { attachmentID: A1, parts: PARTS })).toEqual(err(expect.any(StorageUnavailableError)));
+    expect((await service.complete(ALICE, { attachmentID: A1, parts: PARTS })).mapErr((error) => [error.constructor, (error.cause as Error | undefined)?.message])).toEqual(
+      err([StorageUnavailableError, 'complete ran past its lease']),
+    );
     expect(objects.complete).not.toHaveBeenCalled();
   });
 
@@ -307,10 +310,22 @@ describe('complete (complete_attachment_upload)', () => {
 
   it('answers from the row when the verdict lost the race', async () => {
     const { service, uploads, attachments } = setup();
+    const theirs = { ...video, sha256: 'stored by the winner' };
     uploads.require.mockReturnValueOnce(okAsync(record(issuedAt(NOW)))).mockReturnValueOnce(okAsync(record({ kind: 'verified' })));
     uploads.save.mockReturnValueOnce(okAsync(true)).mockReturnValueOnce(okAsync(false));
+    attachments.require.mockReturnValue(okAsync({ id: A1, r2Key: KEY, lifecycle: { kind: 'pending', expiresAt: NOW, uploadedBy: ALICE }, attachment: theirs }));
+    expect(await service.complete(ALICE, { attachmentID: A1, parts: PARTS })).toEqual(ok(theirs));
+  });
+
+  it('answers from the row, and cleans nothing, when a rejection lost the race', async () => {
+    const { service, uploads, objects, attachments, settle } = setup();
+    uploads.require.mockReturnValueOnce(okAsync(record(issuedAt(NOW)))).mockReturnValueOnce(okAsync(record({ kind: 'verified' })));
+    uploads.save.mockReturnValueOnce(okAsync(true)).mockReturnValueOnce(okAsync(false));
+    objects.size.mockReturnValue(okAsync(undefined));
     attachments.require.mockReturnValue(okAsync({ id: A1, r2Key: KEY, lifecycle: { kind: 'pending', expiresAt: NOW, uploadedBy: ALICE }, attachment: video }));
     expect(await service.complete(ALICE, { attachmentID: A1, parts: PARTS })).toEqual(ok(video));
+    await settle();
+    expect([objects.abort.mock.calls.length, objects.delete.mock.calls.length]).toEqual([0, 0]);
   });
 
   it('keeps the rejection marked requested when the cleanup fails (the Cron retries)', async () => {
@@ -349,13 +364,19 @@ describe('sweep (Cron)', () => {
     expect(objects.delete.mock.calls).toEqual([[KEY], ['files/other']]);
   });
 
-  it('leaves a session another writer moved, and counts failures without stopping', async () => {
+  it('leaves a session another writer moved, and counts failures of both lists without stopping', async () => {
     const { service, uploads, objects } = setup();
-    uploads.listExpired.mockReturnValue(okAsync([record(issuedAt(NOW - UPLOAD_SESSION_TTL_MS)), record(issuedAt(NOW - UPLOAD_SESSION_TTL_MS), { id: 'other' as typeof A1 })]));
+    const other = 'other' as typeof A1;
+    uploads.listExpired.mockReturnValue(okAsync([record(issuedAt(NOW - UPLOAD_SESSION_TTL_MS)), record(issuedAt(NOW - UPLOAD_SESSION_TTL_MS), { id: other })]));
+    uploads.listCleanupRequested.mockReturnValue(okAsync([record({ kind: 'expired', cleanup: 'requested' }, { id: other })]));
     uploads.save.mockReturnValueOnce(okAsync(false)).mockReturnValueOnce(errAsync(new StorageUnavailableError()));
+    objects.abort.mockReturnValue(errAsync(new StorageUnavailableError()));
     const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    expect(await service.sweep(NOW)).toEqual(ok(1));
-    expect(objects.abort).not.toHaveBeenCalled();
+    expect(await service.sweep(NOW)).toEqual(ok(2));
+    expect(log.mock.calls.map(([message, id]) => [message, id])).toEqual([
+      ['[sweeper] expired upload failed', other],
+      ['[sweeper] upload cleanup failed', other],
+    ]);
     log.mockRestore();
   });
 

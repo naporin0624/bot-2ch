@@ -30,7 +30,7 @@ const eventOf = (kind: UploadEvent['kind']): UploadEvent => {
     case 'rejected':
       return { kind, rejection: tooLarge };
     case 'released':
-    case 'verified':
+    case 'accepted':
     case 'cleaned':
       return { kind };
   }
@@ -53,7 +53,7 @@ describe('transition (specs/attachment-upload.qnt)', () => {
     { name: 'issued + claim before expiry → completing', state: iss, event: { kind: 'claim', now: EXP - 1 }, expected: { kind: 'completing', since: EXP - 1, expiresAt: EXP } },
     { name: 'issued + claim at expiry → same', state: iss, event: { kind: 'claim', now: EXP }, expected: iss },
     { name: 'issued + released → same', state: iss, event: { kind: 'released' }, expected: iss },
-    { name: 'issued + verified → same', state: iss, event: { kind: 'verified' }, expected: iss },
+    { name: 'issued + accepted → same', state: iss, event: { kind: 'accepted' }, expected: iss },
     { name: 'issued + rejected → same', state: iss, event: { kind: 'rejected', rejection: denied }, expected: iss },
     { name: 'issued + sweep before expiry → same', state: iss, event: { kind: 'sweep', now: EXP - 1 }, expected: iss },
     { name: 'issued + sweep at expiry → expired', state: iss, event: { kind: 'sweep', now: EXP }, expected: expReq },
@@ -62,16 +62,16 @@ describe('transition (specs/attachment-upload.qnt)', () => {
     { name: 'completing + claim within the lease → same', state: comp, event: { kind: 'claim', now: T + LEASE - 1 }, expected: comp },
     { name: 'completing + claim once the lease ran out → claimed again', state: comp, event: { kind: 'claim', now: T + LEASE }, expected: { kind: 'completing', since: T + LEASE, expiresAt: EXP } },
     { name: 'completing + released → issued', state: comp, event: { kind: 'released' }, expected: iss },
-    { name: 'completing + verified → verified', state: comp, event: { kind: 'verified' }, expected: ver },
+    { name: 'completing + accepted → verified', state: comp, event: { kind: 'accepted' }, expected: ver },
     { name: 'completing + rejected → rejected', state: comp, event: { kind: 'rejected', rejection: tooLarge }, expected: { kind: 'rejected', rejection: tooLarge, cleanup: 'requested' } },
     { name: 'completing + sweep before expiry → same', state: comp, event: { kind: 'sweep', now: EXP - 1 }, expected: comp },
     { name: 'completing + sweep at expiry within the lease → same', state: { ...comp, since: EXP - 1 }, event: { kind: 'sweep', now: EXP }, expected: { ...comp, since: EXP - 1 } },
     { name: 'completing + sweep at expiry, lease out → expired', state: { ...comp, since: EXP - LEASE }, event: { kind: 'sweep', now: EXP }, expected: expReq },
     { name: 'completing + cleaned → same', state: comp, event: { kind: 'cleaned' }, expected: comp },
     // verified
-    ...(['claim', 'released', 'verified', 'rejected', 'sweep', 'cleaned'] as const).map((kind) => ({ name: `verified + ${kind} → same`, state: ver, event: eventOf(kind), expected: ver })),
+    ...(['claim', 'released', 'accepted', 'rejected', 'sweep', 'cleaned'] as const).map((kind) => ({ name: `verified + ${kind} → same`, state: ver, event: eventOf(kind), expected: ver })),
     // rejected / expired
-    ...(['claim', 'released', 'verified', 'rejected', 'sweep'] as const).flatMap((kind) =>
+    ...(['claim', 'released', 'accepted', 'rejected', 'sweep'] as const).flatMap((kind) =>
       [rejReq, rejDone, expReq, expDone].map((state) => ({ name: `${state.kind}{${state.cleanup}} + ${kind} → same`, state, event: eventOf(kind), expected: state })),
     ),
     { name: 'rejected{requested} + cleaned → done', state: rejReq, event: { kind: 'cleaned' }, expected: rejDone },

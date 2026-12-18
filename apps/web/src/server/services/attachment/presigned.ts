@@ -130,7 +130,7 @@ const inspect = (deps: PresignedDeps, record: UploadRecord, now: EpochMillis): S
 const settle = (deps: PresignedDeps, record: UploadRecord, inspection: Inspection, now: EpochMillis): ResultAsync<Attachment, CompleteError> => {
   switch (inspection.kind) {
     case 'verified':
-      return save(deps, record, transition(record.session, { kind: 'verified' }), now, inspection.attachment).andThen((saved) => (saved ? okAsync(inspection.attachment) : reread(deps, record.id)));
+      return save(deps, record, transition(record.session, { kind: 'accepted' }), now, inspection.attachment).andThen((saved) => (saved ? okAsync(inspection.attachment) : reread(deps, record.id)));
     case 'rejected': {
       const to = transition(record.session, { kind: 'rejected', rejection: inspection.rejection });
       return save(deps, record, to, now).andThen((saved) => {

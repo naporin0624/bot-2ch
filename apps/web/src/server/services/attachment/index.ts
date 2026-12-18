@@ -195,9 +195,7 @@ export const createAttachmentService = (deps: AttachmentServiceDeps): Attachment
       .guard(principal)
       .andThen(() => checkName(filename, deps.limits))
       .andThen(() => acquire(input.source, deps))
-      .andThen((fetched) =>
-        fetched.length !== undefined && fetched.length > deps.limits.maxAttachmentBytes ? errAsync(new AttachmentTooLargeError(fetched.length, deps.limits.maxAttachmentBytes)) : okAsync(fetched),
-      )
+      .andThen((fetched) => ((fetched.length ?? 0) > deps.limits.maxAttachmentBytes ? errAsync(new AttachmentTooLargeError(fetched.length ?? 0, deps.limits.maxAttachmentBytes)) : okAsync(fetched)))
       .andThen((fetched) => store(deps, principal, input, filename, fetched));
   },
   issueUpload: (principal, input) => deps.presigned.issue(principal, input),

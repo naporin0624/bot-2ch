@@ -102,6 +102,8 @@ describe('detectKind', () => {
     { name: 'M alone', head: bytesOf('M') },
     { name: '0x7f without ELF', head: bytesOf([0x7f], 'ELX') },
     { name: '%PDF without the dash', head: bytesOf('%PDF') },
+    { name: 'a video brand without ftyp', head: bytesOf([0, 0, 0, 16], 'moov', 'isom', [0, 0, 2, 0]) },
+    { name: 'EBML whose DocType ends the head', head: bytesOf([0x1a, 0x45, 0xdf, 0xa3, 0x42, 0x82]) },
     { name: 'ftyp at the wrong offset', head: bytesOf([0, 0, 0, 16, 0], 'ftypisom') },
     { name: 'ftyp without a brand', head: bytesOf([0, 0, 0, 8], 'ftyp') },
     { name: 'a 3-byte EBML magic', head: bytesOf([0x1a, 0x45, 0xdf, 0x42, 0x82, 0x84], 'webm') },

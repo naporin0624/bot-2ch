@@ -22,14 +22,15 @@ const suffixRange = (length: number, size: number): ByteRange => {
 
 /** `bytes=a-` or `bytes=a-b`; a last position past the end is cut to it. */
 const offsetRange = (first: number, last: number | undefined, size: number): ByteRange => {
-  if (last !== undefined && last < first) return FULL;
+  if ((last ?? first) < first) return FULL;
   if (first >= size) return UNSATISFIABLE;
-  const end = Math.min(last ?? size - 1, size - 1);
+  const end = last === undefined ? size - 1 : Math.min(last, size - 1);
   return { kind: 'partial', offset: first, length: end - first + 1 };
 };
 
 export const parseByteRange = (header: string | undefined, size: number): ByteRange => {
-  const match = SINGLE_RANGE.exec((header ?? '').trim());
+  if (header === undefined) return FULL;
+  const match = SINGLE_RANGE.exec(header.trim());
   if (match === null) return FULL;
   const [, firstDigits = '', lastDigits = ''] = match;
   const first = toPosition(firstDigits);

@@ -29,7 +29,7 @@ export type UploadEvent =
   /** The parts were not ready (or R2 failed): the bot may fix them and complete again. */
   | { readonly kind: 'released' }
   /** The stored object passed the checks; the attachments row is written in the same batch. */
-  | { readonly kind: 'verified' }
+  | { readonly kind: 'accepted' }
   | { readonly kind: 'rejected'; readonly rejection: UploadRejection }
   | { readonly kind: 'sweep'; readonly now: EpochMillis }
   | { readonly kind: 'cleaned' };
@@ -45,7 +45,7 @@ const onIssued = (state: Extract<UploadSession, { kind: 'issued' }>, event: Uplo
     case 'sweep':
       return event.now >= state.expiresAt ? { kind: 'expired', cleanup: 'requested' } : state;
     case 'released':
-    case 'verified':
+    case 'accepted':
     case 'rejected':
     case 'cleaned':
       return state;
@@ -64,7 +64,7 @@ const onCompleting = (state: Extract<UploadSession, { kind: 'completing' }>, eve
       return leaseRanOut(state.since, event.now) ? { ...state, since: event.now } : state;
     case 'released':
       return { kind: 'issued', expiresAt: state.expiresAt };
-    case 'verified':
+    case 'accepted':
       return { kind: 'verified' };
     case 'rejected':
       return { kind: 'rejected', rejection: event.rejection, cleanup: 'requested' };
@@ -85,7 +85,7 @@ const onSettled = (state: Extract<UploadSession, { kind: 'rejected' | 'expired' 
       return state.cleanup === 'requested' ? { ...state, cleanup: 'done' } : state;
     case 'claim':
     case 'released':
-    case 'verified':
+    case 'accepted':
     case 'rejected':
     case 'sweep':
       return state;

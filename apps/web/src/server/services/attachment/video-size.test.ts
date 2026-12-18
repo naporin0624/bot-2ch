@@ -15,7 +15,9 @@ const largeBox = (type: string, high: number, ...payload: readonly (readonly num
 const zeros = (length: number): readonly number[] => Array.from({ length }, () => 0);
 /** tkhd with 16.16 fixed width / height; version 1 has 64-bit times and duration. */
 const tkhd = (version: 0 | 1, width: number, height: number): readonly number[] =>
-  box('tkhd', [version, 0, 0, 7], zeros(version === 0 ? 20 : 32), zeros(52), u32(width * 65_536), u32(height * 65_536));
+  box('tkhd', [version, 0, 0, 7], zeros(version === 0 ? 20 : 32), zeros(52), u32(Math.round(width * 65_536)), u32(Math.round(height * 65_536)));
+/** A 64-bit size box declaring `large` bytes, followed by nothing of its own. */
+const largeHeader = (type: string, large: number): readonly number[] => [...u32(1), ...ascii(type), ...u32(0), ...u32(large)];
 const ftyp = box('ftyp', ascii('isom'), u32(512), ascii('isom'));
 const head = (...boxes: readonly (readonly number[])[]): Uint8Array => Uint8Array.from(boxes.flat());
 
@@ -35,6 +37,15 @@ describe('videoSize', () => {
     { name: 'a zero width', head: head(ftyp, box('moov', box('trak', tkhd(0, 0, 600)))), expected: undefined },
     { name: 'a zero height', head: head(ftyp, box('moov', box('trak', tkhd(0, 800, 0)))), expected: undefined },
     { name: 'no boxes', head: new Uint8Array(0), expected: undefined },
+    { name: 'drops the fraction of a 16.16 size', head: head(ftyp, box('moov', box('trak', tkhd(0, 1280.75, 720.5)))), expected: { width: 1280, height: 720 } },
+    { name: 'walks past a box of 256 bytes or more', head: head(ftyp, box('free', zeros(300)), box('moov', box('trak', tkhd(0, 640, 480)))), expected: { width: 640, height: 480 } },
+    { name: 'walks past a header-only box', head: head(ftyp, box('free'), box('moov', box('trak', tkhd(0, 640, 480)))), expected: { width: 640, height: 480 } },
+    { name: 'walks past a header-only 64-bit box', head: head(ftyp, largeHeader('free', 16), box('moov', box('trak', tkhd(0, 640, 480)))), expected: { width: 640, height: 480 } },
+    { name: 'stops at a box smaller than its header, even if a moov follows', head: head(ftyp, u32(4), box('moov', box('trak', tkhd(0, 640, 480)))), expected: undefined },
+    { name: 'ignores a trak outside moov', head: head(ftyp, largeHeader('moov', 16), box('trak', tkhd(0, 640, 480))), expected: undefined },
+    { name: 'ignores a tkhd outside a trak', head: head(ftyp, box('moov', box('udta', tkhd(0, 1, 1)), box('trak', tkhd(0, 640, 480)))), expected: { width: 640, height: 480 } },
+    { name: 'skips a trak without tkhd', head: head(ftyp, box('moov', box('trak', box('edts', zeros(4))), box('trak', tkhd(0, 640, 480)))), expected: { width: 640, height: 480 } },
+    { name: 'does not read past a tkhd cut short by its own size', head: head(ftyp, box('moov', box('trak', box('tkhd', [0, 0, 0, 7], zeros(20))), box('trak', zeros(80)))), expected: undefined },
   ])('$name', ({ head: bytes, expected }) => {
     expect(videoSize('video/mp4', bytes)).toEqual(expected);
   });

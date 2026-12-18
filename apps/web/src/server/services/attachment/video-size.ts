@@ -5,20 +5,21 @@ import type { VideoMIME } from '@bot-2ch/domain/attachment-kind';
 
 export type VideoSize = { readonly width: number; readonly height: number };
 
-type Box = { readonly type: string; readonly start: number; readonly body: number; readonly end: number };
+type Box = { readonly type: string; readonly body: number; readonly end: number };
 
-const be32 = (head: Uint8Array, at: number): number => (((head[at] ?? 0) * 256 + (head[at + 1] ?? 0)) * 256 + (head[at + 2] ?? 0)) * 256 + (head[at + 3] ?? 0);
+/** A big-endian 32-bit integer, or undefined past the end of the head. */
+const be32 = (head: Uint8Array, at: number): number | undefined => (at + 4 > head.length ? undefined : new DataView(head.buffer, head.byteOffset, head.byteLength).getUint32(at));
 
 /** The box at `start`, or undefined when its header does not fit or its size is broken. Size 0 runs to `limit`. */
 const boxAt = (head: Uint8Array, start: number, limit: number): Box | undefined => {
   if (start + 8 > limit) return undefined;
-  const size = be32(head, start);
+  const size = be32(head, start) ?? 0;
   const type = String.fromCharCode(...head.subarray(start + 4, start + 8));
-  if (size === 0) return { type, start, body: start + 8, end: limit };
-  if (size !== 1) return size < 8 ? undefined : { type, start, body: start + 8, end: start + size };
-  if (start + 16 > limit || be32(head, start + 8) !== 0) return undefined;
-  const large = be32(head, start + 12);
-  return large < 16 ? undefined : { type, start, body: start + 16, end: start + large };
+  if (size === 0) return { type, body: start + 8, end: limit };
+  if (size !== 1) return size < 8 ? undefined : { type, body: start + 8, end: start + size };
+  // A 64-bit size: its high half must be 0 (nothing here is 4 GiB).
+  const large = be32(head, start + 8) === 0 ? be32(head, start + 12) : undefined;
+  return large === undefined || large < 16 ? undefined : { type, body: start + 16, end: start + large };
 };
 
 const boxesFrom = (head: Uint8Array, from: number, limit: number): readonly Box[] => {
@@ -33,10 +34,10 @@ const childOf = (head: Uint8Array, parent: Box, type: string): Box | undefined =
 
 /** tkhd width / height (16.16 fixed) sit 76 bytes into a v0 body and 88 into a v1 body. */
 const trackSize = (head: Uint8Array, tkhd: Box): VideoSize | undefined => {
-  const at = tkhd.body + ((head[tkhd.body] ?? 0) === 1 ? 88 : 76);
-  if (at + 8 > Math.min(tkhd.end, head.length)) return undefined;
-  const width = Math.floor(be32(head, at) / 65_536);
-  const height = Math.floor(be32(head, at + 4) / 65_536);
+  const at = tkhd.body + (head[tkhd.body] === 1 ? 88 : 76);
+  if (at + 8 > tkhd.end) return undefined;
+  const width = Math.floor((be32(head, at) ?? 0) / 65_536);
+  const height = Math.floor((be32(head, at + 4) ?? 0) / 65_536);
   return width === 0 || height === 0 ? undefined : { width, height };
 };
 

@@ -39,6 +39,8 @@ describe('parseByteRange (RFC 9110 §14, one range)', () => {
     { header: 'bytes=', size: 100, expected: full },
     { header: 'bytes=1.5-9', size: 100, expected: full },
     { header: 'bytes=99999999999999999999-', size: 100, expected: full },
+    { header: 'bytes=0-99999999999999999999', size: 100, expected: full },
+    { header: 'xbytes=0-9', size: 100, expected: full },
   ])('$header of $size bytes', ({ header, size, expected }) => {
     expect(parseByteRange(header, size)).toEqual(expected);
   });

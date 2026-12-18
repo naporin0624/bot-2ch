@@ -158,7 +158,7 @@ export const watchSource = (source: ReadableStream<Uint8Array>, declared: number
           return;
         }
         received = received + chunk.value.length;
-        if (declared !== undefined && received > declared) end(controller, false);
+        if (received > (declared ?? Number.POSITIVE_INFINITY)) end(controller, false);
         else controller.enqueue(chunk.value);
       } catch {
         end(controller, false);

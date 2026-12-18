@@ -170,19 +170,31 @@ sha256 ${hex32}${hex32}`,
   it.each([
     [`https://acme-account.${R2_HOST}/files/x`, `acme-account.${R2_HOST}`],
     [`BUCKET.ACME.${R2_HOST.toUpperCase()}`, `BUCKET.ACME.${R2_HOST.toUpperCase()}`],
+    [`https://notexample.${R2_HOST}`, `notexample.${R2_HOST}`],
+    [`https://example.acme.${R2_HOST}`, `example.acme.${R2_HOST}`],
   ])('finds an R2 S3 endpoint in %s', (line, match) => {
     expect(scanText('x', line)).toEqual([{ file: 'x', line: 1, rule: 'r2-endpoint', match }]);
   });
 
-  it.each([`https://<your-account-id>.${R2_HOST}`, `https://example-account.${R2_HOST}/b/k`, `https://example.${R2_HOST}`, `https://\${'{accountID}'}.${R2_HOST}`])(
-    'allows the R2 endpoint placeholder %s',
-    (line) => {
-      expect(scanText('x', line)).toEqual([]);
-    },
-  );
+  it.each([
+    `https://<your-account-id>.${R2_HOST}`,
+    `https://example-account.${R2_HOST}/b/k`,
+    `https://example.${R2_HOST}`,
+    `https://EXAMPLE-ACCOUNT.${R2_HOST}`,
+    `https://\${'{accountID}'}.${R2_HOST}`,
+  ])('allows the R2 endpoint placeholder %s', (line) => {
+    expect(scanText('x', line)).toEqual([]);
+  });
 
-  it.each([`${R2_SECRET}=${hex32}${hex32}`, `${R2_SECRET}: "${hex32}${hex32}"`, `export ${R2_SECRET}='${hex32}${hex32}'`])('finds an R2 secret access key in %s', (line) => {
-    expect(scanText('x', line)).toEqual([{ file: 'x', line: 1, rule: 'r2-secret', match: `${hex32}${hex32}` }]);
+  it.each([
+    [`${R2_SECRET}=${hex32}${hex32}`, `${hex32}${hex32}`],
+    [`${R2_SECRET}: "${hex32}${hex32}"`, `${hex32}${hex32}`],
+    [`export ${R2_SECRET}='${hex32}${hex32}'`, `${hex32}${hex32}`],
+    [`"${R2_SECRET}": "${hex32}${hex32}"`, `${hex32}${hex32}`],
+    [`${R2_SECRET} = ${hex32}${hex32}`, `${hex32}${hex32}`],
+    [`${R2_SECRET.toLowerCase()}=${hex32.toUpperCase()}${hex32}`, `${hex32.toUpperCase()}${hex32}`],
+  ])('finds an R2 secret access key in %s', (line, match) => {
+    expect(scanText('x', line)).toEqual([{ file: 'x', line: 1, rule: 'r2-secret', match }]);
   });
 
   it('allows the R2 secret placeholder', () => {

@@ -61,12 +61,13 @@ const OCTET_STREAM = 'application/octet-stream';
 
 const sniffImage = (head: Uint8Array): ImageMIME | undefined => IMAGE_SIGNATURES.find((entry) => matches(head, entry.signatures))?.mime;
 
-/** A media container: `video` plays in every browser, `download` is a video type served as a file. */
-type Container = { readonly kind: 'video'; readonly mime: VideoMIME } | { readonly kind: 'download'; readonly mime: string };
+/** A media container: playable in every browser (a video), or a video type served as a file. */
+type Container = { readonly playable: true; readonly mime: VideoMIME } | { readonly playable: false; readonly mime: string };
 
-const textAt = (head: Uint8Array, offset: number, length: number): string | undefined => {
+/** `length` bytes as text, or '' when the head is shorter. */
+const textAt = (head: Uint8Array, offset: number, length: number): string => {
   const slice = head.subarray(offset, offset + length);
-  return slice.length === length ? String.fromCharCode(...slice) : undefined;
+  return slice.length === length ? String.fromCharCode(...slice) : '';
 };
 
 /** ISO BMFF major brands of MP4 video (HEIF / AVIF images and M4A audio have their own brands). */
@@ -74,31 +75,31 @@ const MP4_BRANDS: ReadonlySet<string> = new Set(['isom', 'iso2', 'iso4', 'iso5',
 
 const sniffISOBMFF = (head: Uint8Array): Container | undefined => {
   if (textAt(head, 4, 4) !== 'ftyp') return undefined;
-  const major = textAt(head, 8, 4) ?? '';
-  if (MP4_BRANDS.has(major)) return { kind: 'video', mime: 'video/mp4' };
-  return major === 'qt  ' ? { kind: 'download', mime: 'video/quicktime' } : undefined;
+  const major = textAt(head, 8, 4);
+  if (MP4_BRANDS.has(major)) return { playable: true, mime: 'video/mp4' };
+  return major === 'qt  ' ? { playable: false, mime: 'video/quicktime' } : undefined;
 };
 
 const EBML_MAGIC: readonly Signature[] = [at(0, [0x1a, 0x45, 0xdf, 0xa3])];
 /** The EBML header is a few dozen bytes; its DocType element (0x4282) sits inside. */
 const EBML_HEADER_SCAN = 64;
 
-const ebmlDocType = (head: Uint8Array): string | undefined => {
+const ebmlDocType = (head: Uint8Array): string => {
   const window = head.subarray(0, EBML_HEADER_SCAN);
-  const index = window.findIndex((byte, offset) => offset >= 4 && byte === 0x42 && window[offset + 1] === 0x82);
-  const size = index < 0 ? undefined : head[index + 2];
+  const index = window.findIndex((byte, offset) => byte === 0x42 && window[offset + 1] === 0x82);
+  if (index < 0) return '';
   // A one-byte EBML length has its top bit set; the low 7 bits are the length.
-  if (size === undefined || (size & 0x80) === 0) return undefined;
-  return textAt(head, index + 3, size & 0x7f);
+  const size = head[index + 2] ?? 0;
+  return (size & 0x80) === 0 ? '' : textAt(head, index + 3, size & 0x7f);
 };
 
 const sniffEBML = (head: Uint8Array): Container | undefined => {
   if (!matches(head, EBML_MAGIC)) return undefined;
   switch (ebmlDocType(head)) {
     case 'webm':
-      return { kind: 'video', mime: 'video/webm' };
+      return { playable: true, mime: 'video/webm' };
     case 'matroska':
-      return { kind: 'download', mime: 'video/x-matroska' };
+      return { playable: false, mime: 'video/x-matroska' };
     default:
       return undefined;
   }
@@ -126,7 +127,7 @@ export const detectKind = (input: DetectInput, limits: KindLimits): Result<Detec
   if (image !== undefined && bytes <= limits.maxImageBytes) return ok({ kind: 'image', mime: image });
   if (bytes > limits.maxAttachmentBytes) return err(new AttachmentTooLargeError(bytes, limits.maxAttachmentBytes));
   const container = sniffContainer(head);
-  if (container?.kind === 'video') return ok({ kind: 'video', mime: container.mime });
+  if (container?.playable === true) return ok({ kind: 'video', mime: container.mime });
   return ok({ kind: 'file', mime: fileMIME(head, image, container) });
 };
 
