@@ -95,6 +95,10 @@
     "reason": "equivalent: the regex group (\\d*) always participates in a match, so the destructuring default never applies",
     "where": "packages/domain/src/byte-range.ts:35:26 '' -> 'Stryker was here!'"
   },
+  "17b0ubo0i": {
+    "reason": "never-default: Pushed comes only from classifyPush ('head' | 'other' | 'nothing'); no other value reaches gatePlan",
+    "where": "scripts/lib/push-gate.ts:87:23 `unknown push ${String(unknownPush)}` -> ``"
+  },
   "17pf5eli5tc": {
     "reason": "never-default: sort is the hook argument the board route takes from validateSearch / threadSortSchema (z.enum); not reachable unvalidated",
     "where": "apps/web/src/server/services/realtime/board-cache.ts:13:14 { const _exhaustive: never = sort; return _exhaustive; } -> {}"
@@ -112,7 +116,7 @@
     "where": "packages/domain/src/thread-stream.ts:173:10 'inflight' -> ''"
   },
   "19csgxv1nyb": {
-    "reason": "equivalent: a fence run is all one character (OPENER_HEAD / CLOSER_RUN match `{3,} or ~{3,}), so its first and last characters are the same",
+    "reason": "equivalent: a fence run is all one character (OPENER_HEAD / CLOSER_RUN match `{3} or ~{3}), so its first and last characters are the same",
     "where": "apps/web/src/features/markdown/pre-parse.ts:51:52 startsWith -> endsWith"
   },
   "19npcxfhwvp": {
@@ -426,6 +430,10 @@
   "1zwf30u1qvg": {
     "reason": "never-default: the board-delete state and events are built only by its own driver and the dialog's typed callbacks, never taken from public input; unreachable",
     "where": "apps/web/src/features/board/board-delete/machine.ts:57:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
+  },
+  "1zxvpwlzhfi": {
+    "reason": "never-default: GateStep comes only from GATE_STEPS via gateSteps in scripts/push-gate.ts; no public input reaches fixedCommand",
+    "where": "scripts/lib/push-gate.ts:61:14 { const unknownStep: never = step; throw new Error(`unknown… -> {}"
   },
   "20jdqqvx1n9": {
     "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
@@ -754,6 +762,14 @@
   "6x12ffh6g4": {
     "reason": "never-default: the switched value (sort, direction, cursor kind, title match) is built by the service from zod-validated input or a decoded cursor before it reaches the SQL builder; unreachable",
     "where": "apps/web/src/server/repositories/sql.ts:24:14 { const _exhaustive: never = direction; return _exhaustive;… -> {}"
+  },
+  "79ll7i6mr2": {
+    "reason": "never-default: the state and event are built by the UI driver (and PostBody by our own REST API); never taken from public input",
+    "where": "apps/web/src/features/thread/follow.ts:100:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
+  },
+  "7dqai94re4": {
+    "reason": "never-default: GateStep comes only from GATE_STEPS via gateSteps in scripts/push-gate.ts; no public input reaches fixedCommand",
+    "where": "scripts/lib/push-gate.ts:63:23 `unknown gate step ${String(unknownStep)}` -> ``"
   },
   "87lph8s0as": {
     "reason": "equivalent: an empty catch block also returns undefined",
@@ -1122,5 +1138,9 @@
   "zwgq1dbxrw": {
     "reason": "never-default: the thread view's follow / paging states, events and range requests are built only by the view's own drivers and handlers (no public input reaches them); unreachable",
     "where": "apps/web/src/features/thread/follow.ts:312:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
+  },
+  "zxdb3sufbe": {
+    "reason": "never-default: Pushed comes only from classifyPush ('head' | 'other' | 'nothing'); no other value reaches gatePlan",
+    "where": "scripts/lib/push-gate.ts:85:14 { const unknownPush: never = pushed; throw new Error(`unkno… -> {}"
   }
 }

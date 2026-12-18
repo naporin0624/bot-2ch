@@ -44,7 +44,7 @@ specs/             quint（*.qnt）
 | `pnpm exec quint run specs/<name>.qnt --invariant=<inv>` | 不変条件の反例を探す |
 
 - 実装を終える前に `pnpm lint && pnpm typecheck && pnpm test` を回す
-- husky: pre-commit で typecheck + lint-staged、pre-push で test（mutate は `origin/main` ができてから有効にする）
+- husky: pre-commit で gitleaks + typecheck + lint-staged。pre-push は push gate（`pnpm gate` = `scripts/push-gate.ts`）で、`origin/main` からの差分に関係するものだけを回す（lint・typecheck・関係するテストは毎回、Workers・smoke・browser・quint は該当パスが変わったとき）。その後に mutator の差分ゲート。GitHub Actions は fork からの PR と手動実行だけで動くので、ここから push するものはこのゲートが関門になる（`GATE_SKIP=1` で飛ばせる）。例外は Security（gitleaks と固有値の検査）で、main への push でも必ず動く
 - `tsconfig*.json` の `paths` は変えない。`.env` / `.dev.vars` には書き込まない。secret は user が `wrangler secret put` か手で設定する（hookify が止める）
 
 ## 進め方

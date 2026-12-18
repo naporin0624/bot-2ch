@@ -3,9 +3,9 @@ name: Spec
 # Typechecks every quint spec, then runs each `quint run` command listed in the spec headers and checks it against
 # its `# holds` / `# violated` note (scripts/spec-run.ts). The command list comes from the headers, not from here.
 on:
+  # Pull requests from forks and manual runs only: everything pushed from here passes the push gate (.husky/pre-push).
   pull_request:
-  push:
-    branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -16,6 +16,7 @@ concurrency:
 
 jobs:
   typecheck:
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name != github.repository }}
     name: Typecheck specs
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -33,6 +34,7 @@ jobs:
         run: echo "specs=$(pnpm -s spec:run --list)" >> "$GITHUB_OUTPUT"
 
   run:
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name != github.repository }}
     name: Run ${{ matrix.spec }}
     needs: typecheck
     runs-on: ubuntu-latest

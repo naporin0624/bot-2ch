@@ -3,9 +3,9 @@ name: Smoke
 # Builds the Worker, starts it with local D1 / R2 / DO (no Cloudflare account) and drives MCP, SSR, /files and the
 # thread room end to end (scripts/smoke).
 on:
+  # Pull requests from forks and manual runs only: everything pushed from here passes the push gate (.husky/pre-push).
   pull_request:
-  push:
-    branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -20,6 +20,7 @@ env:
 
 jobs:
   smoke:
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name != github.repository }}
     name: Local end-to-end smoke
     runs-on: ubuntu-latest
     timeout-minutes: 20
