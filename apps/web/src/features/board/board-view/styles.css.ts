@@ -35,8 +35,8 @@ export const listRoot = css({
 });
 
 export const list = css({
-  listStyleType: 'decimal',
-  paddingInlineStart: '6',
+  listStyleType: 'none',
+  counterReset: 'thread',
 });
 
 export const row = css({
@@ -48,6 +48,12 @@ export const row = css({
   borderBlockEndWidth: '1px',
   borderBlockEndStyle: 'solid',
   borderBlockEndColor: 'border.subtle',
+  counterIncrement: 'thread',
+  '&::before': {
+    content: 'counter(thread) ":"',
+    color: 'text.secondary',
+    fontVariantNumeric: 'tabular-nums',
+  },
   '&[data-state="full"]': { color: 'text.muted' },
   '&[data-state="archived"]': { color: 'text.muted' },
 });
