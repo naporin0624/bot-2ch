@@ -90,6 +90,16 @@ describe('the search budget on REST', () => {
     expect((await requestWith(false, path)).res.status).toBe(429);
   });
 
+  it.each(['/api/latest?query=', '/api/hot?query=', '/api/latest?query=abc&limit=0', '/api/hot?query=abc&window=2h', '/api/latest?query=abc&trip=x'])(
+    '%s is refused as invalid before it spends a search',
+    async (path) => {
+      const { res, limit } = await requestWith(true, path);
+
+      expect(res.status).toBe(400);
+      expect(limit).not.toHaveBeenCalled();
+    },
+  );
+
   it.each(['/api/latest', '/api/hot', '/api/latest?board=news'])('%s without a query spends nothing', async (path) => {
     const { res, limit } = await requestWith(false, path);
 
