@@ -84,26 +84,24 @@ const embeddedV4 = (groups: readonly number[]): readonly number[] => {
   return [high >> 8, high & 0xff, low >> 8, low & 0xff];
 };
 
-/** First-group masks of non-public IPv6 blocks: fc00::/7 unique local, fe80::/10 link-local, fec0::/10 site-local, ff00::/8 multicast. */
-const BLOCKED_V6_FIRST: readonly (readonly [mask: number, value: number])[] = [
-  [0xfe00, 0xfc00],
-  [0xffc0, 0xfe80],
-  [0xffc0, 0xfec0],
-  [0xff00, 0xff00],
-];
-
-/** ::ffff:a.b.c.d (mapped), ::a.b.c.d (compatible) and 64:ff9b::/96 (NAT64) carry an IPv4 in the last 32 bits. */
-const embedsV4 = (groups: readonly number[]): boolean => startsWith(groups, [0, 0, 0, 0, 0, 0xffff]) || startsWith(groups, [0, 0, 0, 0, 0, 0]) || startsWith(groups, [0x64, 0xff9b, 0, 0, 0, 0]);
+/**
+ * ::ffff:a.b.c.d (mapped), ::ffff:0:a.b.c.d (translated), ::a.b.c.d (compatible) and 64:ff9b::/96 (NAT64)
+ * carry an IPv4 in the last 32 bits.
+ */
+const embedsV4 = (groups: readonly number[]): boolean =>
+  startsWith(groups, [0, 0, 0, 0, 0, 0xffff]) || startsWith(groups, [0, 0, 0, 0, 0xffff, 0]) || startsWith(groups, [0, 0, 0, 0, 0, 0]) || startsWith(groups, [0x64, 0xff9b, 0, 0, 0, 0]);
 
 /** 2002::/16 (6to4) carries an IPv4 in groups 1 and 2. */
 const sixToFourV4 = (groups: readonly number[]): readonly number[] => [groups[1] ?? 0, groups[2] ?? 0].flatMap((group) => [group >> 8, group & 0xff]);
 
+/** 2000::/3 is the only global unicast block; everything else (unassigned, local, multicast, 100::/64 …) is not public. */
+const isGlobalUnicast = (groups: readonly number[]): boolean => ((groups[0] ?? 0) & 0xe000) === 0x2000;
+
+/** An allowlist: global unicast minus documentation (2001:db8::/32) and Teredo (2001::/32, it hides the peer). */
 const isPublicV6 = (groups: readonly number[]): boolean => {
   if (embedsV4(groups)) return isPublicV4(embeddedV4(groups));
   if (startsWith(groups, [0x2002])) return isPublicV4(sixToFourV4(groups));
-  const first = groups[0] ?? 0;
-  if (BLOCKED_V6_FIRST.some(([mask, value]) => (first & mask) === value)) return false;
-  // 2001:db8::/32 documentation; 2001::/32 Teredo hides the peer.
+  if (!isGlobalUnicast(groups)) return false;
   return !startsWith(groups, [0x2001, 0x0db8]) && !startsWith(groups, [0x2001, 0]);
 };
 

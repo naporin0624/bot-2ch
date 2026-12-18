@@ -82,6 +82,18 @@ describe('isPublicAddress', () => {
     '2001::1',
     '2002:7f00:1::',
     '2002:c0a8:101::',
+    '::ffff:0:7f00:1',
+    '::ffff:0:a00:1',
+    '64:ff9b:1::a00:1',
+    '64:ff9b:1::808:808',
+    '100::1',
+    '1::1',
+    '1fff::1',
+    '4000::1',
+    'fbff::1',
+    'fe7f::1',
+    'fe00::1',
+    'e000::1',
     'not-an-ip',
     '1.2.3',
   ])('rejects %s', (address) => {
@@ -110,11 +122,11 @@ describe('isPublicAddress', () => {
     '::ffff:1.1.1.1',
     '64:ff9b::808:808',
     '2002:808:808::',
-    'fbff::1',
-    'fe7f::1',
     '2001:1::1',
-    'fe00::1',
     '2002:c000:100::',
+    '::ffff:0:808:808',
+    '2000::1',
+    '3fff:ffff::1',
   ])('accepts %s', (address) => {
     expect(isPublicAddress(address)).toBe(true);
   });

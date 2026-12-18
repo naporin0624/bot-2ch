@@ -68,9 +68,23 @@ describe('board.create', () => {
 
   it('answers BOARD_EXISTS with the board that holds the slug', async () => {
     const existing = board('news', 1);
-    const result = await service(repository({ insert: () => okAsync('taken'), requireAny: () => okAsync(existing) })).create(alice, input);
+    const result = await service(repository({ insert: () => okAsync('taken'), require: () => okAsync(existing), requireAny: () => okAsync(existing) })).create(alice, input);
 
     expect(result).toEqual(err(new BoardExistsError(existing)));
+  });
+
+  it('answers BOARD_EXISTS for a deleted board with the slug only, never its moderated title or description', async () => {
+    const deleted = { ...board('news', 1), title: '消された題', description: '消された説明' };
+    const result = await service(repository({ insert: () => okAsync('taken'), requireAny: () => okAsync(deleted) })).create(alice, input);
+
+    expect(result).toEqual(err(new BoardExistsError({ slug: deleted.slug, title: '', description: '', createdAt: deleted.createdAt })));
+  });
+
+  it('passes a failed read of the live board through unchanged', async () => {
+    const outage = new StorageUnavailableError();
+    const result = await service(repository({ insert: () => okAsync('taken'), require: () => errAsync(outage), requireAny: () => okAsync(board('news')) })).create(alice, input);
+
+    expect(result._unsafeUnwrapErr()).toBe(outage);
   });
 
   it('reports a slug that vanished between the insert and the read as unavailable (retryable)', async () => {

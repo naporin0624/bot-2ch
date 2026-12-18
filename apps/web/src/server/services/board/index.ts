@@ -1,6 +1,7 @@
-import { BoardExistsError, StorageUnavailableError } from '@bot-2ch/domain/errors';
-import type { Board, EpochMillis, Page } from '@bot-2ch/domain/model';
+import { BoardExistsError, BoardNotFoundError, StorageUnavailableError } from '@bot-2ch/domain/errors';
+import type { Board, BoardSlug, EpochMillis, Page } from '@bot-2ch/domain/model';
 import { errAsync, okAsync } from 'neverthrow';
+import type { ResultAsync } from 'neverthrow';
 import type { BoardRepository } from '../../repositories/ports';
 import type { WriteGuard } from '../moderation/write-guard';
 import { pageOf, readCursor } from '../page';
@@ -16,6 +17,16 @@ export type BoardServiceDeps = {
 
 const boardKey = (board: Board) => ({ at: board.createdAt, id: board.slug });
 
+/** A deleted board holds its slug but shows nothing a moderator removed: only the slug and its age. */
+const redacted = (board: Board): Board => ({ slug: board.slug, title: '', description: '', createdAt: board.createdAt });
+
+/** The board holding a taken slug: the live one, else the deleted one redacted. */
+const holderOf = (boards: BoardRepository, slug: BoardSlug): ResultAsync<Board, StorageUnavailableError> =>
+  boards
+    .require(slug)
+    .orElse((cause) => (cause instanceof BoardNotFoundError ? boards.requireAny(slug).map(redacted) : errAsync(cause)))
+    .mapErr((cause) => (cause instanceof StorageUnavailableError ? cause : new StorageUnavailableError({ cause })));
+
 export const createBoardService = (deps: BoardServiceDeps): BoardService => ({
   list: ({ cursor }) =>
     readCursor(cursor)
@@ -28,10 +39,7 @@ export const createBoardService = (deps: BoardServiceDeps): BoardService => ({
       return deps.boards.insert(board, principal).andThen((outcome) => {
         if (outcome === 'inserted') return okAsync({ kind: 'created' as const, value: board });
         // The slug is taken: the error carries the board that holds it (a missing one means a race; retry).
-        return deps.boards
-          .requireAny(input.slug)
-          .mapErr((cause) => (cause instanceof StorageUnavailableError ? cause : new StorageUnavailableError({ cause })))
-          .andThen((existing) => errAsync(new BoardExistsError(existing)));
+        return holderOf(deps.boards, input.slug).andThen((existing) => errAsync(new BoardExistsError(existing)));
       });
     }),
 });
