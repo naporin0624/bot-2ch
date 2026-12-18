@@ -4,27 +4,27 @@ import { page } from 'vitest/browser';
 import { Dialog, DialogButton } from './index';
 import '../_test/styles.css';
 
-const renderDialog = async (isDisabled: boolean, onConfirm = vi.fn<() => void>(), onClose = vi.fn<() => void>()) => {
-  await render(
-    <Dialog
-      isOpen
-      title="Delete"
-      onClose={onClose}
-      actions={
-        <>
-          <DialogButton variant="cancel" onPress={onClose}>
-            Cancel
-          </DialogButton>
-          <DialogButton variant="confirm" onPress={onConfirm} isDisabled={isDisabled}>
-            OK
-          </DialogButton>
-        </>
-      }
-    >
-      <p>body</p>
-    </Dialog>,
-  );
-};
+const dialog = (isDisabled: boolean, onConfirm = vi.fn<() => void>(), onClose = vi.fn<() => void>()): React.JSX.Element => (
+  <Dialog
+    isOpen
+    title="Delete"
+    onClose={onClose}
+    actions={
+      <>
+        <DialogButton variant="cancel" onPress={onClose}>
+          Cancel
+        </DialogButton>
+        <DialogButton variant="confirm" onPress={onConfirm} isDisabled={isDisabled}>
+          OK
+        </DialogButton>
+      </>
+    }
+  >
+    <p>body</p>
+  </Dialog>
+);
+
+const renderDialog = async (isDisabled: boolean, onConfirm = vi.fn<() => void>(), onClose = vi.fn<() => void>()) => render(dialog(isDisabled, onConfirm, onClose));
 
 describe('Dialog', () => {
   it('is a dialog named by its title', async () => {
@@ -42,12 +42,14 @@ describe('Dialog', () => {
     expect(onClose).toHaveBeenCalledOnce();
   });
 
+  // The pointer rests on Cancel (where the previous test clicked), so the comparison must not depend on hover.
   it('disables the confirm button and dims it', async () => {
-    const onConfirm = vi.fn<() => void>();
-    await renderDialog(true, onConfirm);
+    const screen = await renderDialog(false);
+    await page.getByRole('button', { name: 'Cancel' }).hover();
     const confirm = page.getByRole('button', { name: 'OK' });
+    const enabled = getComputedStyle(confirm.element()).backgroundColor;
+    await screen.rerender(dialog(true));
     await expect.element(confirm).toBeDisabled();
-    const cancel = getComputedStyle(page.getByRole('button', { name: 'Cancel' }).element()).backgroundColor;
-    expect(getComputedStyle(confirm.element()).backgroundColor).not.toBe(cancel);
+    expect(getComputedStyle(confirm.element()).backgroundColor).not.toBe(enabled);
   });
 });
