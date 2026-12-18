@@ -12,6 +12,8 @@ export const anchor = css({
 });
 
 export const popover = css({
+  // A positioned popover shrinks to fit its content, so the post inside got squeezed: give it the measure outright.
+  width: '[min(90vw, 40rem)]',
   maxWidth: '[min(90vw, 40rem)]',
   maxHeight: '[60vh]',
   overflowY: 'auto',
