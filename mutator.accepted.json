@@ -59,6 +59,10 @@
     "reason": "never-default: state and events are built by the useThreadStream driver from typed callbacks (WS messages are zod-parsed into signaled{lastNo} there), not taken from public input; unreachable",
     "where": "packages/domain/src/thread-stream.ts:206:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
+  "19csgxv1nyb": {
+    "reason": "equivalent: a fence run is all one character (OPENER_HEAD / CLOSER_RUN match `{3,} or ~{3,}), so its first and last characters are the same",
+    "where": "apps/web/src/features/markdown/pre-parse.ts:51:52 startsWith -> endsWith"
+  },
   "19npcxfhwvp": {
     "reason": "equivalent: the 'failed' case returns its input unchanged; without the label the never-default returns the same state",
     "where": "apps/web/src/server/services/attachment/url-fetch.ts:82:10 'failed' -> ''"
@@ -359,6 +363,10 @@
     "reason": "equivalent: the error is swallowed by the driver's settle (pullFailed); its message is never shown",
     "where": "apps/web/src/realtime/use-thread-stream.ts:27:11 'the thread posts query is not in the cache' -> ''"
   },
+  "32nb9jrkpi": {
+    "reason": "never-default: the pre-parser's fence state and line reading are built only by its own classify / step, never taken from input; unreachable",
+    "where": "apps/web/src/features/markdown/pre-parse.ts:75:14 { const _exhaustive: never = fence; return _exhaustive; } -> {}"
+  },
   "3kmf4dxoig": {
     "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
     "where": "apps/web/src/server/services/post/body-object.ts:41:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
@@ -574,6 +582,10 @@
   "vf7cch7cwm": {
     "reason": "never-default: PostBody comes from our own REST API's JSON without client-side parsing; an unknown kind would mean the server broke the frozen model.ts contract, which the server's tests guard. Not a public input",
     "where": "apps/web/src/features/markdown/read-more.ts:33:14 { const _exhaustive: never = body; return _exhaustive; } -> {}"
+  },
+  "vfgyuhgxt2": {
+    "reason": "never-default: the pre-parser's fence state and line reading are built only by its own classify / step, never taken from input; unreachable",
+    "where": "apps/web/src/features/markdown/pre-parse.ts:133:14 { const _exhaustive: never = read; return _exhaustive; } -> {}"
   },
   "vvc2lms0h9": {
     "reason": "equivalent: formatToParts of the fixed ja-JP formatter always yields every requested part; the ?. / ?? '' fallback is unreachable",
