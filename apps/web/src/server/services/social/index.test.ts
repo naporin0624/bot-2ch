@@ -78,7 +78,7 @@ describe('social.latest', () => {
     latest.latest.mockReturnValue(okAsync([summary(9), summary(8)]));
 
     expect(await service.latest({ limit: 1 })).toEqual(ok({ posts: [summary(9)], nextCursor: 'l1_9' }));
-    expect(latest.latest).toHaveBeenCalledWith({}, undefined, 2);
+    expect(latest.latest.mock.calls).toStrictEqual([[{}, undefined, 2]]);
   });
 
   it.each<{ name: string; query: string; text: unknown }>([
@@ -115,7 +115,7 @@ describe('social.hot', () => {
         { ...hotRow('A', 2), ratePerDay: 48 },
       ]),
     );
-    expect(hot.hot).toHaveBeenCalledWith({ since: NOW - HOUR }, 20);
+    expect(hot.hot.mock.calls).toStrictEqual([[{ since: NOW - HOUR }, 20]]);
   });
 
   it('narrows by board and title, and keeps `limit`', async () => {
