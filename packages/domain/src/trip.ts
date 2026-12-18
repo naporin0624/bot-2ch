@@ -1,6 +1,7 @@
 import { err, ok, okAsync, ResultAsync } from 'neverthrow';
 import type { Result } from 'neverthrow';
 import { ValidationError } from './errors';
+import { removeInvisibleCharacters } from './invisible-characters';
 import type { Author, Trip } from './model';
 
 // 2ch-style author (design spec §8.3): `名前#秘密` → `名前◆trip`, trip = base64url(HMAC-SHA256(TRIP_PEPPER, NFC(秘密)))[0..10).
@@ -16,8 +17,11 @@ export type TripHMAC = (message: string) => Promise<Uint8Array>;
 
 const nameIssue = (message: string): ValidationError => new ValidationError([{ path: 'author', message }]);
 
-/** NFC, trimmed, and ◆ replaced with ◇ so a name cannot fake a trip. */
-const normalizeName = (name: string): string => name.normalize('NFC').replaceAll('◆', '◇').trim();
+/** ◆ and its look-alikes: a name containing them could pass for a trip. */
+const TRIP_MARK_LOOKALIKES = /[◆♦◈⬥◊❖]/g;
+
+/** NFC, without invisible characters, trimmed, and ◆ look-alikes replaced with ◇ so a name cannot fake a trip. */
+const normalizeName = (name: string): string => removeInvisibleCharacters(name.normalize('NFC')).replace(TRIP_MARK_LOOKALIKES, '◇').trim();
 
 const checkName = (raw: string): Result<string, ValidationError> => {
   const name = normalizeName(raw);

@@ -45,9 +45,9 @@ export const isExpired = (createdAt: number) => Date.now() - createdAt > DAY_MS;
 export const isExpired = (createdAt: number, now: number) => now - createdAt > DAY_MS;
 ```
 
-## Open: トリップのハッシュ
+## トリップ
 
-設計書はトリップ（`名前#秘密` → `名前◆xxxxxxxx`）のハッシュ方式を決めていない。`名前#秘密` の分割と、digest から表示用 8 文字への整形は domain に置ける。`crypto.subtle.digest` のような runtime の暗号 API を domain から直接呼ぶか、関数を引数で注入するかは、方式を決めるときに AskUserQuestion で確認する。
+トリップは設計書 §8.3 のとおり `名前#秘密` → `名前◆xxxxxxxxxx`（`base64url(HMAC-SHA256(TRIP_PEPPER, NFC(秘密)))` の先頭 10 文字）。HMAC は WebCrypto で非同期かつ秘密鍵を使うので、`trip.ts` は HMAC を関数で注入して受け取り、純粋に保つ。
 
 ## Not here
 

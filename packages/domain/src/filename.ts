@@ -1,3 +1,4 @@
+import { removeInvisibleCharacters } from './invisible-characters';
 import { utf8ByteLength } from './limits';
 
 export const MAX_FILENAME_BYTES = 255;
@@ -6,10 +7,6 @@ export const FALLBACK_FILENAME = 'file';
 const MAX_KEPT_EXTENSION_BYTES = 16;
 /** Dots and white space at the end of a name. */
 const TRAILING_DOTS_AND_SPACES = /[.\s]+$/;
-
-// C0 controls, DEL, C1 controls, zero-width characters and bidi controls (they can disguise the shown name).
-// oxlint-disable-next-line no-control-regex -- matching control characters is the point
-const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g;
 
 /** The suffix from the last dot, when the dot is neither the first nor the last character. */
 const extensionWithDot = (name: string): string => {
@@ -49,7 +46,7 @@ const lastSegment = (path: string): string => path.slice(Math.max(path.lastIndex
 export const normalizeFilename = (raw: string): string => {
   const base = lastSegment(raw.normalize('NFC'));
   // Windows drops trailing dots and spaces, so `run.bat.` would save as `run.bat`.
-  const cleaned = base.replace(CONTROL_CHARACTERS, '').trim().replace(/^\.+/, '').replace(TRAILING_DOTS_AND_SPACES, '').trim();
+  const cleaned = removeInvisibleCharacters(base).trim().replace(/^\.+/, '').replace(TRAILING_DOTS_AND_SPACES, '').trim();
   // The cut can end on `.bat.` again, so the tail is stripped once more.
   return cleaned === '' ? FALLBACK_FILENAME : truncate(cleaned).replace(TRAILING_DOTS_AND_SPACES, '');
 };
