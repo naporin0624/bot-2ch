@@ -139,7 +139,7 @@ describe('ThreadView', () => {
 
   it('previews a >>N target from the loaded posts', async () => {
     setup(page([post(1, 'first'), post(2, 'see >>1')]));
-    fireEvent.click(screen.getByRole('button', { name: 'レス 1 を表示' }));
+    fireEvent.click(screen.getByRole('button', { name: '>>1' }));
     const dialog = await screen.findByRole('dialog', { name: 'レス 1' });
     expect(within(dialog).getByText('first')).toBeTruthy();
     expect(within(dialog).getByRole('link', { name: 'レス 1 へ移動' }).getAttribute('href')).toBe('#res-1');

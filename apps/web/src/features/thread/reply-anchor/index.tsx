@@ -1,6 +1,6 @@
 import type { PostNo, ThreadID } from '@bot-2ch/domain/model';
 import { useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
-import { type ReactNode, Suspense } from 'react';
+import { type ReactNode, Suspense, useCallback, useState } from 'react';
 import { Button, Dialog, DialogTrigger, Popover } from 'react-aria-components';
 import { ErrorBoundary } from 'react-error-boundary';
 import { useApiClient } from '../../api/api-context';
@@ -22,6 +22,33 @@ const PreviewPost = ({ threadID, no }: { readonly threadID: ThreadID; readonly n
   return <PostItem threadID={threadID} post={post} anchor={ReplyAnchor} variant="preview" />;
 };
 
+/** Moves to the post: its article takes focus (so the popover's focus restore does not scroll back) and the URL keeps the hash. */
+export const moveToPost = (no: number): void => {
+  const target = document.getElementById(postElementID(no));
+  window.history.pushState(null, '', `#${postElementID(no)}`);
+  if (target === null) return;
+  target.focus({ preventScroll: true });
+  target.scrollIntoView({ block: 'start' });
+};
+
+/** In-page link to the post: closes the popover first, then moves once the popover has given focus back. */
+const JumpLink = ({ no, onClose }: { readonly no: PostNo; readonly onClose: () => void }) => {
+  const handleClick = useCallback(
+    (event: React.MouseEvent<HTMLAnchorElement>) => {
+      event.preventDefault();
+      onClose();
+      window.setTimeout(() => moveToPost(no), 0);
+    },
+    [no, onClose],
+  );
+  return (
+    // An in-page fragment, not a route: a plain anchor keeps the router out of it (and works without JS).
+    <a className={styles.jump} href={`#${postElementID(no)}`} onClick={handleClick}>
+      レス {no} へ移動
+    </a>
+  );
+};
+
 const PreviewSkeleton = () => <p className={styles.status}>読み込み中…</p>;
 const PreviewError = () => <p className={styles.status}>このレスは読み込めませんでした</p>;
 
@@ -31,11 +58,12 @@ const PreviewError = () => <p className={styles.status}>このレスは読み込
  */
 export const ReplyAnchor = ({ no, children }: { readonly no: PostNo; readonly children: ReactNode }) => {
   const threadID = useThreadID();
+  const [isOpen, setOpen] = useState(false);
+  const handleClose = useCallback(() => setOpen(false), []);
+  // The visible `>>N` is the accessible name (WCAG 2.5.3); DialogTrigger adds aria-haspopup / aria-expanded.
   return (
-    <DialogTrigger>
-      <Button className={styles.anchor} aria-label={`レス ${no} を表示`}>
-        {children}
-      </Button>
+    <DialogTrigger isOpen={isOpen} onOpenChange={setOpen}>
+      <Button className={styles.anchor}>{children}</Button>
       <Popover className={styles.popover} placement="top start" offset={4}>
         <Dialog className={styles.dialog} aria-label={`レス ${no}`}>
           <ErrorBoundary fallback={<PreviewError />}>
@@ -43,10 +71,7 @@ export const ReplyAnchor = ({ no, children }: { readonly no: PostNo; readonly ch
               <PreviewPost threadID={threadID} no={no} />
             </Suspense>
           </ErrorBoundary>
-          {/* An in-page fragment, not a route: a plain anchor keeps the router out of it. */}
-          <a className={styles.jump} href={`#${postElementID(no)}`}>
-            レス {no} へ移動
-          </a>
+          <JumpLink no={no} onClose={handleClose} />
         </Dialog>
       </Popover>
     </DialogTrigger>

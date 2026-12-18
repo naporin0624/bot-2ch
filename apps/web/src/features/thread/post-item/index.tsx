@@ -74,7 +74,13 @@ const headerID = (variant: PostItemProps['variant'], no: PostNo): string => `${v
 
 /** One post (design spec §9): number, name◆trip, time, body and attachments; a deleted post is a placeholder. */
 export const PostItem = memo(({ threadID, post, anchor, variant }: PostItemProps) => (
-  <article className={styles.root} id={variant === 'list' ? postElementID(post.no) : undefined} aria-labelledby={headerID(variant, post.no)} data-state={post.state.kind}>
+  <article
+    className={styles.root}
+    id={variant === 'list' ? postElementID(post.no) : undefined}
+    tabIndex={variant === 'list' ? -1 : undefined}
+    aria-labelledby={headerID(variant, post.no)}
+    data-state={post.state.kind}
+  >
     <header className={styles.header} id={headerID(variant, post.no)}>
       <span className={styles.no}>{post.no}</span>
       <Author state={post.state} />
