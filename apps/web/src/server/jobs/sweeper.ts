@@ -17,7 +17,12 @@ export const SWEEP_BATCH = 100;
 export const BODY_PAGES_PER_RUN = 10;
 export const FILE_PAGES_PER_RUN = 10;
 
-export type SweeperDeps = PurgeDeps & { readonly bodies: BodyStore; readonly fileListing: FileListing };
+export type SweeperDeps = PurgeDeps & {
+  readonly bodies: BodyStore;
+  readonly fileListing: FileListing;
+  /** Presigned upload sessions: expire, abort and delete (services/attachment/presigned.ts); resolves to its failures. */
+  readonly sweepUploads: (now: EpochMillis) => Storage<number>;
+};
 
 type Storage<T> = ResultAsync<T, StorageUnavailableError>;
 
@@ -49,6 +54,7 @@ export const createSweeper =
   (deps: SweeperDeps) =>
   (now: EpochMillis): Storage<void> => {
     const steps: readonly (() => Storage<number>)[] = [
+      () => counted('presigned uploads', deps.sweepUploads(now)),
       () =>
         counted(
           'expired uploads',

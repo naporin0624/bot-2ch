@@ -5,7 +5,7 @@ description: Use when asked to deploy bot-2ch (「デプロイして」「本番
 
 # Deploying bot-2ch
 
-The reference deployment is the Worker `bot-2ch` on the **napochaan** Cloudflare account, served at the host in `$BOT2CH_HOST` (from the env file below). The secrets (`ACCESS_TEAM_DOMAIN`, `ACCESS_AUD`, `TRIP_PEPPER`) are already set on the Worker, so a deploy never needs `--secrets-file`.
+The reference deployment is the Worker `bot-2ch` on the **napochaan** Cloudflare account, served at the host in `$BOT2CH_HOST` (from the env file below). The secrets `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD` and `TRIP_PEPPER` are already set on the Worker, so a deploy never needs `--secrets-file`. Large uploads use the optional secrets `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` (an R2 API token with Object Read & Write on the files buckets). The config does not declare them, so a deploy never needs them; without them `upload_attachment({ size })` answers `UPLOADS_UNAVAILABLE`. Set or rotate them with `cf workers secrets update` (value on stdin, never printed). The R2 account id comes from `CLOUDFLARE_ACCOUNT_ID` in the env file (or `BOT2CH_R2_ACCOUNT_ID`).
 
 The user's request to deploy is the confirmation CLAUDE.md asks for. Deploying an unrelated branch, applying remote migrations, or running the smoke against production are separate asks.
 
@@ -46,7 +46,7 @@ pnpm exec cf deploy --profile napochaan --dry-run  # optional: build and check t
 pnpm exec cf deploy --profile napochaan
 ```
 
-If a commit adds files under `src/db/migrations/`, apply them to the remote D1 **before** deploying the code that reads them, and only after the user agrees:
+If a commit adds files under `src/db/migrations/` (for example `0006_attachment_uploads.sql`), apply them to the remote D1 **before** deploying the code that reads them, and only after the user agrees:
 
 ```sh
 pnpm exec cf d1 migrations apply "$BOT2CH_D1_ID" --dir src/db/migrations --profile napochaan

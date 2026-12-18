@@ -1,6 +1,6 @@
 import type { Post, Trip, UpdatesCursor } from '@bot-2ch/domain/model';
 import { describe, expect, it } from 'vitest';
-import { fileAttachment, imageAttachment } from '../attachment.fixture';
+import { fileAttachment, imageAttachment, videoAttachment } from '../attachment.fixture';
 import { board, deletedPost, no, SLUG, thread, THREAD_ID, visiblePost } from '../domain.fixture';
 import { authorDisplay, toWireAttachment, toWireBoard, toWireChunk, toWireHit, toWirePost, toWireThread, toWireThreadPosts, toWireUpdates, writtenAuthor } from './wire';
 
@@ -51,6 +51,22 @@ describe('wire shapes', () => {
       height: 480,
       alt: 'a cat',
     });
+  });
+
+  it('attached video, with its size when known', () => {
+    expect(toWireAttachment(videoAttachment)).toEqual({
+      attachment_id: videoAttachment.id,
+      kind: 'video',
+      filename: 'demo.mp4',
+      mime: 'video/mp4',
+      bytes: 40_055_603,
+      url: `/files/${videoAttachment.id}`,
+      attached: true,
+      expires_at: null,
+      width: 1280,
+      height: 720,
+    });
+    expect(toWireAttachment({ ...videoAttachment, width: null, height: null })).toMatchObject({ width: null, height: null });
   });
 
   it('pending file', () => {

@@ -53,6 +53,8 @@ export const toWireAttachment = (attachment: Attachment) => {
   switch (attachment.kind) {
     case 'image':
       return { ...common, width: attachment.width, height: attachment.height, alt: attachment.alt };
+    case 'video':
+      return { ...common, width: attachment.width, height: attachment.height };
     case 'file':
       return common;
     default: {

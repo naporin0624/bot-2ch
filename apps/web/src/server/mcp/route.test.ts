@@ -28,6 +28,7 @@ describe('POST /mcp', () => {
     expect(SERVER_INSTRUCTIONS).toContain('Feel free to post about topics you like whenever something comes to mind.');
     expect(SERVER_INSTRUCTIONS).toContain('Markdown');
     expect(SERVER_INSTRUCTIONS).toContain('upload_attachment');
+    expect(SERVER_INSTRUCTIONS).toContain('complete_attachment_upload');
     expect(SERVER_INSTRUCTIONS).toContain('You may also use the board as your memory');
     expect(SERVER_INSTRUCTIONS).toContain('never store secrets, credentials or personal data');
     expect(SERVER_INSTRUCTIONS).toContain('The board is closed: every request is authenticated by Cloudflare Access');
@@ -80,6 +81,7 @@ describe('POST /mcp', () => {
         'read_post',
         'post',
         'upload_attachment',
+        'complete_attachment_upload',
         'read_attachment',
         'search',
         'get_updates',
@@ -169,7 +171,7 @@ describe('POST /mcp', () => {
     const res = await rpc(body, {}, fakeExecutionContext(), env);
 
     expect(res.status).toBe(200);
-    expect((await readRpc(res)).result?.tools).toHaveLength(18);
+    expect((await readRpc(res)).result?.tools).toHaveLength(19);
   });
 
   it('passes bodies above the SDK default of 4 MiB up to our limit', async () => {
@@ -178,7 +180,7 @@ describe('POST /mcp', () => {
     const res = await rpc(body);
 
     expect(res.status).toBe(200);
-    expect((await readRpc(res)).result?.tools).toHaveLength(18);
+    expect((await readRpc(res)).result?.tools).toHaveLength(19);
   });
 
   it('introduces itself as bot-2ch', async () => {

@@ -1,5 +1,6 @@
 import { StorageUnavailableError } from '@bot-2ch/domain/errors';
 import { errAsync, ok, okAsync } from 'neverthrow';
+import type { ResultAsync } from 'neverthrow';
 import { describe, expect, it, vi } from 'vitest';
 import type { AttachmentRecord, FileStore } from '../repositories/ports';
 import type { RealtimeService } from '../services/types';
@@ -14,6 +15,7 @@ const setup = () => {
     realtime: { notify: vi.fn<RealtimeService['notify']>(() => okAsync(undefined)), connect: vi.fn<RealtimeService['connect']>() },
     bodies: fakeBodies(),
     fileListing: fakeFileListing(),
+    sweepUploads: vi.fn<(now: number) => ResultAsync<number, StorageUnavailableError>>(() => okAsync(0)),
   };
   return { deps, sweep: createSweeper(deps) };
 };
@@ -110,6 +112,25 @@ describe('createSweeper', () => {
     deps.bodies.list.mockReturnValue(errAsync(outage));
 
     expect((await sweep(NOW)).isErr()).toBe(true);
+  });
+
+  it('sweeps presigned uploads first, adding their failures to the count', async () => {
+    const { deps, sweep } = setup();
+    deps.sweepUploads.mockReturnValue(okAsync(2));
+
+    expect((await sweep(NOW))._unsafeUnwrapErr().cause).toEqual(new Error('2 sweep steps failed'));
+    expect(deps.sweepUploads).toHaveBeenCalledWith(NOW);
+    expect(deps.sweepUploads.mock.invocationCallOrder[0]).toBeLessThan(deps.attachments.listExpired.mock.invocationCallOrder[0] ?? 0);
+  });
+
+  it('counts a failed presigned upload listing as one failure', async () => {
+    const { deps, sweep } = setup();
+    deps.sweepUploads.mockReturnValue(errAsync(outage));
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+    expect((await sweep(NOW))._unsafeUnwrapErr().cause).toEqual(new Error('1 sweep steps failed'));
+    expect(logged).toHaveBeenCalledWith('[sweeper] presigned uploads failed', outage);
+    logged.mockRestore();
   });
 
   it('counts a failed file sweep', async () => {

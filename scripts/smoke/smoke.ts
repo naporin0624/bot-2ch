@@ -21,7 +21,7 @@ const access = smokeAccessHeaders(process.env);
 if (access.kind === 'incomplete') throw new SmokeError(`${access.missing} is not set; set both halves of the service token or neither`);
 const ACCESS_HEADERS = access.headers;
 
-const get = (path: string): Promise<Response> => fetch(`${BASE}${path}`, { headers: ACCESS_HEADERS });
+const get = (path: string, headers: Record<string, string> = {}): Promise<Response> => fetch(`${BASE}${path}`, { headers: { ...ACCESS_HEADERS, ...headers } });
 
 let rpcID = 0;
 let sockets: readonly WebSocket[] = [];
@@ -209,6 +209,10 @@ const checkFiles = async ({ image, text }: Uploaded): Promise<void> => {
   check(file.status === 200 && (file.headers.get('content-type') ?? '').startsWith('image/png'), 'GET /files/:id serves the png');
   const note = await get(`/files/${String(text['attachment_id'])}`);
   check(note.status === 200 && (await note.text()) === 'hello smoke\n', 'GET /files/:id serves the text file');
+  const part = await get(`/files/${String(text['attachment_id'])}`, { range: 'bytes=0-4' });
+  check(part.status === 206 && part.headers.get('content-range') === 'bytes 0-4/12' && (await part.text()) === 'hello', 'GET /files/:id answers a Range with 206');
+  const past = await get(`/files/${String(text['attachment_id'])}`, { range: 'bytes=12-' });
+  check(past.status === 416 && past.headers.get('content-range') === 'bytes */12', 'GET /files/:id answers a range past the end with 416');
 };
 
 /** @◆trip mentions, latest_posts, hot_threads and the pages built on them (the top page, /hot, /trips/$trip). */

@@ -30,12 +30,17 @@ export default defineConfig(({ mode }) => {
         ENVIRONMENT: bindings.text(environmentForMode(mode)),
         ADMIN_PRINCIPALS: bindings.text<string>(deployment.adminPrincipals),
         MAX_BODY_BYTES: bindings.text<string>('1048576'),
-        MAX_IMAGE_BYTES: bindings.text<string>('10485760'),
-        MAX_ATTACHMENT_BYTES: bindings.text<string>('26214400'),
+        MAX_IMAGE_BYTES: bindings.text<string>('52428800'),
+        MAX_ATTACHMENT_BYTES: bindings.text<string>('52428800'),
         ATTACHMENT_DENYLIST: bindings.text<string>('exe,dll,msi,bat,cmd,com,scr,ps1,sh,jar,apk,dmg,app'),
         ACCESS_TEAM_DOMAIN: bindings.secret(),
         ACCESS_AUD: bindings.secret(),
         TRIP_PEPPER: bindings.secret(),
+        // Presigned multipart uploads straight to R2 (S3 API). Without these two and the optional secrets
+        // R2_ACCESS_KEY_ID / R2_SECRET_ACCESS_KEY the presigned path answers UPLOADS_UNAVAILABLE. The secrets are not
+        // declared: bindings.secret() is always required, and a deploy must not need them (secrets survive deploys).
+        R2_ACCOUNT_ID: bindings.text<string>(deployment.r2AccountID),
+        FILES_BUCKET_NAME: bindings.text<string>(deployment.filesBucket),
         DB: bindings.d1(deployment.d1),
         FILES: bindings.r2({ name: deployment.filesBucket }),
         BODIES: bindings.r2({ name: deployment.bodiesBucket }),

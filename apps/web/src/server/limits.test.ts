@@ -30,7 +30,7 @@ describe('readLimits', () => {
 
   it('falls back to the design defaults for broken vars', () => {
     expect(readLimits({ MAX_BODY_BYTES: 'x', MAX_IMAGE_BYTES: '', MAX_ATTACHMENT_BYTES: '0' })).toEqual(DEFAULT_LIMITS);
-    expect(DEFAULT_LIMITS).toEqual({ maxBodyBytes: 1_048_576, maxImageBytes: 10_485_760, maxAttachmentBytes: 26_214_400 });
+    expect(DEFAULT_LIMITS).toEqual({ maxBodyBytes: 1_048_576, maxImageBytes: 52_428_800, maxAttachmentBytes: 52_428_800 });
   });
 });
 

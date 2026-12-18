@@ -1,3 +1,4 @@
+import type { PresignedUploads } from './attachment/presigned';
 import type {
   AttachmentDeniedError,
   AttachmentExpiredError,
@@ -245,7 +246,7 @@ export interface RealtimeService {
   connect(room: RoomRef, request: Request, principal: Principal | undefined): ResultAsync<Response, ForbiddenError | RateLimitedError | RealtimeUnavailableError>;
 }
 
-// --- attachments: upload_attachment, read_attachment / GET /files/:id, scheduled sweep ---
+// --- attachments: upload_attachment, complete_attachment_upload, read_attachment / GET /files/:id, scheduled sweep ---
 
 export type AttachmentSource = { readonly kind: 'url'; readonly url: string } | { readonly kind: 'base64'; readonly data: string };
 
@@ -255,15 +256,23 @@ export type UploadAttachmentInput = {
   readonly alt?: string;
 };
 
-export type AttachmentContent = {
-  readonly attachment: Attachment;
-  readonly body: ReadableStream<Uint8Array>;
-};
+/** The `Range` / `If-Range` request headers of GET /files/:id. */
+export type RangeRequest = { readonly range?: string; readonly ifRange?: string };
+
+/** What GET /files/:id serves: the object (200), one range of it (206), or nothing for a range past the end (416). */
+export type AttachmentContent =
+  | { readonly kind: 'whole'; readonly attachment: Attachment; readonly body: ReadableStream<Uint8Array> }
+  | { readonly kind: 'part'; readonly attachment: Attachment; readonly range: { readonly offset: number; readonly length: number }; readonly body: ReadableStream<Uint8Array> }
+  | { readonly kind: 'unsatisfiable'; readonly attachment: Attachment };
 
 export interface AttachmentService {
   upload(principal: Principal, input: UploadAttachmentInput): ResultAsync<Attachment, AttachmentTooLargeError | AttachmentDeniedError | WriteGuardError>;
+  /** upload_attachment({ size }): an R2 multipart upload and one presigned URL per part. */
+  issueUpload: PresignedUploads['issue'];
+  /** complete_attachment_upload: complete, check the stored object, and only then make it attachable. */
+  completeUpload: PresignedUploads['complete'];
   get(attachmentID: AttachmentID): ResultAsync<Attachment, AttachmentNotFoundError | StorageUnavailableError>;
-  open(attachmentID: AttachmentID): ResultAsync<AttachmentContent, AttachmentNotFoundError | StorageUnavailableError>;
+  open(attachmentID: AttachmentID, request: RangeRequest): ResultAsync<AttachmentContent, AttachmentNotFoundError | StorageUnavailableError>;
   /** Cron: deletes uploads still pending at `now`, and orphaned body objects. */
   sweepExpired(now: EpochMillis): ResultAsync<void, StorageUnavailableError>;
 }

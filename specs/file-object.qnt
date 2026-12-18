@@ -11,6 +11,10 @@
  * after its PUT). Rows are never deleted (swept / deleted rows keep their key; their object is the attachment
  * lifecycle's to drop), so "owned" only ever turns on.
  *
+ * Presigned multipart uploads (specs/attachment-upload.qnt) make their object at CompleteMultipartUpload, and R2 may
+ * date it from when the multipart upload was created: up to SESSION_SPAN (the session TTL plus the complete lease;
+ * no claim starts at or past the expiry, attachment-upload.qnt claimsBeforeExpiry) before it exists. The row follows within UPLOAD_DEADLINE of the completion, so the grace must outlast both.
+ *
  * Mirrors file-object.ts 1:1:
  *   Obj variants                      <-> FileObject (staged / owned / orphaned{object})
  *   insert / refuse                   <-> transition() cases owned / refused
@@ -21,6 +25,8 @@
  *   mise exec -- quint typecheck specs/file-object.qnt
  *   mise exec -- quint run specs/file-object.qnt --main=correct --invariant=safety --max-samples 10000 --max-steps 30            # holds
  *   mise exec -- quint run specs/file-object.qnt --main=bugNoGrace --invariant=ownedObjectsExist --max-samples 10000             # violated (bug instance)
+ *   mise exec -- quint run specs/file-object.qnt --main=bugGraceIgnoresSessions --invariant=ownedObjectsExist --max-samples 100000 --max-steps 30 # violated (bug instance)
+ *   mise exec -- quint run specs/file-object.qnt --main=correct --invariant=neverMultipart --max-samples 10000                   # violated by design (witness)
  *   mise exec -- quint run specs/file-object.qnt --main=correct --invariant=neverSwept --max-samples 10000                       # violated by design (witness)
  *   mise exec -- quint run specs/file-object.qnt --main=correct --invariant=neverCompensated --max-samples 10000                 # violated by design (witness)
  *   mise exec -- quint run specs/file-object.qnt --main=correct --invariant=neverOwned --max-samples 10000                       # violated by design (witness)
@@ -35,6 +41,8 @@ module fileObject {
   pure val IDS = Set(1, 2, 3)
   /** An upload inserts its row within this many ticks of its PUT, or never. */
   pure val UPLOAD_DEADLINE = 2
+  /** How much earlier than its completion R2 may date a multipart object (session TTL + lease). */
+  pure val SESSION_SPAN = 1
   pure val MAX_CLOCK = 8
 
   var obj: int -> Obj
@@ -46,6 +54,8 @@ module fileObject {
   var owned: int -> bool
   /** Objects a sweep read as unowned and old, not deleted yet. */
   var sweeping: Set[int]
+  /** Ghost: some object came from CompleteMultipartUpload. */
+  var multipart: bool
   var clock: int
 
   // --- transition() ---
@@ -78,10 +88,12 @@ module fileObject {
     inR2' = Map(),
     owned' = Map(),
     sweeping' = Set(),
+    multipart' = false,
     clock' = 0,
   }
 
-  pure def insertable(o: Obj, p: int, now: int): bool = isStaged(o) and now - p < UPLOAD_DEADLINE
+  /** The request that stored the object (Staged holds when) can still insert its row. */
+  pure def insertable(o: Obj, now: int): bool = match o { | Staged(at) => now - at < UPLOAD_DEADLINE | _ => false }
   def sweepable(i: int): bool = inR2.get(i) and not(owned.get(i)) and clock - putAt.get(i) >= SWEEP_GRACE
 
   action putObject = {
@@ -92,18 +104,34 @@ module fileObject {
       putAt' = putAt.put(id, clock),
       inR2' = inR2.put(id, true),
       owned' = owned.put(id, false),
+      sweeping' = sweeping, multipart' = multipart, clock' = clock,
+    }
+  }
+
+  /** complete_attachment_upload: the object appears now, but R2 may date it from the multipart upload's creation. */
+  action completeMultipart = {
+    nondet id = IDS.oneOf()
+    nondet age = 0.to(SESSION_SPAN).oneOf()
+    all {
+      not(obj.keys().contains(id)),
+      clock >= age,
+      obj' = obj.put(id, Staged(clock)),
+      putAt' = putAt.put(id, clock - age),
+      inR2' = inR2.put(id, true),
+      owned' = owned.put(id, false),
+      multipart' = true,
       sweeping' = sweeping, clock' = clock,
     }
   }
 
   /** The upload inserts its row (only while the request is alive). */
   action insert = all {
-    obj.keys().exists(i => insertable(obj.get(i), putAt.get(i), clock)),
-    nondet id = obj.keys().filter(i => insertable(obj.get(i), putAt.get(i), clock)).oneOf()
+    obj.keys().exists(i => insertable(obj.get(i), clock)),
+    nondet id = obj.keys().filter(i => insertable(obj.get(i), clock)).oneOf()
     all {
       obj' = obj.set(id, transitionOwned(obj.get(id))),
       owned' = owned.set(id, true),
-      putAt' = putAt, inR2' = inR2, sweeping' = sweeping, clock' = clock,
+      putAt' = putAt, inR2' = inR2, sweeping' = sweeping, multipart' = multipart, clock' = clock,
     }
   }
 
@@ -113,7 +141,7 @@ module fileObject {
     nondet id = obj.keys().filter(i => isStaged(obj.get(i))).oneOf()
     all {
       obj' = obj.set(id, transitionRefused(obj.get(id))),
-      unchangedGhosts, sweeping' = sweeping, clock' = clock,
+      unchangedGhosts, sweeping' = sweeping, multipart' = multipart, clock' = clock,
     }
   }
 
@@ -125,7 +153,7 @@ module fileObject {
     all {
       if (ok) all { obj' = obj.set(id, transitionObjectDeleted(obj.get(id))), inR2' = inR2.set(id, false) }
       else all { obj' = obj, inR2' = inR2 },
-      putAt' = putAt, owned' = owned, sweeping' = sweeping, clock' = clock,
+      putAt' = putAt, owned' = owned, sweeping' = sweeping, multipart' = multipart, clock' = clock,
     }
   }
 
@@ -135,7 +163,7 @@ module fileObject {
     nondet id = obj.keys().filter(i => sweepable(i)).oneOf()
     all {
       sweeping' = sweeping.union(Set(id)),
-      obj' = obj, unchangedGhosts, clock' = clock,
+      obj' = obj, unchangedGhosts, multipart' = multipart, clock' = clock,
     }
   }
 
@@ -146,17 +174,18 @@ module fileObject {
     all {
       inR2' = inR2.set(id, false),
       sweeping' = sweeping.exclude(Set(id)),
-      obj' = obj, putAt' = putAt, owned' = owned, clock' = clock,
+      obj' = obj, putAt' = putAt, owned' = owned, multipart' = multipart, clock' = clock,
     }
   }
 
   action tick = all {
     clock < MAX_CLOCK,
+    multipart' = multipart,
     clock' = clock + 1,
     obj' = obj, unchangedGhosts, sweeping' = sweeping,
   }
 
-  action step = any { putObject, insert, refuse, compensate, sweepRead, sweepDelete, tick, tick }
+  action step = any { putObject, completeMultipart, insert, refuse, compensate, sweepRead, sweepDelete, tick, tick }
 
   // --- invariants ---
   /** An attachments row never points at an object R2 no longer holds. */
@@ -170,9 +199,15 @@ module fileObject {
   val neverSwept = obj.keys().forall(id => inR2.get(id) or obj.get(id) == Orphaned(Done))
   val neverCompensated = obj.keys().forall(id => obj.get(id) != Orphaned(Done))
   val neverOwned = obj.keys().forall(id => not(owned.get(id)))
+  val neverMultipart = not(multipart and obj.keys().exists(id => owned.get(id)))
 }
 
 module correct {
+  import fileObject(SWEEP_GRACE = 3).*
+}
+
+/** A grace that covers a request but not a presigned session (R2 dates the object from the session's start). */
+module bugGraceIgnoresSessions {
   import fileObject(SWEEP_GRACE = 2).*
 }
 

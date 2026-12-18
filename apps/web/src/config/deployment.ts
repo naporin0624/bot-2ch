@@ -14,6 +14,8 @@ export type Deployment = {
   readonly domains: readonly string[];
   readonly adminPrincipals: string;
   readonly rateLimitNamespaces: RateLimitNamespaces;
+  /** The account of the R2 S3 endpoint presigned uploads go to; empty turns the presigned path off. */
+  readonly r2AccountID: string;
 };
 
 export type Environment = 'development' | 'production';
@@ -34,6 +36,9 @@ const toDomains = (raw: string): readonly string[] =>
     .map((domain) => domain.trim())
     .filter((domain) => domain !== '');
 
+/** BOT2CH_R2_ACCOUNT_ID, else the account the deploy itself targets. */
+const r2AccountOf = (env: DeploymentEnv): string => valueOf(env, 'BOT2CH_R2_ACCOUNT_ID') ?? valueOf(env, 'CLOUDFLARE_ACCOUNT_ID') ?? '';
+
 export const readDeployment = (env: DeploymentEnv): Deployment => ({
   d1: { name: D1_NAME, id: valueOf(env, 'BOT2CH_D1_ID') ?? LOCAL_D1_ID },
   filesBucket: valueOf(env, 'BOT2CH_FILES_BUCKET') ?? 'bot-2ch-files',
@@ -45,6 +50,7 @@ export const readDeployment = (env: DeploymentEnv): Deployment => ({
     websocket: valueOf(env, 'BOT2CH_WS_RATE_LIMITER_NAMESPACE') ?? '1002',
     search: valueOf(env, 'BOT2CH_SEARCH_RATE_LIMITER_NAMESPACE') ?? '1003',
   },
+  r2AccountID: r2AccountOf(env),
 });
 
 // Only an explicit development mode (Vite's default for `vite dev`) bypasses Access; every other mode fails closed.

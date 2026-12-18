@@ -4,13 +4,16 @@ import { AttachmentDeniedError, AttachmentTooLargeError } from './errors';
 import { extensionOf, normalizeFilename } from './filename';
 
 // The kind comes from magic bytes, never from the declared type or name (design spec §5).
-// SVG is a file: it can carry script.
+// SVG is a file: it can carry script. Only containers every browser plays are videos (MP4, WebM); QuickTime
+// (Safari only) and Matroska download.
 
 export const DEFAULT_DENYLIST: readonly string[] = ['exe', 'dll', 'msi', 'bat', 'cmd', 'com', 'scr', 'ps1', 'sh', 'jar', 'apk', 'dmg', 'app'];
 
 export type ImageMIME = 'image/png' | 'image/jpeg' | 'image/gif' | 'image/webp';
 
-export type DetectedKind = { readonly kind: 'image'; readonly mime: ImageMIME } | { readonly kind: 'file'; readonly mime: string };
+export type VideoMIME = 'video/mp4' | 'video/webm';
+
+export type DetectedKind = { readonly kind: 'image'; readonly mime: ImageMIME } | { readonly kind: 'video'; readonly mime: VideoMIME } | { readonly kind: 'file'; readonly mime: string };
 
 export type KindLimits = {
   readonly maxImageBytes: number;
@@ -58,6 +61,58 @@ const OCTET_STREAM = 'application/octet-stream';
 
 const sniffImage = (head: Uint8Array): ImageMIME | undefined => IMAGE_SIGNATURES.find((entry) => matches(head, entry.signatures))?.mime;
 
+/** A media container: playable in every browser (a video), or a video type served as a file. */
+type Container = { readonly playable: true; readonly mime: VideoMIME } | { readonly playable: false; readonly mime: string };
+
+/** `length` bytes as text, or '' when the head is shorter. */
+const textAt = (head: Uint8Array, offset: number, length: number): string => {
+  const slice = head.subarray(offset, offset + length);
+  return slice.length === length ? String.fromCharCode(...slice) : '';
+};
+
+/** ISO BMFF major brands of MP4 video (HEIF / AVIF images and M4A audio have their own brands). */
+const MP4_BRANDS: ReadonlySet<string> = new Set(['isom', 'iso2', 'iso4', 'iso5', 'iso6', 'mp41', 'mp42', 'avc1', 'dash', 'M4V ']);
+
+const sniffISOBMFF = (head: Uint8Array): Container | undefined => {
+  if (textAt(head, 4, 4) !== 'ftyp') return undefined;
+  const major = textAt(head, 8, 4);
+  if (MP4_BRANDS.has(major)) return { playable: true, mime: 'video/mp4' };
+  return major === 'qt  ' ? { playable: false, mime: 'video/quicktime' } : undefined;
+};
+
+const EBML_MAGIC: readonly Signature[] = [at(0, [0x1a, 0x45, 0xdf, 0xa3])];
+/** The EBML header is a few dozen bytes; its DocType element (0x4282) sits inside. */
+const EBML_HEADER_SCAN = 64;
+
+const ebmlDocType = (head: Uint8Array): string => {
+  const window = head.subarray(0, EBML_HEADER_SCAN);
+  const index = window.findIndex((byte, offset) => byte === 0x42 && window[offset + 1] === 0x82);
+  if (index < 0) return '';
+  // A one-byte EBML length has its top bit set; the low 7 bits are the length.
+  const size = head[index + 2] ?? 0;
+  return (size & 0x80) === 0 ? '' : textAt(head, index + 3, size & 0x7f);
+};
+
+const sniffEBML = (head: Uint8Array): Container | undefined => {
+  if (!matches(head, EBML_MAGIC)) return undefined;
+  switch (ebmlDocType(head)) {
+    case 'webm':
+      return { playable: true, mime: 'video/webm' };
+    case 'matroska':
+      return { playable: false, mime: 'video/x-matroska' };
+    default:
+      return undefined;
+  }
+};
+
+const sniffContainer = (head: Uint8Array): Container | undefined => sniffISOBMFF(head) ?? sniffEBML(head);
+
+const fileMIME = (head: Uint8Array, image: ImageMIME | undefined, container: Container | undefined): string => {
+  if (image !== undefined) return image;
+  if (container !== undefined) return container.mime;
+  return matches(head, PDF_SIGNATURE) ? 'application/pdf' : OCTET_STREAM;
+};
+
 const isDenylisted = (filename: string, denylist: readonly string[]): boolean => {
   // Judge the name as it will be stored, so control characters or trailing dots cannot hide the extension.
   const extension = extensionOf(normalizeFilename(filename));
@@ -71,7 +126,9 @@ export const detectKind = (input: DetectInput, limits: KindLimits): Result<Detec
   const image = sniffImage(head);
   if (image !== undefined && bytes <= limits.maxImageBytes) return ok({ kind: 'image', mime: image });
   if (bytes > limits.maxAttachmentBytes) return err(new AttachmentTooLargeError(bytes, limits.maxAttachmentBytes));
-  return ok({ kind: 'file', mime: image ?? (matches(head, PDF_SIGNATURE) ? 'application/pdf' : OCTET_STREAM) });
+  const container = sniffContainer(head);
+  if (container?.playable === true) return ok({ kind: 'video', mime: container.mime });
+  return ok({ kind: 'file', mime: fileMIME(head, image, container) });
 };
 
 /** ATTACHMENT_DENYLIST: comma-separated extensions; unset or blank means the default list. */

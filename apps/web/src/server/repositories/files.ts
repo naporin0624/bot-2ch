@@ -2,7 +2,8 @@ import { StorageUnavailableError } from '@bot-2ch/domain/errors';
 import { errAsync, okAsync } from 'neverthrow';
 import type { DB } from './d1';
 import { fromStorage } from './d1';
-import type { FileListing, FileStore, StoredObject } from './ports';
+import { PART_BYTES } from '@bot-2ch/domain/part-plan';
+import type { CappedPut, FileListing, FileStore, StoredObject } from './ports';
 import { createSweepMark } from './sweep-marks';
 
 /** Bytes kept from the start of an upload: enough for magic bytes and for image sizes (JPEG SOF can sit late). */
@@ -60,10 +61,80 @@ const streamInto = async (bucket: R2Bucket, key: string, body: ReadableStream<Ui
   return { sha256: toHex(await digest.digest), head: capture.head() };
 };
 
+const concat = (chunks: readonly Uint8Array[]): Uint8Array => {
+  const joined = new Uint8Array(chunks.reduce((total, chunk) => total + chunk.length, 0));
+  let offset = 0;
+  for (const chunk of chunks) {
+    joined.set(chunk, offset);
+    offset = offset + chunk.length;
+  }
+  return joined;
+};
+
+/** Bytes waiting to become a part, and what has gone through so far. */
+type Spool = { readonly pending: readonly Uint8Array[]; readonly pendingBytes: number; readonly parts: readonly R2UploadedPart[]; readonly bytes: number; readonly head: Uint8Array };
+
+const keepHead = (head: Uint8Array, chunk: Uint8Array): Uint8Array => (head.length >= HEAD_BYTES ? head : concat([head, chunk.subarray(0, HEAD_BYTES - head.length)]));
+
+/** Uploads every full part the spool holds (all but the last part are exactly PART_BYTES, as R2 requires). */
+const flushParts = async (upload: R2MultipartUpload, spool: Spool): Promise<Spool> => {
+  let current = spool;
+  while (current.pendingBytes >= PART_BYTES) {
+    const joined = concat(current.pending);
+    const part = await upload.uploadPart(current.parts.length + 1, joined.subarray(0, PART_BYTES));
+    const rest = joined.subarray(PART_BYTES);
+    current = { ...current, pending: [rest], pendingBytes: rest.length, parts: [...current.parts, part] };
+  }
+  return current;
+};
+
+const spoolInto = async (upload: R2MultipartUpload, reader: ReadableStreamDefaultReader<Uint8Array>, digest: WritableStreamDefaultWriter<Uint8Array>, maxBytes: number): Promise<Spool> => {
+  let spool: Spool = { pending: [], pendingBytes: 0, parts: [], bytes: 0, head: new Uint8Array(0) };
+  for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) {
+    spool = {
+      ...spool,
+      pending: [...spool.pending, chunk.value],
+      pendingBytes: spool.pendingBytes + chunk.value.length,
+      bytes: spool.bytes + chunk.value.length,
+      head: keepHead(spool.head, chunk.value),
+    };
+    if (spool.bytes > maxBytes) {
+      await reader.cancel();
+      return spool;
+    }
+    await digest.write(chunk.value);
+    spool = await flushParts(upload, spool);
+  }
+  return spool;
+};
+
+const putCapped = async (bucket: R2Bucket, key: string, body: ReadableStream<Uint8Array>, maxBytes: number, mime: string): Promise<CappedPut> => {
+  const upload = await bucket.createMultipartUpload(key, { httpMetadata: { contentType: mime } });
+  const digest = new (crypto as unknown as WorkersCrypto).DigestStream('SHA-256');
+  const writer = digest.getWriter();
+  try {
+    const spool = await spoolInto(upload, body.getReader(), writer, maxBytes);
+    if (spool.bytes > maxBytes) {
+      await upload.abort();
+      return { kind: 'tooLarge', bytes: spool.bytes };
+    }
+    const last = spool.pendingBytes > 0 || spool.parts.length === 0 ? [await upload.uploadPart(spool.parts.length + 1, concat(spool.pending))] : [];
+    await upload.complete([...spool.parts, ...last]);
+    await writer.close();
+    return { kind: 'stored', stored: { sha256: toHex(await digest.digest), head: spool.head }, bytes: spool.bytes };
+  } catch (error) {
+    await settled(upload.abort());
+    throw error;
+  }
+};
+
 export const createFileStore = (bucket: R2Bucket): FileStore => ({
   put: (key, body, length, mime) => fromStorage(streamInto(bucket, key, body, length, mime)),
-  get: (key) =>
-    fromStorage(bucket.get(key)).andThen((object) => (object === null ? errAsync(new StorageUnavailableError({ cause: new Error(`file object ${key} is missing`) })) : okAsync(object.body))),
+  putCapped: (key, body, maxBytes, mime) => fromStorage(putCapped(bucket, key, body, maxBytes, mime)),
+  get: (key, range) =>
+    fromStorage(bucket.get(key, range === undefined ? {} : { range })).andThen((object) =>
+      object === null ? errAsync(new StorageUnavailableError({ cause: new Error(`file object ${key} is missing`) })) : okAsync(object.body),
+    ),
   delete: (key) => fromStorage(bucket.delete(key)),
 });
 

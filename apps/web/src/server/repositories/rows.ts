@@ -1,5 +1,6 @@
 import type { AttachmentLifecycle } from '@bot-2ch/domain/attachment-lifecycle';
 import { ATTACHMENT_TTL_MS, MAX_POSTS_PER_THREAD } from '@bot-2ch/domain/limits';
+import { kindOfStored } from '@bot-2ch/domain/stored-kind';
 import type { Attachment, AttachmentID, AttachmentState, BoardSlug, EpochMillis, Principal, Thread, ThreadID, ThreadState } from '@bot-2ch/domain/model';
 import { StorageUnavailableError } from '@bot-2ch/domain/errors';
 import { err, ok } from 'neverthrow';
@@ -99,7 +100,19 @@ const liveState = (lifecycle: AttachmentLifecycle): AttachmentState | undefined 
 
 const toAttachment = (row: AttachmentRow, state: AttachmentState): Attachment => {
   const base = { id: row.id as AttachmentID, filename: row.filename, mime: row.mime, bytes: row.bytes, sha256: row.sha256, createdAt: row.created_at, state };
-  return row.kind === 'image' ? { ...base, kind: 'image', width: row.width ?? 0, height: row.height ?? 0, alt: row.alt } : { ...base, kind: 'file' };
+  const kind = kindOfStored(row.kind, row.mime);
+  switch (kind) {
+    case 'image':
+      return { ...base, kind, width: row.width ?? 0, height: row.height ?? 0, alt: row.alt };
+    case 'video':
+      return { ...base, kind, width: row.width, height: row.height };
+    case 'file':
+      return { ...base, kind };
+    default: {
+      const _exhaustive: never = kind;
+      return _exhaustive;
+    }
+  }
 };
 
 export const toAttachmentRecord = (raw: unknown): Result<AttachmentRecord, StorageUnavailableError> => {

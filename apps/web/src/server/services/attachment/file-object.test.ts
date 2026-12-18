@@ -1,3 +1,4 @@
+import { COMPLETE_LEASE_MS, UPLOAD_SESSION_TTL_MS } from '@bot-2ch/domain/attachment-upload';
 import { describe, expect, it } from 'vitest';
 import { FILE_SWEEP_GRACE_MS, fromListing, fx, transition } from './file-object';
 import type { FileObject, FileObjectEvent } from './file-object';
@@ -64,5 +65,11 @@ describe('fromListing (the Cron rebuilds a listed object)', () => {
 
   it('waits an hour by default, well past any upload request', () => {
     expect(FILE_SWEEP_GRACE_MS).toBe(60 * 60 * 1000);
+  });
+});
+
+describe('FILE_SWEEP_GRACE_MS (specs/file-object.qnt SWEEP_GRACE)', () => {
+  it('outlasts a presigned session and its complete lease, since R2 may date the object from the session start', () => {
+    expect(FILE_SWEEP_GRACE_MS).toBeGreaterThan(UPLOAD_SESSION_TTL_MS + COMPLETE_LEASE_MS);
   });
 });

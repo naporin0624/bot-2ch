@@ -15,6 +15,10 @@ const WEBP = bytesOf('RIFF', [0x10, 0, 0, 0], 'WEBPVP8 ');
 const PDF = bytesOf('%PDF-1.7');
 const SVG = bytesOf('<svg xmlns="http://www.w3.org/2000/svg"></svg>');
 const TEXT = bytesOf('hello');
+/** An ISO BMFF `ftyp` box with a major brand and compatible brands. */
+const ftyp = (major: string, ...compatible: readonly string[]): Uint8Array => bytesOf([0, 0, 0, 16 + 4 * compatible.length], 'ftyp', major, [0, 0, 2, 0], ...compatible);
+/** An EBML header whose DocType element (0x4282) carries `docType`. */
+const ebml = (docType: string): Uint8Array => bytesOf([0x1a, 0x45, 0xdf, 0xa3, 0x9f, 0x42, 0x86, 0x81, 0x01, 0x42, 0x82, 0x80 | docType.length], docType, [0x42, 0x87, 0x81, 0x04]);
 
 const limits: KindLimits = { maxImageBytes: 100, maxAttachmentBytes: 1000, denylist: DEFAULT_DENYLIST };
 
@@ -31,6 +35,32 @@ describe('detectKind', () => {
     { name: 'gif87a is an image', head: GIF87, expected: ok({ kind: 'image', mime: 'image/gif' }) },
     { name: 'gif89a is an image', head: GIF89, expected: ok({ kind: 'image', mime: 'image/gif' }) },
     { name: 'webp is an image', head: WEBP, expected: ok({ kind: 'image', mime: 'image/webp' }) },
+    { name: 'mp4 (isom) is a video', head: ftyp('isom', 'isom', 'avc1'), expected: ok({ kind: 'video', mime: 'video/mp4' }) },
+    { name: 'mp4 (mp42) is a video', head: ftyp('mp42', 'mp41'), expected: ok({ kind: 'video', mime: 'video/mp4' }) },
+    { name: 'mp4 (mp41) is a video', head: ftyp('mp41'), expected: ok({ kind: 'video', mime: 'video/mp4' }) },
+    { name: 'mp4 (iso2) is a video', head: ftyp('iso2'), expected: ok({ kind: 'video', mime: 'video/mp4' }) },
+    { name: 'mp4 (iso4) is a video', head: ftyp('iso4'), expected: ok({ kind: 'video', mime: 'video/mp4' }) },
+    { name: 'mp4 (iso5) is a video', head: ftyp('iso5'), expected: ok({ kind: 'video', mime: 'video/mp4' }) },
+    { name: 'mp4 (iso6) is a video', head: ftyp('iso6'), expected: ok({ kind: 'video', mime: 'video/mp4' }) },
+    { name: 'mp4 (avc1) is a video', head: ftyp('avc1'), expected: ok({ kind: 'video', mime: 'video/mp4' }) },
+    { name: 'mp4 (dash) is a video', head: ftyp('dash', 'iso6'), expected: ok({ kind: 'video', mime: 'video/mp4' }) },
+    { name: 'm4v is a video', head: ftyp('M4V ', 'M4V ', 'mp42'), expected: ok({ kind: 'video', mime: 'video/mp4' }) },
+    { name: 'webm is a video', head: ebml('webm'), expected: ok({ kind: 'video', mime: 'video/webm' }) },
+    {
+      name: 'webm after another element ending in 0x82',
+      head: bytesOf([0x1a, 0x45, 0xdf, 0xa3, 0x42, 0x87, 0x82, 0x00, 0x42, 0x82, 0x84], 'webm'),
+      expected: ok({ kind: 'video', mime: 'video/webm' }),
+    },
+    { name: 'quicktime downloads (Safari only)', head: ftyp('qt  ', 'qt  '), filename: 'clip.mov', expected: ok({ kind: 'file', mime: 'video/quicktime' }) },
+    { name: 'matroska downloads', head: ebml('matroska'), filename: 'clip.mkv', expected: ok({ kind: 'file', mime: 'video/x-matroska' }) },
+    { name: 'heic is not a video', head: ftyp('heic', 'mif1', 'heic'), expected: ok({ kind: 'file', mime: 'application/octet-stream' }) },
+    { name: 'avif is not a video', head: ftyp('avif', 'mif1', 'avif'), expected: ok({ kind: 'file', mime: 'application/octet-stream' }) },
+    { name: 'm4a audio is not a video', head: ftyp('M4A ', 'isom'), expected: ok({ kind: 'file', mime: 'application/octet-stream' }) },
+    { name: 'an unknown EBML doc type is not a video', head: ebml('foo'), expected: ok({ kind: 'file', mime: 'application/octet-stream' }) },
+    { name: 'a video at the file limit is accepted', head: ftyp('isom'), bytes: 1000, expected: ok({ kind: 'video', mime: 'video/mp4' }) },
+    { name: 'a video over the image limit stays a video', head: ftyp('isom'), bytes: 101, expected: ok({ kind: 'video', mime: 'video/mp4' }) },
+    { name: 'a video over the file limit is rejected', head: ftyp('isom'), bytes: 1001, expected: err(new AttachmentTooLargeError(1001, 1000)) },
+    { name: 'a denylisted name is refused even for a video', head: ftyp('isom'), filename: 'a.exe', expected: err(new AttachmentDeniedError('denylisted-extension')) },
     { name: 'the declared name does not make an image', head: TEXT, filename: 'photo.png', expected: ok({ kind: 'file', mime: 'application/octet-stream' }) },
     { name: 'svg is a file', head: SVG, filename: 'logo.svg', expected: ok({ kind: 'file', mime: 'application/octet-stream' }) },
     { name: 'pdf is a file with its type', head: PDF, filename: 'doc.pdf', expected: ok({ kind: 'file', mime: 'application/pdf' }) },
@@ -77,6 +107,15 @@ describe('detectKind', () => {
     { name: 'M alone', head: bytesOf('M') },
     { name: '0x7f without ELF', head: bytesOf([0x7f], 'ELX') },
     { name: '%PDF without the dash', head: bytesOf('%PDF') },
+    { name: 'a video brand without ftyp', head: bytesOf([0, 0, 0, 16], 'moov', 'isom', [0, 0, 2, 0]) },
+    { name: 'EBML whose DocType ends the head', head: bytesOf([0x1a, 0x45, 0xdf, 0xa3, 0x42, 0x82]) },
+    { name: 'ftyp at the wrong offset', head: bytesOf([0, 0, 0, 16, 0], 'ftypisom') },
+    { name: 'ftyp without a brand', head: bytesOf([0, 0, 0, 8], 'ftyp') },
+    { name: 'a 3-byte EBML magic', head: bytesOf([0x1a, 0x45, 0xdf, 0x42, 0x82, 0x84], 'webm') },
+    { name: 'EBML without a DocType', head: bytesOf([0x1a, 0x45, 0xdf, 0xa3, 0x84], 'webm') },
+    { name: 'EBML with a DocType of a wrong length', head: bytesOf([0x1a, 0x45, 0xdf, 0xa3, 0x42, 0x82, 0x85], 'webm') },
+    { name: 'EBML with an unsized DocType', head: bytesOf([0x1a, 0x45, 0xdf, 0xa3, 0x42, 0x82, 0x04], 'webm') },
+    { name: 'webm text without the EBML magic', head: bytesOf([0, 0, 0, 0, 0x42, 0x82, 0x84], 'webm') },
   ])('$name is an opaque file', ({ head }) => {
     expect(detectKind({ head, bytes: head.length, filename: 'x' }, limits)).toEqual(ok({ kind: 'file', mime: 'application/octet-stream' }));
   });

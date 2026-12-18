@@ -5,6 +5,7 @@ import type { AttachmentID, EpochMillis } from '@bot-2ch/domain/model';
 import { errAsync, okAsync, Result } from 'neverthrow';
 import type { ResultAsync } from 'neverthrow';
 import type { StorageUnavailableError } from '@bot-2ch/domain/errors';
+import { storedKindOf } from '@bot-2ch/domain/stored-kind';
 import type { DB } from './d1';
 import { fromStorage } from './d1';
 import type { AttachmentRecord, AttachmentRepository, NewAttachment } from './ports';
@@ -34,31 +35,34 @@ const saveStatement = (d1: D1Database, id: AttachmentID, lifecycle: AttachmentLi
   }
 };
 
-const insertAttachment = (d1: D1Database, { attachment, r2Key, uploadedBy }: NewAttachment): ResultAsync<void, StorageUnavailableError> => {
-  const image = attachment.kind === 'image' ? attachment : undefined;
-  return fromStorage(
-    d1
-      .prepare(
-        `INSERT INTO attachments (id, kind, r2_key, filename, mime, bytes, sha256, width, height, alt, uploaded_by_principal, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      )
-      .bind(
-        attachment.id,
-        attachment.kind,
-        r2Key,
-        attachment.filename,
-        attachment.mime,
-        attachment.bytes,
-        attachment.sha256,
-        image?.width ?? null,
-        image?.height ?? null,
-        image?.alt ?? null,
-        uploadedBy,
-        attachment.createdAt,
-      )
-      .run(),
-  ).map(() => undefined);
+const ATTACHMENT_INSERT_COLUMNS = 'id, kind, r2_key, filename, mime, bytes, sha256, width, height, alt, uploaded_by_principal, created_at';
+
+const attachmentValues = ({ attachment, r2Key, uploadedBy }: NewAttachment): readonly (string | number | null)[] => {
+  const sized = attachment.kind === 'file' ? undefined : attachment;
+  return [
+    attachment.id,
+    storedKindOf(attachment.kind),
+    r2Key,
+    attachment.filename,
+    attachment.mime,
+    attachment.bytes,
+    attachment.sha256,
+    sized?.width ?? null,
+    sized?.height ?? null,
+    attachment.kind === 'image' ? attachment.alt : null,
+    uploadedBy,
+    attachment.createdAt,
+  ];
 };
+
+/** INSERT of a new attachments row; with `onlyIf`, a SELECT … WHERE that inserts nothing when the condition fails. */
+export const insertAttachmentStatement = (d1: D1Database, row: NewAttachment, onlyIf?: { readonly sql: string; readonly params: readonly (string | number)[] }): D1PreparedStatement => {
+  const values = attachmentValues(row);
+  if (onlyIf === undefined) return d1.prepare(`INSERT INTO attachments (${ATTACHMENT_INSERT_COLUMNS}) VALUES (${values.map(() => '?').join(', ')})`).bind(...values);
+  return d1.prepare(`INSERT INTO attachments (${ATTACHMENT_INSERT_COLUMNS}) SELECT ${values.map(() => '?').join(', ')} WHERE ${onlyIf.sql}`).bind(...values, ...onlyIf.params);
+};
+
+const insertAttachment = (d1: D1Database, row: NewAttachment): ResultAsync<void, StorageUnavailableError> => fromStorage(insertAttachmentStatement(d1, row).run()).map(() => undefined);
 
 export const createAttachmentRepository = (db: DB): AttachmentRepository => {
   const d1 = db.$client;

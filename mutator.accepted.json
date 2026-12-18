@@ -43,6 +43,10 @@
     "reason": "never-default: the once slot's state, event and effect are built only by its own driver (once), never taken from public input; unreachable",
     "where": "apps/web/src/features/markdown/highlight/once.ts:26:14 { const _exhaustive: never = event.kind; return _exhaustive… -> {}"
   },
+  "12v20vs3b43": {
+    "reason": "never-default: DetectedKind is built only by detectKind (domain); not reachable from public input",
+    "where": "apps/web/src/server/services/attachment/index.ts:96:14 { const _exhaustive: never = detected; return _exhaustive; } -> {}"
+  },
   "13b07ycqhey": {
     "reason": "never-default: the stream state, events and effects are built by the stream driver from typed callbacks (WS frames are zod-parsed first), never taken from public input; unreachable",
     "where": "packages/domain/src/thread-stream.ts:560:14 { const _exhaustive: never = step; return _exhaustive; } -> {}"
@@ -86,6 +90,14 @@
   "177m615dt8s": {
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
     "where": "packages/domain/src/room.ts:58:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
+  },
+  "179d90k91l": {
+    "reason": "unreachable: cleanUp runs fx(rejected | expired), which never yields finish (attachment-upload fx table)",
+    "where": "apps/web/src/server/services/attachment/presigned.ts:78:10 'finish' -> ''"
+  },
+  "179vrw92tmi": {
+    "reason": "equivalent: the regex group (\\d*) always participates in a match, so the destructuring default never applies",
+    "where": "packages/domain/src/byte-range.ts:35:26 '' -> 'Stryker was here!'"
   },
   "17pf5eli5tc": {
     "reason": "never-default: sort is the hook argument the board route takes from validateSearch / threadSortSchema (z.enum); not reachable unvalidated",
@@ -163,6 +175,14 @@
     "reason": "never-default: follow events are dispatched by the thread view's own handlers and routed here only for the older-button kinds, never taken from public input; unreachable",
     "where": "apps/web/src/features/thread/follow.ts:117:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
+  "1gcjlykoq21": {
+    "reason": "equivalent: without the guard index -1 reads head[1], the EBML magic byte 0x45, whose top bit is clear, so the result is '' anyway",
+    "where": "packages/domain/src/attachment-kind.ts:90:7 index < 0 -> false"
+  },
+  "1gjcb9g5tv": {
+    "reason": "never-default: UploadSession / UploadEvent / UploadRejection are built by the domain and services; rows are rebuilt by sessionOf and the rejection JSON is parsed with zod in repositories/uploads.ts",
+    "where": "packages/domain/src/attachment-upload.ts:146:14 { const _exhaustive: never = rejection; return _exhaustive;… -> {}"
+  },
   "1gpxidxjs5t": {
     "reason": "equivalent: undefined > maxBytes is false, so an unknown length is never refused here either way",
     "where": "apps/web/src/server/services/attachment/url-fetch.ts:31:14 response.length !== undefined -> true"
@@ -198,6 +218,10 @@
   "1igcdr1ym70": {
     "reason": "never-default: the stream state, events and effects are built by the stream driver from typed callbacks (WS frames are zod-parsed first), never taken from public input; unreachable",
     "where": "packages/domain/src/thread-stream.ts:380:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
+  },
+  "1iswdtxeqbw": {
+    "reason": "equivalent: the regex group (\\d*) always participates in a match, so the destructuring default never applies",
+    "where": "packages/domain/src/byte-range.ts:35:43 '' -> 'Stryker was here!'"
   },
   "1j0nbxnzhsq": {
     "reason": "equivalent: a deleted record has no bodyChars, so undefined <= maxChars is false and it is left out either way; the guard is kept for type narrowing",
@@ -251,6 +275,10 @@
     "reason": "never-default: RoomRef is built by the /ws routes after zod validation of :id / :slug, or by roomDeliveries; not reachable from public input",
     "where": "apps/web/src/server/services/realtime/route-signal.ts:15:14 { const _exhaustive: never = room; return _exhaustive; } -> {}"
   },
+  "1mxsd32benr": {
+    "reason": "equivalent: a header-only box at the very end of the head has no body, so dropping it changes no size",
+    "where": "apps/web/src/server/services/attachment/video-size.ts:15:7 start + 8 > limit -> start + 8 >= limit"
+  },
   "1n5lbb1etog": {
     "reason": "equivalent: only the open phase has a socket field; for any other phase phase.socket is undefined, so the socket comparison already returns the same state",
     "where": "packages/domain/src/thread-stream.ts:215:7 phase.kind !== 'open' -> false"
@@ -290,6 +318,10 @@
   "1p6poprcmil": {
     "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
     "where": "apps/web/src/server/services/post/body-object.ts:70:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
+  },
+  "1pfjxli28kp": {
+    "reason": "never-default: ByteRange is built only by parseByteRange (domain); the Range header is parsed there",
+    "where": "apps/web/src/server/services/attachment/index.ts:184:14 { const _exhaustive: never = range; return _exhaustive; } -> {}"
   },
   "1pz0uc4lp2u": {
     "reason": "never-default: the walk / file-object state, event and effect are built by the sweep drivers (prefix-walk run(), fromListing, fx) and the upload path, never taken raw from public input; unreachable",
@@ -427,9 +459,21 @@
     "reason": "equivalent: Hono registers a sub-app route path of empty string the same as slash, so the mounted path is unchanged",
     "where": "apps/web/src/server/routes/boards.ts:11:8 '/' -> ''"
   },
+  "22txkjt2atg": {
+    "reason": "equivalent: with an empty service aws4fetch infers s3 from the r2.cloudflarestorage.com host (the signature test checks the scope)",
+    "where": "apps/web/src/server/services/attachment/presign.ts:30:127 's3' -> ''"
+  },
+  "22x8dlvlygw": {
+    "reason": "never-default: VideoMIME comes from detectKind (domain); not reachable from public input",
+    "where": "apps/web/src/server/services/attachment/video-size.ts:60:14 { const _exhaustive: never = mime; return _exhaustive; } -> {}"
+  },
   "23500544lcv": {
     "reason": "never-default: the state and event are built by the UI driver (and PostBody by our own REST API); never taken from public input",
     "where": "apps/web/src/features/thread/follow.ts:141:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
+  },
+  "237t75g72g0": {
+    "reason": "equivalent in effect: a 64-bit size under 16 ends before its own body, so the box has no children, and the next box would start inside this header, whose size field reads back as the same small size; no track becomes reachable",
+    "where": "apps/web/src/server/services/attachment/video-size.ts:22:33 large < 16 -> false"
   },
   "23d35sy5o5w": {
     "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
@@ -454,6 +498,10 @@
   "254oiwhzibh": {
     "reason": "never-default: the walk / file-object state, event and effect are built by the sweep drivers (prefix-walk run(), fromListing, fx) and the upload path, never taken raw from public input; unreachable",
     "where": "apps/web/src/server/services/attachment/file-object.ts:71:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
+  },
+  "25bk52jfavs": {
+    "reason": "never-default: UploadSession / UploadEvent / UploadRejection are built by the domain and services; rows are rebuilt by sessionOf and the rejection JSON is parsed with zod in repositories/uploads.ts",
+    "where": "packages/domain/src/attachment-upload.ts:130:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
   },
   "25knmmym6th": {
     "reason": "equivalent: the ?? '' fallback of a required capture group (match[1] of RESOURCE_UUID / CUSTOM_DOMAIN is always set when the regex matched); it only satisfies noUncheckedIndexedAccess",
@@ -535,6 +583,10 @@
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
     "where": "packages/domain/src/thread-lifecycle.ts:103:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
+  "2ahpr19h073": {
+    "reason": "equivalent: the R2_SECRET regex's capture group always participates in a match, so match[1] is never undefined",
+    "where": "scripts/lib/deployment-values.ts:64:57 '' -> 'Stryker was here!'"
+  },
   "2ajsmh0gwfo": {
     "reason": "equivalent: the stream automaton reads a missing hasMore as false (a board ranking is never cut); same as use-board-stream",
     "where": "apps/web/src/realtime/use-board-refresh.ts:39:18 { hasMore: false } -> {}"
@@ -542,6 +594,10 @@
   "2ayshosdjm8": {
     "reason": "equivalent: the prefix is padded with zeros, so [] and [0] are both 0.0.0.0/8",
     "where": "apps/web/src/server/services/attachment/ip-guard.ts:9:4 [0] -> []"
+  },
+  "2b97q18rfzx": {
+    "reason": "equivalent: any non-matching sentinel for a short head is neither ftyp, a brand nor a DocType",
+    "where": "packages/domain/src/attachment-kind.ts:70:68 '' -> 'Stryker was here!'"
   },
   "2bein4qd991": {
     "reason": "equivalent: the ?? '' fallback of a required capture group (match[1] of ACCESS_TEAM / ROUTE_HOST / EMAIL is always set when the regex matched); it only satisfies noUncheckedIndexedAccess",
@@ -555,6 +611,10 @@
     "reason": "never-default: RateLimitSubject is built only by rateLimitSubject in the same module from (principal, environment); never taken from public input; unreachable",
     "where": "packages/domain/src/rate-limit-key.ts:29:14 { const _exhaustive: never = subject; return _exhaustive; } -> {}"
   },
+  "2bpgcvhb0nd": {
+    "reason": "never-default: UploadEffect comes from fx (domain); not reachable from public input",
+    "where": "apps/web/src/server/services/attachment/presigned.ts:80:14 { const _exhaustive: never = effect; return _exhaustive; } -> {}"
+  },
   "2bugkblct1n": {
     "reason": "never-default: the stream state, events and effects are built by the stream driver from typed callbacks (WS frames are zod-parsed first), never taken from public input; unreachable",
     "where": "packages/domain/src/thread-stream.ts:393:14 { const _exhaustive: never = phase; return _exhaustive; } -> {}"
@@ -566,6 +626,14 @@
   "2c9rr0jqd08": {
     "reason": "equivalent: invalidateQueries without throwOnError never rejects, so dropping the await inside the try changes nothing observable",
     "where": "apps/web/src/realtime/use-board-stream.ts:28:5 await queryClient.invalidateQueries({ queryKey: boardKey, e… -> queryClient.invalidateQueries({ queryKey: boardKey, exact: …"
+  },
+  "2cg3ob4p6pt": {
+    "reason": "never-default: orientation is computed by orientationOf in the same module and is always one of 'upright' | 'turned' | 'unknown'; unreachable",
+    "where": "apps/web/src/server/services/attachment/video-size.ts:71:14 { const _exhaustive: never = orientation; return _exhaustive; } -> {}"
+  },
+  "2cgnbp7esm7": {
+    "reason": "equivalent: a claim that changed the session always yields completing (transition table); the check only narrows the type",
+    "where": "apps/web/src/server/services/attachment/presigned.ts:181:32 to.kind !== 'completing' -> false"
   },
   "2d35tz9qknq": {
     "reason": "never-default: the board-delete state and events are built only by its own driver and the dialog's typed callbacks, never taken from public input; unreachable",
@@ -590,6 +658,10 @@
   "2f5wzrjk467": {
     "reason": "unreachable: drive() never rejects (every effect catches its own failure), so the fromPromise mapper never runs",
     "where": "apps/web/src/server/services/attachment/fetcher.ts:147:88 'fetch-failed' -> ''"
+  },
+  "2fmvqonplo5": {
+    "reason": "never-default: UploadSession / UploadEvent / UploadRejection are built by the domain and services; rows are rebuilt by sessionOf and the rejection JSON is parsed with zod in repositories/uploads.ts",
+    "where": "packages/domain/src/attachment-upload.ts:75:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
   "2g3ev1bxyqd": {
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
@@ -659,6 +731,10 @@
     "reason": "equivalent: cancel's promise only settles the source; the stream reader's cancel resolves the same either way",
     "where": "apps/web/src/server/services/attachment/fetcher.ts:166:7 await reader.cancel(reason) -> reader.cancel(reason)"
   },
+  "6eyfm78dl8": {
+    "reason": "equivalent: with an empty region aws4fetch infers auto from the r2.cloudflarestorage.com host (the signature test checks the scope)",
+    "where": "apps/web/src/server/services/attachment/presign.ts:30:141 'auto' -> ''"
+  },
   "6x12ffh6g4": {
     "reason": "never-default: the switched value (sort, direction, cursor kind, title match) is built by the service from zod-validated input or a decoded cursor before it reaches the SQL builder; unreachable",
     "where": "apps/web/src/server/repositories/sql.ts:24:14 { const _exhaustive: never = direction; return _exhaustive;… -> {}"
@@ -678,6 +754,10 @@
   "ae5bqfn5o2": {
     "reason": "never-default: the switched value (sort, direction, cursor kind, title match) is built by the service from zod-validated input or a decoded cursor before it reaches the SQL builder; unreachable",
     "where": "apps/web/src/server/repositories/search-sql.ts:83:14 { const _exhaustive: never = page.sort; return _exhaustive;… -> {}"
+  },
+  "aeumt3gfag": {
+    "reason": "equivalent: any sentinel other than webm / matroska is treated the same (not a video)",
+    "where": "packages/domain/src/attachment-kind.ts:93:32 '' -> 'Stryker was here!'"
   },
   "awqyi48fnh": {
     "reason": "never-default: the board-delete state and events are built only by its own driver and the dialog's typed callbacks, never taken from public input; unreachable",
@@ -703,9 +783,17 @@
     "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
     "where": "apps/web/src/server/services/post/content.ts:72:14 { const _exhaustive: never = body; return _exhaustive; } -> {}"
   },
+  "cz5meq4xks": {
+    "reason": "never-default: UploadSession / UploadEvent / UploadRejection are built by the domain and services; rows are rebuilt by sessionOf and the rejection JSON is parsed with zod in repositories/uploads.ts",
+    "where": "packages/domain/src/attachment-upload.ts:92:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
+  },
   "ddbffygf1w": {
     "reason": "equivalent: the error is swallowed by the driver's settle (pullFailed); its name is never read",
     "where": "apps/web/src/realtime/use-thread-stream.ts:28:17 'ThreadCacheMissingError' -> ''"
+  },
+  "doceb9cpgm": {
+    "reason": "never-default: Inspection is built only by inspect in this file",
+    "where": "apps/web/src/server/services/attachment/presigned.ts:142:14 { const _exhaustive: never = inspection; return _exhaustive… -> {}"
   },
   "doo5is1r5v": {
     "reason": "never-default: PostsWindow is built by the query options (tail literal or olderWindow); never from input",
@@ -726,6 +814,10 @@
   "ekjkpg3ado": {
     "reason": "never-default: the board-delete state and events are built only by its own driver and the dialog's typed callbacks, never taken from public input; unreachable",
     "where": "apps/web/src/features/board/board-delete/machine.ts:73:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
+  },
+  "ezvmgq6wqb": {
+    "reason": "equivalent: any sentinel other than webm / matroska is treated the same (not a video)",
+    "where": "packages/domain/src/attachment-kind.ts:90:25 '' -> 'Stryker was here!'"
   },
   "faqi83kf03": {
     "reason": "never-default: window comes from MCP hot_threads / REST GET /api/hot args, validated by z.enum (hotWindowSchema) in social-params before it reaches windowMs; unreachable",
@@ -779,6 +871,10 @@
     "reason": "never-default: the walk / file-object state, event and effect are built by the sweep drivers (prefix-walk run(), fromListing, fx) and the upload path, never taken raw from public input; unreachable",
     "where": "apps/web/src/server/services/sweep/prefix-walk.ts:58:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
+  "kv62duwcda": {
+    "reason": "never-default: UploadSession / UploadEvent / UploadRejection are built by the domain and services; rows are rebuilt by sessionOf and the rejection JSON is parsed with zod in repositories/uploads.ts",
+    "where": "packages/domain/src/attachment-upload.ts:167:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
+  },
   "l5sho7nxyg": {
     "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
     "where": "apps/web/src/server/services/attachment/image-size.ts:95:14 { const _exhaustive: never = mime; return _exhaustive; } -> {}"
@@ -786,6 +882,10 @@
   "ln1zqu4qem": {
     "reason": "equivalent: without the 'detached' label a detached state falls into the never-default branch, which returns the same state the case returns",
     "where": "apps/web/src/features/board/board-delete/machine.ts:156:10 'detached' -> ''"
+  },
+  "lvkfuyub8f": {
+    "reason": "never-default: CompleteOutcome is built only by the R2 adapter (classifyComplete)",
+    "where": "apps/web/src/server/services/attachment/presigned.ts:170:18 { const _exhaustive: never = outcome; return _exhaustive; } -> {}"
   },
   "m0cr19by03": {
     "reason": "never-default: the once slot's state, event and effect are built only by its own driver (once), never taken from public input; unreachable",
@@ -818,6 +918,10 @@
   "nrb5rq961h": {
     "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
     "where": "apps/web/src/server/services/attachment/url-fetch.ts:84:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
+  },
+  "nwf6showve": {
+    "reason": "never-default: UploadSession / UploadEvent / UploadRejection are built by the domain and services; rows are rebuilt by sessionOf and the rejection JSON is parsed with zod in repositories/uploads.ts",
+    "where": "packages/domain/src/attachment-upload.ts:110:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
   },
   "o1u9y4n389": {
     "reason": "never-default: sort / direction / order / search sort reach the services only from MCP args and REST queries parsed by the z.enum schemas in packages/domain/src/read-params.ts (or are built internally); unreachable",
@@ -866,6 +970,10 @@
   "sax8jy3q26": {
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
     "where": "packages/domain/src/attachment-lifecycle.ts:117:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
+  },
+  "sbldo6fiyy": {
+    "reason": "equivalent: index 0 is the EBML magic (0x1a), never a DocType id",
+    "where": "packages/domain/src/attachment-kind.ts:90:7 index < 0 -> index <= 0"
   },
   "skp8dedk3u": {
     "reason": "never-default: the board-delete state and events are built only by its own driver and the dialog's typed callbacks, never taken from public input; unreachable",
@@ -951,9 +1059,17 @@
     "reason": "never-default: attachments, post bodies and post states are domain values returned by services (repositories parse D1 rows), not public input",
     "where": "apps/web/src/server/files/headers.ts:13:14 { const _exhaustive: never = attachment; return _exhaustive… -> {}"
   },
+  "y3h6yk4dpx": {
+    "reason": "equivalent: transition's never-default returns the state, the same as the verified case",
+    "where": "packages/domain/src/attachment-upload.ts:105:10 'verified' -> ''"
+  },
   "y7f4ms8yyx": {
     "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
     "where": "apps/web/src/server/services/attachment/index.ts:55:14 { const _exhaustive: never = source; return _exhaustive; } -> {}"
+  },
+  "ywmj1om3tc": {
+    "reason": "never-default: UploadSession / UploadEvent / UploadRejection are built by the domain and services; rows are rebuilt by sessionOf and the rejection JSON is parsed with zod in repositories/uploads.ts",
+    "where": "packages/domain/src/attachment-upload.ts:52:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
   "zhob079o0n": {
     "reason": "never-default: errors and denial reasons come from service ResultAsync error channels (typed classes), not from MCP or HTTP input",

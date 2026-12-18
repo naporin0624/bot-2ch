@@ -1,5 +1,6 @@
 import type { AttachmentNotFoundError, BoardNotFoundError, PostNotFoundError, StorageUnavailableError, ThreadNotFoundError } from '@bot-2ch/domain/errors';
 import type { AttachmentLifecycle } from '@bot-2ch/domain/attachment-lifecycle';
+import type { UploadSession } from '@bot-2ch/domain/attachment-upload';
 import type { PageKey, PageOrder, SearchAfter } from '@bot-2ch/domain/cursor';
 import type { SearchSort, SortOrder } from '@bot-2ch/domain/read-params';
 import type { Attachment, AttachmentID, Author, Board, BoardSlug, EpochMillis, IdempotencyKey, PostNo, Principal, Thread, ThreadID, Trip } from '@bot-2ch/domain/model';
@@ -242,13 +243,75 @@ export interface FileListing {
   writeMark(lastKey: string | undefined): Storage<void>;
 }
 
+/** Bytes [offset, offset + length) of an object. */
+export type ObjectRange = { readonly offset: number; readonly length: number };
+
 /** What the object store learned while the bytes streamed through. */
 export type StoredObject = { readonly sha256: string; readonly head: Uint8Array };
+
+/** A body of unknown length, stored part by part: all of it, or refused once it passed the cap (nothing kept). */
+export type CappedPut = { readonly kind: 'stored'; readonly stored: StoredObject; readonly bytes: number } | { readonly kind: 'tooLarge'; readonly bytes: number };
 
 export interface FileStore {
   /** Streams `length` bytes into R2; the stream must hold exactly that many. */
   put(key: string, body: ReadableStream<Uint8Array>, length: number, mime: string): Storage<StoredObject>;
-  get(key: string): Storage<ReadableStream<Uint8Array>>;
+  /** Streams a body of unknown length into R2 through a multipart upload, holding one part in memory at a time. */
+  putCapped(key: string, body: ReadableStream<Uint8Array>, maxBytes: number, mime: string): Storage<CappedPut>;
+  /** The whole object, or `range` of it. */
+  get(key: string, range: ObjectRange | undefined): Storage<ReadableStream<Uint8Array>>;
+  delete(key: string): Storage<void>;
+}
+
+// --- presigned multipart uploads ---
+
+/** An attachment_uploads row: where the bytes go, what the bot declared, and the session. */
+export type UploadRecord = {
+  readonly id: AttachmentID;
+  readonly r2Key: string;
+  readonly uploadID: string;
+  readonly filename: string;
+  readonly bytes: number;
+  readonly alt: string | undefined;
+  readonly uploadedBy: Principal;
+  readonly session: UploadSession;
+};
+
+export type NewUpload = Omit<UploadRecord, 'session'> & { readonly createdAt: EpochMillis; readonly expiresAt: EpochMillis };
+
+export interface UploadRepository {
+  insert(upload: NewUpload): Storage<void>;
+  require(attachmentID: AttachmentID): ResultAsync<UploadRecord, AttachmentNotFoundError | StorageUnavailableError>;
+  /**
+   * Persist `to`, reached from `from` by a transition, only if the row is still in `from` (the claim time included);
+   * `verified` writes the attachments row in the same batch. `false` when another writer moved it first.
+   */
+  save(attachmentID: AttachmentID, from: UploadSession, to: UploadSession, now: EpochMillis, attachment: NewAttachment | undefined): Storage<boolean>;
+  /** Unsettled sessions past their expiry that a sweep can expire now (a claimed one only once its lease ran out). */
+  listExpired(now: EpochMillis, limit: number): Storage<readonly UploadRecord[]>;
+  /** Settled sessions whose cleanup is still requested: never-failed first, then the longest-failed. */
+  listCleanupRequested(limit: number): Storage<readonly UploadRecord[]>;
+  /** Note that a cleanup failed at `now`, so the next listing puts this row behind the others. */
+  cleanupFailed(attachmentID: AttachmentID, now: EpochMillis): Storage<void>;
+}
+
+/** A part the bot uploaded, as S3 UploadPart answered (the ETag without quotes). */
+export type UploadedPart = { readonly partNumber: number; readonly etag: string };
+
+/** completed: the object exists now; gone: no such upload (completed or aborted before); invalidParts: the bot's parts are wrong. */
+export type CompleteOutcome = { readonly kind: 'completed' } | { readonly kind: 'gone' } | { readonly kind: 'invalidParts'; readonly message: string };
+
+/** R2 for presigned uploads: the multipart upload, then the stored object read back without buffering it. */
+export interface UploadObjects {
+  create(key: string): Storage<string>;
+  complete(key: string, uploadID: string, parts: readonly UploadedPart[]): Storage<CompleteOutcome>;
+  /** Aborting an upload that is already gone succeeds. */
+  abort(key: string, uploadID: string): Storage<void>;
+  /** The object's size, or undefined when there is none. */
+  size(key: string): Storage<number | undefined>;
+  /** The first `length` bytes (a range get). */
+  head(key: string, length: number): Storage<Uint8Array>;
+  /** SHA-256 of the whole object, streamed. */
+  sha256(key: string): Storage<string>;
   delete(key: string): Storage<void>;
 }
 

@@ -1,8 +1,8 @@
 // Finds values that belong to one deployment and must not be committed (design spec §14): the reference
 // deployment's host, Cloudflare account / resource ids, the Access AUD and team domain, workers.dev and route hosts,
-// and personal email addresses. Placeholders (`<...>`) and reserved names (example, test) pass.
+// personal email addresses, and R2 S3 endpoints / secret access keys. Placeholders (`<...>`) and reserved names (example, test) pass.
 
-export type Rule = 'author-host' | 'hex-id' | 'resource-uuid' | 'access-aud' | 'access-team' | 'workers-dev' | 'route-host' | 'email';
+export type Rule = 'author-host' | 'hex-id' | 'resource-uuid' | 'access-aud' | 'access-team' | 'workers-dev' | 'route-host' | 'email' | 'r2-endpoint' | 'r2-secret';
 
 export type Finding = { readonly file: string; readonly line: number; readonly rule: Rule; readonly match: string };
 
@@ -21,6 +21,12 @@ const ROUTE_HOST = /"pattern"\s*:\s*"((?:\*\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)+(?:\/[
 const CUSTOM_DOMAIN = /(?:BOT2CH_DOMAINS\s*=\s*["']?|domains\s*:\s*\[\s*["'])((?:\*\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)+)/gi;
 /** An all-zero UUID (version and variant digits aside) is a placeholder, such as the local D1 id. */
 const PLACEHOLDER_UUID = /^0{8}-0{4}-[0-9]0{3}-[0-9a-f]0{3}-0{12}$/i;
+/** The R2 S3 endpoint of one account (its id, or a bucket under it). */
+const R2_ENDPOINT = /(?<![a-z0-9<>.{}-])((?:[a-z0-9-]+\.)*[a-z0-9-]+)\.r2\.cloudflarestorage\.com/gi;
+/** example / example-* name no account. */
+const R2_PLACEHOLDER = /^example(?:-[a-z0-9-]+)?$/i;
+/** An R2 API token's secret access key (64 hex). */
+const R2_SECRET = /R2_SECRET_ACCESS_KEY["']?\s*[:=]\s*["']?([0-9a-f]{64})(?![0-9a-z])/gi;
 const EMAIL = /[a-z0-9._%+-]+@([a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,})/gi;
 
 /** RFC 2606 / RFC 6761 names reserved for documentation and tests. */
@@ -54,6 +60,10 @@ const hitsOf = (text: string): readonly Hit[] => [
   ...Array.from(text.matchAll(CUSTOM_DOMAIN))
     .filter((match) => !isReservedHost(match[1] ?? ''))
     .map((match) => ({ index: match.index, rule: 'route-host' as const, match: match[1] ?? match[0] })),
+  ...Array.from(text.matchAll(R2_ENDPOINT))
+    .filter((match) => !R2_PLACEHOLDER.test(match[1] ?? ''))
+    .map((match) => ({ index: match.index, rule: 'r2-endpoint' as const, match: match[0] })),
+  ...Array.from(text.matchAll(R2_SECRET), (match) => ({ index: match.index, rule: 'r2-secret' as const, match: match[1] ?? match[0] })),
   ...Array.from(text.matchAll(EMAIL))
     .filter((match) => !isAllowedEmail(match[0], match[1] ?? ''))
     .map((match) => ({ index: match.index, rule: 'email' as const, match: match[0] })),

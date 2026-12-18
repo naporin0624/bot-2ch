@@ -20,6 +20,8 @@ export const unimplementedServices: Services = {
   realtime: { notify: realtime('realtime.notify'), connect: realtime('realtime.connect') },
   attachment: {
     upload: storage('attachment.upload'),
+    issueUpload: storage('attachment.issueUpload'),
+    completeUpload: storage('attachment.completeUpload'),
     get: storage('attachment.get'),
     open: storage('attachment.open'),
     sweepExpired: storage('attachment.sweepExpired'),

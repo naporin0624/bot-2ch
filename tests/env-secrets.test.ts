@@ -28,7 +28,7 @@ describe('apps/web/.dev.vars.example', () => {
       .split('\n')
       .filter((line) => line.trim() !== '' && !line.startsWith('#'))
       .map((line) => line.split('='));
-    expect(entries.map(([name]) => name)).toEqual(['ACCESS_TEAM_DOMAIN', 'ACCESS_AUD', 'TRIP_PEPPER']);
+    expect(entries.map(([name]) => name)).toEqual(['ACCESS_TEAM_DOMAIN', 'ACCESS_AUD', 'TRIP_PEPPER', 'R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY']);
     for (const [name, value] of entries) {
       expect(/<[^<>]+>/.test(value ?? ''), `${name}=${value}`).toBe(true);
     }

@@ -29,6 +29,36 @@ export const image = css({
   bg: 'bg.subtle',
 });
 
+export const videoFigure = css({
+  display: 'flex',
+  flexDirection: 'column',
+  gap: '1',
+  maxWidth: '[min(100%, 32rem)]',
+});
+
+export const video = css({
+  display: 'block',
+  width: '[100%]',
+  height: 'auto',
+  maxHeight: '[24rem]',
+  bg: 'bg.subtle',
+  borderWidth: '1px',
+  borderStyle: 'solid',
+  borderColor: 'border.subtle',
+});
+
+export const videoCaption = css({
+  fontSize: 'sm',
+});
+
+export const videoDownload = css({
+  display: 'inline-flex',
+  gap: '1',
+  color: 'bbs.link',
+  '&:visited': { color: 'bbs.linkVisited' },
+  '&[data-hovered]': { textDecoration: 'underline' },
+});
+
 export const chip = css({
   display: 'inline-flex',
   alignItems: 'center',

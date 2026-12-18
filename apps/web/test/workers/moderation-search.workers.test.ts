@@ -209,6 +209,37 @@ describe('file store', () => {
       },
     });
 
+  it('stores a body of unknown length part by part (8 MiB parts), with its size, sha256 and head', async () => {
+    const files = createFileStore(env.FILES);
+    const MiB = 1024 * 1024;
+    const chunk = new Uint8Array(MiB).fill(7);
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        for (let n = 0; n < 9; n = n + 1) controller.enqueue(chunk);
+        controller.enqueue(new Uint8Array([1, 2, 3]));
+        controller.close();
+      },
+    });
+
+    const put = (await files.putCapped('files/big', body, 10 * MiB, 'application/octet-stream'))._unsafeUnwrap();
+
+    expect(put.kind === 'stored' ? [put.bytes, put.stored.head.length, put.stored.sha256.length] : put).toEqual([9 * MiB + 3, 64 * 1024, 64]);
+    const object = await env.FILES.head('files/big');
+    expect(object?.size).toBe(9 * MiB + 3);
+    expect(object?.etag.endsWith('-2')).toBe(true);
+  });
+
+  it('refuses a body of unknown length past the cap and keeps nothing', async () => {
+    const files = createFileStore(env.FILES);
+
+    expect(await files.putCapped('files/over', streamOf([1, 2], [3, 4]), 3, 'application/octet-stream')).toEqual(ok({ kind: 'tooLarge', bytes: 4 }));
+    expect(await env.FILES.head('files/over')).toBeNull();
+    expect(await files.putCapped('files/exact', streamOf([1, 2], [3]), 3, 'application/octet-stream')).toEqual(
+      ok({ kind: 'stored', stored: { sha256: '039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81', head: new Uint8Array([1, 2, 3]) }, bytes: 3 }),
+    );
+    expect(await files.putCapped('files/empty', streamOf(), 3, 'application/octet-stream')).toEqual(ok(expect.objectContaining({ kind: 'stored', bytes: 0 })));
+  });
+
   it('streams bytes into R2 with their sha256 and head', async () => {
     const files = createFileStore(env.FILES);
 
@@ -218,9 +249,13 @@ describe('file store', () => {
     const object = await env.FILES.get('files/a');
     expect(await object?.text()).toBe('abc');
     expect(object?.httpMetadata?.contentType).toBe('text/plain');
-    expect((await files.get('files/a')).isOk()).toBe(true);
+    expect((await files.get('files/a', undefined)).isOk()).toBe(true);
+    const part = await files.get('files/a', { offset: 1, length: 2 });
+    expect(await part.asyncMap(async (body) => new Response(body).text())).toEqual(ok('bc'));
+    const last = await files.get('files/a', { offset: 2, length: 1 });
+    expect(await last.asyncMap(async (body) => new Response(body).text())).toEqual(ok('c'));
     expect(await files.delete('files/a')).toEqual(ok(undefined));
-    expect((await files.get('files/a')).isErr()).toBe(true);
+    expect((await files.get('files/a', undefined)).isErr()).toBe(true);
   });
 
   it('fails when the stream holds more bytes than declared', async () => {
