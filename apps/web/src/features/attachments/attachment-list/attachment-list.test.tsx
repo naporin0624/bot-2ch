@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
-import { FILE_ID, IMAGE_ID, fileAttachment, imageAttachment } from '../../../server/attachment.fixture';
+import { FILE_ID, IMAGE_ID, VIDEO_ID, fileAttachment, imageAttachment, videoAttachment } from '../../../server/attachment.fixture';
 import { AttachmentList } from './index';
 
 afterEach(cleanup);
@@ -32,8 +32,36 @@ describe('AttachmentList', () => {
     expect(chip.textContent).toBe(`HTML${fileAttachment.filename}99 B`);
   });
 
+  it('plays a video in place: controls, metadata only, inline on phones, never autoplay', () => {
+    const { container } = render(<AttachmentList attachments={[videoAttachment]} />);
+    const video = container.querySelector('video');
+    expect([
+      video?.getAttribute('src'),
+      video?.hasAttribute('controls'),
+      video?.getAttribute('preload'),
+      video?.hasAttribute('playsinline'),
+      video?.hasAttribute('autoplay'),
+      video?.getAttribute('width'),
+      video?.getAttribute('height'),
+      video?.getAttribute('aria-label'),
+    ]).toEqual([`/files/${VIDEO_ID}`, true, 'metadata', true, false, '1280', '720', '動画: demo.mp4']);
+  });
+
+  it('offers the video as a download below the player, with its name and size', () => {
+    render(<AttachmentList attachments={[videoAttachment]} />);
+    const link = screen.getByRole('link', { name: 'ダウンロード: demo.mp4 (38.2 MB)' });
+    expect([link.getAttribute('href'), link.getAttribute('download'), link.textContent]).toEqual([`/files/${VIDEO_ID}`, 'demo.mp4', 'demo.mp4 (38.2 MB)⬇']);
+    expect(link.closest('figcaption')?.previousElementSibling?.tagName).toBe('VIDEO');
+  });
+
+  it('lets a video without a known size size itself', () => {
+    const { container } = render(<AttachmentList attachments={[{ ...videoAttachment, width: null, height: null }]} />);
+    const video = container.querySelector('video');
+    expect([video?.hasAttribute('width'), video?.hasAttribute('height')]).toEqual([false, false]);
+  });
+
   it('labels the list', () => {
-    render(<AttachmentList attachments={[imageAttachment, fileAttachment]} />);
-    expect(screen.getByRole('list', { name: '添付' }).children).toHaveLength(2);
+    render(<AttachmentList attachments={[imageAttachment, videoAttachment, fileAttachment]} />);
+    expect(screen.getByRole('list', { name: '添付' }).children).toHaveLength(3);
   });
 });

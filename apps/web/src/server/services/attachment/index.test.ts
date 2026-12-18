@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { FileStore } from '../../repositories/ports';
 import type { WriteGuard } from '../moderation/write-guard';
 import { A1, ALICE, fakeAttachments, NOW, pendingAttachment } from '../write.fixture';
-import { createAttachmentService, decodeBase64, fileKey } from './index';
+import { createAttachmentService, decodeBase64, fileKey, toAttachment } from './index';
 import type { FetchPorts } from './fetcher';
 
 const PNG_HEAD = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 4, 0, 0, 0, 3]);
@@ -58,6 +58,23 @@ const image = {
   height: 3,
   alt: 'a cat',
 };
+
+describe('toAttachment (video)', () => {
+  const u32 = (value: number) => [(value >>> 24) & 0xff, (value >>> 16) & 0xff, (value >>> 8) & 0xff, value & 0xff];
+  const box = (type: string, body: readonly number[]) => [...u32(8 + body.length), ...Array.from(type, (char) => char.charCodeAt(0)), ...body];
+  const tkhd = box('tkhd', [0, 0, 0, 7, ...Array.from({ length: 72 }, () => 0), ...u32(640 * 65_536), ...u32(360 * 65_536)]);
+  const faststart = Uint8Array.from(box('moov', box('trak', tkhd)));
+  const upload = { filename: 'demo.mp4', bytes: 500, alt: 'ignored', now: NOW };
+  const base = { id: A1, filename: 'demo.mp4', bytes: 500, sha256: 'h', createdAt: NOW, state: { kind: 'pending', expiresAt: NOW + ATTACHMENT_TTL_MS } };
+
+  it('keeps the size of a faststart MP4', () => {
+    expect(toAttachment(A1, { kind: 'video', mime: 'video/mp4' }, { sha256: 'h', head: faststart }, upload)).toEqual({ ...base, kind: 'video', mime: 'video/mp4', width: 640, height: 360 });
+  });
+
+  it('leaves the size unknown when the head does not hold it', () => {
+    expect(toAttachment(A1, { kind: 'video', mime: 'video/webm' }, { sha256: 'h', head: faststart }, upload)).toEqual({ ...base, kind: 'video', mime: 'video/webm', width: null, height: null });
+  });
+});
 
 describe('decodeBase64', () => {
   it('decodes and refuses non-base64', () => {
@@ -212,14 +229,67 @@ describe('attachment.upload', () => {
   });
 });
 
+/** A live 10-byte attachment whose ETag is "hash". */
+const tenBytes = () => {
+  const record = pendingAttachment();
+  return {
+    ...record,
+    attachment: {
+      id: A1,
+      kind: 'file' as const,
+      filename: 'f',
+      mime: 'application/octet-stream',
+      bytes: 10,
+      sha256: 'hash',
+      createdAt: NOW,
+      state: record.lifecycle.kind === 'pending' ? { kind: 'pending' as const, expiresAt: record.lifecycle.expiresAt } : { kind: 'pending' as const, expiresAt: NOW },
+    },
+  };
+};
+
 describe('attachment.get / open', () => {
   it('reads a live attachment and streams its object', async () => {
     const { service, attachments, files } = setup();
     attachments.require.mockReturnValue(okAsync(pendingAttachment()));
 
     expect(await service.get(A1)).toEqual(ok(pendingAttachment().attachment));
-    expect((await service.open(A1)).map((content) => content.attachment)).toEqual(ok(pendingAttachment().attachment));
-    expect(files.get).toHaveBeenCalledWith('files/01JFZ8Y3X5K7M9N0P1Q2R3S4A1');
+    expect((await service.open(A1, {})).map((content) => [content.kind, content.attachment])).toEqual(ok(['whole', pendingAttachment().attachment]));
+    expect(files.get).toHaveBeenCalledWith('files/01JFZ8Y3X5K7M9N0P1Q2R3S4A1', undefined);
+  });
+
+  it('reads one range of the object for a Range header', async () => {
+    const { service, attachments, files } = setup();
+    attachments.require.mockReturnValue(okAsync(tenBytes()));
+
+    expect((await service.open(A1, { range: 'bytes=1-' })).map((content) => (content.kind === 'part' ? content.range : content.kind))).toEqual(ok({ offset: 1, length: 9 }));
+    expect(files.get).toHaveBeenCalledWith('files/01JFZ8Y3X5K7M9N0P1Q2R3S4A1', { offset: 1, length: 9 });
+  });
+
+  it('answers a range past the end without reading the object', async () => {
+    const { service, attachments, files } = setup();
+    attachments.require.mockReturnValue(okAsync(tenBytes()));
+
+    expect(await service.open(A1, { range: 'bytes=10-' })).toEqual(ok({ kind: 'unsatisfiable', attachment: tenBytes().attachment }));
+    expect(files.get).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { ifRange: '"hash"', kind: 'part' },
+    { ifRange: '"stale"', kind: 'whole' },
+    { ifRange: 'Wed, 21 Oct 2015 07:28:00 GMT', kind: 'whole' },
+  ])('If-Range $ifRange → $kind', async ({ ifRange, kind }) => {
+    const { service, attachments } = setup();
+    attachments.require.mockReturnValue(okAsync(tenBytes()));
+
+    expect((await service.open(A1, { range: 'bytes=0-0', ifRange })).map((content) => content.kind)).toEqual(ok(kind));
+  });
+
+  it('serves the whole object for a malformed Range header', async () => {
+    const { service, attachments, files } = setup();
+    attachments.require.mockReturnValue(okAsync(tenBytes()));
+
+    expect((await service.open(A1, { range: 'bytes=0-1,4-5' })).map((content) => content.kind)).toEqual(ok('whole'));
+    expect(files.get).toHaveBeenCalledWith('files/01JFZ8Y3X5K7M9N0P1Q2R3S4A1', undefined);
   });
 
   it('hides a swept or deleted attachment', async () => {
@@ -227,7 +297,7 @@ describe('attachment.get / open', () => {
     attachments.require.mockReturnValue(okAsync({ ...pendingAttachment(), lifecycle: { kind: 'swept', object: 'done' }, attachment: undefined }));
 
     expect(await service.get(A1)).toEqual(err(new AttachmentNotFoundError(A1)));
-    expect(await service.open(A1)).toEqual(err(new AttachmentNotFoundError(A1)));
+    expect(await service.open(A1, {})).toEqual(err(new AttachmentNotFoundError(A1)));
     expect(files.get).not.toHaveBeenCalled();
   });
 });

@@ -62,8 +62,10 @@ const streamInto = async (bucket: R2Bucket, key: string, body: ReadableStream<Ui
 
 export const createFileStore = (bucket: R2Bucket): FileStore => ({
   put: (key, body, length, mime) => fromStorage(streamInto(bucket, key, body, length, mime)),
-  get: (key) =>
-    fromStorage(bucket.get(key)).andThen((object) => (object === null ? errAsync(new StorageUnavailableError({ cause: new Error(`file object ${key} is missing`) })) : okAsync(object.body))),
+  get: (key, range) =>
+    fromStorage(bucket.get(key, range === undefined ? {} : { range })).andThen((object) =>
+      object === null ? errAsync(new StorageUnavailableError({ cause: new Error(`file object ${key} is missing`) })) : okAsync(object.body),
+    ),
   delete: (key) => fromStorage(bucket.delete(key)),
 });
 

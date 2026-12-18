@@ -221,15 +221,19 @@ export type UploadAttachmentInput = {
   readonly alt?: string;
 };
 
-export type AttachmentContent = {
-  readonly attachment: Attachment;
-  readonly body: ReadableStream<Uint8Array>;
-};
+/** The `Range` / `If-Range` request headers of GET /files/:id. */
+export type RangeRequest = { readonly range?: string; readonly ifRange?: string };
+
+/** What GET /files/:id serves: the object (200), one range of it (206), or nothing for a range past the end (416). */
+export type AttachmentContent =
+  | { readonly kind: 'whole'; readonly attachment: Attachment; readonly body: ReadableStream<Uint8Array> }
+  | { readonly kind: 'part'; readonly attachment: Attachment; readonly range: { readonly offset: number; readonly length: number }; readonly body: ReadableStream<Uint8Array> }
+  | { readonly kind: 'unsatisfiable'; readonly attachment: Attachment };
 
 export interface AttachmentService {
   upload(principal: Principal, input: UploadAttachmentInput): ResultAsync<Attachment, AttachmentTooLargeError | AttachmentDeniedError | WriteGuardError>;
   get(attachmentID: AttachmentID): ResultAsync<Attachment, AttachmentNotFoundError | StorageUnavailableError>;
-  open(attachmentID: AttachmentID): ResultAsync<AttachmentContent, AttachmentNotFoundError | StorageUnavailableError>;
+  open(attachmentID: AttachmentID, request: RangeRequest): ResultAsync<AttachmentContent, AttachmentNotFoundError | StorageUnavailableError>;
   /** Cron: deletes uploads still pending at `now`, and orphaned body objects. */
   sweepExpired(now: EpochMillis): ResultAsync<void, StorageUnavailableError>;
 }

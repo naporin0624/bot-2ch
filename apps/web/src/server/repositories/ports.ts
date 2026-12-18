@@ -215,12 +215,16 @@ export interface FileListing {
   writeMark(lastKey: string | undefined): Storage<void>;
 }
 
+/** Bytes [offset, offset + length) of an object. */
+export type ObjectRange = { readonly offset: number; readonly length: number };
+
 /** What the object store learned while the bytes streamed through. */
 export type StoredObject = { readonly sha256: string; readonly head: Uint8Array };
 
 export interface FileStore {
   /** Streams `length` bytes into R2; the stream must hold exactly that many. */
   put(key: string, body: ReadableStream<Uint8Array>, length: number, mime: string): Storage<StoredObject>;
-  get(key: string): Storage<ReadableStream<Uint8Array>>;
+  /** The whole object, or `range` of it. */
+  get(key: string, range: ObjectRange | undefined): Storage<ReadableStream<Uint8Array>>;
   delete(key: string): Storage<void>;
 }

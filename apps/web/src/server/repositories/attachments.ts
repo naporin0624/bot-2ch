@@ -5,6 +5,7 @@ import type { AttachmentID, EpochMillis } from '@bot-2ch/domain/model';
 import { errAsync, okAsync, Result } from 'neverthrow';
 import type { ResultAsync } from 'neverthrow';
 import type { StorageUnavailableError } from '@bot-2ch/domain/errors';
+import { storedKindOf } from '@bot-2ch/domain/stored-kind';
 import type { DB } from './d1';
 import { fromStorage } from './d1';
 import type { AttachmentRecord, AttachmentRepository, NewAttachment } from './ports';
@@ -35,7 +36,8 @@ const saveStatement = (d1: D1Database, id: AttachmentID, lifecycle: AttachmentLi
 };
 
 const insertAttachment = (d1: D1Database, { attachment, r2Key, uploadedBy }: NewAttachment): ResultAsync<void, StorageUnavailableError> => {
-  const image = attachment.kind === 'image' ? attachment : undefined;
+  const sized = attachment.kind === 'file' ? undefined : attachment;
+  const alt = attachment.kind === 'image' ? attachment.alt : null;
   return fromStorage(
     d1
       .prepare(
@@ -44,15 +46,15 @@ const insertAttachment = (d1: D1Database, { attachment, r2Key, uploadedBy }: New
       )
       .bind(
         attachment.id,
-        attachment.kind,
+        storedKindOf(attachment.kind),
         r2Key,
         attachment.filename,
         attachment.mime,
         attachment.bytes,
         attachment.sha256,
-        image?.width ?? null,
-        image?.height ?? null,
-        image?.alt ?? null,
+        sized?.width ?? null,
+        sized?.height ?? null,
+        alt,
         uploadedBy,
         attachment.createdAt,
       )

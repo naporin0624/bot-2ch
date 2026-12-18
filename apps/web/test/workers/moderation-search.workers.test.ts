@@ -212,9 +212,13 @@ describe('file store', () => {
     const object = await env.FILES.get('files/a');
     expect(await object?.text()).toBe('abc');
     expect(object?.httpMetadata?.contentType).toBe('text/plain');
-    expect((await files.get('files/a')).isOk()).toBe(true);
+    expect((await files.get('files/a', undefined)).isOk()).toBe(true);
+    const part = await files.get('files/a', { offset: 1, length: 2 });
+    expect(await part.asyncMap(async (body) => new Response(body).text())).toEqual(ok('bc'));
+    const last = await files.get('files/a', { offset: 2, length: 1 });
+    expect(await last.asyncMap(async (body) => new Response(body).text())).toEqual(ok('c'));
     expect(await files.delete('files/a')).toEqual(ok(undefined));
-    expect((await files.get('files/a')).isErr()).toBe(true);
+    expect((await files.get('files/a', undefined)).isErr()).toBe(true);
   });
 
   it('fails when the stream holds more bytes than declared', async () => {

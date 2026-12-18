@@ -3,17 +3,20 @@ import type { DetectedKind, KindLimits } from '@bot-2ch/domain/attachment-kind';
 import { AttachmentDeniedError, AttachmentNotFoundError, AttachmentTooLargeError, ValidationError } from '@bot-2ch/domain/errors';
 import type { StorageUnavailableError } from '@bot-2ch/domain/errors';
 import { normalizeFilename } from '@bot-2ch/domain/filename';
+import { parseByteRange } from '@bot-2ch/domain/byte-range';
+import type { ByteRange } from '@bot-2ch/domain/byte-range';
 import { ATTACHMENT_TTL_MS } from '@bot-2ch/domain/limits';
 import type { Attachment, AttachmentID, EpochMillis, Principal } from '@bot-2ch/domain/model';
 import { err, errAsync, ok, okAsync } from 'neverthrow';
 import type { Result, ResultAsync } from 'neverthrow';
 import type { AttachmentRepository, FileStore, StoredObject } from '../../repositories/ports';
 import type { WriteGuard } from '../moderation/write-guard';
-import type { AttachmentService, AttachmentSource, UploadAttachmentInput } from '../types';
+import type { AttachmentContent, AttachmentService, AttachmentSource, RangeRequest, UploadAttachmentInput } from '../types';
 import { fetchAttachment, streamOf } from './fetcher';
 import { fx, transition } from './file-object';
 import type { FetchedBody, FetchPorts } from './fetcher';
 import { imageSize } from './image-size';
+import { videoSize } from './video-size';
 
 export type AttachmentServiceDeps = {
   readonly attachments: AttachmentRepository;
@@ -76,9 +79,22 @@ export const toAttachment = (
     createdAt: upload.now,
     state: { kind: 'pending' as const, expiresAt: upload.now + ATTACHMENT_TTL_MS },
   };
-  if (detected.kind === 'file') return { ...base, kind: 'file' };
-  const size = imageSize(detected.mime, stored.head);
-  return size === undefined ? { ...base, kind: 'file' } : { ...base, kind: 'image', ...size, alt: upload.alt ?? null };
+  switch (detected.kind) {
+    case 'file':
+      return { ...base, kind: 'file' };
+    case 'video': {
+      const size = videoSize(detected.mime, stored.head);
+      return { ...base, kind: 'video', width: size?.width ?? null, height: size?.height ?? null };
+    }
+    case 'image': {
+      const size = imageSize(detected.mime, stored.head);
+      return size === undefined ? { ...base, kind: 'file' } : { ...base, kind: 'image', ...size, alt: upload.alt ?? null };
+    }
+    default: {
+      const _exhaustive: never = detected;
+      return _exhaustive;
+    }
+  }
 };
 
 /** A refused upload has no row (file-object.ts: staged → refused): its fx deletes the object after the response. */
@@ -129,6 +145,28 @@ const requireLive = (
     .require(attachmentID)
     .andThen((record) => (record.attachment === undefined ? errAsync(new AttachmentNotFoundError(attachmentID)) : okAsync({ attachment: record.attachment, key: record.r2Key })));
 
+/** If-Range naming another version (or a date: there is no Last-Modified) asks for the whole object. */
+const rangeOf = (request: RangeRequest, attachment: Attachment): ByteRange =>
+  request.ifRange !== undefined && request.ifRange !== `"${attachment.sha256}"` ? { kind: 'full' } : parseByteRange(request.range, attachment.bytes);
+
+const serve = (deps: AttachmentServiceDeps, attachment: Attachment, key: string, request: RangeRequest): ResultAsync<AttachmentContent, StorageUnavailableError> => {
+  const range = rangeOf(request, attachment);
+  switch (range.kind) {
+    case 'full':
+      return deps.files.get(key, undefined).map((body) => ({ kind: 'whole', attachment, body }));
+    case 'partial': {
+      const part = { offset: range.offset, length: range.length };
+      return deps.files.get(key, part).map((body) => ({ kind: 'part', attachment, range: part, body }));
+    }
+    case 'unsatisfiable':
+      return okAsync({ kind: 'unsatisfiable', attachment });
+    default: {
+      const _exhaustive: never = range;
+      return _exhaustive;
+    }
+  }
+};
+
 export const createAttachmentService = (deps: AttachmentServiceDeps): AttachmentService => ({
   upload: (principal, input) => {
     const filename = normalizeFilename(input.filename);
@@ -140,6 +178,6 @@ export const createAttachmentService = (deps: AttachmentServiceDeps): Attachment
       .andThen((fetched) => store(deps, principal, input, filename, fetched));
   },
   get: (attachmentID) => requireLive(deps, attachmentID).map(({ attachment }) => attachment),
-  open: (attachmentID) => requireLive(deps, attachmentID).andThen(({ attachment, key }) => deps.files.get(key).map((body) => ({ attachment, body }))),
+  open: (attachmentID, request) => requireLive(deps, attachmentID).andThen(({ attachment, key }) => serve(deps, attachment, key, request)),
   sweepExpired: (now) => deps.sweep(now),
 });

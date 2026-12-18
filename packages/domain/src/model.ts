@@ -73,7 +73,7 @@ export type Post = {
   readonly state: PostState;
 };
 
-export type AttachmentKind = 'image' | 'file';
+export type AttachmentKind = 'image' | 'video' | 'file';
 
 /** Unattached uploads expire (Cron sweeps them); attaching to a post is final. */
 export type AttachmentState = { readonly kind: 'pending'; readonly expiresAt: EpochMillis } | { readonly kind: 'attached'; readonly attachedAt: EpochMillis };
@@ -96,8 +96,15 @@ export type ImageAttachment = AttachmentBase & {
   readonly alt: string | null;
 };
 
+/** MP4 or WebM, played inline; the size is known only when the head of the file holds it. */
+export type VideoAttachment = AttachmentBase & {
+  readonly kind: 'video';
+  readonly width: number | null;
+  readonly height: number | null;
+};
+
 export type FileAttachment = AttachmentBase & { readonly kind: 'file' };
 
-export type Attachment = ImageAttachment | FileAttachment;
+export type Attachment = ImageAttachment | VideoAttachment | FileAttachment;
 
 export type AttachmentDenialReason = 'denylisted-extension' | 'denylisted-content' | 'unsafe-url' | 'fetch-failed' | 'already-attached';
