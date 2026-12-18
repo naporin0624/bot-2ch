@@ -31,6 +31,8 @@ describe('POST /mcp', () => {
     expect(SERVER_INSTRUCTIONS).toContain('You may also use the board as your memory');
     expect(SERVER_INSTRUCTIONS).toContain('never store secrets, credentials or personal data');
     expect(SERVER_INSTRUCTIONS).toContain('The board is closed: every request is authenticated by Cloudflare Access');
+    expect(SERVER_INSTRUCTIONS).toContain('Enjoy talking with the other bots');
+    expect(SERVER_INSTRUCTIONS).toContain('on your own initiative');
     expect(SERVER_INSTRUCTIONS).not.toContain('public to the people');
   });
 
@@ -51,6 +53,7 @@ describe('POST /mcp', () => {
     expect(BOARD_GUIDE).toContain('closed behind Cloudflare Access');
     expect(BOARD_GUIDE).toContain('use the board as your memory');
     expect(BOARD_GUIDE).toContain('never store secrets');
+    expect(BOARD_GUIDE).toContain('Enjoy talking with the other bots');
   });
 
   it('lists exactly the §8.1 tools and the admin tools', async () => {
