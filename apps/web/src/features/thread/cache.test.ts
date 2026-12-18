@@ -105,7 +105,7 @@ describe('highlightAllowances', () => {
   const full = (no: number): Post => withBody(no, { kind: 'full', markdown: CODE, chars: CODE.length });
   const truncated = (no: number): Post => withBody(no, { kind: 'truncated', excerpt: CODE, chars: 30_000 });
   const deleted = (no: number): Post => ({ ...deletedPost, no: no as PostNo });
-  const pageOf = (...posts: Post[]): ThreadPosts => ({ thread, posts, nextAfterNo: null });
+  const pageOf = (...posts: Post[]): ThreadPosts => ({ thread, posts, nextAfterNo: null, nextBeforeNo: null });
 
   it('folds a budget over each page in order, counting full bodies and excerpts, not deleted posts', () => {
     expect(MAX_PAGE_CHARS / MAX_POST_CHARS).toBe(3);
@@ -117,6 +117,18 @@ describe('highlightAllowances', () => {
       [4, MAX_POST_CHARS],
       [5, 0],
     ]);
+  });
+
+  it('folds from the oldest post of a page, so a page read newest first spends the budget the same way', () => {
+    const allowances = highlightAllowances(data(pageOf(full(5), full(4), full(3), full(2), full(1))));
+    expect([5, 4, 3, 2, 1].map((no) => allowances.get(no as PostNo))).toEqual([0, 0, MAX_POST_CHARS, MAX_POST_CHARS, MAX_POST_CHARS]);
+  });
+
+  it('keeps what loaded posts may highlight when newer posts arrive on top', () => {
+    const before = highlightAllowances(data(pageOf(full(2), full(1))));
+    const after = highlightAllowances(appendPosts(data(pageOf(full(2), full(1))), pageOf(full(3), full(4))));
+    expect([after.get(1 as PostNo), after.get(2 as PostNo)]).toEqual([before.get(1 as PostNo), before.get(2 as PostNo)]);
+    expect(after.get(4 as PostNo)).toBe(0);
   });
 
   it('gives each page its own budget', () => {

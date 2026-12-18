@@ -45,12 +45,16 @@ const codeBoundOf = (post: Post): number => {
   }
 };
 
-/** Each loaded post's code highlight allowance: the page budget folded over every page on its own. */
+/**
+ * Each loaded post's code highlight allowance: the page budget folded over every page on its own, oldest post first,
+ * so posts arriving on top of the newest page never take the allowance of posts already shown.
+ */
 export const highlightAllowances = (data: ThreadPostsData): ReadonlyMap<PostNo, number> =>
   new Map(
     data.pages.flatMap((page) => {
-      const allowances = pageAllowances(page.posts.map(codeBoundOf));
-      return page.posts.map((post, index) => [post.no, allowances[index] ?? 0] as const);
+      const oldestFirst = page.posts.toSorted((a, b) => a.no - b.no);
+      const allowances = pageAllowances(oldestFirst.map(codeBoundOf));
+      return oldestFirst.map((post, index) => [post.no, allowances[index] ?? 0] as const);
     }),
   );
 

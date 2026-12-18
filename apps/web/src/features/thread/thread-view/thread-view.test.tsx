@@ -238,15 +238,15 @@ describe('ThreadView', () => {
     expect(within(dialog).getByRole('link', { name: 'レス 1 へ移動' }).getAttribute('href')).toBe('#res-1');
   });
 
-  it('spends one page budget across the posts: once earlier posts use it up, a later post is plain', () => {
+  it('spends one page budget across the posts: once older posts use it up, a newer post is plain', () => {
     const block = `\`\`\`ts\n${`${'x'.repeat(99)}\n`.repeat(39)}\`\`\``;
-    setup(page([1, 2, 3, 4].map((no) => post(no, `${block}\n\n${block}`))));
+    setup(page([4, 3, 2, 1].map((no) => post(no, `${block}\n\n${block}`))));
     const highlighted = [...document.querySelectorAll('article[id]')].map((article) => [...article.querySelectorAll('pre code')].map((code) => code.querySelector('span') !== null));
     expect(highlighted).toEqual([
-      [true, true],
-      [true, true],
-      [true, true],
       [false, false],
+      [true, true],
+      [true, true],
+      [true, true],
     ]);
   });
 });
