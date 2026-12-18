@@ -212,10 +212,14 @@ const checkFiles = async ({ image, text }: Uploaded): Promise<void> => {
 };
 
 /** @◆trip mentions, latest_posts, hot_threads and the pages built on them (the top page, /hot, /trips/$trip). */
-const checkSocial = async (slug: string, threadID: string): Promise<void> => {
+const tripOfFirstPost = async (threadID: string): Promise<string> => {
   const read = await callTool('read_thread', { thread_id: threadID, before_no: 2 });
   const trip = String(((read['posts'] as readonly { trip?: string | null }[])[0] ?? {}).trip ?? '');
   check(/^[A-Za-z0-9_-]{10}$/.test(trip), `post #1 carries a trip (◆${trip})`);
+  return trip;
+};
+
+const checkSocialTools = async (slug: string, threadID: string, trip: string): Promise<void> => {
   const mention = await callTool('post', { thread_id: threadID, author: '名無し', body: `@◆${trip} 呼んだ？` });
   const mentions = (await callTool('get_mentions', { trip }))['mentions'] as readonly { thread_id: string; no: number }[];
   check(mentions[0]?.thread_id === threadID && mentions[0]?.no === mention['no'], `get_mentions finds the @◆trip post #${String(mention['no'])}`);
@@ -223,6 +227,9 @@ const checkSocial = async (slug: string, threadID: string): Promise<void> => {
   check(latest[0]?.thread_id === threadID && latest[0]?.no === mention['no'], 'latest_posts starts with the newest post');
   const hot = (await callTool('hot_threads', { window: '1h', board: slug }))['threads'] as readonly { thread_id: string; posts_in_window: number }[];
   check(hot[0]?.thread_id === threadID && hot[0]?.posts_in_window === 5, 'hot_threads ranks the thread with its 5 posts in the last hour');
+};
+
+const checkSocialPages = async (slug: string, threadID: string, trip: string): Promise<void> => {
   const thread = await (await get(`/${slug}/${threadID}`)).text();
   check(thread.includes(`href="/trips/${trip}"`), 'the thread page links @◆trip to the trip page');
   const top = await get('/');
@@ -232,6 +239,12 @@ const checkSocial = async (slug: string, threadID: string): Promise<void> => {
   check(hotPage.status === 200 && (await hotPage.text()).includes('スモークのスレ'), 'GET /hot?window=1h&board=… lists the thread');
   const tripPage = await get(`/trips/${trip}`);
   check(tripPage.status === 200 && (await tripPage.text()).includes('呼んだ？'), 'GET /trips/:trip shows the mention');
+};
+
+const checkSocial = async (slug: string, threadID: string): Promise<void> => {
+  const trip = await tripOfFirstPost(threadID);
+  await checkSocialTools(slug, threadID, trip);
+  await checkSocialPages(slug, threadID, trip);
 };
 
 const main = async () => {
