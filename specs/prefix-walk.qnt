@@ -6,12 +6,14 @@
  * the last run stopped (the mark in D1 sweep_marks), settles every listed object (the per-object automaton decides
  * whether to delete it), and writes the mark: the last key it listed, or nothing once the listing ran out, so the
  * next run starts from the first key again. Objects come and go at any time. The run's cursor, page count and
- * failures live in the walk's state, not in the driver. A run whose listing or mark fails stops without writing
- * the mark and is retried from the same mark by the next run (not modelled: the bound below assumes runs finish).
+ * failures live in the walk's state, not in the driver. A run whose mark read, listing or mark write fails stops
+ * without moving the mark and the next run resumes from it; the visiting bound counts finished runs only (a run
+ * that keeps failing cannot visit anything).
  *
  * Mirrors prefix-walk.ts 1:1:
- *   Walk variants                      <-> PrefixWalk (reading / listing / settling / marking; Idle = finished)
+ *   Walk variants                      <-> PrefixWalk (reading / listing / settling / marking; Idle = finished or failed)
  *   markRead / listed / settled / marked <-> transition() cases markRead / listed / settled / marked
+ *   storageFails                       <-> transition() case storageFailed (reading / listing / marking → failed)
  *   startRun                           <-> the driver's start(limits)
  *
  * Commands (from the repo root, MISE_EXEC_AUTO_INSTALL=0):
@@ -20,6 +22,7 @@
  *   mise exec -- quint run specs/prefix-walk.qnt --main=bugNoWrap --invariant=visitedWithinBound --max-samples 10000 --max-steps 80   # violated (bug instance)
  *   mise exec -- quint run specs/prefix-walk.qnt --main=correct --invariant=neverWrapped --max-samples 10000 --max-steps 80  # violated by design (witness)
  *   mise exec -- quint run specs/prefix-walk.qnt --main=correct --invariant=neverStoppedAtPageLimit --max-samples 10000 --max-steps 80   # violated by design (witness)
+ *   mise exec -- quint run specs/prefix-walk.qnt --main=correct --invariant=neverFailed --max-samples 10000 --max-steps 80              # violated by design (witness)
  */
 module prefixWalk {
   /** false models a walk that writes its last key at the end of the listing instead of clearing the mark. */
@@ -49,6 +52,9 @@ module prefixWalk {
   var runsSince: int -> int
   var sawWrap: bool
   var sawPageLimit: bool
+  /** Ghost: the mark the last finished run wrote. */
+  var finishedMark: int
+  var sawFailure: bool
 
   pure def maxOf(s: Set[int], dflt: int): int = s.fold(dflt, (acc, k) => if (k > acc) k else acc)
 
@@ -75,9 +81,13 @@ module prefixWalk {
     runsSince' = UNIVERSE.mapBy(_ => 0),
     sawWrap' = false,
     sawPageLimit' = false,
+    finishedMark' = NONE,
+    sawFailure' = false,
   }
 
-  action unchangedGhosts = all { visited' = visited, runsSince' = runsSince, sawWrap' = sawWrap, sawPageLimit' = sawPageLimit }
+  action unchangedGhosts = all {
+    visited' = visited, runsSince' = runsSince, sawWrap' = sawWrap, sawPageLimit' = sawPageLimit, finishedMark' = finishedMark, sawFailure' = sawFailure,
+  }
 
   /** Objects come and go whenever (uploads, sweeps, the lifecycle's own deletes). */
   action churn = {
@@ -86,7 +96,7 @@ module prefixWalk {
       if (bucket.contains(k)) bucket' = bucket.exclude(Set(k))
       else bucket' = bucket.union(Set(k)),
       runsSince' = if (bucket.contains(k)) runsSince else runsSince.set(k, 0),
-      walk' = walk, mark' = mark, visited' = visited, sawWrap' = sawWrap, sawPageLimit' = sawPageLimit,
+      walk' = walk, mark' = mark, visited' = visited, sawWrap' = sawWrap, sawPageLimit' = sawPageLimit, finishedMark' = finishedMark, sawFailure' = sawFailure,
     }
   }
 
@@ -94,7 +104,7 @@ module prefixWalk {
     walk == Idle,
     walk' = Reading,
     visited' = Set(),
-    bucket' = bucket, mark' = mark, runsSince' = runsSince, sawWrap' = sawWrap, sawPageLimit' = sawPageLimit,
+    bucket' = bucket, mark' = mark, runsSince' = runsSince, sawWrap' = sawWrap, sawPageLimit' = sawPageLimit, finishedMark' = finishedMark, sawFailure' = sawFailure,
   }
 
   /** fx(reading) = readMark. */
@@ -123,7 +133,7 @@ module prefixWalk {
       visited' = visited.union(s.keys),
       sawWrap' = (sawWrap or nextWalk == Marking(NONE)),
       sawPageLimit' = (sawPageLimit or (s.more and s.page >= MAX_PAGES)),
-      bucket' = bucket, mark' = mark, runsSince' = runsSince,
+      bucket' = bucket, mark' = mark, runsSince' = runsSince, finishedMark' = finishedMark, sawFailure' = sawFailure,
     }
   }
 
@@ -135,11 +145,20 @@ module prefixWalk {
       walk' = Idle,
       mark' = m,
       runsSince' = UNIVERSE.mapBy(k => if (visited.contains(k) or not(bucket.contains(k))) 0 else runsSince.get(k) + 1),
-      bucket' = bucket, visited' = visited, sawWrap' = sawWrap, sawPageLimit' = sawPageLimit,
+      finishedMark' = m,
+      bucket' = bucket, visited' = visited, sawWrap' = sawWrap, sawPageLimit' = sawPageLimit, sawFailure' = sawFailure,
     }
   }
 
-  action step = any { churn, startRun, readMark, list, settle, writeMark }
+  /** D1 or R2 failed while reading the mark, listing, or writing the mark: the run ends, the mark stays. */
+  action storageFails = all {
+    match walk { | Reading => true | Listing(_) => true | Marking(_) => true | _ => false },
+    walk' = Idle,
+    sawFailure' = true,
+    bucket' = bucket, mark' = mark, visited' = visited, runsSince' = runsSince, sawWrap' = sawWrap, sawPageLimit' = sawPageLimit, finishedMark' = finishedMark,
+  }
+
+  action step = any { churn, startRun, readMark, list, settle, writeMark, storageFails }
 
   // --- invariants ---
   /** One run lists at most MAX_PAGES pages. */
@@ -152,11 +171,14 @@ module prefixWalk {
   val markIsKeyOrNone = mark == NONE or UNIVERSE.contains(mark)
   /** Every present key is visited again within a bounded number of runs. */
   val visitedWithinBound = bucket.forall(k => runsSince.get(k) <= BOUND)
-  val safety = pagesBounded and markIsKeyOrNone and visitedWithinBound
+  /** Only a finished run moves the mark; a failed one leaves it for the next run. */
+  val markFromFinishedRuns = mark == finishedMark
+  val safety = pagesBounded and markIsKeyOrNone and visitedWithinBound and markFromFinishedRuns
 
   // --- reachability witnesses (violated by design) ---
   val neverWrapped = not(sawWrap)
   val neverStoppedAtPageLimit = not(sawPageLimit)
+  val neverFailed = not(sawFailure)
 }
 
 module correct {
