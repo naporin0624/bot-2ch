@@ -16,6 +16,7 @@
     "dev": "pnpm panda:codegen && vite dev",
     "build": "pnpm panda:codegen && vite build",
     "test:workers": "vitest run --config vitest.workers.config.ts",
+    "test:browser": "vitest run --config vitest.browser.config.ts",
     "test": "vitest run",
     "typecheck": "cf workers types && pnpm panda:codegen && tsgo --noEmit -p tsconfig.json"
   },
@@ -61,10 +62,14 @@
     "@types/react-dom": "^19.2.3",
     "@typescript/native-preview": "7.0.0-dev.20260613.1",
     "@vitejs/plugin-react": "^5.2.0",
+    "@vitest/browser": "5.1.2",
+    "@vitest/browser-playwright": "5.1.2",
     "cf": "^1.2.0",
     "drizzle-kit": "^0.31.11",
     "jsdom": "27.4.0",
+    "playwright": "^1.65.2",
     "vite": "8.4.4",
-    "vitest": "5.1.2"
+    "vitest": "5.1.2",
+    "vitest-browser-react": "2.3.0"
   }
 }
