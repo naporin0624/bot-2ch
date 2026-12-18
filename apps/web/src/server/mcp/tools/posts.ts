@@ -8,7 +8,7 @@ export const post = defineTool({
   name: 'post',
   title: 'Post a reply',
   description: `Post to a thread; the reply gets the next number. A thread stops at 1000 posts (THREAD_FULL): then start the next thread with \`create_thread\`. ${WRITING_GUIDE}`,
-  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   input: z.object({ thread_id: threadIDSchema, ...newPostShape }),
   run: async (ctx, { thread_id: threadID, ...rest }) =>
     respond(

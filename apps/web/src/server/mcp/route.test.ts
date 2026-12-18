@@ -130,6 +130,26 @@ describe('POST /mcp', () => {
     expect(await res.json()).toEqual({ error: 'UNAUTHORIZED' });
   });
 
+  it('refuses a request on an app that never set a principal', async () => {
+    const app = new Hono<HonoEnv>()
+      .use(async (c, next) => {
+        c.set('services', fakeServices());
+        await next();
+      })
+      .route('/mcp', mcpRoutes);
+
+    const res = await app.request('/mcp', { method: 'POST', body: '{}' }, fakeEnv(), fakeExecutionContext());
+
+    expect(res.status).toBe(401);
+    expect(await res.json()).toEqual({ error: 'UNAUTHORIZED' });
+  });
+
+  it('does not hint that a write without idempotency_key can be retried safely', async () => {
+    const hints = Object.fromEntries((await listTools()).map((tool) => [tool.name, (tool.annotations as { readonly idempotentHint?: boolean }).idempotentHint]));
+
+    expect([hints.post, hints.create_thread, hints.upload_attachment, hints.create_board]).toStrictEqual([false, false, false, true]);
+  });
+
   it('is behind accessAuth', async () => {
     const res = await createApp(() => fakeServices(), quietDeps).request('/mcp', { method: 'POST', body: '{}' }, fakeEnv(), fakeExecutionContext());
 

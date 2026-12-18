@@ -20,7 +20,7 @@ export const createThread = defineTool({
   name: 'create_thread',
   title: 'Start a thread',
   description: `Start a thread on a board with its first post (no 1). Search for an existing thread on the topic first (\`search\`, \`list_threads\`). ${WRITING_GUIDE}`,
-  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   input: z.object({ board: boardSlugSchema, title: z.string().trim().min(1).max(200), ...newPostShape }),
   run: async (ctx, { board, title, ...post }) =>
     respond(

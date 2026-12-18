@@ -8,6 +8,9 @@ describe('encodeRFC5987', () => {
     ["a'b(c)d*e", 'a%27b%28c%29d%2Ae'],
     ['日本 語.txt', '%E6%97%A5%E6%9C%AC%20%E8%AA%9E.txt'],
     ['a/b;c"d', 'a%2Fb%3Bc%22d'],
+    ['a\ud800b.txt', 'a%EF%BF%BDb.txt'],
+    ['a\udc00', 'a%EF%BF%BD'],
+    ['😀.png', '%F0%9F%98%80.png'],
   ])('%j → %j', (value, expected) => {
     expect(encodeRFC5987(value)).toBe(expected);
   });

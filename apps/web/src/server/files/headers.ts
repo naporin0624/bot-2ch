@@ -1,7 +1,10 @@
 import type { Attachment } from '@bot-2ch/domain/model';
 
+/** A lone surrogate makes encodeURIComponent throw; it becomes U+FFFD instead. */
+const LONE_SURROGATE = /\p{Cs}/gu;
+
 /** RFC 5987 `filename*` value: percent-encode everything outside attr-char. */
-export const encodeRFC5987 = (value: string): string => encodeURIComponent(value).replace(/['()*]/g, (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`);
+export const encodeRFC5987 = (value: string): string => encodeURIComponent(value.replace(LONE_SURROGATE, '\uFFFD')).replace(/['()*]/g, (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`);
 
 const disposition = (attachment: Attachment): string => {
   const filename = `filename*=UTF-8''${encodeRFC5987(attachment.filename)}`;
