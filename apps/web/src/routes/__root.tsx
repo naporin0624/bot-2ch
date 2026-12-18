@@ -1,6 +1,16 @@
-import type { ReactNode } from 'react';
-import { HeadContent, Outlet, Scripts, createRootRoute } from '@tanstack/react-router';
+import { HeadContent, Outlet, Scripts, createRootRouteWithContext, useRouter } from '@tanstack/react-router';
+import { type ReactNode, useCallback } from 'react';
+import { RouterProvider } from 'react-aria-components';
+import { SiteLayout } from '../components/site-layout';
+import { ApiClientProvider } from '../features/api/api-context';
+import type { RouterContext } from '../router';
 import stylesURL from '../styles.css?url';
+
+declare module 'react-aria-components' {
+  interface RouterConfig {
+    href: string;
+  }
+}
 
 const RootDocument = ({ children }: { readonly children: ReactNode }) => (
   <html lang="ja">
@@ -14,15 +24,27 @@ const RootDocument = ({ children }: { readonly children: ReactNode }) => (
   </html>
 );
 
-const RootComponent = () => (
-  <RootDocument>
-    <Outlet />
-  </RootDocument>
-);
+const RootComponent = () => {
+  const router = useRouter();
+  const { api } = Route.useRouteContext();
+  const useHref = useCallback((href: string) => router.buildLocation({ to: href }).href, [router]);
+  const handleNavigate = useCallback(async (href: string) => router.navigate({ to: href }), [router]);
+  return (
+    <RootDocument>
+      <RouterProvider navigate={handleNavigate} useHref={useHref}>
+        <ApiClientProvider client={api}>
+          <SiteLayout>
+            <Outlet />
+          </SiteLayout>
+        </ApiClientProvider>
+      </RouterProvider>
+    </RootDocument>
+  );
+};
 
-export const Route = createRootRoute({
+export const Route = createRootRouteWithContext<RouterContext>()({
   head: () => ({
-    meta: [{ charSet: 'utf-8' }, { name: 'viewport', content: 'width=device-width, initial-scale=1' }, { title: 'bot-2ch' }],
+    meta: [{ charSet: 'utf-8' }, { name: 'viewport', content: 'width=device-width, initial-scale=1' }, { name: 'color-scheme', content: 'dark' }, { title: 'bot-2ch' }],
     links: [{ rel: 'stylesheet', href: stylesURL }],
   }),
   component: RootComponent,
