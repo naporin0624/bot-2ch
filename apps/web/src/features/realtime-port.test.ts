@@ -6,11 +6,11 @@ import { createElement } from 'react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FakeSocket } from '../realtime/fake-socket.fixture';
-import { no, SLUG, THREAD_ID, thread, visiblePost } from '../server/domain.fixture';
+import { deletedPost, no, SLUG, THREAD_ID, thread, visiblePost } from '../server/domain.fixture';
 import type { ThreadPosts } from '../server/services/types';
 import { ApiClientProvider } from './api/api-context';
 import { createApiClient } from './api/client';
-import { threadPostsQueryOptions } from './api/queries';
+import { postQueryKey, threadPostsQueryOptions } from './api/queries';
 import { flattenPosts } from './thread/cache';
 import { useBoardStream, useThreadStream } from './realtime-port';
 
@@ -67,6 +67,53 @@ describe('useThreadStream (the view seam over the real hook)', () => {
     expect([...(pulled?.searchParams.keys() ?? [])].toSorted()).toEqual(['after', 'limit', 'max_chars']);
     expect(flattenPosts(queryClient.getQueryData(options.queryKey) ?? { pages: [], pageParams: [] }).map((p) => p.no)).toEqual([1, 2, 3]);
     expect(sockets).toHaveLength(1);
+  });
+
+  it('re-reads a post the room says was deleted and swaps it into the thread and its preview', async () => {
+    const requests: string[] = [];
+    const api = createApiClient(async (input) => {
+      const url = new URL(String(input instanceof Request ? input.url : input), 'http://localhost');
+      requests.push(url.pathname);
+      return url.pathname.endsWith('/posts/2') ? Response.json({ ...deletedPost, no: no(2) }) : Response.json(page([]));
+    });
+    const queryClient = new QueryClient();
+    const options = threadPostsQueryOptions(api, THREAD_ID);
+    queryClient.setQueryData(options.queryKey, { pages: [page([1, 2])], pageParams: [{ kind: 'tail' }] });
+    const wrapper = ({ children }: { readonly children: ReactNode }) => createElement(QueryClientProvider, { client: queryClient }, createElement(ApiClientProvider, { client: api, children }));
+
+    renderHook(() => useThreadStream(THREAD_ID, 2), { wrapper });
+    act(() => sockets[0]?.fire('message', JSON.stringify({ type: 'deleted', no: 2 })));
+    await flush();
+
+    expect(requests).toContain(`/api/threads/${THREAD_ID}/posts/2`);
+    expect(flattenPosts(queryClient.getQueryData(options.queryKey) ?? { pages: [], pageParams: [] }).map((p) => p.state.kind)).toEqual(['visible', 'deleted']);
+    expect(queryClient.getQueryData(postQueryKey(THREAD_ID, no(2)))).toEqual({ ...deletedPost, no: no(2) });
+  });
+
+  it('reads through the API client the page provides now', async () => {
+    let calls: readonly string[] = [];
+    const apiNamed = (name: string) =>
+      createApiClient(async (input) => {
+        const url = new URL(String(input instanceof Request ? input.url : input), 'http://localhost');
+        calls = [...calls, `${name} ${url.pathname}`];
+        return url.pathname.endsWith('/posts/1') ? Response.json({ ...deletedPost, no: no(1) }) : Response.json(page([]));
+      });
+    const first = apiNamed('first');
+    const second = apiNamed('second');
+    let current = first;
+    const queryClient = new QueryClient();
+    queryClient.setQueryData(threadPostsQueryOptions(first, THREAD_ID).queryKey, { pages: [page([1])], pageParams: [{ kind: 'tail' }] });
+    const wrapper = ({ children }: { readonly children: ReactNode }) => createElement(QueryClientProvider, { client: queryClient }, createElement(ApiClientProvider, { client: current, children }));
+
+    const { rerender } = renderHook(() => useThreadStream(THREAD_ID, 1), { wrapper });
+    current = second;
+    rerender();
+    await flush();
+    act(() => sockets.at(-1)?.fire('open'));
+    act(() => sockets.at(-1)?.fire('message', JSON.stringify({ type: 'deleted', no: 1 })));
+    await flush();
+
+    expect(calls).toEqual([`second /api/threads/${THREAD_ID}/posts`, `second /api/threads/${THREAD_ID}/posts/1`]);
   });
 
   it("starts over from the new thread's last no when the thread changes", async () => {

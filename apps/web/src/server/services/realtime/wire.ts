@@ -4,7 +4,7 @@ import type { Thread, ThreadID } from '@bot-2ch/domain/model';
 import { z } from 'zod';
 import type { BoardBatch, BoardChange } from './board-batch';
 
-// Frames the Room DO sends (design spec §2.3). Signals only: the thread room says "posted up to lastNo",
+// Frames the Room DO sends (design spec §2.3). Signals only: the thread room says "posted up to lastNo" or "post no was deleted",
 // the board room carries the changed rows' metadata. Bodies are always pulled over HTTP.
 
 export type BoardFrame = { readonly type: 'threads'; readonly upserted: readonly Thread[]; readonly deleted: readonly ThreadID[] };
@@ -49,6 +49,7 @@ const threadSchema = z.object({
 
 const roomMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('posted'), lastNo: z.number().int().nonnegative() }),
+  z.object({ type: z.literal('deleted'), no: z.number().int().positive() }),
   z.object({ type: z.literal('threads'), upserted: z.array(threadSchema), deleted: z.array(threadIDSchema) }),
 ]);
 

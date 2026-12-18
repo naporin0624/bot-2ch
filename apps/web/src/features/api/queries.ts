@@ -33,9 +33,11 @@ export const threadPostsQueryOptions = (client: ApiClient, threadID: ThreadID) =
     staleTime: Number.POSITIVE_INFINITY,
   });
 
+/** The key of one post's query; the realtime stream writes a re-read (deleted) post there too. */
+export const postQueryKey = (threadID: ThreadID, no: PostNo) => ['thread', threadID, 'post', no] as const;
+
 /** One post, for the `>>N` popover. */
-export const postQueryOptions = (client: ApiClient, threadID: ThreadID, no: PostNo) =>
-  queryOptions({ queryKey: ['thread', threadID, 'post', no] as const, queryFn: async () => getPost(client, threadID, no) });
+export const postQueryOptions = (client: ApiClient, threadID: ThreadID, no: PostNo) => queryOptions({ queryKey: postQueryKey(threadID, no), queryFn: async () => getPost(client, threadID, no) });
 
 export const searchQueryOptions = (client: ApiClient, query: string, board?: BoardSlug) =>
   queryOptions({ queryKey: ['search', query, board ?? null] as const, queryFn: async () => search(client, query, board) });

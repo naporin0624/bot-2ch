@@ -37,9 +37,9 @@ describe('roomDeliveries (which room hears which signal)', () => {
       expected: [{ room: { kind: 'board', board: SLUG }, call: { kind: 'board', change: { kind: 'deleted', threadID: THREAD_ID } } }],
     },
     {
-      name: 'postDeleted has no room signal yet (room.ts only knows posted)',
+      name: 'postDeleted goes to the thread room as a deletion',
       signal: { kind: 'postDeleted', threadID: THREAD_ID, no: 2 as PostNo },
-      expected: [],
+      expected: [{ room: { kind: 'thread', threadID: THREAD_ID }, call: { kind: 'deleted', no: 2 } }],
     },
   ])('$name', ({ signal, expected }) => {
     expect(roomDeliveries(signal)).toEqual(expected);

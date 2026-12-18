@@ -4,12 +4,14 @@ import { useCallback, useMemo, useState } from 'react';
 import { useBoardStream as useBoardRoom } from '../realtime/use-board-stream';
 import { useThreadStream as useThreadRoom } from '../realtime/use-thread-stream';
 import { useApiClient } from './api/api-context';
-import { readPosts } from './api/client';
+import { getPost, readPosts } from './api/client';
+import { postQueryKey } from './api/queries';
 import { threadListKey } from './board/cache';
 import { threadPostsKey } from './thread/cache';
 
 // The views' seam to the realtime stream (apps/web/src/realtime/): the hooks write into the views' caches,
-// threadPostsKey (appendPosts after an `after=lastSeenNo` pull) and threadListKey (board-room frames).
+// threadPostsKey (appendPosts after an `after=lastSeenNo` pull, replacePost after a deletion), the post's preview
+// query (postQueryKey) and threadListKey (board-room frames).
 
 /** The last loaded no when this thread was first shown: later appends must not redial the socket. */
 const useInitialLastNo = (threadID: ThreadID, lastNo: number): number => {
@@ -24,7 +26,8 @@ export const useThreadStream = (threadID: ThreadID, lastLoadedNo: number): void 
   const initialLastNo = useInitialLastNo(threadID, lastLoadedNo);
   const queryKey = useMemo(() => threadPostsKey(threadID), [threadID]);
   const fetchPage = useCallback(async (id: ThreadID, afterNo: number) => readPosts(client, id, { kind: 'after', after: afterNo as PostNo }, MAX_RENDER_CHARS), [client]);
-  useThreadRoom({ threadID, initialLastNo, queryKey, fetchPage });
+  const fetchPost = useCallback(async (id: ThreadID, no: PostNo) => getPost(client, id, no), [client]);
+  useThreadRoom({ threadID, initialLastNo, queryKey, fetchPage, fetchPost, postKey: postQueryKey });
 };
 
 export const useBoardStream = (board: BoardSlug, sort: ThreadSort): void => {

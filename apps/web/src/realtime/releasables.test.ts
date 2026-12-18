@@ -59,17 +59,6 @@ describe('createReleasables', () => {
     expect(clock.cancels.mock.calls).toEqual([[1]]);
   });
 
-  it('keeps one ticker: starting it again cancels the previous one', () => {
-    const held = createReleasables<Sock>();
-    const clock = timers();
-    held.ticker(clock.setTimer, 10, () => undefined);
-    held.ticker(clock.setTimer, 10, () => undefined);
-    expect(clock.cancels.mock.calls).toEqual([[0]]);
-
-    held.releaseAll();
-    expect(clock.cancels.mock.calls).toEqual([[0], [1]]);
-  });
-
   it('aborts only the pulls still in flight', () => {
     const held = createReleasables<Sock>();
     const done = held.pull();

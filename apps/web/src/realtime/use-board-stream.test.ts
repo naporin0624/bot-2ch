@@ -138,7 +138,7 @@ describe('useBoardStream', () => {
     expect(made.map((s) => s.url)).toEqual(['ws://localhost:3000/ws/boards/news']);
   });
 
-  it('re-sorts with the new order when the sort changes', () => {
+  it('re-sorts with the new order when the sort changes', async () => {
     const client = new QueryClient();
     client.setQueryData(key, list([row('A', 30), row('B', 20)]));
     const { rerender } = renderHook(({ sort }: { readonly sort: 'bump' | 'new' }) => useBoardStream({ board: thread.board, sort, queryKey: key, openSocket }), {
@@ -160,6 +160,7 @@ describe('useBoardStream', () => {
         }),
       ),
     );
+    await flush();
 
     expect(sockets()[0]?.closed).toBe(true);
     expect(ids(client)).toEqual([id('B'), id('A')]);

@@ -2,7 +2,7 @@ import type { RealtimeSignal, RoomRef } from '../types';
 import type { BoardChange } from './board-batch';
 
 /** The argument of RoomDO.notify: structured-clone data only, so the runtime can retry the call. */
-export type RoomCall = { readonly kind: 'posted'; readonly lastNo: number } | { readonly kind: 'board'; readonly change: BoardChange };
+export type RoomCall = { readonly kind: 'posted'; readonly lastNo: number } | { readonly kind: 'deleted'; readonly no: number } | { readonly kind: 'board'; readonly change: BoardChange };
 
 export type RoomDelivery = { readonly room: RoomRef; readonly call: RoomCall };
 
@@ -30,7 +30,7 @@ export const roomDeliveries = (signal: RealtimeSignal): readonly RoomDelivery[] 
     case 'threadDeleted':
       return [{ room: { kind: 'board', board: signal.board }, call: { kind: 'board', change: { kind: 'deleted', threadID: signal.threadID } } }];
     case 'postDeleted':
-      return [];
+      return [{ room: { kind: 'thread', threadID: signal.threadID }, call: { kind: 'deleted', no: signal.no } }];
     default: {
       const _exhaustive: never = signal;
       return _exhaustive;

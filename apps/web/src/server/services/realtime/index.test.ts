@@ -72,14 +72,15 @@ describe('RealtimeService.notify', () => {
     expect(room.notify).toHaveBeenCalledWith({ kind: 'board', change: { kind: 'upsert', thread } });
   });
 
-  it('sends nothing for a signal no room hears', async () => {
+  it('sends a deletion to the thread room', async () => {
     const room = fakeRoom();
     const later = fakeWaitUntil();
 
     await makeRealtimeService({ room: room.namespace, waitUntil: later.waitUntil, allowConnection: () => okAsync(true) }).notify({ kind: 'postDeleted', threadID: THREAD_ID, no: 1 as PostNo });
 
-    expect(await later.settle()).toBe(0);
-    expect(room.calls()).toEqual([]);
+    expect(await later.settle()).toBe(1);
+    expect(room.calls()).toEqual([{ name: `thread:${THREAD_ID}`, options: ROOM_RETRY }]);
+    expect(room.notify).toHaveBeenCalledWith({ kind: 'deleted', no: 1 });
   });
 
   it.each<{ name: string; stub: Partial<RoomStub> }>([

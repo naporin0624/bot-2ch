@@ -3,14 +3,16 @@
 // ctx.storage), runs one transition, runs fx once, and drops the state. Pings are answered by
 // setWebSocketAutoResponse and never reach the DO; every other client message is ignored.
 
-export type RoomSignal = { readonly type: 'posted'; readonly lastNo: number };
+/** `deleted` says post `no` was deleted; it is relayed, never stored (the client re-reads the post). */
+export type RoomSignal = { readonly type: 'posted'; readonly lastNo: number } | { readonly type: 'deleted'; readonly no: number };
 
 /** S is the socket handle (WebSocket in the DO). */
 export type RoomState<S> =
   | { readonly kind: 'idle'; readonly lastNo: number }
   | { readonly kind: 'greeting'; readonly lastNo: number; readonly socket: S }
   | { readonly kind: 'broadcasting'; readonly lastNo: number }
-  | { readonly kind: 'closing'; readonly lastNo: number; readonly socket: S; readonly code: number; readonly reason: string };
+  | { readonly kind: 'closing'; readonly lastNo: number; readonly socket: S; readonly code: number; readonly reason: string }
+  | { readonly kind: 'relaying'; readonly lastNo: number; readonly no: number };
 
 export type RoomEvent<S> =
   | { readonly kind: 'accept'; readonly socket: S }
@@ -18,7 +20,9 @@ export type RoomEvent<S> =
   | { readonly kind: 'closed'; readonly socket: S; readonly code: number; readonly reason: string }
   | { readonly kind: 'errored'; readonly socket: S }
   /** RPC from RealtimeService.notify (internal binding only). */
-  | { readonly kind: 'notify'; readonly lastNo: number };
+  | { readonly kind: 'notify'; readonly lastNo: number }
+  /** RPC from RealtimeService.notify for a moderation delete of post `no`. */
+  | { readonly kind: 'notifyDeleted'; readonly no: number };
 
 export type RoomEffect<S> =
   | { readonly kind: 'send'; readonly socket: S; readonly signal: RoomSignal }
@@ -49,6 +53,8 @@ const onIdle = <S>(state: Extract<RoomState<S>, { kind: 'idle' }>, event: RoomEv
       return { kind: 'closing', lastNo: state.lastNo, socket: event.socket, code: INTERNAL_ERROR, reason: 'error' };
     case 'notify':
       return event.lastNo > state.lastNo ? { kind: 'broadcasting', lastNo: event.lastNo } : state;
+    case 'notifyDeleted':
+      return { kind: 'relaying', lastNo: state.lastNo, no: event.no };
     default: {
       const _exhaustive: never = event;
       return _exhaustive;
@@ -64,6 +70,7 @@ const onHandled = <S>(state: Exclude<RoomState<S>, { kind: 'idle' }>, event: Roo
     case 'closed':
     case 'errored':
     case 'notify':
+    case 'notifyDeleted':
       return state;
     default: {
       const _exhaustive: never = event;
@@ -79,6 +86,7 @@ export const transition = <S>(state: RoomState<S>, event: RoomEvent<S>): RoomSta
     case 'greeting':
     case 'broadcasting':
     case 'closing':
+    case 'relaying':
       return onHandled(state, event);
     default: {
       const _exhaustive: never = state;
@@ -102,6 +110,8 @@ export const fx = <S>(state: RoomState<S>): readonly RoomEffect<S>[] => {
       ];
     case 'closing':
       return [{ kind: 'closeSocket', socket: state.socket, code: state.code, reason: state.reason }];
+    case 'relaying':
+      return [{ kind: 'broadcast', signal: { type: 'deleted', no: state.no } }];
     default: {
       const _exhaustive: never = state;
       return _exhaustive;
