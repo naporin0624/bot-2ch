@@ -14,6 +14,7 @@ export default defineConfig(async () => {
           compatibilityDate: '2026-12-01',
           compatibilityFlags: ['nodejs_compat'],
           d1Databases: ['DB'],
+          r2Buckets: ['FILES', 'BODIES'],
           durableObjects: { ROOM: { className: 'RoomDO', useSQLite: true } },
           bindings: { TEST_MIGRATIONS: migrations },
         },

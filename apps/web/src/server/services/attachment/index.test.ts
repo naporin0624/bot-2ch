@@ -1,0 +1,189 @@
+import { AttachmentDeniedError, AttachmentNotFoundError, AttachmentTooLargeError, PrincipalBannedError, StorageUnavailableError, ValidationError } from '@bot-2ch/domain/errors';
+import { ATTACHMENT_TTL_MS } from '@bot-2ch/domain/limits';
+import { err, errAsync, ok, okAsync, ResultAsync } from 'neverthrow';
+import { describe, expect, it, vi } from 'vitest';
+import type { FileStore } from '../../repositories/ports';
+import type { WriteGuard } from '../moderation/write-guard';
+import { A1, ALICE, fakeAttachments, NOW, pendingAttachment } from '../write.fixture';
+import { createAttachmentService, decodeBase64, fileKey } from './index';
+import type { FetchPorts } from './fetcher';
+
+const PNG_HEAD = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 4, 0, 0, 0, 3]);
+const LIMITS = { maxImageBytes: 100, maxAttachmentBytes: 200, denylist: ['exe'] };
+const base64Of = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes));
+
+const setup = (guard: WriteGuard = () => okAsync(undefined)) => {
+  let deferred: readonly Promise<unknown>[] = [];
+  let written: readonly Uint8Array[] = [];
+  const attachments = fakeAttachments();
+  // The fake store drops the bytes and reports a PNG head and a fixed hash.
+  const files = {
+    put: vi.fn<FileStore['put']>((_key, body) =>
+      ResultAsync.fromSafePromise(new Response(body).arrayBuffer()).map((buffer) => {
+        written = [...written, new Uint8Array(buffer)];
+        return { sha256: 'hash', head: PNG_HEAD };
+      }),
+    ),
+    get: vi.fn<FileStore['get']>(() => okAsync(new ReadableStream())),
+    delete: vi.fn<FileStore['delete']>(() => okAsync(undefined)),
+  };
+  const request = vi.fn<FetchPorts['request']>(async () => new Response(PNG_HEAD, { headers: { 'content-length': String(PNG_HEAD.length) } }));
+  const sweep = vi.fn<(now: number) => ReturnType<FileStore['delete']>>(() => okAsync(undefined));
+  const service = createAttachmentService({
+    attachments,
+    files,
+    fetch: { resolve: async () => ['93.184.216.34'], request, timeoutMs: 1000 },
+    guard,
+    limits: LIMITS,
+    newID: () => A1,
+    now: () => NOW,
+    defer: (promise) => {
+      deferred = [...deferred, promise];
+    },
+    sweep,
+  });
+  return { service, attachments, files, request, sweep, deferred: () => deferred, written: () => written };
+};
+
+const image = {
+  id: A1,
+  kind: 'image',
+  filename: 'cat.png',
+  mime: 'image/png',
+  bytes: PNG_HEAD.length,
+  sha256: 'hash',
+  createdAt: NOW,
+  state: { kind: 'pending', expiresAt: NOW + ATTACHMENT_TTL_MS },
+  width: 4,
+  height: 3,
+  alt: 'a cat',
+};
+
+describe('decodeBase64', () => {
+  it('decodes and refuses non-base64', () => {
+    expect(decodeBase64('AQID')).toEqual(ok(new Uint8Array([1, 2, 3])));
+    expect(decodeBase64('***')).toEqual(err(new ValidationError([{ path: 'base64', message: 'must be base64' }])));
+  });
+});
+
+describe('attachment.upload', () => {
+  it('stores a base64 image under files/{id} and records it as pending', async () => {
+    const { service, files, attachments, written } = setup();
+
+    expect(await service.upload(ALICE, { source: { kind: 'base64', data: base64Of(PNG_HEAD) }, filename: '../cat.png', alt: 'a cat' })).toEqual(ok(image));
+    expect(written()).toEqual([PNG_HEAD]);
+    expect(files.put).toHaveBeenCalledWith(fileKey(A1), expect.any(ReadableStream), PNG_HEAD.length, 'application/octet-stream');
+    expect(attachments.insert).toHaveBeenCalledWith({ attachment: image, r2Key: 'files/01JFZ8Y3X5K7M9N0P1Q2R3S4A1', uploadedBy: ALICE });
+  });
+
+  it('fetches a url source and stores what came back', async () => {
+    const { service, request } = setup();
+
+    expect((await service.upload(ALICE, { source: { kind: 'url', url: 'https://example.com/cat.png' }, filename: 'cat.png' })).map((value) => [value.kind, value.bytes])).toEqual(
+      ok(['image', PNG_HEAD.length]),
+    );
+    expect(request.mock.calls[0]?.[0].href).toBe('https://example.com/cat.png');
+  });
+
+  it('keeps an image without alt text as alt null', async () => {
+    const { service } = setup();
+
+    expect((await service.upload(ALICE, { source: { kind: 'base64', data: base64Of(PNG_HEAD) }, filename: 'cat.png' })).map((value) => value.kind === 'image' && value.alt)).toEqual(ok(null));
+  });
+
+  it('keeps an image whose size cannot be read as a file of the same type', async () => {
+    const { service, files } = setup();
+    files.put.mockReturnValue(okAsync({ sha256: 'hash', head: PNG_HEAD.subarray(0, 16) }));
+
+    expect((await service.upload(ALICE, { source: { kind: 'base64', data: base64Of(PNG_HEAD) }, filename: 'cat.png', alt: 'x' })).map((value) => [value.kind, value.mime, 'alt' in value])).toEqual(
+      ok(['file', 'image/png', false]),
+    );
+  });
+
+  it('refuses a denylisted name before reading anything', async () => {
+    const { service, request, files } = setup();
+
+    expect(await service.upload(ALICE, { source: { kind: 'url', url: 'https://example.com/x' }, filename: 'run.EXE' })).toEqual(err(new AttachmentDeniedError('denylisted-extension')));
+    expect(request).not.toHaveBeenCalled();
+    expect(files.put).not.toHaveBeenCalled();
+  });
+
+  it('refuses executable content after storing it, and deletes the object', async () => {
+    const { service, files, attachments, deferred } = setup();
+    files.put.mockReturnValue(okAsync({ sha256: 'hash', head: new TextEncoder().encode('MZ\u0090') }));
+
+    expect(await service.upload(ALICE, { source: { kind: 'base64', data: 'TVqQ' }, filename: 'notes.txt' })).toEqual(err(new AttachmentDeniedError('denylisted-content')));
+    await Promise.allSettled(deferred());
+    expect(files.delete).toHaveBeenCalledWith(fileKey(A1));
+    expect(attachments.insert).not.toHaveBeenCalled();
+  });
+
+  it('deletes the object when the row cannot be written, even if that delete fails', async () => {
+    const { service, files, attachments, deferred } = setup();
+    const outage = new StorageUnavailableError();
+    attachments.insert.mockReturnValue(errAsync(outage));
+    files.delete.mockReturnValue(errAsync(outage));
+
+    expect(await service.upload(ALICE, { source: { kind: 'base64', data: base64Of(PNG_HEAD) }, filename: 'cat.png' })).toEqual(err(outage));
+    await Promise.allSettled(deferred());
+    expect(files.delete).toHaveBeenCalledOnce();
+  });
+
+  it('refuses a file over the attachment cap before storing it', async () => {
+    const { service, files } = setup();
+    const big = new Uint8Array(LIMITS.maxAttachmentBytes + 1);
+
+    expect(await service.upload(ALICE, { source: { kind: 'base64', data: base64Of(big) }, filename: 'big.bin' })).toEqual(err(new AttachmentTooLargeError(201, 200)));
+    expect(files.put).not.toHaveBeenCalled();
+  });
+
+  it('accepts a file of exactly the cap', async () => {
+    const { service, files } = setup();
+    files.put.mockReturnValue(okAsync({ sha256: 'hash', head: new Uint8Array(16) }));
+
+    expect((await service.upload(ALICE, { source: { kind: 'base64', data: base64Of(new Uint8Array(200)) }, filename: 'a.bin' })).map((value) => value.kind)).toEqual(ok('file'));
+  });
+
+  it('refuses bad base64, a bad url and an unsafe url', async () => {
+    const { service } = setup();
+
+    expect((await service.upload(ALICE, { source: { kind: 'base64', data: '***' }, filename: 'a' }))._unsafeUnwrapErr()).toBeInstanceOf(ValidationError);
+    expect(await service.upload(ALICE, { source: { kind: 'url', url: 'not a url' }, filename: 'a' })).toEqual(err(new ValidationError([{ path: 'url', message: 'must be an https URL' }])));
+    expect(await service.upload(ALICE, { source: { kind: 'url', url: 'https://192.168.0.1/' }, filename: 'a' })).toEqual(err(new AttachmentDeniedError('unsafe-url')));
+  });
+
+  it('stops at the write guard', async () => {
+    const banned = new PrincipalBannedError(ALICE);
+
+    expect(await setup(() => errAsync(banned)).service.upload(ALICE, { source: { kind: 'base64', data: 'AQID' }, filename: 'a' })).toEqual(err(banned));
+  });
+});
+
+describe('attachment.get / open', () => {
+  it('reads a live attachment and streams its object', async () => {
+    const { service, attachments, files } = setup();
+    attachments.require.mockReturnValue(okAsync(pendingAttachment()));
+
+    expect(await service.get(A1)).toEqual(ok(pendingAttachment().attachment));
+    expect((await service.open(A1)).map((content) => content.attachment)).toEqual(ok(pendingAttachment().attachment));
+    expect(files.get).toHaveBeenCalledWith('files/01JFZ8Y3X5K7M9N0P1Q2R3S4A1');
+  });
+
+  it('hides a swept or deleted attachment', async () => {
+    const { service, attachments, files } = setup();
+    attachments.require.mockReturnValue(okAsync({ ...pendingAttachment(), lifecycle: { kind: 'swept', object: 'done' }, attachment: undefined }));
+
+    expect(await service.get(A1)).toEqual(err(new AttachmentNotFoundError(A1)));
+    expect(await service.open(A1)).toEqual(err(new AttachmentNotFoundError(A1)));
+    expect(files.get).not.toHaveBeenCalled();
+  });
+});
+
+describe('attachment.sweepExpired', () => {
+  it('runs the sweep at the given time', async () => {
+    const { service, sweep } = setup();
+
+    expect(await service.sweepExpired(NOW)).toEqual(ok(undefined));
+    expect(sweep).toHaveBeenCalledWith(NOW);
+  });
+});

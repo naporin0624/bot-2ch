@@ -1,0 +1,74 @@
+import { parseDenylist } from '@bot-2ch/domain/attachment-kind';
+import { DEFAULT_LIMITS, parseLimits } from '@bot-2ch/domain/limits';
+import { ulid } from 'ulid';
+import { createSweeper } from './jobs/sweeper';
+import { createAttachmentRepository } from './repositories/attachments';
+import { createBodyStore } from './repositories/bodies';
+import { createBoardRepository } from './repositories/boards';
+import { createDB } from './repositories/d1';
+import { requestManual, resolveAddresses } from './repositories/dns';
+import { createFileStore } from './repositories/files';
+import { createModerationRepository } from './repositories/moderation';
+import { createPostRepository } from './repositories/posts';
+import { createRateLimit } from './repositories/rate-limit';
+import { createSearchRepository, createUpdatesRepository } from './repositories/search';
+import { createThreadRepository } from './repositories/threads';
+import { createAttachmentService } from './services/attachment';
+import { FETCH_TIMEOUT_MS } from './services/attachment/fetcher';
+import { createBoardService } from './services/board';
+import { createModerationService } from './services/moderation';
+import { createAdminGuard, createWriteGuard, parseAdminPrincipals } from './services/moderation/write-guard';
+import { createPostService } from './services/post';
+import { createTripHMAC } from './services/post/content';
+import { createSearchService } from './services/search';
+import { createThreadService } from './services/thread';
+import type { RealtimeService, Services } from './services/types';
+
+/** The D1 / R2 adapters over this request's bindings. */
+const makeRepositories = (env: Env) => {
+  const db = createDB(env.DB);
+  return {
+    db,
+    boards: createBoardRepository(db),
+    threads: createThreadRepository(db),
+    posts: createPostRepository(db),
+    attachments: createAttachmentRepository(db),
+    moderation: createModerationRepository(db),
+    bodies: createBodyStore(env.BODIES, db),
+    files: createFileStore(env.FILES),
+  };
+};
+
+/**
+ * Every service but realtime, built per request from env and ctx (design spec §3.2). The Room DO service comes
+ * from the realtime stream and is passed in, so moderation's threadDeleted signals go through the same bundle.
+ */
+export const makeWriteServices = (env: Env, ctx: ExecutionContext, realtime: RealtimeService): Omit<Services, 'realtime'> => {
+  const { db, boards, threads, posts, attachments, moderation, bodies, files } = makeRepositories(env);
+  const limits = parseLimits(env).unwrapOr(DEFAULT_LIMITS);
+  const admins = parseAdminPrincipals(env.ADMIN_PRINCIPALS);
+  const guard = createWriteGuard({ isBanned: (principal) => moderation.isBanned(principal), limit: createRateLimit(env.RATE_LIMITER) });
+  const hmac = createTripHMAC(env.TRIP_PEPPER);
+  const now = () => Date.now();
+  const defer = (promise: Promise<unknown>) => ctx.waitUntil(promise);
+  const write = { threads, posts, attachments, bodies, newID: () => ulid(), now, defer };
+  const purge = { attachments, files, moderation, realtime };
+  return {
+    board: createBoardService({ boards, guard, now }),
+    thread: createThreadService({ ...write, boards, updates: createUpdatesRepository(db), guard, hmac, maxBodyBytes: limits.maxBodyBytes }),
+    post: createPostService({ ...write, guard, hmac, maxBodyBytes: limits.maxBodyBytes }),
+    search: createSearchService({ boards, search: createSearchRepository(db), now }),
+    attachment: createAttachmentService({
+      attachments,
+      files,
+      fetch: { resolve: resolveAddresses, request: requestManual, timeoutMs: FETCH_TIMEOUT_MS },
+      guard,
+      limits: { maxImageBytes: limits.maxImageBytes, maxAttachmentBytes: limits.maxAttachmentBytes, denylist: parseDenylist(env.ATTACHMENT_DENYLIST) },
+      newID: () => ulid(),
+      now,
+      defer,
+      sweep: createSweeper({ ...purge, bodies }),
+    }),
+    moderation: createModerationService({ ...purge, boards, threads, admin: createAdminGuard(admins), admins, now, defer }),
+  };
+};

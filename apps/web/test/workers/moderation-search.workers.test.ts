@@ -1,0 +1,195 @@
+import { env } from 'cloudflare:workers';
+import type { BoardSlug, PostNo, Principal } from '@bot-2ch/domain/model';
+import { ok } from 'neverthrow';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { createFileStore } from '../../src/server/repositories/files';
+import { createModerationRepository } from '../../src/server/repositories/moderation';
+import type { ModerationRepository, NewPost, PostRepository, SearchRepository, UpdatesRepository } from '../../src/server/repositories/ports';
+import { createPostRepository } from '../../src/server/repositories/posts';
+import { createRateLimit } from '../../src/server/repositories/rate-limit';
+import { createSearchRepository, createUpdatesRepository } from '../../src/server/repositories/search';
+import { ALICE, BOB, NOW, OTHER_THREAD, resetDB, SLUG, seedAttachment, seedBoard, seedThread, THREAD } from './seed';
+
+const no = (n: number) => n as PostNo;
+let moderation: ModerationRepository;
+let posts: PostRepository;
+let search: SearchRepository;
+let updates: UpdatesRepository;
+
+const post = (text: string, now = NOW): NewPost => ({
+  principal: ALICE,
+  author: { name: 'a', trip: null },
+  body: { kind: 'inline', text },
+  bodyChars: text.length,
+  excerpt: text,
+  replyTo: [],
+  attachmentIDs: [],
+  now,
+});
+
+beforeEach(async () => {
+  const db = await resetDB();
+  moderation = createModerationRepository(db);
+  posts = createPostRepository(db);
+  search = createSearchRepository(db);
+  updates = createUpdatesRepository(db);
+  await seedBoard();
+  await seedThread(THREAD, { title: '雑談' });
+});
+
+describe('moderation repository', () => {
+  it('bans a principal (again without error) and reads the ban', async () => {
+    expect(await moderation.isBanned(BOB)).toEqual(ok(false));
+    expect(await moderation.ban(BOB, 'spam', ALICE, NOW)).toEqual(ok(undefined));
+    expect(await moderation.ban(BOB, 'more spam', ALICE, NOW)).toEqual(ok(undefined));
+    expect(await moderation.isBanned(BOB)).toEqual(ok(true));
+    expect(await moderation.isBanned('carol' as Principal)).toEqual(ok(false));
+  });
+
+  it('soft-deletes a post once, marking only its live attachments deleted in the same batch', async () => {
+    const ids = ['01JFZ8Y3X5K7M9N0P1Q2R3S4A1', '01JFZ8Y3X5K7M9N0P1Q2R3S4A2', '01JFZ8Y3X5K7M9N0P1Q2R3S4A3'] as const;
+    for (const id of ids) await seedAttachment(id);
+    await posts.append(THREAD, { ...post('x'), attachmentIDs: [ids[0], ids[1]] as unknown as NewPost['attachmentIDs'] });
+    await posts.append(THREAD, { ...post('y'), attachmentIDs: [ids[2]] as unknown as NewPost['attachmentIDs'] });
+    await env.DB.prepare('UPDATE attachments SET swept_at = 1 WHERE id = ?').bind(ids[1]).run();
+
+    expect(await moderation.deletePost(THREAD, no(1), 'spam', 9)).toEqual(ok(true));
+    const marks = (await env.DB.prepare('SELECT id, deleted_at FROM attachments ORDER BY id').all<{ id: string; deleted_at: number | null }>()).results;
+    expect(marks).toEqual([
+      { id: ids[0], deleted_at: 9 },
+      { id: ids[1], deleted_at: null },
+      { id: ids[2], deleted_at: null },
+    ]);
+    expect(await moderation.deletePost(THREAD, no(1), 'spam', 10)).toEqual(ok(false));
+    expect(await moderation.deletePost(THREAD, no(3), 'spam', 9)).toEqual(ok(false));
+    expect((await env.DB.prepare('SELECT deleted_at FROM attachments WHERE id = ?').bind(ids[0]).first<{ deleted_at: number }>())?.deleted_at).toBe(9);
+  });
+
+  it('soft-deletes a thread once and lists it until purged', async () => {
+    expect(await moderation.deleteThread(THREAD, 'spam', 9)).toEqual(ok(true));
+    expect(await moderation.deleteThread(THREAD, 'spam', 9)).toEqual(ok(false));
+    expect((await moderation.listUnpurged(10)).map((records) => records.map((record) => [record.thread.id, record.purge]))).toEqual(ok([[THREAD, 'requested']]));
+
+    await moderation.markPurged(THREAD, 10);
+
+    expect(await moderation.listUnpurged(10)).toEqual(ok([]));
+  });
+
+  it('soft-deletes a board with its live threads in one batch, once', async () => {
+    await seedThread(OTHER_THREAD, { deletedAt: 3 });
+
+    expect(await moderation.deleteBoard(SLUG, 'closed', 9)).toEqual(ok([THREAD]));
+    expect(await moderation.deleteBoard(SLUG, 'closed', 9)).toEqual(ok([]));
+    expect((await env.DB.prepare('SELECT deleted_at FROM boards').first<{ deleted_at: number }>())?.deleted_at).toBe(9);
+  });
+});
+
+describe('search repository', () => {
+  beforeEach(async () => {
+    await seedBoard('misc');
+    await seedThread(OTHER_THREAD, { board: 'misc', title: '別' });
+    await posts.append(THREAD, post('今日の雑談スレです'));
+    await posts.append(THREAD, post('100%_割引'));
+    await posts.append(OTHER_THREAD, post('別の雑談スレです'));
+  });
+
+  it('matches a phrase with FTS5 across boards or in one board, best first', async () => {
+    const hits = await search.fullText('"雑談ス"', undefined, 10);
+    expect(hits.map((rows) => rows.map((row) => [row.threadID, row.no, row.board, row.title]).toSorted((a, b) => String(a).localeCompare(String(b))))).toEqual(
+      ok(
+        [
+          [OTHER_THREAD, 1, 'misc', '別'],
+          [THREAD, 1, SLUG, '雑談'],
+        ].toSorted((a, b) => String(a).localeCompare(String(b))),
+      ),
+    );
+    expect(hits.map((rows) => rows.every((row) => row.score > 0))).toEqual(ok(true));
+    expect((await search.fullText('"雑談ス"', 'misc' as BoardSlug, 10)).map((rows) => rows.map((row) => row.threadID))).toEqual(ok([OTHER_THREAD]));
+  });
+
+  it('matches a substring of excerpts with LIKE, scoped by board and time, newest first', async () => {
+    expect((await search.substring('%雑談%', undefined, 0, 10)).map((rows) => rows.map((row) => row.threadID))).toEqual(ok([OTHER_THREAD, THREAD]));
+    expect((await search.substring('%雑談%', SLUG, 0, 10)).map((rows) => rows.map((row) => row.no))).toEqual(ok([1]));
+    expect(await search.substring('%雑談%', undefined, NOW + 1, 10)).toEqual(ok([]));
+  });
+
+  it('honours the LIKE escape character', async () => {
+    expect((await search.substring('%0\\%\\_%', undefined, 0, 10)).map((rows) => rows.map((row) => row.no))).toEqual(ok([2]));
+    expect(await search.substring('%0\\_\\%%', undefined, 0, 10)).toEqual(ok([]));
+  });
+
+  it('leaves out deleted posts, threads and boards on both paths', async () => {
+    await moderation.deletePost(THREAD, no(1), 'x', 1);
+    await moderation.deleteBoard('misc' as BoardSlug, 'x', 1);
+
+    expect(await search.fullText('"雑談ス"', undefined, 10)).toEqual(ok([]));
+    expect(await search.substring('%雑談%', undefined, 0, 10)).toEqual(ok([]));
+  });
+});
+
+describe('updates repository', () => {
+  it('reads posts after a seq with their thread, and the highest seq', async () => {
+    await seedBoard('misc');
+    await seedThread(OTHER_THREAD, { board: 'misc', title: '別' });
+    await posts.append(THREAD, post('a'));
+    await posts.append(OTHER_THREAD, post('b'));
+    await posts.append(THREAD, post('c'));
+
+    expect(await updates.changesSince(1, undefined, 10)).toEqual(
+      ok({
+        rows: [
+          { seq: 2, threadID: OTHER_THREAD, board: 'misc', title: '別', no: 1 },
+          { seq: 3, threadID: THREAD, board: SLUG, title: '雑談', no: 2 },
+        ],
+        maxSeq: 3,
+      }),
+    );
+    expect((await updates.changesSince(0, SLUG, 1)).map((changes) => [changes.rows.map((row) => row.seq), changes.maxSeq])).toEqual(ok([[1], 3]));
+  });
+
+  it('skips deleted threads and starts from 0 on an empty table', async () => {
+    expect(await updates.changesSince(0, undefined, 10)).toEqual(ok({ rows: [], maxSeq: 0 }));
+    await posts.append(THREAD, post('a'));
+    await moderation.deleteThread(THREAD, 'x', 1);
+
+    expect(await updates.changesSince(0, undefined, 10)).toEqual(ok({ rows: [], maxSeq: 1 }));
+  });
+});
+
+describe('file store', () => {
+  const streamOf = (...chunks: readonly number[][]) =>
+    new ReadableStream<Uint8Array>({
+      start(controller) {
+        for (const chunk of chunks) controller.enqueue(new Uint8Array(chunk));
+        controller.close();
+      },
+    });
+
+  it('streams bytes into R2 with their sha256 and head', async () => {
+    const files = createFileStore(env.FILES);
+
+    const stored = await files.put('files/a', streamOf([0x61, 0x62], [0x63]), 3, 'text/plain');
+
+    expect(stored).toEqual(ok({ sha256: 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad', head: new Uint8Array([0x61, 0x62, 0x63]) }));
+    const object = await env.FILES.get('files/a');
+    expect(await object?.text()).toBe('abc');
+    expect(object?.httpMetadata?.contentType).toBe('text/plain');
+    expect((await files.get('files/a')).isOk()).toBe(true);
+    expect(await files.delete('files/a')).toEqual(ok(undefined));
+    expect((await files.get('files/a')).isErr()).toBe(true);
+  });
+
+  it('fails when the stream holds more bytes than declared', async () => {
+    const files = createFileStore(env.FILES);
+
+    expect((await files.put('files/b', streamOf([1, 2, 3, 4]), 3, 'application/octet-stream')).isErr()).toBe(true);
+  });
+});
+
+describe('rate limit', () => {
+  it('reads the binding outcome', async () => {
+    const limit = createRateLimit({ limit: async () => ({ success: false }) });
+
+    expect(await limit('k')).toEqual(ok(false));
+  });
+});

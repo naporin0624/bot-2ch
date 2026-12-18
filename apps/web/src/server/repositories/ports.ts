@@ -1,0 +1,213 @@
+import type { AttachmentNotFoundError, BoardNotFoundError, PostNotFoundError, StorageUnavailableError, ThreadNotFoundError } from '@bot-2ch/domain/errors';
+import type { AttachmentLifecycle } from '@bot-2ch/domain/attachment-lifecycle';
+import type { PageKey } from '@bot-2ch/domain/cursor';
+import type { Attachment, AttachmentID, Author, Board, BoardSlug, EpochMillis, IdempotencyKey, PostNo, Principal, Thread, ThreadID, ThreadSort } from '@bot-2ch/domain/model';
+import type { EarlierPost, PurgeMark } from '@bot-2ch/domain/thread-lifecycle';
+import type { ResultAsync } from 'neverthrow';
+
+// What the services need from D1 and R2. The D1 / R2 adapters in this folder implement these; services take
+// them as arguments, so node tests pass in-memory fakes. SQL and D1 error classification stay in the adapters.
+
+type Storage<T> = ResultAsync<T, StorageUnavailableError>;
+
+// --- boards ---
+
+export interface BoardRepository {
+  /** Live boards, newest first, after the keyset position. */
+  list(after: PageKey | undefined, limit: number): Storage<readonly Board[]>;
+  require(slug: BoardSlug): ResultAsync<Board, BoardNotFoundError | StorageUnavailableError>;
+  /** `taken` when the slug exists, deleted boards included. */
+  insert(board: Board, principal: Principal): Storage<'inserted' | 'taken'>;
+  /** The board holding the slug, deleted or not (BoardExistsError carries it). */
+  requireAny(slug: BoardSlug): ResultAsync<Board, BoardNotFoundError | StorageUnavailableError>;
+}
+
+// --- threads and posts ---
+
+/** A thread row as the lifecycle needs it: the wire Thread plus the purge mark. */
+export type ThreadRecord = { readonly thread: Thread; readonly purge: PurgeMark };
+
+export interface ThreadRepository {
+  /** Live threads of a live board, by bump (last_posted_at) or new (created_at), after the keyset position. */
+  list(board: BoardSlug, sort: ThreadSort, after: PageKey | undefined, limit: number): Storage<readonly Thread[]>;
+  /** Any row, deleted included; the lifecycle decides what a deleted thread means. */
+  require(threadID: ThreadID): ResultAsync<ThreadRecord, ThreadNotFoundError | StorageUnavailableError>;
+}
+
+/** Where a stored body lives. */
+export type StoredBody = { readonly kind: 'inline'; readonly text: string } | { readonly kind: 'r2'; readonly key: string };
+
+/** The fields of a new post, decided before the batch. */
+export type NewPost = {
+  readonly principal: Principal;
+  readonly author: Author;
+  readonly idempotencyKey?: IdempotencyKey;
+  readonly body: StoredBody;
+  readonly bodyChars: number;
+  readonly excerpt: string;
+  readonly replyTo: readonly PostNo[];
+  readonly attachmentIDs: readonly AttachmentID[];
+  readonly now: EpochMillis;
+};
+
+/** Why a numbering batch wrote nothing; the driver re-reads and decides again. */
+export type AppendOutcome =
+  | { readonly kind: 'appended'; readonly no: PostNo }
+  /** The conditional UPDATE matched no row: full, archived, deleted or gone since the read. */
+  | { readonly kind: 'notBumped' }
+  /** UNIQUE(principal, idempotency_key): another write took the key since the read. */
+  | { readonly kind: 'keyTaken' }
+  /** An attachment stopped being attachable (or was attached elsewhere) since the read. */
+  | { readonly kind: 'attachmentRejected' };
+
+export type CreateThreadOutcome = { readonly kind: 'created' } | { readonly kind: 'boardMissing' } | { readonly kind: 'keyTaken' } | { readonly kind: 'attachmentRejected' };
+
+export type NewThread = {
+  readonly id: ThreadID;
+  readonly board: BoardSlug;
+  readonly title: string;
+  readonly post: NewPost;
+};
+
+/** A stored post. `body` is absent for a deleted post. */
+export type PostRecord = {
+  readonly threadID: ThreadID;
+  readonly no: PostNo;
+  readonly createdAt: EpochMillis;
+  readonly state:
+    | {
+        readonly kind: 'visible';
+        readonly author: Author;
+        readonly body: StoredBody;
+        readonly bodyChars: number;
+        readonly excerpt: string;
+        readonly attachments: readonly Attachment[];
+        readonly replyTo: readonly PostNo[];
+      }
+    | { readonly kind: 'deleted'; readonly deletedAt: EpochMillis; readonly reason: string };
+};
+
+/** A closed range of post numbers, ascending, at most `limit` posts from the low end (or the high end with `fromEnd`). */
+export type PostRange = { readonly from: number; readonly to: number; readonly limit: number; readonly fromEnd: boolean };
+
+export type KeyLookup = { readonly kind: 'miss' } | { readonly kind: 'hit'; readonly post: EarlierPost };
+
+export interface PostRepository {
+  findByKey(principal: Principal, key: IdempotencyKey): Storage<KeyLookup>;
+  /** The numbering batch of design spec §4 (bump, post, attachments, replies), atomic. */
+  append(threadID: ThreadID, post: NewPost): Storage<AppendOutcome>;
+  /** Thread row (only on a live board) and post 1 in one batch. */
+  createThread(thread: NewThread): Storage<CreateThreadOutcome>;
+  require(threadID: ThreadID, no: PostNo): ResultAsync<PostRecord, PostNotFoundError | StorageUnavailableError>;
+  range(threadID: ThreadID, range: PostRange): Storage<readonly PostRecord[]>;
+}
+
+// --- attachments ---
+
+/** An attachment row: the wire value when it is live, and its lifecycle (owner and object mark included). */
+export type AttachmentRecord = {
+  readonly id: AttachmentID;
+  readonly r2Key: string;
+  readonly lifecycle: AttachmentLifecycle;
+  /** The wire value; `undefined` once swept or deleted. */
+  readonly attachment: Attachment | undefined;
+};
+
+export type NewAttachment = {
+  readonly attachment: Attachment;
+  readonly r2Key: string;
+  readonly uploadedBy: Principal;
+};
+
+export interface AttachmentRepository {
+  insert(attachment: NewAttachment): Storage<void>;
+  require(attachmentID: AttachmentID): ResultAsync<AttachmentRecord, AttachmentNotFoundError | StorageUnavailableError>;
+  /** The rows of the given ids that exist (missing ids are left out). */
+  lookup(ids: readonly AttachmentID[]): Storage<readonly AttachmentRecord[]>;
+  /** Attachments of one post, or of every post of a thread. */
+  ofPost(threadID: ThreadID, no: PostNo): Storage<readonly AttachmentRecord[]>;
+  ofThread(threadID: ThreadID): Storage<readonly AttachmentRecord[]>;
+  /**
+   * Persist a state reached by a transition (swept / deleted / object done), only if the row is still in the state
+   * it was read in; `false` when another writer moved it first (then the caller must not run fx).
+   */
+  save(attachmentID: AttachmentID, lifecycle: AttachmentLifecycle, now: EpochMillis): Storage<boolean>;
+  /** Pending uploads past their expiry, and swept / deleted rows whose object is still requested. */
+  listExpired(now: EpochMillis, limit: number): Storage<readonly AttachmentRecord[]>;
+  listObjectRequested(limit: number): Storage<readonly AttachmentRecord[]>;
+}
+
+// --- moderation ---
+
+export interface ModerationRepository {
+  isBanned(principal: Principal): Storage<boolean>;
+  ban(principal: Principal, reason: string, by: Principal, now: EpochMillis): Storage<void>;
+  /** Soft-deletes a visible post and marks its attachments deleted (object requested) in one batch; `false` when it was already deleted. */
+  deletePost(threadID: ThreadID, no: PostNo, reason: string, now: EpochMillis): Storage<boolean>;
+  /** Soft-deletes a live thread; `false` when it was already deleted. */
+  deleteThread(threadID: ThreadID, reason: string, now: EpochMillis): Storage<boolean>;
+  /** Soft-deletes a live board and its live threads in one batch; the ids of the threads it deleted. */
+  deleteBoard(board: BoardSlug, reason: string, now: EpochMillis): Storage<readonly ThreadID[]>;
+  markPurged(threadID: ThreadID, now: EpochMillis): Storage<void>;
+  /** Deleted threads whose attachments are not purged yet. */
+  listUnpurged(limit: number): Storage<readonly ThreadRecord[]>;
+}
+
+// --- search and updates ---
+
+export type SearchRow = {
+  readonly threadID: ThreadID;
+  readonly board: BoardSlug;
+  readonly no: PostNo;
+  readonly title: string;
+  readonly excerpt: string;
+  readonly score: number;
+};
+
+export interface SearchRepository {
+  /** FTS5 trigram MATCH of a phrase (≥ 3 characters). */
+  fullText(phrase: string, board: BoardSlug | undefined, limit: number): Storage<readonly SearchRow[]>;
+  /** Substring match on excerpts of live posts, newer than `since`. */
+  substring(text: string, board: BoardSlug | undefined, since: EpochMillis, limit: number): Storage<readonly SearchRow[]>;
+}
+
+/** One post written after a cursor, with its thread. */
+export type ChangeRow = {
+  readonly seq: number;
+  readonly threadID: ThreadID;
+  readonly board: BoardSlug;
+  readonly title: string;
+  readonly no: PostNo;
+};
+
+/** Posts after `since` in seq order (at most `limit`) and the highest seq, read in one snapshot. */
+export type Changes = { readonly rows: readonly ChangeRow[]; readonly maxSeq: number };
+
+export interface UpdatesRepository {
+  changesSince(since: number, board: BoardSlug | undefined, limit: number): Storage<Changes>;
+}
+
+// --- R2 ---
+
+/** A listed body object: its key and when R2 stored it. */
+export type ListedObject = { readonly key: string; readonly uploadedAt: EpochMillis };
+
+export interface BodyStore {
+  put(key: string, text: string): Storage<void>;
+  get(key: string): Storage<string>;
+  delete(key: string): Storage<void>;
+  /** Up to `limit` objects under bodies/, after `cursor`. */
+  list(cursor: string | undefined, limit: number): Storage<{ readonly objects: readonly ListedObject[]; readonly cursor: string | undefined }>;
+  /** The keys among `keys` that a post references. */
+  referenced(keys: readonly string[]): Storage<ReadonlySet<string>>;
+}
+
+/** What the object store learned while the bytes streamed through. */
+export type StoredObject = { readonly sha256: string; readonly head: Uint8Array };
+
+export interface FileStore {
+  /** Streams `length` bytes into R2; the stream must hold exactly that many. */
+  put(key: string, body: ReadableStream<Uint8Array>, length: number, mime: string): Storage<StoredObject>;
+  get(key: string): Storage<ReadableStream<Uint8Array>>;
+  delete(key: string): Storage<void>;
+}

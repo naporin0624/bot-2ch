@@ -1,4 +1,8 @@
 {
+  "10n0z0wl6tj": {
+    "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
+    "where": "apps/web/src/server/services/thread/index.ts:68:14 { const _exhaustive: never = outcome; return _exhaustive; } -> {}"
+  },
   "10oj29uk68o": {
     "reason": "equivalent: an empty catch block also makes parseJSON return undefined",
     "where": "apps/web/src/server/middleware/request-log.ts:10:11 { return undefined; } -> {}"
@@ -11,9 +15,17 @@
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
     "where": "packages/domain/src/attachment-lifecycle.ts:72:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
+  "11yqp8lzwf8": {
+    "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
+    "where": "apps/web/src/server/services/moderation/purge.ts:74:16 { const _exhaustive: never = effect; return _exhaustive; } -> {}"
+  },
   "12oeomkafm": {
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
     "where": "packages/domain/src/thread-lifecycle.ts:153:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
+  },
+  "13tj4s9chqz": {
+    "reason": "equivalent: a missing content-length falls back to a string that fails /^[0-9]+$/ either way; both mean unknown length",
+    "where": "apps/web/src/server/services/attachment/fetcher.ts:49:57 '' -> 'Stryker was here!'"
   },
   "142kx27afr": {
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
@@ -31,6 +43,18 @@
     "reason": "equivalent: Hono registers a sub-app route path of empty string the same as slash, so the mounted path is unchanged",
     "where": "apps/web/src/server/mcp/route.ts:11:8 '/' -> ''"
   },
+  "16v7314umof": {
+    "reason": "equivalent: height (be16 at +5) is read before width (be16 at +7) in the head, so an undefined height implies an undefined width",
+    "where": "apps/web/src/server/services/attachment/image-size.ts:20:26 height === undefined -> false"
+  },
+  "18i488us0lu": {
+    "reason": "equivalent: cancelling an error body is fire-and-forget cleanup; awaiting it changes no result",
+    "where": "apps/web/src/server/services/attachment/fetcher.ts:61:3 await response.body?.cancel() -> response.body?.cancel()"
+  },
+  "18ogvhp4lg9": {
+    "reason": "equivalent: the 'committed' case returns its input unchanged; without the label the never-default returns the same state",
+    "where": "apps/web/src/server/services/post/body-object.ts:52:10 'committed' -> ''"
+  },
   "18sgrreisr6": {
     "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
     "where": "packages/domain/src/thread-stream.ts:173:10 'inflight' -> ''"
@@ -38,6 +62,14 @@
   "18tm3nh7i39": {
     "reason": "never-default: state and events are built by the useThreadStream driver from typed callbacks (WS messages are zod-parsed into signaled{lastNo} there), not taken from public input; unreachable",
     "where": "packages/domain/src/thread-stream.ts:206:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
+  },
+  "19npcxfhwvp": {
+    "reason": "equivalent: the 'failed' case returns its input unchanged; without the label the never-default returns the same state",
+    "where": "apps/web/src/server/services/attachment/url-fetch.ts:82:10 'failed' -> ''"
+  },
+  "1aai5kr29i6": {
+    "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
+    "where": "apps/web/src/server/services/attachment/url-fetch.ts:54:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
   "1amzxrfo1rh": {
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
@@ -47,17 +79,57 @@
     "reason": "never-default: state and events are built by the useThreadStream driver from typed callbacks (WS messages are zod-parsed into signaled{lastNo} there), not taken from public input; unreachable",
     "where": "packages/domain/src/thread-stream.ts:253:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
+  "1cbnj0it2lf": {
+    "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
+    "where": "apps/web/src/server/services/thread/index.ts:106:20 { const _exhaustive: never = decision; return _exhaustive; } -> {}"
+  },
+  "1edfqo0d7er": {
+    "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
+    "where": "apps/web/src/server/services/post/body-sweep.ts:18:16 { const _exhaustive: never = effect.kind; return _exhaustiv… -> {}"
+  },
   "1f2q6cz4rjf": {
     "reason": "never-default: state and events are built by the useThreadStream driver from typed callbacks (WS messages are zod-parsed into signaled{lastNo} there), not taken from public input; unreachable",
     "where": "packages/domain/src/thread-stream.ts:286:14 { const _exhaustive: never = pull; return _exhaustive; } -> {}"
+  },
+  "1fpxl9nh6fs": {
+    "reason": "equivalent: fx emits purgeAttachments only for a deleted state, so the guard (kept for type narrowing) is always true there",
+    "where": "apps/web/src/server/services/moderation/purge.ts:73:16 state.kind === 'deleted' -> true"
+  },
+  "1gpxidxjs5t": {
+    "reason": "equivalent: undefined > maxBytes is false, so an unknown length is never refused here either way",
+    "where": "apps/web/src/server/services/attachment/url-fetch.ts:31:14 response.length !== undefined -> true"
   },
   "1gxz0u2wy7i": {
     "reason": "equivalent: an undefined var becomes the fallback either way, since any non-digit string fails the digits-only check just like the empty string",
     "where": "apps/web/src/server/limits.ts:17:34 '' -> 'Stryker was here!'"
   },
+  "1hfxazx7b76": {
+    "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
+    "where": "apps/web/src/server/services/post/index.ts:44:14 { const _exhaustive: never = outcome; return _exhaustive; } -> {}"
+  },
   "1hgri2ac952": {
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
     "where": "packages/domain/src/room.ts:52:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
+  },
+  "1hh7sebekwy": {
+    "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
+    "where": "apps/web/src/server/services/attachment/fetcher.ts:79:14 { const _exhaustive: never = effect; return _exhaustive; } -> {}"
+  },
+  "1i47fu4hh2n": {
+    "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
+    "where": "apps/web/src/server/services/post/writer.ts:81:16 { const _exhaustive: never = effect.kind; return _exhaustiv… -> {}"
+  },
+  "1j0nbxnzhsq": {
+    "reason": "equivalent: a deleted record has no bodyChars, so undefined <= maxChars is false and it is left out either way; the guard is kept for type narrowing",
+    "where": "apps/web/src/server/services/thread/window.ts:31:40 record.state.kind === 'visible' -> true"
+  },
+  "1k6jncj9c5e": {
+    "reason": "unreachable: drive() returns only when fx(state) is empty, i.e. fetched or failed; checking / fetching never come back",
+    "where": "apps/web/src/server/services/attachment/fetcher.ts:153:12 'checking' -> ''"
+  },
+  "1md3nijzbzh": {
+    "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
+    "where": "apps/web/src/server/services/attachment/url-fetch.ts:100:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
   },
   "1mdk3jdqmsd": {
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
@@ -75,9 +147,17 @@
     "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
     "where": "packages/domain/src/room.ts:79:10 'greeting' -> ''"
   },
+  "1npje5ylcji": {
+    "reason": "equivalent: the 'fetched' case returns its input unchanged; without the label the never-default returns the same state",
+    "where": "apps/web/src/server/services/attachment/url-fetch.ts:81:10 'fetched' -> ''"
+  },
   "1o7rf5rn74y": {
     "reason": "equivalent: the id after /files/ must also be in imageIDs (26-character ULIDs from D1), so a pathname with anything after the id never matches; the $ anchor is defence in depth for design spec §7",
     "where": "packages/domain/src/markdown-policy.ts:14:25 /^\\/files\\/[0-9A-Z]{26}$/ -> /^\\/files\\/[0-9A-Z]{26}/"
+  },
+  "1p6poprcmil": {
+    "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
+    "where": "apps/web/src/server/services/post/body-object.ts:70:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
   },
   "1q4igcek4f6": {
     "reason": "never-default: resolveAuthor switches on parseAuthor's own result (plain | tripped), never on public input; unreachable",
@@ -86,6 +166,10 @@
   "1qb4v0w0buz": {
     "reason": "equivalent: Hono registers a sub-app route path of empty string the same as slash, so the mounted path is unchanged",
     "where": "apps/web/src/server/routes/search.ts:12:53 '/' -> ''"
+  },
+  "1rb9m0gaiu2": {
+    "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
+    "where": "apps/web/src/server/services/attachment/fetcher.ts:41:14 { const _exhaustive: never = host; return _exhaustive; } -> {}"
   },
   "1telmmtaq8t": {
     "reason": "never-default: attachments, post bodies and post states are domain values returned by services (repositories parse D1 rows), not public input",
@@ -98,6 +182,14 @@
   "1tr00j34bkp": {
     "reason": "never-default: decision is built only by decideAccess (pure, internal); not reachable from public input",
     "where": "apps/web/src/server/middleware/access-auth.ts:45:14 { const _exhaustive: never = decision; return _exhaustive; } -> {}"
+  },
+  "1urgiuxxm7l": {
+    "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
+    "where": "apps/web/src/server/services/post/index.ts:77:16 { const _exhaustive: never = decision; return _exhaustive; } -> {}"
+  },
+  "1w5h1kwdo3f": {
+    "reason": "equivalent: cancelling a redirect body is fire-and-forget cleanup; awaiting it changes no result",
+    "where": "apps/web/src/server/services/attachment/fetcher.ts:57:5 await response.body?.cancel() -> response.body?.cancel()"
   },
   "1x6rb4cjut4": {
     "reason": "equivalent: the id after /files/ must also be in imageIDs (26-character ULIDs from D1), which only a pathname of exactly '/files/' + id satisfies; the ^ anchor is defence in depth for design spec §7",
@@ -115,6 +207,10 @@
     "reason": "equivalent: createMcpHandler treats every legacy value except reject as the stateless fallback (server dist index.mjs)",
     "where": "apps/web/src/server/mcp/route.ts:15:15 'stateless' -> ''"
   },
+  "1zkzl0k9xvs": {
+    "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
+    "where": "apps/web/src/server/services/thread/window.ts:22:14 { const _exhaustive: never = window; return _exhaustive; } -> {}"
+  },
   "1zn076xhur9": {
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
     "where": "packages/domain/src/attachment-lifecycle.ts:42:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
@@ -131,6 +227,14 @@
     "reason": "equivalent: Hono registers a sub-app route path of empty string the same as slash, so the mounted path is unchanged",
     "where": "apps/web/src/server/routes/boards.ts:11:8 '/' -> ''"
   },
+  "23d35sy5o5w": {
+    "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
+    "where": "apps/web/src/server/services/post/writer.ts:49:16 { const _exhaustive: never = lookup; return _exhaustive; } -> {}"
+  },
+  "23ibtqwctve": {
+    "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
+    "where": "apps/web/src/server/services/attachment/url-fetch.ts:67:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
+  },
   "24u4ngyksou": {
     "reason": "never-default: state and events are built by the useThreadStream driver from typed callbacks (WS messages are zod-parsed into signaled{lastNo} there), not taken from public input; unreachable",
     "where": "packages/domain/src/thread-stream.ts:228:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
@@ -142,6 +246,10 @@
   "26j4025noxk": {
     "reason": "equivalent: Hono registers a sub-app route path of empty string the same as slash, so the mounted path is unchanged",
     "where": "apps/web/src/server/routes/search.ts:20:54 '/' -> ''"
+  },
+  "26mam5ssqws": {
+    "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
+    "where": "apps/web/src/server/services/attachment/fetcher.ts:156:16 { const _exhaustive: never = state; return _exhaustive; } -> {}"
   },
   "2897c5zz4z8": {
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
@@ -155,6 +263,10 @@
     "reason": "never-default: attachments, post bodies and post states are domain values returned by services (repositories parse D1 rows), not public input",
     "where": "apps/web/src/server/mcp/wire.ts:33:14 { const _exhaustive: never = attachment.state; return _exha… -> {}"
   },
+  "28tp9yz0u89": {
+    "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
+    "where": "apps/web/src/server/services/post/body-object.ts:56:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
+  },
   "298upc02fu9": {
     "reason": "never-default: attachments, post bodies and post states are domain values returned by services (repositories parse D1 rows), not public input",
     "where": "apps/web/src/server/mcp/wire.ts:138:14 { const _exhaustive: never = post.state; return _exhaustive… -> {}"
@@ -163,17 +275,49 @@
     "reason": "never-default: state and events are built by the useThreadStream driver from typed callbacks (WS messages are zod-parsed into signaled{lastNo} there), not taken from public input; unreachable",
     "where": "packages/domain/src/thread-stream.ts:175:14 { const _exhaustive: never = pull; return _exhaustive; } -> {}"
   },
+  "2a12m9d5oa9": {
+    "reason": "unreachable: drive() returns only when fx(state) is empty, i.e. fetched or failed; checking / fetching never come back",
+    "where": "apps/web/src/server/services/attachment/fetcher.ts:155:51 'fetch-failed' -> ''"
+  },
   "2aa4fez4m5g": {
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
     "where": "packages/domain/src/thread-lifecycle.ts:103:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
+  },
+  "2ayshosdjm8": {
+    "reason": "equivalent: the prefix is padded with zeros, so [] and [0] are both 0.0.0.0/8",
+    "where": "apps/web/src/server/services/attachment/ip-guard.ts:9:4 [0] -> []"
+  },
+  "2bg7qzoghei": {
+    "reason": "equivalent: at the last byte the marker reads 0, the segment length is undefined and the walk ends past the head; the result is undefined either way",
+    "where": "apps/web/src/server/services/attachment/image-size.ts:66:10 at + 1 < head.length -> at + 1 <= head.length"
   },
   "2c3hs1dr1dy": {
     "reason": "equivalent: no-op case label in pullOnIssued (idle returns its input); with the label removed the never-default returns the same pull",
     "where": "packages/domain/src/thread-stream.ts:172:10 'idle' -> ''"
   },
+  "2f5wzrjk467": {
+    "reason": "unreachable: drive() never rejects (every effect catches its own failure), so the fromPromise mapper never runs",
+    "where": "apps/web/src/server/services/attachment/fetcher.ts:147:88 'fetch-failed' -> ''"
+  },
+  "2gic5etifkr": {
+    "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
+    "where": "apps/web/src/server/services/post/post-view.ts:21:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
+  },
   "2gj4enf3lk5": {
     "reason": "equivalent: toThreadState 'full' returns {kind:'full'}; without the label the never-default returns the lifecycle {kind:'full'}, structurally the same ThreadState",
     "where": "packages/domain/src/thread-lifecycle.ts:148:10 'full' -> ''"
+  },
+  "3kmf4dxoig": {
+    "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
+    "where": "apps/web/src/server/services/post/body-object.ts:41:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
+  },
+  "476qywih8k": {
+    "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
+    "where": "apps/web/src/server/services/moderation/purge.ts:35:16 { const _exhaustive: never = effect.kind; return _exhaustiv… -> {}"
+  },
+  "7zmb5z6sh6": {
+    "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
+    "where": "apps/web/src/server/services/attachment/fetcher.ts:107:14 { const _exhaustive: never = failure; return _exhaustive; } -> {}"
   },
   "b4i7sjqein": {
     "reason": "never-default: state and events are built by the useThreadStream driver from typed callbacks (WS messages are zod-parsed into signaled{lastNo} there), not taken from public input; unreachable",
@@ -187,9 +331,29 @@
     "reason": "equivalent: a requested dial has no socket field, so reading phase.dial.socket yields undefined, the same as the else branch",
     "where": "packages/domain/src/thread-stream.ts:98:14 phase.dial.kind === 'dialing' -> true"
   },
+  "cf7m30j8vv": {
+    "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
+    "where": "apps/web/src/server/services/post/content.ts:72:14 { const _exhaustive: never = body; return _exhaustive; } -> {}"
+  },
   "dz84t832f9": {
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
     "where": "packages/domain/src/thread-lifecycle.ts:88:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
+  },
+  "ewwv8gcgx4": {
+    "reason": "equivalent: cancelling the rest of an oversized body is cleanup; the capped result is returned either way",
+    "where": "apps/web/src/server/services/attachment/fetcher.ts:123:7 await reader.cancel() -> reader.cancel()"
+  },
+  "fc5vv0a13r": {
+    "reason": "equivalent: past the end head[at] is undefined !== 0xff, so the walk returns undefined either way",
+    "where": "apps/web/src/server/services/attachment/image-size.ts:66:10 at + 1 -> at - 1"
+  },
+  "fm7kmbm6pa": {
+    "reason": "equivalent: a Response status is always 200-599 (fetch and the Response constructor reject 1xx), so >= 200 is always true",
+    "where": "apps/web/src/server/services/attachment/fetcher.ts:60:7 response.status >= 200 -> true"
+  },
+  "fqi7u0pufj": {
+    "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
+    "where": "apps/web/src/server/services/attachment/url-fetch.ts:41:14 { const _exhaustive: never = response; return _exhaustive; } -> {}"
   },
   "grbb04fbt3": {
     "reason": "never-default: state and events are built by the useThreadStream driver from typed callbacks (WS messages are zod-parsed into signaled{lastNo} there), not taken from public input; unreachable",
@@ -199,13 +363,37 @@
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
     "where": "packages/domain/src/thread-lifecycle.ts:57:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
+  "k4jxbxg0n4": {
+    "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
+    "where": "apps/web/src/server/services/post/body-object.ts:27:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
+  },
+  "l5sho7nxyg": {
+    "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
+    "where": "apps/web/src/server/services/attachment/image-size.ts:95:14 { const _exhaustive: never = mime; return _exhaustive; } -> {}"
+  },
+  "lvu58qkk48": {
+    "reason": "equivalent: toFetchResponse only rejects if body.cancel rejects, which it does not for a fetched Response; the result is the same",
+    "where": "apps/web/src/server/services/attachment/fetcher.ts:67:12 await toFetchResponse(await ports.request(url, signal)) -> toFetchResponse(await ports.request(url, signal))"
+  },
+  "my1v4cmfx5": {
+    "reason": "unreachable: drive() never rejects (every effect catches its own failure), so the fromPromise mapper never runs",
+    "where": "apps/web/src/server/services/attachment/fetcher.ts:147:62 new AttachmentDeniedError('fetch-failed') -> undefined"
+  },
   "n1oc1lvyi8": {
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
     "where": "packages/domain/src/thread-lifecycle.ts:104:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
   },
+  "nrb5rq961h": {
+    "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
+    "where": "apps/web/src/server/services/attachment/url-fetch.ts:84:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
+  },
   "pvn4r9ekdh": {
     "reason": "never-default: attachments, post bodies and post states are domain values returned by services (repositories parse D1 rows), not public input",
     "where": "apps/web/src/server/mcp/wire.ts:55:14 { const _exhaustive: never = attachment; return _exhaustive… -> {}"
+  },
+  "qokaswlso7": {
+    "reason": "unreachable: drive() returns only when fx(state) is empty, i.e. fetched or failed; checking / fetching never come back",
+    "where": "apps/web/src/server/services/attachment/fetcher.ts:154:12 'fetching' -> ''"
   },
   "sax8jy3q26": {
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
@@ -223,9 +411,21 @@
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
     "where": "packages/domain/src/attachment-lifecycle.ts:57:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
+  "wk0fglse3l": {
+    "reason": "unreachable: String.split always returns at least one element, so the default of the first half never applies",
+    "where": "apps/web/src/server/services/attachment/ip-guard.ts:71:17 '' -> 'Stryker was here!'"
+  },
   "xof3p1ycn7": {
     "reason": "never-default: attachments, post bodies and post states are domain values returned by services (repositories parse D1 rows), not public input",
     "where": "apps/web/src/server/files/headers.ts:13:14 { const _exhaustive: never = attachment; return _exhaustive… -> {}"
+  },
+  "y127ci1qu6": {
+    "reason": "equivalent: extractable only allows exporting the HMAC key; the key is never exported, so signatures are identical",
+    "where": "apps/web/src/server/services/post/content.ts:82:105 false -> true"
+  },
+  "y7f4ms8yyx": {
+    "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
+    "where": "apps/web/src/server/services/attachment/index.ts:55:14 { const _exhaustive: never = source; return _exhaustive; } -> {}"
   },
   "zhob079o0n": {
     "reason": "never-default: errors and denial reasons come from service ResultAsync error channels (typed classes), not from MCP or HTTP input",
