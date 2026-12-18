@@ -15,8 +15,6 @@ export const PERIODIC_PULL_MS = 45_000;
 export const HEARTBEAT_IDLE_MS = 30_000;
 /** How long a ping may go unanswered before the socket counts as half-open and is redialled. */
 export const HEARTBEAT_TIMEOUT_MS = 10_000;
-/** Retries of a failed post re-read; the next failure gives it up (the post keeps its old version until a reload). */
-export const MAX_REREAD_RETRIES = 5;
 
 export type Mark = 'requested' | 'started';
 
@@ -45,7 +43,7 @@ export type StreamPull<F> =
 /** The periodic pull's timer: only the tick with the current seq counts; a bumped one re-arms instead of pulling. */
 export type Ticker = { readonly seq: number; readonly timer: Mark; readonly bumped: boolean };
 
-/** Re-reading a post a moderator deleted (the `deleted` signal); a failed read is retried with backoff up to MAX_REREAD_RETRIES, a 404 ends it. */
+/** Re-reading a post a moderator deleted (the `deleted` signal); a failed read is retried with backoff, an answer (200 or 404) ends it. */
 export type Reread = {
   readonly no: number;
   readonly retries: number;
@@ -363,10 +361,9 @@ const onPostDeleted = <S, F>(state: State<S, F>, no: number): State<S, F> => {
 /** An answer (done or gone) ends the inflight read. */
 const dropInflight = (reread: Reread): 'drop' | undefined => (reread.step.kind === 'inflight' ? 'drop' : undefined);
 
-/** A failed read waits with backoff; one at the retry cap is given up. */
-const onRereadFailed = (reread: Reread, jitter: number): Reread | 'drop' | undefined => {
+/** A failed read waits with backoff (capped at RECONNECT_CAP_MS) and is asked again, however long the outage. */
+const onRereadFailed = (reread: Reread, jitter: number): Reread | undefined => {
   if (reread.step.kind !== 'inflight') return undefined;
-  if (reread.retries >= MAX_REREAD_RETRIES) return 'drop';
   return { no: reread.no, retries: reread.retries + 1, step: { kind: 'waiting', delayMs: backoffDelay(reread.retries, jitter), timer: 'requested' } };
 };
 

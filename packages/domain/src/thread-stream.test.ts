@@ -1,17 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  HEARTBEAT_IDLE_MS,
-  HEARTBEAT_TIMEOUT_MS,
-  MAX_REREAD_RETRIES,
-  PERIODIC_PULL_MS,
-  RECONNECT_BASE_MS,
-  RECONNECT_CAP_MS,
-  backoffDelay,
-  fx,
-  initialStream,
-  isVisible,
-  transition,
-} from './thread-stream';
+import { HEARTBEAT_IDLE_MS, HEARTBEAT_TIMEOUT_MS, PERIODIC_PULL_MS, RECONNECT_BASE_MS, RECONNECT_CAP_MS, backoffDelay, fx, initialStream, isVisible, transition } from './thread-stream';
 import type { Heartbeat, Life, Reread, StreamEffect, StreamEvent, StreamPhase, StreamPull, StreamState, Ticker } from './thread-stream';
 
 type Sock = { readonly id: number };
@@ -425,16 +413,10 @@ describe('transition: postDeleted / reread / rereadFailed / rereadRetry', () => 
     },
     { name: 'rereadRetry: only a waiting entry', state: with_([entry(2, flying)]), event: { kind: 'rereadRetry', no: 2 }, expected: with_([entry(2, flying)]) },
     {
-      name: 'a failure one short of the cap still waits',
-      state: with_([entry(2, flying, MAX_REREAD_RETRIES - 1)]),
-      event: { kind: 'rereadFailed', no: 2, jitter: 0 },
-      expected: with_([entry(2, waiting(0, 'requested'), MAX_REREAD_RETRIES)]),
-    },
-    {
-      name: 'a failure at the cap gives the re-read up',
-      state: with_([entry(3, reqd), entry(2, flying, MAX_REREAD_RETRIES)]),
+      name: 'a failure after many retries still waits, the delay capped at RECONNECT_CAP_MS',
+      state: with_([entry(3, reqd), entry(2, flying, 7)]),
       event: { kind: 'rereadFailed', no: 2, jitter: 0.5 },
-      expected: with_([entry(3, reqd)]),
+      expected: with_([entry(3, reqd), entry(2, waiting(RECONNECT_CAP_MS / 2, 'requested'), 8)]),
     },
     { name: 'a 404 (post or thread gone) gives the re-read up', state: with_([entry(2, flying, 1), entry(3, reqd)]), event: { kind: 'rereadGone', no: 2 }, expected: with_([entry(3, reqd)]) },
     { name: 'rereadGone: a requested entry has not been sent', state: with_([entry(2, reqd)]), event: { kind: 'rereadGone', no: 2 }, expected: with_([entry(2, reqd)]) },
@@ -442,8 +424,15 @@ describe('transition: postDeleted / reread / rereadFailed / rereadRetry', () => 
     { name: 'rereadGone: an unknown no', state: with_([entry(2, flying)]), event: { kind: 'rereadGone', no: 9 }, expected: with_([entry(2, flying)]) },
   ]);
 
-  it('retries a failed re-read five times before giving it up', () => {
-    expect(MAX_REREAD_RETRIES).toBe(5);
+  it('keeps retrying a re-read through a long outage, so the deletion is shown once it ends', () => {
+    const failOnce = (state: State): State => {
+      const failed = transition(state, { kind: 'rereadFailed', no: 2, jitter: 0.99 });
+      return transition(transition(failed, { kind: 'rereadRetry', no: 2 }), { kind: 'issued' });
+    };
+    const outage = Array.from({ length: 20 }).reduce<State>((state) => failOnce(state), with_([entry(2, flying)]));
+
+    expect(outage.rereads).toEqual([entry(2, flying, 20)]);
+    expect(transition(outage, { kind: 'reread', no: 2 }).rereads).toEqual([]);
   });
 });
 
