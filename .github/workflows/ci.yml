@@ -1,0 +1,69 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  WRANGLER_SEND_METRICS: 'false'
+
+jobs:
+  check:
+    name: Typecheck, lint, test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      # typecheck also generates worker-configuration.d.ts, styled-system/ and packages/ui/dist, which type-aware lint reads.
+      - run: pnpm typecheck
+      - run: pnpm lint
+      - run: pnpm test
+
+  workers:
+    name: Workers runtime tests (D1, Room DO)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: pnpm test:workers
+
+  ui-browser:
+    name: UI browser tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: pnpm -F @bot-2ch/ui exec playwright install --with-deps chromium
+      - run: pnpm -F @bot-2ch/ui panda:codegen
+      - run: pnpm -F @bot-2ch/ui test:browser
+
+  build:
+    name: Build and deploy dry run
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: pnpm -F @bot-2ch/web build
+      # The build writes dist/server/wrangler.json and points wrangler at it; no Cloudflare account is used.
+      - run: pnpm exec wrangler deploy --dry-run
+        working-directory: apps/web
