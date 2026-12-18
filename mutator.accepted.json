@@ -1,4 +1,12 @@
 {
+  "110nm2bcarb": {
+    "reason": "equivalent: checkOne's never-default also answers AttachmentNotFoundError (an unknown stored state is not attachable), so dropping the 'swept' label routes swept rows to the same error",
+    "where": "packages/domain/src/attachment-lifecycle.ts:108:10 'swept' -> ''"
+  },
+  "161duo6nhhg": {
+    "reason": "equivalent: checkOne's never-default also answers AttachmentNotFoundError, so dropping the 'deleted' label routes deleted rows to the same error",
+    "where": "packages/domain/src/attachment-lifecycle.ts:109:10 'deleted' -> ''"
+  },
   "28bc0bct9qe": {
     "reason": "equivalent: fromThread 'full' case returns {kind:'full'}; with the label removed the never-default returns thread.state, which is that same {kind:'full'} value (no observable difference)",
     "where": "packages/domain/src/thread-lifecycle.ts:132:10 'full' -> ''"
