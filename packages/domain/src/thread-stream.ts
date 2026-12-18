@@ -15,6 +15,8 @@ export const PERIODIC_PULL_MS = 45_000;
 export const HEARTBEAT_IDLE_MS = 30_000;
 /** How long a ping may go unanswered before the socket counts as half-open and is redialled. */
 export const HEARTBEAT_TIMEOUT_MS = 10_000;
+/** Retries of a failed post re-read; the next failure gives it up (the post keeps its old version until a reload). */
+export const MAX_REREAD_RETRIES = 5;
 
 export type Mark = 'requested' | 'started';
 
@@ -43,7 +45,7 @@ export type StreamPull<F> =
 /** The periodic pull's timer: only the tick with the current seq counts; a bumped one re-arms instead of pulling. */
 export type Ticker = { readonly seq: number; readonly timer: Mark; readonly bumped: boolean };
 
-/** Re-reading a post a moderator deleted (the `deleted` signal); a failed read is retried with backoff. */
+/** Re-reading a post a moderator deleted (the `deleted` signal); a failed read is retried with backoff up to MAX_REREAD_RETRIES, a 404 ends it. */
 export type Reread = {
   readonly no: number;
   readonly retries: number;
@@ -90,6 +92,8 @@ export type StreamEvent<S, F = never> =
   | { readonly kind: 'framed'; readonly frame: F }
   | { readonly kind: 'postDeleted'; readonly no: number }
   | { readonly kind: 'reread'; readonly no: number }
+  /** GET answered 404: the post or its thread is gone, so asking again cannot help. */
+  | { readonly kind: 'rereadGone'; readonly no: number }
   | { readonly kind: 'rereadFailed'; readonly no: number; readonly jitter: number }
   | { readonly kind: 'rereadRetry'; readonly no: number }
   | { readonly kind: 'terminateRequested' }
@@ -356,19 +360,26 @@ const onPostDeleted = <S, F>(state: State<S, F>, no: number): State<S, F> => {
   return state.rereads.some((reread) => reread.no === no) ? restarted : { ...restarted, rereads: [...state.rereads, { no, retries: 0, step: { kind: 'requested' } }] };
 };
 
+/** An answer (done or gone) ends the inflight read. */
+const dropInflight = (reread: Reread): 'drop' | undefined => (reread.step.kind === 'inflight' ? 'drop' : undefined);
+
+/** A failed read waits with backoff; one at the retry cap is given up. */
+const onRereadFailed = (reread: Reread, jitter: number): Reread | 'drop' | undefined => {
+  if (reread.step.kind !== 'inflight') return undefined;
+  if (reread.retries >= MAX_REREAD_RETRIES) return 'drop';
+  return { no: reread.no, retries: reread.retries + 1, step: { kind: 'waiting', delayMs: backoffDelay(reread.retries, jitter), timer: 'requested' } };
+};
+
 /** Events about re-reading deleted posts. */
-const onRereadEvent = <S, F>(state: State<S, F>, event: Pick<S, F, 'postDeleted' | 'reread' | 'rereadFailed' | 'rereadRetry'>): State<S, F> => {
+const onRereadEvent = <S, F>(state: State<S, F>, event: Pick<S, F, 'postDeleted' | 'reread' | 'rereadGone' | 'rereadFailed' | 'rereadRetry'>): State<S, F> => {
   switch (event.kind) {
     case 'postDeleted':
       return onPostDeleted(state, event.no);
     case 'reread':
-      return updateReread(state, event.no, (reread) => (reread.step.kind === 'inflight' ? 'drop' : undefined));
+    case 'rereadGone':
+      return updateReread(state, event.no, dropInflight);
     case 'rereadFailed':
-      return updateReread(state, event.no, (reread) =>
-        reread.step.kind === 'inflight'
-          ? { no: reread.no, retries: reread.retries + 1, step: { kind: 'waiting', delayMs: backoffDelay(reread.retries, event.jitter), timer: 'requested' } }
-          : undefined,
-      );
+      return updateReread(state, event.no, (reread) => onRereadFailed(reread, event.jitter));
     case 'rereadRetry':
       return updateReread(state, event.no, (reread) => (reread.step.kind === 'waiting' ? { ...reread, step: { kind: 'requested' } } : undefined));
     default: {
@@ -475,6 +486,7 @@ const onLive = <S, F>(state: State<S, F>, event: Event<S, F>): State<S, F> => {
       return onPullEvent(state, event);
     case 'postDeleted':
     case 'reread':
+    case 'rereadGone':
     case 'rereadFailed':
     case 'rereadRetry':
       return onRereadEvent(state, event);
@@ -525,6 +537,7 @@ const onTerminated = <S, F>(state: State<S, F>, release: Mark, event: Event<S, F
     case 'framed':
     case 'postDeleted':
     case 'reread':
+    case 'rereadGone':
     case 'rereadFailed':
     case 'rereadRetry':
     case 'terminateRequested':
