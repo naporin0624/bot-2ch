@@ -8,6 +8,10 @@ CREATE TRIGGER `posts_fts_after_insert` AFTER INSERT ON `posts` BEGIN
   VALUES (NEW.`rowid`, COALESCE(substr(NEW.`body_inline`, 1, 8192), NEW.`excerpt`), NEW.`thread_id`, NEW.`no`, (SELECT `board_slug` FROM `threads` WHERE `id` = NEW.`thread_id`));
 END;
 --> statement-breakpoint
+CREATE TRIGGER `posts_fts_after_delete` AFTER DELETE ON `posts` BEGIN
+  DELETE FROM `posts_fts` WHERE `rowid` = OLD.`rowid`;
+END;
+--> statement-breakpoint
 CREATE TRIGGER `posts_fts_after_delete_mark` AFTER UPDATE OF `deleted_at` ON `posts` WHEN NEW.`deleted_at` IS NOT NULL AND OLD.`deleted_at` IS NULL BEGIN
   DELETE FROM `posts_fts` WHERE `rowid` = NEW.`rowid`;
 END;
