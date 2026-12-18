@@ -18,6 +18,7 @@ describe('transition', () => {
     [requested, objectDeleted, done],
   ])('%j + %j → %j', (state, event, next) => {
     expect(transition(state, event)).toEqual(next);
+    expect(transition(state, event)).not.toBe(event);
   });
 
   it.each([

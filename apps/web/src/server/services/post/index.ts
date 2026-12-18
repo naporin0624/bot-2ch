@@ -56,8 +56,14 @@ const commit = (deps: WriteDeps, principal: Principal, threadID: ThreadID, conte
       deps.posts
         .append(threadID, toNewPost(content, stored, principal, now))
         .andThen((outcome) => afterAppend(deps, principal, threadID, content, now, outcome))
-        .andTee((outcome) => settleBody(deps, stored, outcome.kind === 'created'))
-        .orTee(() => settleBody(deps, stored, false)),
+        .map((outcome) => {
+          settleBody(deps, stored, outcome.kind === 'created');
+          return outcome;
+        })
+        .mapErr((error) => {
+          settleBody(deps, stored, false);
+          return error;
+        }),
     );
 };
 

@@ -65,6 +65,7 @@ describe('post.create', () => {
     await service.create(ALICE, input());
 
     expect(deps.posts.findByKey).not.toHaveBeenCalled();
+    expect(deps.attachments.lookup).not.toHaveBeenCalled();
   });
 
   it('answers a resend with the earlier post, without numbering', async () => {
@@ -125,6 +126,7 @@ describe('post.create', () => {
     const error = (await service.create(ALICE, input()))._unsafeUnwrapErr();
     expect(error).toBeInstanceOf(StorageUnavailableError);
     expect(error.retryable).toBe(true);
+    expect(error.cause).toEqual(new Error('write conflicted twice; retry'));
     expect(deps.posts.append).toHaveBeenCalledOnce();
   });
 
@@ -165,7 +167,9 @@ describe('post.create', () => {
     const { service, deps } = setup();
     deps.posts.append.mockReturnValue(okAsync({ kind: 'attachmentRejected' }));
 
-    expect((await service.create(ALICE, input({ attachmentIDs: [A1] })))._unsafeUnwrapErr()).toBeInstanceOf(StorageUnavailableError);
+    const error = (await service.create(ALICE, input({ attachmentIDs: [A1] })))._unsafeUnwrapErr();
+    expect(error).toBeInstanceOf(StorageUnavailableError);
+    expect(error.cause).toEqual(new Error('attachments changed during the write'));
   });
 
   describe('long bodies', () => {
@@ -235,6 +239,15 @@ describe('post.create', () => {
 
     expect(await service.create(ALICE, input({ idempotencyKey: KEY }))).toEqual(ok({ kind: 'duplicate', value: visibleRecordAsPost(4, 'from r2', 7) }));
     expect(deps.bodies.get).toHaveBeenCalledWith('bodies/z');
+  });
+
+  it('passes a failed read of the resent post through unchanged', async () => {
+    const { service, deps } = setup();
+    const outage = new StorageUnavailableError();
+    deps.posts.findByKey.mockReturnValue(okAsync({ kind: 'hit', post: { threadID: THREAD_ID, no: no(4) } }));
+    deps.posts.require.mockReturnValue(errAsync(outage));
+
+    expect((await service.create(ALICE, input({ idempotencyKey: KEY })))._unsafeUnwrapErr()).toBe(outage);
   });
 
   it('reports a post row that vanished under a resend as retryable', async () => {
