@@ -152,6 +152,25 @@ describe('createApp routing', () => {
     },
   );
 
+  it('lets the dispatcher reach a route mounted at a bare prefix (POST /mcp)', async () => {
+    let dispatched: Response | undefined;
+    const renderPage: RenderPage = async (request, dispatchAPI) => {
+      dispatched = await dispatchAPI(
+        new Request(new URL('/mcp', request.url), {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+          body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }),
+        }),
+      );
+      return new Response('page');
+    };
+    const app = createApp(() => fakeServices(), pageDeps(renderPage));
+
+    await devRequest(app, '/news');
+
+    expect({ status: dispatched?.status, listed: (await dispatched?.text())?.includes('"tools":[') }).toEqual({ status: 200, listed: true });
+  });
+
   it('answers a page whose render throws with the logged JSON 500', async () => {
     const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const app = createApp(
