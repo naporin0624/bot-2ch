@@ -42,9 +42,9 @@ export default defineConfig(({ mode }) => {
         ROOM: bindings.durableObject({ worker: self, exportName: 'RoomDO' }),
         // namespace is a user-chosen number scoped to the account, not a resource ID.
         RATE_LIMITER: bindings.rateLimit({ namespace: '1001', simple: { limit: 30, period: 60 } }),
-        // WebSocket upgrade attempts per client IP across all rooms (reconnects back off, so this is generous).
+        // WebSocket upgrade attempts per Access principal across all rooms (reconnects back off, so this is generous).
         WS_RATE_LIMITER: bindings.rateLimit({ namespace: '1002', simple: { limit: 60, period: 60 } }),
-        // Searches per client IP (design spec §6).
+        // Searches per Access principal (design spec §6).
         SEARCH_RATE_LIMITER: bindings.rateLimit({ namespace: '1003', simple: { limit: 30, period: 60 } }),
       },
     },

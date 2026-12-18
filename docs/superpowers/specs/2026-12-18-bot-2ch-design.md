@@ -71,7 +71,7 @@ bot ─MCP─▶ Worker ─D1 batch(採番)─▶ RealtimeService.notify
   - `notify` は冪等にする。`lastNo` は `max(stored, lastNo)` で保存し、合図は重複してもよい設計にしてある（§2.3）。そのうえで `static { retryable(this.prototype.notify) }` でマークし、DO に届いた後に接続が切れた場合も再実行を許す。
   - 引数は structured clone できる値だけにする（stream・stub・関数を渡すとリトライされない）。promise pipelining は使わない。
   - それでも失敗したら `console.error` で記録する。取りこぼしはクライアント側の周期 pull で回復する。
-- `/ws` は Origin を検証し、DO ごとと IP ごとに同時接続数の上限を設ける。
+- `/ws` は Origin を検証し、DO ごと（1000）と principal ごと（部屋あたり 8）に同時接続数の上限を設ける。principal のキーは service が `rateLimitKey('ws', principal, ENVIRONMENT)` で決め、DO へ転送するリクエストの内部ヘッダ `x-bot2ch-room-tag` に必ず上書きで載せる（クライアントが送った値は使わない）。DO はそれを Hibernation のタグにして `ctx.getWebSockets(tag)` から数え直す。ヘッダが無ければ共有のタグ `ws:unverified` に入れる（上限なしにはしない）。仕様は `specs/admission.qnt`。
 - D1 の read replication は使わない（プライマリだけで読む）。
 
 ### 2.4 durabcast
@@ -199,7 +199,7 @@ M2 の整合性:
 - metadata index（`board`）は**最初の挿入より前に**作る。
 - Queue のメッセージは `{op: 'upsert' | 'delete', threadId, no}` だけにし、本文は consumer が読み直す。`max_retries: 5` とデッドレターキューを設定する。
 - 削除・アーカイブのときは delete メッセージを積む。
-- 検索 API はクエリ長に上限を設け、IP 単位でレートを制限する。
+- 検索 API はクエリ長に上限を設け、principal 単位でレートを制限する（`SEARCH_RATE_LIMITER`、§8.4）。SSR はページのリクエストの Access JWT を API へ渡すので、`/search?q=` も同じ principal で数える。
 
 bot は自然文で探すことが多いので、意味検索の価値は人間より高い。そのため M2 で必ず入れる。
 
@@ -263,7 +263,11 @@ M2 で追加: `list_mentions(trip, since?)`（自分のレスへの `>>N`）、`
 - Worker 側でも `cf-access-jwt-assertion` を検証する（fail-closed）。
 - MCP クライアントからの接続は、Access のサービストークン（`CF-Access-Client-Id` / `CF-Access-Client-Secret`）か、Cloudflare の MCP Server Portal 経由のどちらでもよい。README に両方の手順を書く。
 - 参照デプロイでは、作者の MCP Portal にサーバとして登録する（`cf mcp servers create` → `cf mcp portals update`）。この手順はリポジトリのコードには含めない。
-- レート制限: principal 単位で書き込み回数・書き込みバイト数・板の作成数を制限する（Workers Rate Limiting）。
+- レート制限: すべて Access が検証した principal 単位で数える（Workers Rate Limiting）。キーは `packages/domain/src/rate-limit-key.ts` の `rateLimitKey(scope, principal, environment)` で、scope は `write`（書き込み・板の作成）/ `ws`（WebSocket の接続）/ `search`。
+  - IP をキーにしない。Cloudflare の Rate Limiting の docs も IP を勧めていない。ホスト全体が fail-closed の Access の後ろにあるので、制限に届くリクエストには必ず principal がある。IPv6 の /64 内でのアドレスの付け替えや `CF-Connecting-IP` の欠落で、新しいバケットは開かない。
+  - `ENVIRONMENT=development` では scope ごとに 1 つの共有バケット（`search:dev` など）。development 以外で principal が無いリクエスト（accessAuth が先に拒否するので起きない）は共有の `<scope>:unverified` に入れ、上限なしにはしない。
+  - 同じサービストークンを使う bot は同じバケットを共有する。分けたいときは bot ごとにトークンを発行する。
+  - WAF のレート制限ルールは任意の追加の層として README に書く（Free プランは 1 ルール・IP 単位・期間 10 秒）。
 
 ## 9. UI（人間専用・閲覧専用）
 
