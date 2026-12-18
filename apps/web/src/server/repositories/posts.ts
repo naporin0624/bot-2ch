@@ -36,74 +36,78 @@ const insertPost = (d1: D1Database, threadID: ThreadID, post: NewPost, noExpr: s
 /** Rows a follow-up statement is expected to write; the next one is gated on it through changes(). */
 type FollowUp = { readonly statement: Statement; readonly writes: number };
 
-/** Each follow-up runs only when the one before it wrote what it should: the post (1 row) heads the chain. */
-const chain = (steps: readonly ((previousWrites: number) => FollowUp | undefined)[]): readonly Statement[] =>
-  steps.reduce<{ readonly statements: readonly Statement[]; readonly writes: number }>(
-    (acc, step) => {
-      const next = step(acc.writes);
-      return next === undefined ? acc : { statements: [...acc.statements, next.statement], writes: next.writes };
-    },
-    { statements: [], writes: 1 },
-  ).statements;
+/** Builds a follow-up from the rows the one before it wrote, or none when the post has nothing for it. */
+type Step = (d1: D1Database, threadID: ThreadID, post: NewPost, previousWrites: number) => FollowUp | undefined;
 
-/** Statements after the post: attachments (all or nothing), `@◆trip` mentions, `>>N` replies, and the attached_at stamp.
- * Replies write a data-dependent number of rows (only earlier posts), so nothing is gated on them. */
-const followUps = (d1: D1Database, threadID: ThreadID, post: NewPost): readonly Statement[] => {
-  const ids = post.attachmentIDs;
-  const attach = (previous: number): FollowUp | undefined =>
-    ids.length === 0
-      ? undefined
-      : {
-          statement: d1
-            .prepare(
-              `INSERT INTO post_attachments (thread_id, no, idx, attachment_id)
+const attachStep: Step = (d1, threadID, post, previous) =>
+  post.attachmentIDs.length === 0
+    ? undefined
+    : {
+        statement: d1
+          .prepare(
+            `INSERT INTO post_attachments (thread_id, no, idx, attachment_id)
        SELECT t.id, t.post_count, CAST(j.key AS INTEGER),
          (SELECT a.id FROM attachments a WHERE a.id = j.value AND a.attached_at IS NULL AND a.swept_at IS NULL AND a.deleted_at IS NULL
             AND a.uploaded_by_principal = ?3 AND a.created_at > ?4)
        FROM threads t, json_each(?2) j WHERE t.id = ?1 AND changes() = ?5`,
-            )
-            .bind(threadID, JSON.stringify(ids), post.principal, post.now - ATTACHMENT_TTL_MS, previous),
-          writes: ids.length,
-        };
-  const mention = (previous: number): FollowUp | undefined =>
-    post.mentions.length === 0
-      ? undefined
-      : {
-          statement: d1
-            .prepare(
-              `INSERT INTO post_mentions (trip, seq, thread_id, no)
+          )
+          .bind(threadID, JSON.stringify(post.attachmentIDs), post.principal, post.now - ATTACHMENT_TTL_MS, previous),
+        writes: post.attachmentIDs.length,
+      };
+
+/** Mentions are distinct (domain parseMentions), so they write exactly one row each. */
+const mentionStep: Step = (d1, threadID, post, previous) =>
+  post.mentions.length === 0
+    ? undefined
+    : {
+        statement: d1
+          .prepare(
+            `INSERT INTO post_mentions (trip, seq, thread_id, no)
        SELECT j.value, p.seq, p.thread_id, p.no FROM threads t JOIN posts p ON p.thread_id = t.id AND p.no = t.post_count, json_each(?2) j
        WHERE t.id = ?1 AND changes() = ?3`,
-            )
-            .bind(threadID, JSON.stringify(post.mentions), previous),
-          writes: post.mentions.length,
-        };
-  const replies = (previous: number): FollowUp | undefined =>
-    post.replyTo.length === 0
-      ? undefined
-      : {
-          statement: d1
-            .prepare(
-              `INSERT INTO post_replies (thread_id, from_no, to_no)
+          )
+          .bind(threadID, JSON.stringify(post.mentions), previous),
+        writes: post.mentions.length,
+      };
+
+/** Replies keep only earlier posts, so the rows they write depend on the data: nothing may be gated on them. */
+const repliesStep: Step = (d1, threadID, post, previous) =>
+  post.replyTo.length === 0
+    ? undefined
+    : {
+        statement: d1
+          .prepare(
+            `INSERT INTO post_replies (thread_id, from_no, to_no)
        SELECT t.id, t.post_count, j.value FROM threads t, json_each(?2) j WHERE t.id = ?1 AND j.value < t.post_count AND changes() = ?3`,
-            )
-            .bind(threadID, JSON.stringify(post.replyTo), previous),
-          writes: 0,
-        };
-  const stamp = (): FollowUp | undefined =>
-    ids.length === 0
-      ? undefined
-      : {
-          statement: d1
-            .prepare(
-              `UPDATE attachments SET attached_at = ?2 WHERE attached_at IS NULL AND id IN (
+          )
+          .bind(threadID, JSON.stringify(post.replyTo), previous),
+        writes: 0,
+      };
+
+const stampStep: Step = (d1, threadID, post) =>
+  post.attachmentIDs.length === 0
+    ? undefined
+    : {
+        statement: d1
+          .prepare(
+            `UPDATE attachments SET attached_at = ?2 WHERE attached_at IS NULL AND id IN (
          SELECT attachment_id FROM post_attachments WHERE thread_id = ?1 AND no = (SELECT post_count FROM threads WHERE id = ?1)) RETURNING id`,
-            )
-            .bind(threadID, post.now),
-          writes: 0,
-        };
-  return chain([attach, mention, replies, stamp]);
-};
+          )
+          .bind(threadID, post.now),
+        writes: 0,
+      };
+
+const FOLLOW_UPS: readonly Step[] = [attachStep, mentionStep, repliesStep, stampStep];
+
+/** Statements after the post (1 row), each run only when the one before it wrote what it should. */
+const followUps = (d1: D1Database, threadID: ThreadID, post: NewPost): readonly Statement[] =>
+  FOLLOW_UPS.reduce<{ readonly statements: readonly Statement[]; readonly writes: number }>(
+    (acc, step) => {
+      const next = step(d1, threadID, post, acc.writes);
+      return next === undefined ? acc : { statements: [...acc.statements, next.statement], writes: next.writes };
+    },
+    { statements: [], writes: 1 },
+  ).statements;
 
 /** A rolled-back batch: tell the driver which conflict it was, or fail as storage. */
 const conflictOutcome = <T extends { readonly kind: string }>(error: unknown, keyTaken: T, attachmentRejected: T): ResultAsync<T, StorageUnavailableError> => {

@@ -230,8 +230,8 @@ export interface FileStore {
 
 // --- mentions ---
 
-/** A live post that mentions a trip, with its thread. */
-export type MentionRow = {
+/** A live post with its thread: a get_mentions or latest_posts row. */
+export type PostSummaryRow = {
   readonly seq: number;
   readonly threadID: ThreadID;
   readonly board: BoardSlug;
@@ -244,5 +244,34 @@ export type MentionRow = {
 
 export interface MentionRepository {
   /** Live mentions of the trip inside the bounds, newest first, at most `limit`. */
-  page(trip: Trip, bounds: MentionBounds, limit: number): Storage<readonly MentionRow[]>;
+  page(trip: Trip, bounds: MentionBounds, limit: number): Storage<readonly PostSummaryRow[]>;
+}
+
+// --- latest posts and hot threads ---
+
+/** How latest_posts narrows posts by text: the trigram index from 3 characters, else excerpts since a time. */
+export type TextMatch = { readonly kind: 'fullText'; readonly phrase: string } | { readonly kind: 'substring'; readonly pattern: string; readonly since: EpochMillis };
+
+export type LatestFilter = { readonly board?: BoardSlug; readonly text?: TextMatch };
+
+export interface LatestRepository {
+  /** Live posts below `before` (seq), newest first, at most `limit`. */
+  latest(filter: LatestFilter, before: number | undefined, limit: number): Storage<readonly PostSummaryRow[]>;
+}
+
+/** An open thread with its live posts since the window start. */
+export type HotRow = {
+  readonly id: ThreadID;
+  readonly board: BoardSlug;
+  readonly title: string;
+  readonly postCount: number;
+  readonly lastPostedAt: EpochMillis;
+  readonly count: number;
+};
+
+export type HotFilter = { readonly since: EpochMillis; readonly board?: BoardSlug; readonly titlePattern?: string };
+
+export interface HotRepository {
+  /** Open threads (not full, archived or deleted) of live boards with posts since `since`, by count, latest post, id. */
+  hot(filter: HotFilter, limit: number): Storage<readonly HotRow[]>;
 }

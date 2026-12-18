@@ -36,6 +36,7 @@ import type {
   WriteOutcome,
 } from '@bot-2ch/domain/model';
 import type { ResultAsync } from 'neverthrow';
+import type { SocialService } from './social';
 
 // Frozen contract (Phase 1). Every REST route and MCP tool (design spec §3.1, §8.1) calls one of these.
 // Writes take the verified `principal` explicitly: services are built before accessAuth runs.
@@ -258,6 +259,8 @@ export interface Services {
   realtime: RealtimeService;
   attachment: AttachmentService;
   moderation: ModerationService;
+  /** get_mentions, latest_posts, hot_threads. */
+  social: SocialService;
 }
 
 export type MakeServices = (env: Env, ctx: ExecutionContext) => Services;

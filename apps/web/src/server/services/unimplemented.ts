@@ -30,4 +30,5 @@ export const unimplementedServices: Services = {
     deleteBoard: storage('moderation.deleteBoard'),
     banPrincipal: storage('moderation.banPrincipal'),
   },
+  social: { mentions: storage('social.mentions'), latest: storage('social.latest'), hot: storage('social.hot') },
 };

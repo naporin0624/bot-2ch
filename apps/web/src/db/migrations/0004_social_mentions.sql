@@ -7,4 +7,4 @@ CREATE TABLE `post_mentions` (
 	FOREIGN KEY (`thread_id`,`no`) REFERENCES `posts`(`thread_id`,`no`) ON UPDATE no action ON DELETE no action
 );
 --> statement-breakpoint
-CREATE INDEX `posts_created_idx` ON `posts` (`created_at`,`thread_id`);
+CREATE INDEX `posts_created_idx` ON `posts` (`created_at`,`thread_id`,`deleted_at`);

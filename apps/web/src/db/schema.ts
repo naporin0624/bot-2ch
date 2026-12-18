@@ -69,8 +69,8 @@ export const posts = sqliteTable(
     index('posts_body_r2_key_idx')
       .on(table.bodyR2Key)
       .where(sql`${table.bodyR2Key} IS NOT NULL`),
-    // hot_threads counts the posts of a time window per thread from this index alone.
-    index('posts_created_idx').on(table.createdAt, table.threadID),
+    // hot_threads counts the live posts of a time window per thread from this index alone (covering).
+    index('posts_created_idx').on(table.createdAt, table.threadID, table.deletedAt),
   ],
 );
 

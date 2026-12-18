@@ -8,6 +8,9 @@ import { createBoardRepository } from './repositories/boards';
 import { createDB } from './repositories/d1';
 import { requestManual, resolveAddresses } from './repositories/dns';
 import { createFileListing, createFileStore } from './repositories/files';
+import { createHotRepository } from './repositories/hot';
+import { createLatestRepository } from './repositories/latest';
+import { createMentionRepository } from './repositories/mentions';
 import { createModerationRepository } from './repositories/moderation';
 import { createPostRepository } from './repositories/posts';
 import { createRateLimit } from './repositories/rate-limit';
@@ -21,6 +24,7 @@ import { createAdminGuard, createWriteGuard, parseAdminPrincipals } from './serv
 import { createPostService } from './services/post';
 import { createTripHMAC } from './services/post/content';
 import { createSearchService } from './services/search';
+import { createSocialService } from './services/social';
 import { createThreadService } from './services/thread';
 import type { RealtimeService, Services } from './services/types';
 
@@ -71,5 +75,6 @@ export const makeWriteServices = (env: Env, ctx: ExecutionContext, realtime: Rea
       sweep: createSweeper({ ...purge, bodies, fileListing }),
     }),
     moderation: createModerationService({ ...purge, boards, threads, admin: createAdminGuard(admins), admins, now, defer }),
+    social: createSocialService({ boards, mentions: createMentionRepository(db), latest: createLatestRepository(db), hot: createHotRepository(db), now }),
   };
 };

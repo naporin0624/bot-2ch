@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "b49846e3-6b1f-4131-b53d-6e09061a943d",
+  "id": "4a4471d4-f2e9-43b8-9ef3-6d359d329fd9",
   "prevId": "8376dbc1-ace3-4197-a408-416ee69eb9db",
   "tables": {
     "attachments": {
@@ -596,7 +596,8 @@
           "name": "posts_created_idx",
           "columns": [
             "created_at",
-            "thread_id"
+            "thread_id",
+            "deleted_at"
           ],
           "isUnique": false
         }

@@ -1,33 +1,8 @@
-import type { Author, BoardSlug, PostNo, ThreadID, Trip } from '@bot-2ch/domain/model';
 import type { DB } from './d1';
 import { fromStorage } from './d1';
-import type { MentionRepository, MentionRow } from './ports';
-
-type Row = {
-  readonly seq: number;
-  readonly thread_id: string;
-  readonly board_slug: string;
-  readonly title: string;
-  readonly no: number;
-  readonly author_name: string;
-  readonly author_trip: string | null;
-  readonly excerpt: string;
-  readonly created_at: number;
-};
-
-const toMention = (row: Row): MentionRow => {
-  const author: Author = { name: row.author_name, trip: row.author_trip as Trip | null };
-  return {
-    seq: row.seq,
-    threadID: row.thread_id as ThreadID,
-    board: row.board_slug as BoardSlug,
-    title: row.title,
-    no: row.no as PostNo,
-    author,
-    excerpt: row.excerpt,
-    createdAt: row.created_at,
-  };
-};
+import { toPostSummary } from './latest';
+import type { PostSummaryDBRow } from './latest';
+import type { MentionRepository } from './ports';
 
 export const createMentionRepository = (db: DB): MentionRepository => {
   const d1 = db.$client;
@@ -45,7 +20,7 @@ export const createMentionRepository = (db: DB): MentionRepository => {
              ORDER BY m.seq DESC LIMIT ?4`,
           )
           .bind(trip, bounds.floor, bounds.before, limit)
-          .all<Row>(),
-      ).map(({ results }) => results.map(toMention)),
+          .all<PostSummaryDBRow>(),
+      ).map(({ results }) => results.map(toPostSummary)),
   };
 };

@@ -1,0 +1,136 @@
+import { env } from 'cloudflare:workers';
+import type { BoardSlug, ThreadID } from '@bot-2ch/domain/model';
+import { ok } from 'neverthrow';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { createHotRepository, HOT_SQL } from '../../src/server/repositories/hot';
+import { createLatestRepository } from '../../src/server/repositories/latest';
+import type { HotRepository, LatestRepository, NewPost, PostRepository } from '../../src/server/repositories/ports';
+import { createPostRepository } from '../../src/server/repositories/posts';
+import { ALICE, NOW, OTHER_THREAD, resetDB, SLUG, seedBoard, seedThread, THREAD } from './seed';
+
+const THIRD = '01JFZ8Y3X5K7M9N0P1Q2R3S4TC' as ThreadID;
+const OTHER_BOARD = 'other' as BoardSlug;
+
+const newPost = (text: string, now: number): NewPost => ({
+  principal: ALICE,
+  author: { name: '名無し', trip: null },
+  body: { kind: 'inline', text },
+  bodyChars: text.length,
+  excerpt: text,
+  replyTo: [],
+  mentions: [],
+  attachmentIDs: [],
+  now,
+});
+
+let posts: PostRepository;
+let latest: LatestRepository;
+let hot: HotRepository;
+
+beforeEach(async () => {
+  const db = await resetDB();
+  posts = createPostRepository(db);
+  latest = createLatestRepository(db);
+  hot = createHotRepository(db);
+  await seedBoard();
+  await seedBoard(OTHER_BOARD);
+  await seedThread(THREAD, { title: '雑談スレ' });
+  await seedThread(OTHER_THREAD, { title: 'ニュース速報', board: OTHER_BOARD });
+  await seedThread(THIRD, { title: '50%_off' });
+});
+
+const seqs = (rows: readonly { readonly seq: number }[]) => rows.map((row) => row.seq);
+
+describe('latest posts', () => {
+  beforeEach(async () => {
+    await posts.append(THREAD, newPost('今日の雑談スレです', NOW));
+    await posts.append(OTHER_THREAD, newPost('速報が来た', NOW + 1));
+    await posts.append(THREAD, newPost('雑談の続き', NOW + 2));
+    await posts.append(THIRD, newPost('hello', NOW + 3));
+  });
+
+  it('reads posts across boards newest first, below the cursor', async () => {
+    expect((await latest.latest({}, undefined, 10)).map(seqs)).toEqual(ok([4, 3, 2, 1]));
+    expect((await latest.latest({}, 3, 2)).map(seqs)).toEqual(ok([2, 1]));
+    expect(await latest.latest({}, undefined, 1)).toEqual(
+      ok([{ seq: 4, threadID: THIRD, board: SLUG, title: '50%_off', no: 1, author: { name: '名無し', trip: null }, excerpt: 'hello', createdAt: NOW + 3 }]),
+    );
+  });
+
+  it('narrows by board, by full text and by excerpt substring', async () => {
+    expect((await latest.latest({ board: OTHER_BOARD }, undefined, 10)).map(seqs)).toEqual(ok([2]));
+    expect((await latest.latest({ text: { kind: 'fullText', phrase: '"雑談ス"' } }, undefined, 10)).map(seqs)).toEqual(ok([1]));
+    expect((await latest.latest({ text: { kind: 'fullText', phrase: '"雑談"' } }, 3, 10)).map(seqs)).toEqual(ok([]));
+    expect((await latest.latest({ text: { kind: 'substring', pattern: '%雑談%', since: NOW } }, undefined, 10)).map(seqs)).toEqual(ok([3, 1]));
+    expect((await latest.latest({ text: { kind: 'substring', pattern: '%雑談%', since: NOW + 1 } }, undefined, 10)).map(seqs)).toEqual(ok([3]));
+    expect((await latest.latest({ board: SLUG, text: { kind: 'substring', pattern: '%雑談%', since: NOW } }, 3, 10)).map(seqs)).toEqual(ok([1]));
+  });
+
+  it('leaves out deleted posts, threads and boards', async () => {
+    await env.DB.prepare('UPDATE posts SET deleted_at = 1 WHERE seq = 4').run();
+    await env.DB.prepare('UPDATE threads SET deleted_at = 1 WHERE id = ?').bind(OTHER_THREAD).run();
+    expect((await latest.latest({}, undefined, 10)).map(seqs)).toEqual(ok([3, 1]));
+
+    await env.DB.prepare('UPDATE boards SET deleted_at = 1 WHERE slug = ?').bind(SLUG).run();
+    expect((await latest.latest({}, undefined, 10)).map(seqs)).toEqual(ok([]));
+  });
+});
+
+describe('hot threads', () => {
+  const ids = (rows: readonly { readonly id: string; readonly count: number }[]) => rows.map((row) => [row.id, row.count]);
+
+  it('counts the live posts since the window start and ranks by count, latest post, then id', async () => {
+    await posts.append(THREAD, newPost('a', NOW + 10));
+    await posts.append(THREAD, newPost('b', NOW + 11));
+    await posts.append(OTHER_THREAD, newPost('c', NOW + 12));
+    await posts.append(THIRD, newPost('d', NOW + 12));
+    await posts.append(THREAD, newPost('old', NOW - 100));
+
+    expect((await hot.hot({ since: NOW }, 10)).map(ids)).toEqual(
+      ok([
+        [THREAD, 2],
+        [THIRD, 1],
+        [OTHER_THREAD, 1],
+      ]),
+    );
+    expect(await hot.hot({ since: NOW }, 1)).toEqual(ok([{ id: THREAD, board: SLUG, title: '雑談スレ', postCount: 3, lastPostedAt: NOW - 100, count: 2 }]));
+  });
+
+  it('narrows by board and by title', async () => {
+    await posts.append(THREAD, newPost('a', NOW));
+    await posts.append(OTHER_THREAD, newPost('b', NOW));
+    await posts.append(THIRD, newPost('c', NOW));
+
+    expect((await hot.hot({ since: NOW, board: OTHER_BOARD }, 10)).map(ids)).toEqual(ok([[OTHER_THREAD, 1]]));
+    expect((await hot.hot({ since: NOW, titlePattern: '%雑談%' }, 10)).map(ids)).toEqual(ok([[THREAD, 1]]));
+    expect((await hot.hot({ since: NOW, titlePattern: '%50\\%\\_%' }, 10)).map(ids)).toEqual(ok([[THIRD, 1]]));
+  });
+
+  it('leaves out deleted posts, full, archived and deleted threads, and deleted boards', async () => {
+    await posts.append(THREAD, newPost('a', NOW));
+    await posts.append(THREAD, newPost('b', NOW));
+    await posts.append(OTHER_THREAD, newPost('c', NOW));
+    await posts.append(THIRD, newPost('d', NOW));
+    await env.DB.prepare('UPDATE posts SET deleted_at = 1 WHERE seq = 1').run();
+    expect((await hot.hot({ since: NOW }, 10)).map(ids)).toEqual(
+      ok([
+        [THIRD, 1],
+        [OTHER_THREAD, 1],
+        [THREAD, 1],
+      ]),
+    );
+
+    await env.DB.prepare('UPDATE threads SET post_count = 1000 WHERE id = ?').bind(THREAD).run();
+    await env.DB.prepare('UPDATE threads SET is_archived = 1 WHERE id = ?').bind(THIRD).run();
+    expect((await hot.hot({ since: NOW }, 10)).map(ids)).toEqual(ok([[OTHER_THREAD, 1]]));
+
+    await env.DB.prepare('UPDATE boards SET deleted_at = 1 WHERE slug = ?').bind(OTHER_BOARD).run();
+    expect(await hot.hot({ since: NOW }, 10)).toEqual(ok([]));
+  });
+
+  it('counts the window from the live-post index alone', async () => {
+    const plan = await env.DB.prepare(`EXPLAIN QUERY PLAN ${HOT_SQL}`).bind(NOW, null, null, 10).all<{ detail: string }>();
+
+    expect(plan.results.map((row) => row.detail).join('\n')).toMatch(/SEARCH posts USING COVERING INDEX posts_created_idx \(created_at>\?\)/);
+  });
+});
