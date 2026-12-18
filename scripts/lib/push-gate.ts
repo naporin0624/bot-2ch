@@ -3,7 +3,8 @@
 
 import type { Pushed } from './pre-push';
 
-export const GATE_STEPS = ['lint', 'typecheck', 'related-tests', 'deployment-values', 'docs-tools', 'spec', 'workers', 'smoke', 'ui-browser', 'web-browser'] as const;
+// typecheck comes first: it builds packages/ui/dist and styled-system/, which the type-aware lint reads in a fresh checkout.
+export const GATE_STEPS = ['typecheck', 'lint', 'related-tests', 'deployment-values', 'docs-tools', 'spec', 'workers', 'smoke', 'ui-browser', 'web-browser'] as const;
 
 export type GateStep = (typeof GATE_STEPS)[number];
 

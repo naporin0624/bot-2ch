@@ -9,12 +9,12 @@ describe('gateSteps: what the push gate runs for the changed paths', () => {
     {
       name: 'a domain function',
       changed: ['packages/domain/src/trip.ts'],
-      expected: ['lint', 'typecheck', 'related-tests', 'deployment-values', 'workers'],
+      expected: ['typecheck', 'lint', 'related-tests', 'deployment-values', 'workers'],
     },
     {
       name: 'a server service',
       changed: ['apps/web/src/server/services/post/index.ts'],
-      expected: ['lint', 'typecheck', 'related-tests', 'deployment-values', 'workers', 'smoke'],
+      expected: ['typecheck', 'lint', 'related-tests', 'deployment-values', 'workers', 'smoke'],
     },
     {
       name: 'a migration',
@@ -24,34 +24,34 @@ describe('gateSteps: what the push gate runs for the changed paths', () => {
     {
       name: 'a thread view component',
       changed: ['apps/web/src/features/thread/thread-view/index.tsx'],
-      expected: ['lint', 'typecheck', 'related-tests', 'deployment-values', 'web-browser'],
+      expected: ['typecheck', 'lint', 'related-tests', 'deployment-values', 'web-browser'],
     },
     {
       name: 'the realtime client (server and browser both read it)',
       changed: ['apps/web/src/realtime/stream-driver.ts'],
-      expected: ['lint', 'typecheck', 'related-tests', 'deployment-values', 'workers', 'web-browser'],
+      expected: ['typecheck', 'lint', 'related-tests', 'deployment-values', 'workers', 'web-browser'],
     },
     {
       name: 'a design-system component',
       changed: ['packages/ui/src/dialog/index.tsx'],
-      expected: ['lint', 'typecheck', 'related-tests', 'deployment-values', 'ui-browser', 'web-browser'],
+      expected: ['typecheck', 'lint', 'related-tests', 'deployment-values', 'ui-browser', 'web-browser'],
     },
     { name: 'a quint spec', changed: ['specs/thread-follow.qnt'], expected: ['lint', 'deployment-values', 'spec'] },
     {
       name: 'an MCP tool definition',
       changed: ['apps/web/src/server/mcp/tools/posts.ts'],
-      expected: ['lint', 'typecheck', 'related-tests', 'deployment-values', 'docs-tools', 'workers', 'smoke'],
+      expected: ['typecheck', 'lint', 'related-tests', 'deployment-values', 'docs-tools', 'workers', 'smoke'],
     },
     { name: 'the README', changed: ['README.md'], expected: ['lint', 'deployment-values', 'docs-tools'] },
     {
       name: 'the Worker config',
       changed: ['apps/web/cloudflare.config.ts'],
-      expected: ['lint', 'typecheck', 'related-tests', 'deployment-values', 'smoke'],
+      expected: ['typecheck', 'lint', 'related-tests', 'deployment-values', 'smoke'],
     },
     {
       name: 'a lockfile',
       changed: ['pnpm-lock.yaml'],
-      expected: ['lint', 'typecheck', 'related-tests', 'deployment-values', 'workers', 'smoke', 'ui-browser', 'web-browser'],
+      expected: ['typecheck', 'lint', 'related-tests', 'deployment-values', 'workers', 'smoke', 'ui-browser', 'web-browser'],
     },
   ])('$name', ({ changed, expected }) => {
     expect(gateSteps(changed)).toEqual(expected);
@@ -60,7 +60,7 @@ describe('gateSteps: what the push gate runs for the changed paths', () => {
   it.each([['tools/a.ts'], ['tools/a.mts'], ['tools/a.cts'], ['tools/a.tsx'], ['tools/a.js'], ['tools/a.mjs'], ['tools/a.jsx'], ['tools/a.json'], ['tools/a.yml'], ['tools/a.yaml']])(
     'treats %s as code',
     (path) => {
-      expect(gateSteps([path])).toEqual(['lint', 'typecheck', 'related-tests', 'deployment-values']);
+      expect(gateSteps([path])).toEqual(['typecheck', 'lint', 'related-tests', 'deployment-values']);
     },
   );
 
@@ -69,7 +69,7 @@ describe('gateSteps: what the push gate runs for the changed paths', () => {
   });
 
   it('runs each step once however many paths ask for it', () => {
-    expect(gateSteps(['apps/web/src/server/a.ts', 'apps/web/src/server/b.ts', 'packages/domain/src/c.ts'])).toEqual(['lint', 'typecheck', 'related-tests', 'deployment-values', 'workers', 'smoke']);
+    expect(gateSteps(['apps/web/src/server/a.ts', 'apps/web/src/server/b.ts', 'packages/domain/src/c.ts'])).toEqual(['typecheck', 'lint', 'related-tests', 'deployment-values', 'workers', 'smoke']);
   });
 });
 
