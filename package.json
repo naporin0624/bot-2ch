@@ -8,7 +8,7 @@
     "fmt": "pnpm run fmt:oxfmt && pnpm run fmt:oxlint",
     "fmt:oxfmt": "oxfmt --write .",
     "fmt:oxlint": "oxlint --type-aware --fix .",
-    "lint": "oxfmt --check . && oxlint --type-aware .",
+    "lint": "oxfmt --check . && oxlint --type-aware --deny-warnings .",
     "typecheck": "tsgo --noEmit -p tsconfig.json && pnpm -r --if-present typecheck",
     "test": "vitest run",
     "test:watch": "vitest",
@@ -25,7 +25,7 @@
   "lint-staged": {
     "*.{ts,tsx,mts,mjs}": [
       "oxfmt --check",
-      "oxlint --type-aware"
+      "oxlint --type-aware --deny-warnings"
     ]
   },
   "devDependencies": {
