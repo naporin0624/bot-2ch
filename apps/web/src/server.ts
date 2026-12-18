@@ -2,6 +2,7 @@ import handler from '@tanstack/react-start/server-entry';
 import type { ApiFetch } from './features/api/client';
 import { createInProcessApiFetch } from './features/api/server-fetch';
 import { createApp, createPagesApp, defaultAppDeps } from './server/app';
+import { createRateLimit } from './server/repositories/rate-limit';
 import { routeOf } from './server/routing';
 import { runScheduled } from './server/scheduled';
 import { makeRealtimeService } from './server/services/realtime';
@@ -12,7 +13,7 @@ export { RoomDO } from './realtime/room';
 
 // Built per request: env and ctx arrive with each request on Workers (design spec §3.2).
 const makeServices: MakeServices = (env, ctx) => {
-  const realtime = makeRealtimeService({ room: env.ROOM, waitUntil: (promise) => ctx.waitUntil(promise) });
+  const realtime = makeRealtimeService({ room: env.ROOM, waitUntil: (promise) => ctx.waitUntil(promise), allowConnection: createRateLimit(env.RATE_LIMITER) });
   return { ...makeWriteServices(env, ctx, realtime), realtime };
 };
 

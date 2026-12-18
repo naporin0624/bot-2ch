@@ -1,5 +1,6 @@
 import type { BoardSlug, PostNo, ThreadID } from '@bot-2ch/domain/model';
 import { env } from 'cloudflare:workers';
+import { okAsync } from 'neverthrow';
 import { describe, expect, it } from 'vitest';
 import { makeRealtimeService } from '../../src/server/services/realtime/index';
 
@@ -11,6 +12,7 @@ const service = () => {
   let waited: readonly Promise<unknown>[] = [];
   const realtime = makeRealtimeService({
     room: env.ROOM,
+    allowConnection: () => okAsync(true),
     waitUntil: (promise) => {
       waited = [...waited, promise];
     },

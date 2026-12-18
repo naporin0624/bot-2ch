@@ -1,7 +1,8 @@
 import { UnauthorizedError } from '@bot-2ch/domain/errors';
 import { createExecutionContext } from 'cloudflare:test';
 import { env } from 'cloudflare:workers';
-import { errAsync } from 'neverthrow';
+import type { Thread } from '@bot-2ch/domain/model';
+import { errAsync, okAsync } from 'neverthrow';
 import { describe, expect, it } from 'vitest';
 import { createApp } from '../../src/server/app';
 import { makeRealtimeService } from '../../src/server/services/realtime/index';
@@ -12,10 +13,17 @@ import { unimplementedServices } from '../../src/server/services/unimplemented';
 
 const THREAD_ID = '01JFZ8Y3X5K7M9N0P1Q2R3S4TD';
 
-const app = createApp((bindings, ctx) => ({ ...unimplementedServices, realtime: makeRealtimeService({ room: bindings.ROOM, waitUntil: (promise) => ctx.waitUntil(promise) }) }), {
-  verifyAccessToken: () => errAsync(new UnauthorizedError()),
-  print: () => undefined,
-});
+const app = createApp(
+  (bindings, ctx) => ({
+    ...unimplementedServices,
+    thread: { ...unimplementedServices.thread, get: () => okAsync({ id: THREAD_ID } as Thread) },
+    realtime: makeRealtimeService({ room: bindings.ROOM, waitUntil: (promise) => ctx.waitUntil(promise), allowConnection: () => okAsync(true) }),
+  }),
+  {
+    verifyAccessToken: () => errAsync(new UnauthorizedError()),
+    print: () => undefined,
+  },
+);
 
 const devEnv = { ...env, ENVIRONMENT: 'development' };
 

@@ -1,11 +1,12 @@
 import { ForbiddenError, RateLimitedError, RealtimeUnavailableError } from '@bot-2ch/domain/errors';
 import type { PostNo } from '@bot-2ch/domain/model';
-import { err, ok } from 'neverthrow';
+import { err, errAsync, ok, okAsync } from 'neverthrow';
+import { StorageUnavailableError } from '@bot-2ch/domain/errors';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SLUG, THREAD_ID, thread } from '../../domain.fixture';
 import { ADMISSION_RETRY_AFTER_MS } from './admission';
 import { makeRealtimeService, retryAfterMs, ROOM_RETRY } from './index';
-import type { RoomNamespace, RoomStub } from './index';
+import type { RealtimeDeps, RoomNamespace, RoomStub } from './index';
 
 type Call = { readonly name: string; readonly options: unknown };
 
@@ -52,7 +53,7 @@ describe('RealtimeService.notify', () => {
   it('sends posted to the thread room through waitUntil and answers at once', async () => {
     const room = fakeRoom();
     const later = fakeWaitUntil();
-    const service = makeRealtimeService({ room: room.namespace, waitUntil: later.waitUntil });
+    const service = makeRealtimeService({ room: room.namespace, waitUntil: later.waitUntil, allowConnection: () => okAsync(true) });
 
     expect(await service.notify({ kind: 'posted', threadID: THREAD_ID, lastNo: 3 as PostNo })).toEqual(ok(undefined));
     expect(await later.settle()).toBe(1);
@@ -64,7 +65,7 @@ describe('RealtimeService.notify', () => {
     const room = fakeRoom();
     const later = fakeWaitUntil();
 
-    await makeRealtimeService({ room: room.namespace, waitUntil: later.waitUntil }).notify({ kind: 'threadBumped', thread });
+    await makeRealtimeService({ room: room.namespace, waitUntil: later.waitUntil, allowConnection: () => okAsync(true) }).notify({ kind: 'threadBumped', thread });
     await later.settle();
 
     expect(room.calls()).toEqual([{ name: `board:${SLUG}`, options: ROOM_RETRY }]);
@@ -75,7 +76,7 @@ describe('RealtimeService.notify', () => {
     const room = fakeRoom();
     const later = fakeWaitUntil();
 
-    await makeRealtimeService({ room: room.namespace, waitUntil: later.waitUntil }).notify({ kind: 'postDeleted', threadID: THREAD_ID, no: 1 as PostNo });
+    await makeRealtimeService({ room: room.namespace, waitUntil: later.waitUntil, allowConnection: () => okAsync(true) }).notify({ kind: 'postDeleted', threadID: THREAD_ID, no: 1 as PostNo });
 
     expect(await later.settle()).toBe(0);
     expect(room.calls()).toEqual([]);
@@ -95,7 +96,13 @@ describe('RealtimeService.notify', () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const later = fakeWaitUntil();
 
-    expect(await makeRealtimeService({ room: fakeRoom(stub).namespace, waitUntil: later.waitUntil }).notify({ kind: 'posted', threadID: THREAD_ID, lastNo: 3 as PostNo })).toEqual(ok(undefined));
+    expect(
+      await makeRealtimeService({ room: fakeRoom(stub).namespace, waitUntil: later.waitUntil, allowConnection: () => okAsync(true) }).notify({
+        kind: 'posted',
+        threadID: THREAD_ID,
+        lastNo: 3 as PostNo,
+      }),
+    ).toEqual(ok(undefined));
     await later.settle();
 
     expect(log).toHaveBeenCalledWith('[realtime.notify]', `thread:${THREAD_ID}`, expect.any(RealtimeUnavailableError));
@@ -104,10 +111,43 @@ describe('RealtimeService.notify', () => {
 });
 
 describe('RealtimeService.connect', () => {
-  const service = (stub: Partial<RoomStub> = {}) => {
+  const service = (stub: Partial<RoomStub> = {}, allow: RealtimeDeps['allowConnection'] = () => okAsync(true)) => {
     const room = fakeRoom(stub);
-    return { room, service: makeRealtimeService({ room: room.namespace, waitUntil: fakeWaitUntil().waitUntil }) };
+    return { room, service: makeRealtimeService({ room: room.namespace, waitUntil: fakeWaitUntil().waitUntil, allowConnection: allow }) };
   };
+
+  it('rate-limits connection attempts per client IP across all rooms before touching a room', async () => {
+    const keys: string[] = [];
+    const { room, service: realtime } = service({}, (key) => {
+      keys.push(key);
+      return okAsync(false);
+    });
+    const request = new Request('https://bbs.example/ws/boards/news', { headers: { upgrade: 'websocket', origin: 'https://bbs.example', 'cf-connecting-ip': '203.0.113.9' } });
+
+    expect(await realtime.connect({ kind: 'board', board: SLUG }, request)).toEqual(err(new RateLimitedError(ADMISSION_RETRY_AFTER_MS)));
+    expect(keys).toEqual(['ws:ip:203.0.113.9']);
+    expect(room.calls()).toEqual([]);
+  });
+
+  it('lets the attempt through when the limiter itself fails (fail open, the room still caps sockets)', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const { room, service: realtime } = service({}, () => errAsync(new StorageUnavailableError()));
+
+    expect((await realtime.connect({ kind: 'board', board: SLUG }, upgrade())).map((res) => res.status)).toEqual(ok(200));
+    expect(room.calls()).toHaveLength(1);
+    expect(error).toHaveBeenCalledWith('[realtime.connect] rate limit unavailable', expect.any(StorageUnavailableError));
+    error.mockRestore();
+  });
+
+  it('does not count a refused origin or a plain request against the limit', async () => {
+    const allow = vi.fn<RealtimeDeps['allowConnection']>(() => okAsync(true));
+    const { service: realtime } = service({}, allow);
+
+    await realtime.connect({ kind: 'board', board: SLUG }, upgrade('https://evil.example'));
+    await realtime.connect({ kind: 'board', board: SLUG }, new Request('https://bbs.example/ws/boards/news', { headers: { origin: 'https://bbs.example' } }));
+
+    expect(allow).not.toHaveBeenCalled();
+  });
 
   it('forwards a same-origin upgrade to the room', async () => {
     const { room, service: realtime } = service();

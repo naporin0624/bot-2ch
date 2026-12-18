@@ -1,8 +1,9 @@
 import { RateLimitedError, RealtimeUnavailableError } from '@bot-2ch/domain/errors';
-import { err, ok, okAsync, ResultAsync } from 'neverthrow';
+import type { StorageUnavailableError } from '@bot-2ch/domain/errors';
+import { err, errAsync, ok, okAsync, ResultAsync } from 'neverthrow';
 import type { Result } from 'neverthrow';
 import type { RealtimeService, RoomRef } from '../types';
-import { ADMISSION_RETRY_AFTER_MS } from './admission';
+import { ADMISSION_RETRY_AFTER_MS, ipTag } from './admission';
 import { checkOrigin, isWebSocketUpgrade } from './origin';
 import { roomDeliveries, roomName } from './route-signal';
 import type { RoomCall } from './route-signal';
@@ -24,6 +25,8 @@ export type RealtimeDeps = {
   readonly room: RoomNamespace;
   /** ExecutionContext.waitUntil: notify runs after the write's response. */
   readonly waitUntil: (promise: Promise<unknown>) => void;
+  /** Rate Limiting over connection attempts, keyed per client IP across every room (the room caps open sockets). */
+  readonly allowConnection: (key: string) => ResultAsync<boolean, StorageUnavailableError>;
 };
 
 export const ROOM_RETRY = { retry: { maxRetries: 4, timeoutMs: 5000 } } as const;
@@ -38,7 +41,16 @@ export const retryAfterMs = (header: string | null): number => {
 
 const toConnected = (response: Response): Result<Response, RateLimitedError> => (response.status === 429 ? err(new RateLimitedError(retryAfterMs(response.headers.get('retry-after')))) : ok(response));
 
-export const makeRealtimeService = ({ room, waitUntil }: RealtimeDeps): RealtimeService => {
+/** A failing limiter lets the attempt through: the room's own caps still bound the sockets. */
+const allowed = (allowConnection: RealtimeDeps['allowConnection'], request: Request): ResultAsync<Request, RateLimitedError> =>
+  allowConnection(`ws:${ipTag(request.headers.get('cf-connecting-ip') ?? undefined)}`)
+    .orElse((error) => {
+      console.error('[realtime.connect] rate limit unavailable', error);
+      return okAsync(true);
+    })
+    .andThen((allow) => (allow ? okAsync(request) : errAsync(new RateLimitedError(ADMISSION_RETRY_AFTER_MS))));
+
+export const makeRealtimeService = ({ room, waitUntil, allowConnection }: RealtimeDeps): RealtimeService => {
   const stub = (ref: RoomRef): RoomStub => room.getByName(roomName(ref), ROOM_RETRY);
   const notifyRoom = ResultAsync.fromThrowable(async (ref: RoomRef, call: RoomCall) => stub(ref).notify(call), unavailable);
   const fetchRoom = ResultAsync.fromThrowable(async (ref: RoomRef, request: Request) => stub(ref).fetch(request), unavailable);
@@ -56,7 +68,9 @@ export const makeRealtimeService = ({ room, waitUntil }: RealtimeDeps): Realtime
     },
     connect: (ref, request) =>
       checkOrigin(request)
-        .asyncAndThen((checked) => (isWebSocketUpgrade(checked) ? fetchRoom(ref, checked) : okAsync(new Response('expected a WebSocket upgrade', { status: 426 }))))
+        .asyncAndThen((checked) =>
+          isWebSocketUpgrade(checked) ? allowed(allowConnection, checked).andThen((admitted) => fetchRoom(ref, admitted)) : okAsync(new Response('expected a WebSocket upgrade', { status: 426 })),
+        )
         .andThen(toConnected),
   };
 };
