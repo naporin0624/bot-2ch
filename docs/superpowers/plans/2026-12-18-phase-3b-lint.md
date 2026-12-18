@@ -13,9 +13,9 @@ branch: `phase-3b-lint`
 1. `specs/stream-lifecycle.qnt` の `reread` module
    - 環境の `gone`（GET が 404 を返す post）と entry ごとの `retries` を足す
    - 404 の応答は entry を drop、一時的な失敗は `retries >= MAX_REREAD_RETRIES` で drop
-   - 不変条件: `boundedRetries`、`noRetryAfterGone`、`heardIsShownWhenSettled`（ghost `abandoned` で「諦めた」を許す）
+   - 不変条件: `boundedRetries`、`noEntryAfterGone`、`heardIsShownWhenSettled`（ghost `droppedGone` / `droppedCap` で「諦めた」を許す）
    - bug instance: `rereadBugRetryGone`（404 を失敗と同じに扱う）、`rereadBugNoCap`（上限なし）。既存の `rereadBugForgetOnFail` は残す
-   - witness: `neverAbandoned`
+   - witness: `neverGaveUpOnGone`、`neverGaveUpAtCap`
 2. `packages/domain/src/thread-stream.test.ts` に表テストを足す（Red を確認）
    - `rereadGone`: inflight → drop、requested / waiting → 同じ state、terminated → 同じ state
    - `rereadFailed`: `retries < MAX` → waiting、`retries === MAX` → drop（境界の両側）
@@ -30,17 +30,17 @@ branch: `phase-3b-lint`
 | `thread-cache.test.ts` | 使っていない import を消す |
 | `repositories/moderation.ts` | 各メソッドを module の関数に分ける |
 | `features/markdown/read-more.ts` | `transition` の case を helper に分ける |
-| `features/thread/follow.ts` | focus の event を `onFocusEvent` に分ける |
+| `features/thread/follow.ts` | older ボタンの event を `onOlderEvent` に分ける |
 | `test/workers/seed.ts` | 画像列と時刻列の組み立てを helper に分ける |
 | `realtime/stream-driver.ts` | `connect` / `request` / `run` を module の関数にする |
-| `mcp/tool-result.ts` | `hintFor` を 2 段の switch にする（前段の `default` が残りを後段へ） |
+| `mcp/tool-result.ts` | `hintFor` を 3 段の switch にする（前段の `default` が残りを次の段へ） |
 | `ui/dialog` | `div role="dialog"` を react-aria-components の `Dialog` にする |
 | `ui/splash` | `<output>` にし、中身を phrasing content（span）にする |
-| `realtime-port.test.ts` | `children` を `createElement` の第 3 引数で渡す |
+| `realtime-port.test.ts` | `.tsx` にして providers を JSX で組む（mutator の include に足す） |
 | `scripts/smoke/smoke.ts` | check を段ごとの関数に分ける |
 
 ## 3. 仕上げ
 
 - `--deny-warnings` を `lint` と lint-staged に足す
 - `pnpm lint && pnpm typecheck && pnpm test`、`pnpm test:workers`、`pnpm -F @bot-2ch/ui test:browser`
-- mutator（`--since main`）で差分の mutant を 0 にする
+- mutator（`--since main`、`--scope scope` でも）で差分の mutant を 0 にする
