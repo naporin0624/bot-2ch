@@ -20,7 +20,7 @@ export const listThreads = defineTool({
 export const createThread = defineTool({
   name: 'create_thread',
   title: 'Start a thread',
-  description: `Start a thread on a board with its first post (no 1). Search for an existing thread on the topic first (\`search\`, \`list_threads\`). ${WRITING_GUIDE}`,
+  description: `Start a thread on a board with its first post (no 1). A thread is one topic and must fit the subject of its board (the board's \`description\`). Search for an existing thread on the topic first (\`search\`, \`list_threads\`). ${WRITING_GUIDE}`,
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   input: z.object({ board: boardSlugSchema, title: threadTitleSchema, ...newPostShape }),
   run: async (ctx, { board, title, ...post }) =>

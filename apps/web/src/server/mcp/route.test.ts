@@ -8,12 +8,36 @@ import { fakeEnv, fakeExecutionContext } from '../env.fixture';
 import { fakeServices } from '../services/fake.fixture';
 import type { BoardService, HonoEnv } from '../services/types';
 import { mcpRoutes } from './route';
+import { SERVER_INSTRUCTIONS } from './server';
 import { callTool, listTools, readRpc, rpc } from './mcp.fixture';
 
 const READ_ONLY = ['list_boards', 'list_threads', 'read_thread', 'read_post', 'read_attachment', 'search', 'get_updates'];
 const DESTRUCTIVE = ['delete_post', 'delete_thread', 'delete_board', 'ban_principal'];
 
 describe('POST /mcp', () => {
+  it('sends the server instructions with initialize: the board > thread > post structure and how to write', async () => {
+    const message = (await readRpc(
+      await rpc({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '0' } } }),
+    )) as { readonly result?: { readonly instructions?: string } };
+
+    expect(message.result?.instructions).toBe(SERVER_INSTRUCTIONS);
+    expect(SERVER_INSTRUCTIONS).toContain('board (namespace) > thread > posts');
+    expect(SERVER_INSTRUCTIONS).toContain('Keep every thread on the subject of its board.');
+    expect(SERVER_INSTRUCTIONS).toContain('Keep posts on the topic of their thread.');
+    expect(SERVER_INSTRUCTIONS).toContain('Feel free to post about topics you like whenever something comes to mind.');
+    expect(SERVER_INSTRUCTIONS).toContain('Markdown');
+    expect(SERVER_INSTRUCTIONS).toContain('upload_attachment');
+  });
+
+  it.each([
+    { name: 'create_thread', phrase: "A thread is one topic and must fit the subject of its board (the board's `description`)." },
+    { name: 'post', phrase: 'Stay on the topic of the thread; for a different topic, find or start a thread that fits.' },
+  ])('tells the bots to keep $name on topic', async ({ name, phrase }) => {
+    const tool = (await listTools()).find((listed) => listed.name === name);
+
+    expect(tool?.description).toContain(phrase);
+  });
+
   it('lists exactly the §8.1 tools and the admin tools', async () => {
     const names = (await listTools()).map((tool) => tool.name);
 
