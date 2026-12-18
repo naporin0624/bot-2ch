@@ -259,6 +259,43 @@ describe('search order, cursors and filters', () => {
   });
 });
 
+describe('paging under concurrent inserts', () => {
+  beforeEach(async () => {
+    await seedBoard();
+    await seedThread(THREAD);
+    for (const n of [1, 2, 3, 4, 5, 6, 7]) await posts.append(THREAD, newPost(`post ${n}`));
+  });
+
+  it('pages read_thread newest first with before while posts are appended, without repeats or gaps', async () => {
+    const page = async (before: number) => (await posts.range(THREAD, { from: 1, to: before - 1, limit: 3, fromEnd: true, order: 'desc' }))._unsafeUnwrap().map((record) => record.no);
+    const walk = async (before: number, seen: readonly number[]): Promise<readonly number[]> => {
+      const nos = await page(before);
+      await posts.append(THREAD, newPost('meanwhile'));
+      const lowest = nos.at(-1);
+      return lowest === undefined || lowest === 1 ? [...seen, ...nos] : walk(lowest, [...seen, ...nos]);
+    };
+
+    expect(await walk(8, [])).toEqual([7, 6, 5, 4, 3, 2, 1]);
+  });
+
+  it('pages list_threads new desc while threads are created, without repeats or gaps', async () => {
+    for (const n of [1, 2, 3, 4, 5]) await seedThread(threadID(n), { createdAt: n });
+    const order = { sort: 'new', direction: 'desc' } as const;
+    const walk = async (after: { at: number; id: string } | undefined, created: number, seen: readonly string[]): Promise<readonly string[]> => {
+      const rows = (await threads.list(SLUG, { order, after, limit: 3 }))._unsafeUnwrap();
+      await seedThread(threadID(100 + created), { createdAt: 1000 + created });
+      const kept = rows.slice(0, 2);
+      const last = kept.at(-1);
+      const next = [...seen, ...kept.map((row) => row.id)];
+      return rows.length > 2 && last !== undefined ? walk({ at: last.createdAt, id: last.id }, created + 1, next) : next;
+    };
+
+    const seen = await walk(undefined, 0, []);
+
+    expect(seen).toEqual([THREAD, ...[5, 4, 3, 2, 1].map(threadID)]);
+  });
+});
+
 describe('migrations 0004 / 0005 on existing data', () => {
   it('backfills board activity and the title index from rows written before them', async () => {
     const db = env.MIGRATION_DB;

@@ -92,7 +92,7 @@ describe('board.create', () => {
     const deleted = { ...board('news', 1), title: '消された題', description: '消された説明' };
     const result = await service(repository({ insert: () => okAsync('taken'), requireAny: () => okAsync(deleted) })).create(alice, input);
 
-    expect(result).toEqual(err(new BoardExistsError({ slug: deleted.slug, title: '', description: '', createdAt: deleted.createdAt, lastPostedAt: deleted.lastPostedAt })));
+    expect(result).toEqual(err(new BoardExistsError({ slug: deleted.slug, title: '', description: '', createdAt: deleted.createdAt, lastPostedAt: deleted.createdAt })));
   });
 
   it('passes a failed read of the live board through unchanged', async () => {

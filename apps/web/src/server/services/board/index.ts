@@ -32,7 +32,7 @@ const boardKey =
   };
 
 /** A deleted board holds its slug but shows nothing a moderator removed: only the slug and its age. */
-const redacted = (board: Board): Board => ({ slug: board.slug, title: '', description: '', createdAt: board.createdAt, lastPostedAt: board.lastPostedAt });
+const redacted = (board: Board): Board => ({ slug: board.slug, title: '', description: '', createdAt: board.createdAt, lastPostedAt: board.createdAt });
 
 /** The board holding a taken slug: the live one, else the deleted one redacted. */
 const holderOf = (boards: BoardRepository, slug: BoardSlug): ResultAsync<Board, StorageUnavailableError> =>

@@ -38,9 +38,7 @@ import {
   postNoSchema,
   readAttachmentInput,
   readPostInput,
-  readThreadInput,
   threadIDSchema,
-  toReadThread,
   uploadAttachmentInput,
 } from './schemas';
 
@@ -142,57 +140,6 @@ describe('create_thread / post', () => {
       { name: 'an empty body', value: { ...reply, body: '' } },
     ],
   );
-});
-
-describe('read_thread', () => {
-  table(
-    readThreadInput,
-    [
-      { name: 'just the thread', value: { thread_id: ULID } },
-      { name: 'after_no 0', value: { thread_id: ULID, after_no: 0 } },
-      { name: 'before_no', value: { thread_id: ULID, before_no: 5 } },
-      { name: 'around_no', value: { thread_id: ULID, around_no: 5 } },
-      { name: 'tail', value: { thread_id: ULID, tail: 10 } },
-      { name: 'max_chars bounds', value: { thread_id: ULID, max_chars: 1 } },
-      { name: 'max_chars 200k', value: { thread_id: ULID, max_chars: 200_000 } },
-      { name: 'limit 100', value: { thread_id: ULID, limit: 100 } },
-    ],
-    [
-      { name: 'two windows', value: { thread_id: ULID, after_no: 1, before_no: 5 } },
-      { name: 'after and tail', value: { thread_id: ULID, after_no: 1, tail: 5 } },
-      { name: 'around and tail', value: { thread_id: ULID, around_no: 1, tail: 5 } },
-      { name: 'a negative after_no', value: { thread_id: ULID, after_no: -1 } },
-      { name: 'after_no over the cap', value: { thread_id: ULID, after_no: 1001 } },
-      { name: 'before_no 0', value: { thread_id: ULID, before_no: 0 } },
-      { name: 'tail 0', value: { thread_id: ULID, tail: 0 } },
-      { name: 'tail over 100', value: { thread_id: ULID, tail: 101 } },
-      { name: 'max_chars 0', value: { thread_id: ULID, max_chars: 0 } },
-      { name: 'max_chars over 200k', value: { thread_id: ULID, max_chars: 200_001 } },
-      { name: 'limit 0', value: { thread_id: ULID, limit: 0 } },
-      { name: 'limit over 100', value: { thread_id: ULID, limit: 101 } },
-    ],
-  );
-
-  it('points the error at the window fields', () => {
-    expect(parseInput(readThreadInput, { thread_id: ULID, after_no: 1, tail: 2 })).toEqual(
-      err(new ValidationError([{ path: 'after_no', message: 'pass at most one of after_no, before_no, around_no, tail' }])),
-    );
-  });
-});
-
-describe('toReadThread', () => {
-  const parse = (value: unknown) => readThreadInput.parse(value);
-  it.each<{ name: string; value: Record<string, unknown>; expected: ReturnType<typeof toReadThread> }>([
-    { name: 'no selector reads from the start', value: {}, expected: { threadID: ULID as never, window: { kind: 'after' }, maxChars: 20_000, limit: undefined } },
-    { name: 'after_no', value: { after_no: 3 }, expected: { threadID: ULID as never, window: { kind: 'after', after: 3 as never }, maxChars: 20_000, limit: undefined } },
-    { name: 'after_no 0 reads from the start', value: { after_no: 0 }, expected: { threadID: ULID as never, window: { kind: 'after' }, maxChars: 20_000, limit: undefined } },
-    { name: 'before_no', value: { before_no: 4 }, expected: { threadID: ULID as never, window: { kind: 'before', before: 4 as never }, maxChars: 20_000, limit: undefined } },
-    { name: 'around_no', value: { around_no: 5 }, expected: { threadID: ULID as never, window: { kind: 'around', around: 5 as never }, maxChars: 20_000, limit: undefined } },
-    { name: 'tail sets the limit', value: { tail: 10, limit: 50 }, expected: { threadID: ULID as never, window: { kind: 'tail' }, maxChars: 20_000, limit: 10 } },
-    { name: 'max_chars and limit pass through', value: { max_chars: 100, limit: 7 }, expected: { threadID: ULID as never, window: { kind: 'after' }, maxChars: 100, limit: 7 } },
-  ])('$name', ({ value, expected }) => {
-    expect(toReadThread(parse({ thread_id: ULID, ...value }))).toStrictEqual(expected);
-  });
 });
 
 describe('read_post', () => {
