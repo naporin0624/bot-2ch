@@ -15,8 +15,9 @@
  * guarantee that is lost.
  *
  * Search relevance ranks only the RELEVANCE_WINDOW newest matches up to the ceiling seq its first page fixed (the
- * cursor carries it), so later inserts never join and the window only grows into older rows as rows are deleted. The
- * model's rows all fit in that window (8 < 1000); with more, "every row" means every row of the window.
+ * cursor carries it), so later inserts never join and the window only grows into older rows as rows are deleted
+ * (WINDOW / CEILING; ids stand for seq). Without the ceiling the window slides up under inserts and rows of the first
+ * page's window drop out before they are returned (bugSlidingWindow).
  *
  * Reader automaton (mirrors the client loop; the server is stateless):
  *   Reader  <-> Idle | Paging(cursor) | Done
@@ -28,6 +29,8 @@
  *   mise exec -- quint run specs/keyset-paging.qnt --main=correctAsc --invariant=safety --max-samples 5000 --max-steps 14              # holds
  *   mise exec -- quint run specs/keyset-paging.qnt --main=correctRelevance --invariant=safety --max-samples 5000 --max-steps 14        # holds
  *   mise exec -- quint run specs/keyset-paging.qnt --main=correctAscAnywhere --invariant=safety --max-samples 5000 --max-steps 14      # holds
+ *   mise exec -- quint run specs/keyset-paging.qnt --main=correctRelevanceWindow --invariant=safety --max-samples 5000 --max-steps 14  # holds
+ *   mise exec -- quint run specs/keyset-paging.qnt --main=bugSlidingWindow --invariant=initialRowsSeen --max-samples 5000 --max-steps 14 # violated (bug instance)
  *   mise exec -- quint run specs/keyset-paging.qnt --main=bugOffset --invariant=noDuplicates --max-samples 5000 --max-steps 14         # violated (bug instance)
  *   mise exec -- quint run specs/keyset-paging.qnt --main=bugInclusive --invariant=noDuplicates --max-samples 5000 --max-steps 14      # violated (bug instance)
  *   mise exec -- quint run specs/keyset-paging.qnt --main=bugMutableKey --invariant=initialRowsSeen --max-samples 5000 --max-steps 14  # violated (bug instance)
@@ -46,6 +49,10 @@ module keysetPaging {
   const INCLUSIVE: bool
   /** true lets a writer move an existing row's key to the top (a bump). */
   const MUTABLE_KEY: bool
+  /** > 0: rank only the WINDOW newest rows (by id = seq), as search relevance does; 0: every row. */
+  const WINDOW: int
+  /** true: the window stays at or below the newest id of the first page (the cursor's ceiling). */
+  const CEILING: bool
 
   type Cursor = Begin | At(int)
   type Reader = Idle | Paging(Cursor) | Done
@@ -66,6 +73,8 @@ module keysetPaging {
   /** Ghosts: ids deleted so far; the next free id (ids are never reused). */
   var removed: Set[int]
   var nextID: int
+  /** The newest id when the reader opened (the relevance cursor's ceiling). */
+  var ceiling: int
 
   // --- ordering helpers ---
   pure def before(a: int, b: int): bool = if (DESC) a > b else a < b
@@ -91,8 +100,13 @@ module keysetPaging {
   def idOf(m: int -> int, k: int): int = m.keys().fold(NONE, (found, i) => if (m.get(i) == k) i else found)
 
   /** The server's answer: up to LIMIT + 1 rows beyond the cursor, the first LIMIT returned. */
+  /** The ids the server ranks: all, or the WINDOW newest (at or below the ceiling when CEILING). */
+  def rankedIDs(m: int -> int, top: int): Set[int] =
+    val candidates = m.keys().filter(i => not(CEILING) or i <= top)
+    if (WINDOW == 0) candidates else candidates.filter(i => candidates.filter(j => j > i).size() < WINDOW)
+
   def answer(c: Cursor): { items: List[int], more: bool, next: int } =
-    val present = keysIn(keyOf)
+    val present = rankedIDs(keyOf, ceiling).map(i => keyOf.get(i))
     val window = if (OFFSET) {
       val offset = match c { | Begin => 0 | At(n) => n }
       val ordered = takeN(present, present.size())
@@ -111,13 +125,14 @@ module keysetPaging {
     keyOf' = Map(1 -> 10, 2 -> 20, 3 -> 30, 4 -> 40, 5 -> 50),
     reader' = Idle,
     seen' = List(), seenKeys' = List(), start' = Set(), insertedWhilePaging' = false,
-    removed' = Set(), nextID' = 6,
+    removed' = Set(), nextID' = 6, ceiling' = 0,
   }
 
   action open = all {
     reader == Idle,
     reader' = transition(reader, Open),
-    start' = keyOf.keys(),
+    start' = rankedIDs(keyOf, nextID - 1),
+    ceiling' = nextID - 1,
     keyOf' = keyOf, seen' = seen, seenKeys' = seenKeys, insertedWhilePaging' = insertedWhilePaging,
     removed' = removed, nextID' = nextID,
   }
@@ -133,7 +148,7 @@ module keysetPaging {
       seenKeys' = seenKeys.concat(a.items),
       keyOf' = keyOf, start' = start, insertedWhilePaging' = insertedWhilePaging,
     },
-    removed' = removed, nextID' = nextID,
+    removed' = removed, nextID' = nextID, ceiling' = ceiling,
   }
 
   action insert = all {
@@ -147,7 +162,7 @@ module keysetPaging {
       insertedWhilePaging' = (insertedWhilePaging or reader != Idle),
       reader' = reader, seen' = seen, seenKeys' = seenKeys, start' = start,
     },
-    nextID' = nextID + 1, removed' = removed,
+    nextID' = nextID + 1, removed' = removed, ceiling' = ceiling,
   }
 
   /** A row is deleted (a moderation delete, or a soft delete the live filter hides). */
@@ -158,7 +173,7 @@ module keysetPaging {
       keyOf' = keyOf.keys().exclude(Set(i)).mapBy(j => keyOf.get(j)),
       removed' = removed.union(Set(i)),
     },
-    reader' = reader, seen' = seen, seenKeys' = seenKeys, start' = start, insertedWhilePaging' = insertedWhilePaging, nextID' = nextID,
+    reader' = reader, seen' = seen, seenKeys' = seenKeys, start' = start, insertedWhilePaging' = insertedWhilePaging, nextID' = nextID, ceiling' = ceiling,
   }
 
   /** A bump moves a row to the front of a desc reading (the highest key). */
@@ -170,7 +185,7 @@ module keysetPaging {
       keyOf' = keyOf.set(i, top + 1),
       reader' = reader, seen' = seen, seenKeys' = seenKeys, start' = start, insertedWhilePaging' = insertedWhilePaging,
     },
-    removed' = removed, nextID' = nextID,
+    removed' = removed, nextID' = nextID, ceiling' = ceiling,
   }
 
   action step = any { open, readPage, insert, bump, remove }
@@ -179,7 +194,7 @@ module keysetPaging {
   def distinct(l: List[int]): bool = l.length() == l.foldl(Set(), (s, x) => s.union(Set(x))).size()
   /** No row is returned twice. */
   val noDuplicates = distinct(seen)
-  /** Once done, every row that existed at the first page and was not deleted has been returned. */
+  /** Once done, every row the first page ranked (all rows, or its window) that was not deleted has been returned. */
   val initialRowsSeen = reader != Done or start.exclude(removed).forall(i => seen.foldl(false, (hit, x) => hit or x == i))
   /** Pages follow the order: each returned key comes strictly after the previous one. */
   val pagesFollowOrder = seenKeys.indices().exclude(Set(0)).forall(j => before(seenKeys[j - 1], seenKeys[j]))
@@ -192,29 +207,37 @@ module keysetPaging {
 }
 
 module correctDesc {
-  import keysetPaging(DESC = true, INSERT_ANYWHERE = false, OFFSET = false, INCLUSIVE = false, MUTABLE_KEY = false).*
+  import keysetPaging(DESC = true, INSERT_ANYWHERE = false, OFFSET = false, INCLUSIVE = false, MUTABLE_KEY = false, WINDOW = 0, CEILING = false).*
 }
 
 module correctAsc {
-  import keysetPaging(DESC = false, INSERT_ANYWHERE = false, OFFSET = false, INCLUSIVE = false, MUTABLE_KEY = false).*
+  import keysetPaging(DESC = false, INSERT_ANYWHERE = false, OFFSET = false, INCLUSIVE = false, MUTABLE_KEY = false, WINDOW = 0, CEILING = false).*
 }
 
 module correctRelevance {
-  import keysetPaging(DESC = true, INSERT_ANYWHERE = true, OFFSET = false, INCLUSIVE = false, MUTABLE_KEY = false).*
+  import keysetPaging(DESC = true, INSERT_ANYWHERE = true, OFFSET = false, INCLUSIVE = false, MUTABLE_KEY = false, WINDOW = 0, CEILING = false).*
 }
 
 module correctAscAnywhere {
-  import keysetPaging(DESC = false, INSERT_ANYWHERE = true, OFFSET = false, INCLUSIVE = false, MUTABLE_KEY = false).*
+  import keysetPaging(DESC = false, INSERT_ANYWHERE = true, OFFSET = false, INCLUSIVE = false, MUTABLE_KEY = false, WINDOW = 0, CEILING = false).*
 }
 
 module bugOffset {
-  import keysetPaging(DESC = true, INSERT_ANYWHERE = false, OFFSET = true, INCLUSIVE = false, MUTABLE_KEY = false).*
+  import keysetPaging(DESC = true, INSERT_ANYWHERE = false, OFFSET = true, INCLUSIVE = false, MUTABLE_KEY = false, WINDOW = 0, CEILING = false).*
 }
 
 module bugInclusive {
-  import keysetPaging(DESC = true, INSERT_ANYWHERE = false, OFFSET = false, INCLUSIVE = true, MUTABLE_KEY = false).*
+  import keysetPaging(DESC = true, INSERT_ANYWHERE = false, OFFSET = false, INCLUSIVE = true, MUTABLE_KEY = false, WINDOW = 0, CEILING = false).*
 }
 
 module bugMutableKey {
-  import keysetPaging(DESC = true, INSERT_ANYWHERE = false, OFFSET = false, INCLUSIVE = false, MUTABLE_KEY = true).*
+  import keysetPaging(DESC = true, INSERT_ANYWHERE = false, OFFSET = false, INCLUSIVE = false, MUTABLE_KEY = true, WINDOW = 0, CEILING = false).*
+}
+
+module correctRelevanceWindow {
+  import keysetPaging(DESC = true, INSERT_ANYWHERE = true, OFFSET = false, INCLUSIVE = false, MUTABLE_KEY = false, WINDOW = 3, CEILING = true).*
+}
+
+module bugSlidingWindow {
+  import keysetPaging(DESC = true, INSERT_ANYWHERE = true, OFFSET = false, INCLUSIVE = false, MUTABLE_KEY = false, WINDOW = 3, CEILING = false).*
 }
