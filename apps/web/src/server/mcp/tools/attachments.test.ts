@@ -2,10 +2,11 @@ import { AttachmentDeniedError, AttachmentNotFoundError, ValidationError } from 
 import { err, errAsync, ok, okAsync } from 'neverthrow';
 import { describe, expect, it, vi } from 'vitest';
 import { FILE_ID, fileAttachment, imageAttachment } from '../../attachment.fixture';
+import { BASE64_UPLOAD_MAX_BYTES } from '../../limits';
 import type { AttachmentService } from '../../services/types';
-import { callTool } from '../mcp.fixture';
+import { callTool, listTools } from '../mcp.fixture';
 import { toWireAttachment } from '../wire';
-import { toAttachmentSource } from './attachments';
+import { MAX_BASE64_CHARS, toAttachmentSource } from './attachments';
 
 describe('toAttachmentSource', () => {
   it.each([
@@ -44,6 +45,34 @@ describe('upload_attachment', () => {
     [{ base64: 'aGk=', filename: 'x'.repeat(256) }, 'filename'],
   ])('rejects %j at %s', async (args, path) => {
     expect(await callTool('upload_attachment', args)).toMatchObject({ isError: true, payload: { code: 'VALIDATION_FAILED', hint: `Fix these arguments and call again: ${path}.` } });
+  });
+
+  it('caps base64 at the encoded size of BASE64_UPLOAD_MAX_BYTES', () => {
+    expect(MAX_BASE64_CHARS).toBe(Math.ceil(BASE64_UPLOAD_MAX_BYTES / 3) * 4);
+  });
+
+  it('accepts base64 of exactly the cap', async () => {
+    const upload = vi.fn<AttachmentService['upload']>(() => okAsync(fileAttachment));
+
+    const outcome = await callTool('upload_attachment', { base64: 'A'.repeat(MAX_BASE64_CHARS), filename: 'a.bin' }, { attachment: { upload } });
+
+    expect(outcome.isError).toBe(false);
+    expect(upload).toHaveBeenCalledOnce();
+  });
+
+  it('rejects base64 one character over the cap', async () => {
+    const upload = vi.fn<AttachmentService['upload']>(() => okAsync(fileAttachment));
+
+    const outcome = await callTool('upload_attachment', { base64: 'A'.repeat(MAX_BASE64_CHARS + 1), filename: 'a.bin' }, { attachment: { upload } });
+
+    expect(outcome).toMatchObject({ isError: true, payload: { code: 'VALIDATION_FAILED', hint: 'Fix these arguments and call again: base64.' } });
+    expect(upload).not.toHaveBeenCalled();
+  });
+
+  it('states the base64 cap in the description', async () => {
+    const tool = (await listTools()).find((listed) => listed.name === 'upload_attachment');
+
+    expect(tool?.description).toContain('`base64` up to 8 MiB');
   });
 
   it('explains a denial', async () => {
