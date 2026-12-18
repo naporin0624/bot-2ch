@@ -31,6 +31,10 @@
     "reason": "equivalent: Hono registers a sub-app route path of empty string the same as slash, so the mounted path is unchanged",
     "where": "apps/web/src/server/mcp/route.ts:11:8 '/' -> ''"
   },
+  "17pf5eli5tc": {
+    "reason": "never-default: sort is the hook argument the board route takes from validateSearch / threadSortSchema (z.enum); not reachable unvalidated",
+    "where": "apps/web/src/server/services/realtime/board-cache.ts:13:14 { const _exhaustive: never = sort; return _exhaustive; } -> {}"
+  },
   "18sgrreisr6": {
     "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
     "where": "packages/domain/src/thread-stream.ts:173:10 'inflight' -> ''"
@@ -59,6 +63,10 @@
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
     "where": "packages/domain/src/room.ts:52:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
+  "1j5vf4idle4": {
+    "reason": "equivalent: compareThreads returns 0 only for the same id, and a thread already in the page is replaced before belongs() runs",
+    "where": "apps/web/src/server/services/realtime/board-cache.ts:32:44 compareThreads(sort)(item, last) < 0 -> compareThreads(sort)(item, last) <= 0"
+  },
   "1mdk3jdqmsd": {
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
     "where": "packages/domain/src/room.ts:105:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
@@ -66,6 +74,10 @@
   "1mdlb97rlky": {
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
     "where": "packages/domain/src/room.ts:68:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
+  },
+  "1mitb3vsq15": {
+    "reason": "never-default: RoomRef is built by the /ws routes after zod validation of :id / :slug, or by roomDeliveries; not reachable from public input",
+    "where": "apps/web/src/server/services/realtime/route-signal.ts:15:14 { const _exhaustive: never = room; return _exhaustive; } -> {}"
   },
   "1nhtelhvk0": {
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
@@ -175,6 +187,10 @@
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
     "where": "packages/domain/src/thread-lifecycle.ts:103:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
+  "2aqfg045eyp": {
+    "reason": "never-default: RealtimeSignal is built by the write services from typed results, never from public input; unreachable",
+    "where": "apps/web/src/server/services/realtime/route-signal.ts:34:14 { const _exhaustive: never = signal; return _exhaustive; } -> {}"
+  },
   "2c3hs1dr1dy": {
     "reason": "equivalent: no-op case label in pullOnIssued (idle returns its input); with the label removed the never-default returns the same pull",
     "where": "packages/domain/src/thread-stream.ts:172:10 'idle' -> ''"
@@ -186,6 +202,10 @@
   "56ztcu9q8q": {
     "reason": "never-default: the board batch state is rebuilt by the RoomDO driver from ctx.storage (written only by that driver) and the runtime alarm, and changes come from the notify RPC on the internal ROOM binding (RealtimeService builds them from typed signals); not reachable from public input",
     "where": "apps/web/src/server/services/realtime/board-batch.ts:76:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
+  },
+  "5rr1rzsgea": {
+    "reason": "equivalent: the equal-id case returns 0 before this comparison, so < and <= only differ on equal ids, which never reach it",
+    "where": "apps/web/src/server/services/realtime/board-cache.ts:24:65 a.id < b.id -> a.id <= b.id"
   },
   "69ctzzzdwc": {
     "reason": "never-default: the board batch state is rebuilt by the RoomDO driver from ctx.storage (written only by that driver) and the runtime alarm, and changes come from the notify RPC on the internal ROOM binding (RealtimeService builds them from typed signals); not reachable from public input",
@@ -219,6 +239,10 @@
     "reason": "never-default: state and events are built by the useThreadStream driver from typed callbacks (WS messages are zod-parsed into signaled{lastNo} there), not taken from public input; unreachable",
     "where": "packages/domain/src/thread-stream.ts:269:14 { const _exhaustive: never = phase; return _exhaustive; } -> {}"
   },
+  "h5gp1lhwv0": {
+    "reason": "equivalent: an empty catch block also makes parseJSON return undefined",
+    "where": "apps/web/src/server/services/realtime/wire.ts:58:11 { return undefined; } -> {}"
+  },
   "j3zkq95gk3": {
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
     "where": "packages/domain/src/thread-lifecycle.ts:57:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
@@ -226,6 +250,10 @@
   "n1oc1lvyi8": {
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
     "where": "packages/domain/src/thread-lifecycle.ts:104:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
+  },
+  "n4ea6geqid": {
+    "reason": "equivalent: a non-string frame (ArrayBuffer / Blob) stringifies to '[object ...]', which JSON.parse rejects, so decodeRoomMessage still returns undefined",
+    "where": "apps/web/src/server/services/realtime/wire.ts:65:7 typeof data !== 'string' -> false"
   },
   "o5qlxhja71": {
     "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
@@ -242,6 +270,10 @@
   "sax8jy3q26": {
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
     "where": "packages/domain/src/attachment-lifecycle.ts:117:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
+  },
+  "tpavwv4kj4": {
+    "reason": "never-default: BoardChange is built by roomDeliveries and stored by the RoomDO driver; not reachable from public input",
+    "where": "apps/web/src/server/services/realtime/wire.ts:22:14 { const _exhaustive: never = change; return _exhaustive; } -> {}"
   },
   "ubwsua4wbk": {
     "reason": "equivalent: no-op case label in fromAttachmentState (the attached case returns its input unchanged); with the label removed the never-default returns the same input",
