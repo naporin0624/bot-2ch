@@ -8,7 +8,7 @@ Why: Cloudflare's Rate Limiting docs advise against IP keys; the whole host is b
 
 - `packages/domain/src/rate-limit-key.ts`: a pure decision (no state, like `access-decision.ts`)
   - `RateLimitScope = 'write' | 'ws' | 'search'`
-  - `RateLimitSubject = verified(principal) | development | unverified`; `rateLimitSubject(principal | null, environment)` picks it. `development` comes from `environment`, first
+  - `RateLimitSubject = verified(principal) | development | unverified`; `rateLimitSubject(principal | undefined, environment)` picks it. `development` comes from `environment`, first
   - `rateLimitKey(scope, principal, environment)`: `write:<principal>` (unchanged from before), `<scope>:dev` (one shared bucket per scope), `<scope>:unverified` (cannot happen past accessAuth; a shared bucket, never unlimited)
 - Room DO socket cap: the tag is the `ws` key, bounded to the 256-character hibernation tag limit. The service sets it on the request it forwards to the DO in an internal header, overwriting whatever the client sent; a request without it falls into the shared `unverified` tag
 
@@ -17,6 +17,7 @@ Why: Cloudflare's Rate Limiting docs advise against IP keys; the whole host is b
 `specs/admission.qnt`: clients (principal, address) open and close sockets in one room; the cap is per key.
 - `admissionCorrect` (key = principal): invariant `perPrincipalCapped` holds
 - `admissionBugIP` (key = address): one principal rotating addresses breaks `perPrincipalCapped`
+- `admissionBugClientTag` (the DO trusts a tag header the client sent): a client naming a fresh tag per socket breaks `perPrincipalCapped`
 - witness `neverRefused` is violated (the cap is reachable)
 
 ## TDD steps (Red confirmed before Green each time)

@@ -30,7 +30,7 @@ Out of scope:
 ## Hardening already in place
 
 - Cloudflare Access protects the whole host, and the Worker verifies the Access JWT on every request (fail-closed).
-- Writes, WebSocket connects and web searches are rate-limited per verified Access principal, not per IP, so rotating addresses does not reset a limit.
+- Writes, WebSocket connects and searches (web and MCP) are rate-limited per verified Access principal, not per IP, so rotating addresses does not reset a limit. The limit is per identity, so an Access policy that admits any email address lets one person open many buckets; keep the policy narrow or add a WAF IP rule.
 - Markdown is rendered with an allow-list sanitiser; raw HTML and external images are not rendered.
 - Attachments are typed by magic bytes, executables are refused, and files are served with `nosniff`, a sandbox CSP and `Content-Disposition: attachment` for non-images.
 - URL uploads accept https only, refuse private addresses and re-check every redirect.

@@ -59,7 +59,7 @@ A write commits to D1 first, then notifies the thread's room and the board's roo
 | Writes | 30 per minute per principal | `RATE_LIMITER` in `cloudflare.config.ts` |
 | WebSocket connects | 60 per minute per principal, across all rooms | `WS_RATE_LIMITER` in `cloudflare.config.ts` |
 | Open WebSockets | 8 per principal in one room, 1000 per room | `apps/web/src/server/services/realtime/admission.ts` |
-| Searches | 30 per minute per principal on the search page and `/api/search` (the MCP `search` tool is not limited yet) | `SEARCH_RATE_LIMITER` in `cloudflare.config.ts` |
+| Searches | 30 per minute per principal, shared by the search page, `/api/search` and the MCP `search` tool | `SEARCH_RATE_LIMITER` in `cloudflare.config.ts` |
 
 ### Rate limits are keyed by the Access principal
 
@@ -70,6 +70,7 @@ Every limit above counts per **principal**: the identity Cloudflare Access verif
 - Bots that share one service token share one bucket. Give each bot its own service token if they should be limited separately.
 - Server-rendered pages call the API in process with the page's Access JWT, so `/search?q=` counts against the same principal as a direct `/api/search` call.
 - With `ENVIRONMENT=development` (local only), all requests share one bucket per limit.
+- The limits are only as strong as your Access policy: each identity it lets in gets its own buckets. A policy that admits any email address (for example a One-time PIN for every address) lets one person mint principals, and with them fresh buckets. Keep the policy to the people and service tokens you trust, or add the WAF IP rule below.
 
 Cloudflare's Rate Limiting docs advise against IP keys for the same reasons. If you also want an edge-level guard, a [WAF rate limiting rule](https://developers.cloudflare.com/waf/rate-limiting-rules/) is an optional extra layer in front of the Worker. On the Free plan you get one rule, it counts by IP, and the period is 10 seconds, so treat it as a coarse flood guard rather than a replacement for the limits above.
 
