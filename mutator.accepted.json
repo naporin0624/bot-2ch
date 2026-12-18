@@ -19,10 +19,6 @@
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
     "where": "packages/domain/src/attachment-lifecycle.ts:72:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
-  "11lnp4z2ve1": {
-    "reason": "equivalent: any fallback string that is not a scrolling key name gives 'press', as '' does",
-    "where": "apps/web/src/features/thread/follow.ts:63:39 '' -> 'Stryker was here!'"
-  },
   "11yqp8lzwf8": {
     "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
     "where": "apps/web/src/server/services/moderation/purge.ts:74:16 { const _exhaustive: never = effect; return _exhaustive; } -> {}"
@@ -147,6 +143,14 @@
     "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
     "where": "apps/web/src/server/services/thread/index.ts:106:20 { const _exhaustive: never = decision; return _exhaustive; } -> {}"
   },
+  "1cgbrynepql": {
+    "reason": "equivalent: issuedJump returns the jump unchanged for 'idle' and 'started', and the never-default returns its value too, so dropping either case label gives the same jump",
+    "where": "apps/web/src/features/thread/follow.ts:222:10 'idle' -> ''"
+  },
+  "1d2vc7irsdw": {
+    "reason": "never-default: the thread view's follow / paging states, events and range requests are built only by the view's own drivers and handlers (no public input reaches them); unreachable",
+    "where": "apps/web/src/features/thread/paging.ts:40:14 { const _exhaustive: never = state.queued; return _exhausti… -> {}"
+  },
   "1d7dfoz5hci": {
     "reason": "equivalent: PLACEHOLDER_UUID only tests match[1] of RESOURCE_UUID, which is always exactly one 36-character UUID, and the pattern itself is 36 characters, so dropping ^ or $ cannot change the result",
     "where": "scripts/lib/deployment-values.ts:23:26 /^0{8}-0{4}-[0-9]0{3}-[0-9a-f]0{3}-0{12}$/i -> /^0{8}-0{4}-[0-9]0{3}-[0-9a-f]0{3}-0{12}/i"
@@ -170,10 +174,6 @@
   "1f8zy9gf6fl": {
     "reason": "never-default: the walk / file-object state, event and effect are built by the sweep drivers (prefix-walk run(), fromListing, fx) and the upload path, never taken raw from public input; unreachable",
     "where": "apps/web/src/server/services/attachment/file-object.ts:57:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
-  },
-  "1gak9ngumeb": {
-    "reason": "never-default: follow events are dispatched by the thread view's own handlers and routed here only for the older-button kinds, never taken from public input; unreachable",
-    "where": "apps/web/src/features/thread/follow.ts:117:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
   "1gcjlykoq21": {
     "reason": "equivalent: without the guard index -1 reads head[1], the EBML magic byte 0x45, whose top bit is clear, so the result is '' anyway",
@@ -495,9 +495,9 @@
     "reason": "never-default: the walk / file-object state, event and effect are built by the sweep drivers (prefix-walk run(), fromListing, fx) and the upload path, never taken raw from public input; unreachable",
     "where": "apps/web/src/server/services/attachment/index.ts:97:16 { const _exhaustive: never = effect.kind; return _exhaustiv… -> {}"
   },
-  "266salw6wns": {
-    "reason": "never-default: the state and event are built by the UI driver (and PostBody by our own REST API); never taken from public input",
-    "where": "apps/web/src/features/thread/follow.ts:90:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
+  "26f0xffqfi": {
+    "reason": "never-default: the thread view's follow / paging states, events and range requests are built only by the view's own drivers and handlers (no public input reaches them); unreachable",
+    "where": "apps/web/src/features/thread/follow.ts:105:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
   },
   "26j4025noxk": {
     "reason": "equivalent: Hono registers a sub-app route path of empty string the same as slash, so the mounted path is unchanged",
@@ -550,6 +550,10 @@
   "2a12m9d5oa9": {
     "reason": "unreachable: drive() returns only when fx(state) is empty, i.e. fetched or failed; checking / fetching never come back",
     "where": "apps/web/src/server/services/attachment/fetcher.ts:155:51 'fetch-failed' -> ''"
+  },
+  "2a7zmlwecr7": {
+    "reason": "equivalent: issuedJump returns the jump unchanged for 'idle' and 'started', and the never-default returns its value too, so dropping either case label gives the same jump",
+    "where": "apps/web/src/features/thread/follow.ts:223:10 'started' -> ''"
   },
   "2aa4fez4m5g": {
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
@@ -615,6 +619,10 @@
     "reason": "equivalent: a dropped case label falls into the never-default branch, which returns the same value (the state / phase) that the case returns",
     "where": "packages/domain/src/thread-stream.ts:391:10 'hidden' -> ''"
   },
+  "2dz1fqa5b0q": {
+    "reason": "never-default: the thread view's follow / paging states, events and range requests are built only by the view's own drivers and handlers (no public input reaches them); unreachable",
+    "where": "apps/web/src/features/thread/follow.ts:209:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
+  },
   "2ewefqtu9ml": {
     "reason": "equivalent: Hono's route() joins the base path with mergePath, which treats '' and '/' as the same root mount",
     "where": "apps/web/src/server/app.ts:75:12 '/' -> ''"
@@ -667,6 +675,10 @@
     "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
     "where": "apps/web/src/server/services/moderation/purge.ts:35:16 { const _exhaustive: never = effect.kind; return _exhaustiv… -> {}"
   },
+  "4amlwpxqch": {
+    "reason": "never-default: the thread view's follow / paging states, events and range requests are built only by the view's own drivers and handlers (no public input reaches them); unreachable",
+    "where": "apps/web/src/features/thread/follow.ts:185:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
+  },
   "4di9v3702j": {
     "reason": "never-default: PostBody comes from our own REST API's JSON without client-side parsing; an unknown kind would mean the server broke the frozen model.ts contract, which the server's tests guard. Not a public input",
     "where": "apps/web/src/features/markdown/read-more.ts:47:14 { const _exhaustive: never = body; return _exhaustive; } -> {}"
@@ -707,10 +719,6 @@
     "reason": "never-default: the switched value (sort, direction, cursor kind, title match) is built by the service from zod-validated input or a decoded cursor before it reaches the SQL builder; unreachable",
     "where": "apps/web/src/server/repositories/sql.ts:24:14 { const _exhaustive: never = direction; return _exhaustive;… -> {}"
   },
-  "79ll7i6mr2": {
-    "reason": "never-default: the state and event are built by the UI driver (and PostBody by our own REST API); never taken from public input",
-    "where": "apps/web/src/features/thread/follow.ts:100:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
-  },
   "87lph8s0as": {
     "reason": "equivalent: an empty catch block also returns undefined",
     "where": "apps/web/src/features/api/client.ts:41:11 { return undefined; } -> {}"
@@ -718,6 +726,10 @@
   "916n8tehag": {
     "reason": "never-default: the state and event are built by the UI driver (and PostBody by our own REST API); never taken from public input",
     "where": "apps/web/src/features/markdown/read-more.ts:86:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
+  },
+  "9bz5atyp4s": {
+    "reason": "never-default: the thread view's follow / paging states, events and range requests are built only by the view's own drivers and handlers (no public input reaches them); unreachable",
+    "where": "apps/web/src/features/thread/paging.ts:73:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
   "ae5bqfn5o2": {
     "reason": "never-default: the switched value (sort, direction, cursor kind, title match) is built by the service from zod-validated input or a decoded cursor before it reaches the SQL builder; unreachable",
@@ -763,10 +775,6 @@
     "reason": "never-default: Inspection is built only by inspect in this file",
     "where": "apps/web/src/server/services/attachment/presigned.ts:142:14 { const _exhaustive: never = inspection; return _exhaustive… -> {}"
   },
-  "doo5is1r5v": {
-    "reason": "never-default: PostsWindow is built by the query options (tail literal or olderWindow); never from input",
-    "where": "apps/web/src/features/api/client.ts:70:14 { const _exhaustive: never = window; return _exhaustive; } -> {}"
-  },
   "drejjw3wbr": {
     "reason": "never-default: the stream state, events and effects are built by the stream driver from typed callbacks (WS frames are zod-parsed first), never taken from public input; unreachable",
     "where": "packages/domain/src/thread-stream.ts:493:14 { const _exhaustive: never = life; return _exhaustive; } -> {}"
@@ -775,9 +783,17 @@
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
     "where": "packages/domain/src/thread-lifecycle.ts:88:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
+  "e3f92736oy": {
+    "reason": "never-default: the thread view's follow / paging states, events and range requests are built only by the view's own drivers and handlers (no public input reaches them); unreachable",
+    "where": "apps/web/src/features/thread/follow.ts:225:14 { const _exhaustive: never = jump; return _exhaustive; } -> {}"
+  },
   "ei7rj5gefn": {
     "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
     "where": "apps/web/src/server/services/realtime/board-batch.ts:100:10 'queued' -> ''"
+  },
+  "eq9l8tcpco": {
+    "reason": "never-default: the thread view's follow / paging states, events and range requests are built only by the view's own drivers and handlers (no public input reaches them); unreachable",
+    "where": "apps/web/src/features/thread/cache.ts:57:14 { const _exhaustive: never = request; return _exhaustive; } -> {}"
   },
   "ezvmgq6wqb": {
     "reason": "equivalent: any sentinel other than webm / matroska is treated the same (not a video)",
@@ -794,6 +810,10 @@
   "grbb04fbt3": {
     "reason": "never-default: state and events are built by the useThreadStream driver from typed callbacks (WS messages are zod-parsed into signaled{lastNo} there), not taken from public input; unreachable",
     "where": "packages/domain/src/thread-stream.ts:269:14 { const _exhaustive: never = phase; return _exhaustive; } -> {}"
+  },
+  "grqtxhus3v": {
+    "reason": "never-default: the thread view's follow / paging states, events and range requests are built only by the view's own drivers and handlers (no public input reaches them); unreachable",
+    "where": "apps/web/src/features/thread/paging.ts:57:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
   "gsafplbn22": {
     "reason": "never-default: the state and event are built by the UI driver (and PostBody by our own REST API); never taken from public input",
@@ -846,6 +866,10 @@
   "m8d3c0bxyo": {
     "reason": "never-default: the state and event are built by the UI driver (and PostBody by our own REST API); never taken from public input",
     "where": "apps/web/src/features/markdown/read-more.ts:62:14 { const _exhaustive: never = rest; return _exhaustive; } -> {}"
+  },
+  "mcke1d0sto": {
+    "reason": "never-default: the thread view's follow / paging states, events and range requests are built only by the view's own drivers and handlers (no public input reaches them); unreachable",
+    "where": "apps/web/src/features/thread/paging.ts:101:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
   },
   "mhkr2tqfzk": {
     "reason": "equivalent: a stdin line without a space has no sha; '' and any other non-zero, non-HEAD string both classify the push as 'other'",
@@ -902,6 +926,10 @@
   "px01n94r06": {
     "reason": "never-default: segments come from splitReplyRefs in the same module; not reachable from input",
     "where": "apps/web/src/features/markdown/reply-anchor.ts:47:16 { const _exhaustive: never = segment; return _exhaustive; } -> {}"
+  },
+  "q6tw7tgjrz": {
+    "reason": "never-default: the thread view's follow / paging states, events and range requests are built only by the view's own drivers and handlers (no public input reaches them); unreachable",
+    "where": "apps/web/src/features/thread/follow.ts:311:14 { const _exhaustive: never = jump; return _exhaustive; } -> {}"
   },
   "qgxpfe2b0f": {
     "reason": "never-default: the board batch state is rebuilt by the RoomDO driver from ctx.storage (written only by that driver) and the runtime alarm, and changes come from the notify RPC on the internal ROOM binding (RealtimeService builds them from typed signals); not reachable from public input",
@@ -1022,6 +1050,10 @@
   "ywmj1om3tc": {
     "reason": "never-default: UploadSession / UploadEvent / UploadRejection are built by the domain and services; rows are rebuilt by sessionOf and the rejection JSON is parsed with zod in repositories/uploads.ts",
     "where": "packages/domain/src/attachment-upload.ts:52:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
+  },
+  "zdsqh9u985": {
+    "reason": "never-default: the thread view's follow / paging states, events and range requests are built only by the view's own drivers and handlers (no public input reaches them); unreachable",
+    "where": "apps/web/src/features/thread/paging.ts:87:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
   },
   "zhob079o0n": {
     "reason": "never-default: errors and denial reasons come from service ResultAsync error channels (typed classes), not from MCP or HTTP input",

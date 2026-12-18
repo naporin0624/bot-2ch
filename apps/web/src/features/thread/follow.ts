@@ -141,7 +141,7 @@ const onFollowingMove = (state: Following, event: MoveEvent): FollowState => {
   }
 };
 
-const withJump = (state: Reading, jump: ReadingJump): FollowState => (state.jump === jump ? state : { ...state, jump });
+const withJump = (state: Reading, jump: ReadingJump): FollowState => ({ ...state, jump });
 
 /** The reader scrolled: our jump (or the tail read 最新へ waits for) is cancelled; the sub-pixel belongs to no place. */
 const readingInput = (state: Reading, input: ReaderInput): FollowState => {

@@ -8,6 +8,7 @@ import {
   type ThreadPostsData,
   appendPosts,
   endOf,
+  gapsOf,
   findLoadedPost,
   firstLoadedAfter,
   flattenPosts,
@@ -87,6 +88,15 @@ describe('threadItems', () => {
   });
 });
 
+describe('gapsOf', () => {
+  it('keeps only the gap markers', () => {
+    expect(gapsOf(threadItems([post(1), post(4)], 6))).toEqual([
+      { kind: 'gap', from: 2, to: 3 },
+      { kind: 'gap', from: 5, to: 6 },
+    ]);
+  });
+});
+
 describe('rangeWindow', () => {
   const posts = (...loaded: number[]) => loaded.map(post);
 
@@ -100,6 +110,7 @@ describe('rangeWindow', () => {
     ['latest reads the tail even with nothing missing', { kind: 'latest' }, [1, 2], 2, { kind: 'tail' }],
     ['forward with its gap gone reads nothing', { kind: 'forward', to: 5 }, [1, 2, 3, 4, 5], 5, undefined],
     ['backward with its gap gone reads nothing', { kind: 'backward', from: 3 }, [1, 2, 3], 3, undefined],
+    ['forward for a loaded post before a gap reads nothing', { kind: 'forward', to: 1 }, [1, 2], 5, undefined],
   ])('%s', (_, request, loaded, end, window) => {
     expect(rangeWindow(request, posts(...loaded), end)).toEqual(window);
   });
@@ -136,6 +147,15 @@ describe('appendPosts', () => {
   it('keeps the thread fresh even when nothing new came', () => {
     const newer = { ...thread, postCount: 3 };
     expect(appendPosts(data(page(3)), { ...page(3), thread: newer }).pages).toEqual([{ ...page(3), thread: newer }]);
+  });
+
+  it('adds the posts to the page holding the newest post, wherever it is', () => {
+    const result = appendPosts(data(page(1, 2), page(8, 9), page(3, 4)), page(10));
+    expect(result.pages.map((p) => p.posts.map((x) => x.no))).toEqual([
+      [1, 2],
+      [8, 9, 10],
+      [3, 4],
+    ]);
   });
 
   it('adds the posts to the last page when none is loaded yet', () => {

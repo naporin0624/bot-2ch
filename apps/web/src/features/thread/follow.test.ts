@@ -66,6 +66,8 @@ describe('transition: following (at the end with the newest post loaded)', () =>
     ['leftEnd moving up while our scroll runs is the reader dragging', following('started'), leftEnd(7, true), reading(7)],
     ['a reader scroll cancels our scroll and drops the residual', following('started', { residual: 0.3 }), SCROLL, following('idle')],
     ['a reader scroll while idle with no residual changes nothing', following('idle'), SCROLL, following('idle')],
+    ['a reader scroll cancels our scroll with no residual', following('started'), SCROLL, following('idle')],
+    ['a reader scroll while idle drops the residual', following('idle', { residual: 0.3 }), SCROLL, following('idle')],
     ['a press does not cancel our scroll', following('started'), PRESS, following('started')],
     ['posts arriving request a scroll to the end', following('idle'), ARRIVED, following('requested')],
     ['posts arriving mid-scroll aim at the new end', following('started'), ARRIVED, following('requested')],
@@ -82,6 +84,8 @@ describe('transition: following (at the end with the newest post loaded)', () =>
     ['latestFailed with nothing asked stays', following('idle'), LATEST_FAILED, following('idle')],
     ['issued starts the requested scroll and clears hold and focus', following('requested', { ...HOLD, ...focusOn(9) }), ISSUED, following('started')],
     ['issued with nothing requested stays', following('started'), ISSUED, following('started')],
+    ['issued starts a requested scroll', following('requested'), ISSUED, following('started')],
+    ['issued after a hold keeps the scroll idle', following('idle', HOLD), ISSUED, following('idle')],
   ])('%s', (_, state, event, next) => {
     expect(transition(state, event)).toEqual(next);
   });
@@ -99,6 +103,7 @@ describe('transition: reading (above the end)', () => {
     ['a reader scroll cancels our jump and drops the residual', reading(5, STARTED, { residual: 0.3 }), SCROLL, reading(5)],
     ['a reader scroll cancels a pending tail read', reading(5, LOADING), SCROLL, reading(5)],
     ['a reader scroll with nothing pending stays', reading(5), SCROLL, reading(5)],
+    ['a reader scroll drops the residual', reading(5, IDLE, { residual: 0.3 }), SCROLL, reading(5)],
     ['a press keeps our jump', reading(5, STARTED), PRESS, reading(5, STARTED)],
     ['posts arriving hold the place', reading(5), ARRIVED, reading(5, IDLE, HOLD)],
     ['posts arriving hold while the tail is read', reading(5, LOADING), ARRIVED, reading(5, LOADING, HOLD)],
@@ -121,6 +126,8 @@ describe('transition: reading (above the end)', () => {
     ['issued starts our jump and clears the hold', reading(5, toPost(6), HOLD), ISSUED, reading(5, STARTED)],
     ['issued marks the tail read as issued', reading(5, AWAITING), ISSUED, reading(5, LOADING)],
     ['issued with nothing requested stays', reading(5, LOADING), ISSUED, reading(5, LOADING)],
+    ['issued while our jump runs stays', reading(5, STARTED), ISSUED, reading(5, STARTED)],
+    ['issued after a hold clears it', reading(5, IDLE, HOLD), ISSUED, reading(5)],
   ])('%s', (_, state, event, next) => {
     expect(transition(state, event)).toEqual(next);
   });
@@ -136,6 +143,7 @@ describe('transition: focus of the gap buttons (both variants)', () => {
     ['the gap shrank from its end', reading(5, IDLE, awaitingGap), gapsShown([51, 800]), reading(5)],
     ['a gap overlapping only the start counts', reading(5, IDLE, awaitingGap), gapsShown([1, 51]), reading(5)],
     ['a gap overlapping only the end counts', reading(5, IDLE, awaitingGap), gapsShown([850, 851]), reading(5)],
+    ['a gap wholly before the pressed one is another gap', reading(5, IDLE, awaitingGap), gapsShown([1, 40]), reading(5, IDLE, focusOn(51))],
     ['gaps shown without a press change nothing', reading(5), gapsShown(), reading(5)],
     ['a failed read drops the wait', reading(5, IDLE, awaitingGap), GAP_FAILED, reading(5)],
     ['a failure without a press changes nothing', reading(5, IDLE, focusOn(3)), GAP_FAILED, reading(5, IDLE, focusOn(3))],

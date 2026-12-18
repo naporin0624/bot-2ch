@@ -30,9 +30,12 @@ export const threadItems = (posts: readonly Post[], end: number): readonly Threa
   return [...items, ...gap((posts.at(-1)?.no ?? 0) + 1, end)];
 };
 
-type Gap = Extract<ThreadItem, { kind: 'gap' }>;
+export type Gap = Extract<ThreadItem, { kind: 'gap' }>;
 
-const gapHolding = (posts: readonly Post[], end: number, no: number): Gap | undefined => threadItems(posts, end).find((item): item is Gap => item.kind === 'gap' && item.from <= no && no <= item.to);
+/** The gap markers among the items. */
+export const gapsOf = (items: readonly ThreadItem[]): readonly Gap[] => items.filter((item): item is Gap => item.kind === 'gap');
+
+const gapHolding = (posts: readonly Post[], end: number, no: number): Gap | undefined => gapsOf(threadItems(posts, end)).find((found) => found.from <= no && no <= found.to);
 
 const forwardWindow = (found: Gap): PostsWindow => (found.from === 1 ? { kind: 'head' } : { kind: 'after', after: (found.from - 1) as PostNo, until: found.to as PostNo });
 

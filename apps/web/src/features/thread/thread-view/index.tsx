@@ -9,7 +9,7 @@ import { MAX_RENDER_CHARS } from '@bot-2ch/domain/markdown-policy';
 import { type Driver, createDriver } from '../../automaton/driver';
 import { useThreadStream } from '../../realtime-port';
 import { postElementID } from '../../markdown/reply-anchor';
-import { type ThreadItem, type ThreadPostsData, endOf, firstLoadedAfter, flattenPosts, highlightAllowances, insertPage, latestThread, rangeWindow, threadItems, threadPostsKey } from '../cache';
+import { type Gap, type ThreadPostsData, endOf, gapsOf, firstLoadedAfter, flattenPosts, highlightAllowances, insertPage, latestThread, rangeWindow, threadItems, threadPostsKey } from '../cache';
 import { type FollowEffect, type FollowEvent, type FollowGap, type FollowState, fx, initialFollow, readerInputOf, seenNoOf, transition, unreadCount } from '../follow';
 import * as paging from '../paging';
 import { PostItem } from '../post-item';
@@ -29,13 +29,9 @@ const SCROLL_SETTLED: FollowEvent = { kind: 'scrollSettled' };
 /** Reader input: a scroll after one of these is the reader's, not ours (ours go both ways). */
 const READER_INPUTS = ['wheel', 'touchstart', 'keydown', 'pointerdown'] as const;
 
-type Gap = Extract<ThreadItem, { kind: 'gap' }>;
-
 const isAtEnd = (end: HTMLElement | null): boolean => end !== null && end.getBoundingClientRect().bottom <= window.innerHeight + AT_END_PX;
 
 const scrollBehavior = (): ScrollBehavior => (window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth');
-
-const gapsOf = (items: readonly ThreadItem[]): readonly Gap[] => items.filter((item): item is Gap => item.kind === 'gap');
 
 /** What the range reads need from the view: the cache entry and the thread's end the page opened with. */
 type RangeSource = { readonly queryClient: QueryClient; readonly client: ApiClient; readonly threadID: ThreadID; readonly start: number };
