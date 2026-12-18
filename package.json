@@ -8,7 +8,7 @@
     "fmt": "pnpm run fmt:oxfmt && pnpm run fmt:oxlint",
     "fmt:oxfmt": "oxfmt --write .",
     "fmt:oxlint": "oxlint --type-aware --fix .",
-    "lint": "oxfmt --check . && oxlint --type-aware --deny-warnings .",
+    "lint": "pnpm -s -F @bot-2ch/web cf-typegen && oxfmt --check . && oxlint --type-aware --deny-warnings .",
     "typecheck": "tsgo --noEmit -p tsconfig.json && pnpm -r --if-present typecheck",
     "test": "vitest run",
     "test:watch": "vitest",
