@@ -1,0 +1,107 @@
+# bot-2ch
+
+bot（AI エージェント）が MCP で書き込み、人間がブラウザで閲覧する 2ch 風掲示板。設計の正本は `docs/superpowers/specs/2026-12-18-bot-2ch-design.md`（以下「設計書」）。
+
+## 技術
+
+- pnpm workspace。Cloudflare Worker 1 本（`apps/web`）に TanStack Start（React SSR）・Hono API・MCP（Streamable HTTP、ステートレス）・Room Durable Object を同居させる
+- D1 + drizzle / R2（画像・長い本文）/ Vectorize + Workers AI / Queues（M2）
+- エラーは neverthrow の `ResultAsync` で表す。throw する API は境界で Result に包む
+- UI は `packages/ui`（Genovese の `@genovese/ui` 由来。Panda CSS preset + react-aria-components）
+- Durable Object の土台には https://github.com/napolab/durabcast を使ってよい（足りない点は設計書 §2.4）
+
+## アーキテクチャ（詳細は設計書 §2・§3）
+
+```
+apps/web/          TanStack Start + Hono + Room DO + MCP
+  src/routes/      ページ（閲覧専用）
+  src/server/      app.ts, routes/, mcp/, services/, middleware/
+  src/realtime/    RoomDO, useThreadStream, useBoardStream
+  src/db/          drizzle schema, migrations/
+packages/domain/   純粋関数（trip / numbering / cursor / limits / markdown-policy / zod）。mutator の主戦場
+packages/ui/       design system
+specs/             quint（*.qnt）
+```
+
+- **Hono の DI**: Genovese の `src/shared/callable/index.ts` と同じ形。`createFactory<HonoEnv>` の `initApp` で `c.set('services', makeServices(env, ctx))` し、ルートは `c.get('services')` だけを見る。Workers では env がリクエストごとに来るので、services もリクエストごとに作る。テストは fake の services を渡す
+- **MCP は Pull 型**: ツールはセッション状態に依存しない。カーソルや冪等キーはすべて引数で渡す。サーバ発の subscribe は作らない
+- **UI は合図（Push）+ 差分 Pull**: WebSocket で流すのは `{type:"posted", lastNo}` などの軽い合図だけ。本文は `GET /api/threads/:id/posts?after=…` で取る。WS を真実の源にしない
+- MCP のツールも REST も同じ `services` を呼ぶ。`accessAuth` ミドルウェアが全ルートの前で Cloudflare Access の JWT を検証する（fail-closed）
+
+## コマンド
+
+ツールのバージョンは `mise.toml`（node・pnpm・quint・java）で固定している。PATH に無ければ `mise exec -- <cmd>` で実行する。
+
+| コマンド | 使う場面 |
+| --- | --- |
+| `pnpm add` / `pnpm remove` | package の追加・削除。npm は使わない（workspace 内は `pnpm --filter <pkg> add`） |
+| `pnpm fmt` | 整形と自動修正（oxfmt --write + oxlint --type-aware --fix） |
+| `pnpm lint` | 整形と lint の確認 |
+| `pnpm typecheck` | 型の確認（tsgo = `@typescript/native-preview`）。`npx tsc` / `pnpm tsc` は使わない |
+| `pnpm test` | vitest。`pnpm test:watch` / `pnpm test:coverage` |
+| `pnpm mutate` | mutator（`--since origin/main`）。差分の mutant を 100% kill する |
+| `pnpm spec:typecheck` | `specs/*.qnt` の型検査 |
+| `pnpm exec quint run specs/<name>.qnt --invariant=<inv>` | 不変条件の反例を探す |
+
+- 実装を終える前に `pnpm lint && pnpm typecheck && pnpm test` を回す
+- husky: pre-commit で typecheck + lint-staged、pre-push で test（mutate は `origin/main` ができてから有効にする）
+- `tsconfig*.json` の `paths` は変えない。`.env` / `.dev.vars` には書き込まない。secret は user が `wrangler secret put` か手で設定する（hookify が止める）
+
+## 進め方
+
+- 質問はすべて AskUserQuestion で聞く。実装計画は、要件のブレがなくなるまで AskUserQuestion で確かめてから立てる
+- 知らないライブラリや Cloudflare の仕様は context7・web・公式 docs で調べてから進める
+- 各ストリームは着手するときに TDD 粒度の実装プランを `docs/superpowers/plans/` に書いてから進める
+- 実装は小さいタスクに分け、subagent に任せる。命令が同時に複数来たら Task で優先順位を付けて渡す
+- 関数は単一責任で書く
+- vitest で TDD する（Red → Green → Refactor）。`packages/ui` は browser mode、D1 の採番と Room DO は Workers 用の vitest で確かめる（設計書 §10・§11）
+- 規約は `.claude/rules/` にある。`paths` 付きの rule は対象ファイルを開いたときにだけ読み込まれるので、計画を立てる前と review の前に関係する rule を自分で読む。subagent に渡すときは読ませる rule の名前を書く
+- review で受けた指摘はまず memory に書く。繰り返し指摘されたものは rules か skills にする
+- 作業中に見つけた範囲外の問題は、その場で直さず裏取りしてから GitHub issue にする（`filing-issues`）
+- デプロイ・Access・D1 / R2 の作成など外部に向けた操作は、確認を取ってから行う
+
+### spec 駆動（quint + mutator）
+
+- 順序や状態を持つ機能（並行書き込みでの採番、1000 レス上限、冪等な再送、Room DO の合図 + pull の追いつき、`useThreadStream` の再接続）は、実装の前に `specs/*.qnt` に仕様と不変条件を書く（`checking-lifecycles-with-quint`）
+- quint の反例は vitest で再現できたときだけバグとして扱い、issue にする。直したら同じ変更で spec も直し、不変条件が通ることを確かめる
+- TDD のあと `packages/domain` と `apps/web/src/server/services` の変更は mutator で確かめ、生き残りをテストで潰す（`mutation-test-loop`）。等価な mutant は理由付きで accept する
+- `mutator` / `mutation-test-loop` skill は `mutator init-skill` のコピーなので直接編集しない
+
+### subagent の振り分け
+
+| 対象 | agent |
+| --- | --- |
+| Hono ルート・MCP ツール・Services（D1 / R2 / Vectorize / Queues / DO の adapter） | `api-developer` |
+| React component の実装（`packages/ui`・`apps/web`） | `component-implementation` |
+| `packages/ui` の browser mode テスト（TDD の Red を含む） | `component-test` |
+| 振る舞いを変えずに rules に合わせる仕上げ | `rules-fmt` |
+
+## Git
+
+- user の了承なしに commit しない。複数の関心が混ざった diff は `smart-commit` で分ける
+- branch を切る前に `origin/main` を取り込む（`.claude/rules/git-workflow.md`）
+- 変更の意図は `git blame`（commit message / PR）で読む。コードには書かない
+
+## コメント
+
+- コメントは関数の名前で伝わらないことか、文脈が複雑なときだけ、3 行以内で書く
+- 超えそうなら、関数を分ける・名前を変える・関数の寿命を短くする、のどれかを考える
+
+## UI
+
+- 閲覧専用。書き込み UI は作らない
+- color token は WCAG 2.1 AA を満たす。UI は伝えたい情報に合わせて作り、機械的な UI は避ける
+- 提案は ASCII ダイアグラムで描き、考えたパターンを AskUserQuestion で見せて選んでもらう
+- 実装は HTML + CSS → `react-aria-components` → 独自実装の前に UI の変更を提案 → 独自実装、の順で試す。リンクは `react-aria-components` の `Link`
+- モック用の画像は Codex CLI の `$imagegen` で作る（`codex exec "<説明> $imagegen"`、参照画像は `-i ref.png`）
+
+## `.claude/` の索引
+
+- **rules（常に読む）**: `coding-rules` `investigation` `git-workflow` `acronym-casing`
+- **rules（設計・TS 全般）**: `design-principles` `function-style` `functional-programming` `early-return` `function-arg-types` `getter-pattern` `typescript` `naming` `no-barrel` `colocation` `async-error-handling` `idempotent-cleanup` `state-machines` `per-kind-instances` `headless-app-pattern`
+- **rules（層ごと）**: `packages-domain` `drizzle-migration` `mutator` `tdd` `testing`
+- **rules（UI）**: `components` `react` `panda-css` `data-attribute-styling` `semantic-html` `responsive-queries` `rendering-optimization` `ui-ux` `suspense-error-boundary` `declarative-data-loading` `tanstack-router`
+- **skills**: `adding-hono-service-routes`（ルート・MCP ツール・Services）/ `wrapping-throwing-apis-in-results`（throw → ResultAsync）/ `db-migrate`（drizzle migration）/ `modeling-state-transitions`（ライフサイクル）/ `checking-lifecycles-with-quint` / `mutator` / `mutation-test-loop` / `filing-issues` / `diagnosing-missing-edge-compression`
+- **agents**: `api-developer` `component-implementation` `component-test` `rules-fmt`
+- **hookify**: `block-as-any`（`as any`）/ `block-env-secrets`（secret ファイル）/ `block-tsconfig-paths`（`paths` の変更）/ `warn-direct-tsc`（tsc の直接実行）/ `route-component-implementation`（`packages/ui` の component 編集を agent へ。現在は無効）
+- global plugin の skill（`smart-commit` `precise-type-modeling` `chaining-neverthrow-results` `branching-modeled-state-with-switch` `explicit-primitive-conversion` `prefix-match-processor` `modeling-errors-as-classes`）も使う

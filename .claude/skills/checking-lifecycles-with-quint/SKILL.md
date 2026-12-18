@@ -1,0 +1,108 @@
+---
+name: checking-lifecycles-with-quint
+description: Use when writing, running or reading a Quint spec under specs/*.qnt, or when adding or changing code in packages/domain or apps/web/src/realtime whose ordering matters — post numbering under concurrent writes, the RoomDO signal plus pull catch-up, useThreadStream reconnect with after=lastSeenNo, idempotent retries.
+---
+
+# Checking lifecycles with Quint
+
+## Overview
+
+`specs/*.qnt` model the state machines the unit tests cannot cover. Those
+tests do not try every ordering of events. `quint run` samples many random
+traces through the actions you declare and stops at the first state that
+breaks an invariant. It samples; it does not enumerate every interleaving, so
+"no violation found" is evidence, not a proof. Raise `--max-samples` /
+`--max-steps` for more confidence, or use `quint verify` (Apalache) for a
+bounded proof.
+
+A counterexample only shows how the model behaves. **It is a bug only after it
+reproduces against the implementation**, usually as a vitest case (for D1 and
+the DO, under `@cloudflare/vitest-pool-workers`).
+
+bot-2ch writes the spec **before** the implementation (design spec §10). Both
+specs are safety invariants and run in CI.
+
+| Spec | Models | Invariants | Status |
+|---|---|---|---|
+| `specs/thread-numbering.qnt` | concurrent `post` / `create_thread` writes against one thread; the D1 batch of design spec §4 (`UPDATE threads … post_count < 1000 … RETURNING`, `INSERT … WHERE changes() = 1`) as one atomic step; retries with the same `(principal, idempotency_key)` | post numbers start at 1, have no gaps and no duplicates; never above 1000 (Q4: the thread stops); a resend with the same `idempotency_key` does not advance numbering | not written yet |
+| `specs/realtime-catchup.qnt` | server committed sequence; the Room's connection set; signals in flight (dropped, duplicated, reordered); client `{posts, lastSeenNo, targetNo, inflight}`. Actions: subscribe after SSR, notify failure, half-open socket, periodic pull, a response cut by `limit` | what the client shows is always a prefix of committed with no duplicate `no`; in a stable state `lastSeenNo = max committed` (assuming the periodic pull happens within finitely many steps) | not written yet |
+
+While an issue is open, its invariant **fails on purpose**: the spec models
+the current code. When you fix the issue, change the matching action in the
+spec so it follows the new code, and check that the invariant passes.
+
+A **reachability witness** (for example `neverReconnects`) is a second kind of
+invariant that fails on purpose, permanently. It states "this path never
+happens", so its violation on `correct` proves the search reaches the path
+another invariant guards. It is not a bug. Mark it in the spec header as
+violated by design.
+
+## Commands
+
+`quint` is not a devDependency yet (no `node_modules/.bin/quint`). Run it as
+`pnpm exec quint …` once it is added, or `npx @informalsystems/quint …` until
+then.
+
+```sh
+pnpm run spec:typecheck                       # every specs/*.qnt; cheap, run before committing
+# without the script / quint binary: npx @informalsystems/quint typecheck specs/<file>.qnt
+pnpm exec quint run specs/<file>.qnt --invariant=<name> \
+  --max-steps=12 --max-samples=30000 --seed=1 # random simulation (no Java needed)
+pnpm exec quint run ... --mbt                 # also print the action taken at each step
+```
+
+- To get a short trace, lower `--max-steps` until the violation is just barely still found.
+- Specs with bool consts (check for `const` at the top of the module) are run through an instance module: add `--main=correct` (must hold) or `--main=bug<Name>` (must be violated). Put the commands in each spec's header.
+- `quint verify` needs Apalache (Java). `run` is enough to start.
+
+## Modeling recipe
+
+1. **Before code exists, model the design and the environment; once code
+   exists, mirror the code.**
+   - Spec-first: model what the design spec promises and everything the
+     platform can do to it: DO hibernation (in-memory fields gone, only
+     `ctx.storage` and `ctx.getWebSockets()` survive), WebSocket close /
+     reopen and half-open sockets, signals dropped, duplicated or reordered,
+     D1 `batch` being atomic (all statements or none), two Workers writing
+     the same thread at once.
+   - Once code exists: one action per public method or external event (a
+     service method, an MCP tool, `webSocketMessage` / `webSocketClose` /
+     `alarm`, a WS `open`, `visibilitychange`, `online`), and copy its guard
+     clauses. Model each field the method reads or writes. A model of what
+     the code *should* do finds nothing at that point.
+2. **Model the environment's timing explicitly.** If the platform delivers
+   something later (a `notify` sent through `ctx.waitUntil`, a fetch
+   resolving after a reconnect, an alarm firing), make it a separate action
+   with its own state (`inflight`, `pendingSignals`). Most ordering bugs live
+   in that gap.
+3. **Let failures be nondeterministic.** Use `nondet ok = Set(true, false).oneOf()` for
+   every call that can fail: the D1 batch, the DO RPC `notify`, the pull fetch,
+   the WebSocket connect.
+4. **Put state in one record** (`var s: State`) when an action calls into
+   another (signal → schedule fetch → apply page). Then write the helpers as
+   `pure def f(st: State, ...): State` and use `{ ...st, field: v }`.
+5. **Write invariants as user-visible promises:** no post number skipped or
+   reused, a thread never shows post 1001, a post is shown exactly once, the
+   reader eventually sees the last committed post.
+6. **Confirm** every counterexample with a throwaway vitest case. Then delete
+   the test or turn it into the regression test of the fix. If it does not
+   reproduce, fix the model; do not file an issue.
+
+Keep the names aligned with the code (states, events, effects): see
+`modeling-state-transitions`, layer 4.
+
+## Findings
+
+A counterexample that reproduces and is out of scope for the current task is
+filed with the `filing-issues` skill, titled with the `[quint]` prefix, with
+the trace (`--mbt`) in the body.
+
+## Quint gotchas
+
+| Symptom | Fix |
+|---|---|
+| `Name 'has' not found` on a map | `m.keys().contains(k)` |
+| `Built-in name 'next' is redefined` | `next` is reserved; rename (`queued`) |
+| Need to update one map entry | `m.set(k, v)` (key exists), `m.put(k, v)` (new key), `m.setBy(k, f)` |
+| Loop over a set with state | `set.fold(st, (acc, x) => step(acc, x))` |
+| Iteration order matters in the code | `fold` over a `Set` has no order; only model loops whose effects commute |
