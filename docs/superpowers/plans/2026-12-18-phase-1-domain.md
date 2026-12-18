@@ -137,17 +137,18 @@ export const checkAttachable(ids, lookup: (id) => AttachmentLifecycle | null, no
 ### TS: `thread-stream.ts`
 
 ```ts
+export type Mark = 'requested' | 'started';
 export type StreamPhase<S> =
-  | { readonly kind: 'connecting'; readonly attempt: number; readonly dial: 'requested' | 'dialing' }
+  | { readonly kind: 'connecting'; readonly attempt: number; readonly dial: Mark }
   | { readonly kind: 'open'; readonly socket: S }
-  | { readonly kind: 'backoff'; readonly attempt: number; readonly delayMs: number; readonly timer: 'requested' | 'armed' }
+  | { readonly kind: 'backoff'; readonly attempt: number; readonly delayMs: number; readonly timer: Mark }
   | { readonly kind: 'closing'; readonly socket: S }   // hidden で閉じる / 遅れて開いたソケットを閉じる。issued で hidden へ
   | { readonly kind: 'hidden' };
 export type StreamPull =
   | { readonly kind: 'idle' }
   | { readonly kind: 'requested' }
   | { readonly kind: 'inflight'; readonly afterNo: number; readonly followUp: 'none' | 'needed' }
-  | { readonly kind: 'lagging'; readonly attempt: number; readonly delayMs: number; readonly timer: 'requested' | 'armed' };
+  | { readonly kind: 'lagging'; readonly timer: Mark };   // 再試行は LAG_RETRY_MS（1 s）固定
 export type StreamState<S> = { readonly phase: StreamPhase<S>; readonly lastSeenNo: number; readonly targetNo: number; readonly pull: StreamPull };
 export type StreamEvent<S> =
   | { kind: 'opened'; socket: S } | { kind: 'dropped'; socket: S; jitter: number } | { kind: 'retry' }
@@ -171,7 +172,9 @@ export const transition; export const fx; export const isVisible;
 - `hidden`: open → closing(socket)、connecting / backoff → hidden、lagging → idle。`visible`: hidden → connecting(0) + pull
 - `opened` が hidden / closing / backoff で来たら closing(そのソケット)（遅れて開いたもの）
 
-fx: connecting(requested) → connect、backoff(requested) → scheduleRetry、closing → closeSocket、pull requested → `pull(afterNo = lastSeenNo)`、lagging(requested) → schedulePullRetry。issued: requested → dialing / armed / inflight(afterNo = lastSeenNo, none)、closing → hidden。
+fx: connecting(requested) → connect、backoff(requested) → scheduleRetry、closing → closeSocket、pull requested → `pull(afterNo = lastSeenNo)`、lagging(requested) → schedulePullRetry。issued: requested → started / inflight(afterNo = lastSeenNo, none)、closing → hidden。
+
+`online`: backoff → connecting(0) + 表示中なら pull。`tick` は backoff / connecting でも HTTP で pull する。
 
 ### TS: `room.ts`
 
@@ -187,7 +190,9 @@ export type RoomEffect<S> = { kind: 'send'; socket: S; signal: RoomSignal } | { 
 export const restoreRoom: (storedLastNo: number | null) => RoomState<never>;
 ```
 
-表: idle + accept → greeting、idle + message → 同じ参照（ping 以外は捨てる）、idle + closed → closing(code, reason)、idle + errored → closing(1011)、idle + notify(n > lastNo) → broadcasting(n)、idle + notify(n ≤ lastNo) → 同じ参照、それ以外の state は全 event で同じ参照（1 イベントで捨てる）。fx: greeting → `[send(socket, posted lastNo)]`、broadcasting → `[storeLastNo, broadcast]`、closing → `[closeSocket]`、idle → `[]`。
+表: idle + accept → greeting、idle + message → 同じ参照（ping 以外は捨てる）、idle + closed → closing(`sendableCloseCode(code)`, reason)、idle + errored → closing(1011)、idle + notify(n > lastNo) → broadcasting(n)、idle + notify(n ≤ lastNo) → 同じ参照、それ以外の state は全 event で同じ参照（1 イベントで捨てる）。fx: greeting → lastNo > 0 なら `[send(socket, posted lastNo)]`、broadcasting → `[storeLastNo, broadcast]`、closing → `[closeSocket]`、idle → `[]`。
+
+板の部屋（`board:{slug}`、alarm で約 1 秒ごとにまとめて送る）は Phase 2 の realtime ストリームで足す。
 
 ## Task 4: 葉のモジュール（各 1 commit）
 

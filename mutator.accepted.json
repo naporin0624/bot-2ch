@@ -7,12 +7,148 @@
     "reason": "equivalent: checkOne's never-default also answers AttachmentNotFoundError, so dropping the 'deleted' label routes deleted rows to the same error",
     "where": "packages/domain/src/attachment-lifecycle.ts:109:10 'deleted' -> ''"
   },
+  "17qufo0svrl": {
+    "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
+    "where": "packages/domain/src/thread-stream.ts:182:10 'hidden' -> ''"
+  },
+  "17w3xfp2ze1": {
+    "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
+    "where": "packages/domain/src/thread-stream.ts:253:10 'requested' -> ''"
+  },
+  "18sgrreisr6": {
+    "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
+    "where": "packages/domain/src/thread-stream.ts:198:10 'inflight' -> ''"
+  },
+  "1a7j4w5btii": {
+    "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
+    "where": "packages/domain/src/thread-stream.ts:113:10 'open' -> ''"
+  },
+  "1bg8xnbvb81": {
+    "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
+    "where": "packages/domain/src/thread-stream.ts:146:10 'closing' -> ''"
+  },
+  "1dlq5wobsmh": {
+    "reason": "never-default of onConnectionEvent: transition() routes only the six connection kinds here, so it is unreachable even for an unknown runtime kind (that one hits transition's default)",
+    "where": "packages/domain/src/thread-stream.ts:318:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
+  },
+  "1sr84lbp7t8": {
+    "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
+    "where": "packages/domain/src/thread-stream.ts:224:10 'lagging' -> ''"
+  },
+  "1sy4r8julax": {
+    "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
+    "where": "packages/domain/src/thread-stream.ts:239:10 'lagging' -> ''"
+  },
+  "1yxzc12uza9": {
+    "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
+    "where": "packages/domain/src/thread-stream.ts:144:10 'connecting' -> ''"
+  },
+  "22yjf3mwskr": {
+    "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
+    "where": "packages/domain/src/thread-stream.ts:163:10 'closing' -> ''"
+  },
+  "2464777fhvv": {
+    "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
+    "where": "packages/domain/src/thread-stream.ts:284:10 'open' -> ''"
+  },
+  "25nsn3eey3x": {
+    "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
+    "where": "packages/domain/src/thread-stream.ts:147:10 'hidden' -> ''"
+  },
+  "27qfwytpe8i": {
+    "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
+    "where": "packages/domain/src/thread-stream.ts:267:10 'idle' -> ''"
+  },
   "28bc0bct9qe": {
     "reason": "equivalent: fromThread 'full' case returns {kind:'full'}; with the label removed the never-default returns thread.state, which is that same {kind:'full'} value (no observable difference)",
     "where": "packages/domain/src/thread-lifecycle.ts:132:10 'full' -> ''"
   },
+  "29shh1lzjyz": {
+    "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
+    "where": "packages/domain/src/thread-stream.ts:285:10 'backoff' -> ''"
+  },
+  "2bxd6kwtsql": {
+    "reason": "never-default of onPullEvent: transition() routes only the five pull kinds here, so it is unreachable even for an unknown runtime kind (that one hits transition's default)",
+    "where": "packages/domain/src/thread-stream.ts:338:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
+  },
+  "2c3hs1dr1dy": {
+    "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
+    "where": "packages/domain/src/thread-stream.ts:197:10 'idle' -> ''"
+  },
+  "2duvhbhg10k": {
+    "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
+    "where": "packages/domain/src/thread-stream.ts:181:10 'open' -> ''"
+  },
+  "2f9noj5nh4e": {
+    "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
+    "where": "packages/domain/src/thread-stream.ts:286:10 'closing' -> ''"
+  },
   "2gj4enf3lk5": {
     "reason": "equivalent: toThreadState 'full' returns {kind:'full'}; with the label removed the never-default returns the lifecycle {kind:'full'}, structurally the same ThreadState",
     "where": "packages/domain/src/thread-lifecycle.ts:148:10 'full' -> ''"
+  },
+  "4415uhf26v": {
+    "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
+    "where": "packages/domain/src/thread-stream.ts:269:10 'inflight' -> ''"
+  },
+  "5ler3nnke7": {
+    "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
+    "where": "packages/domain/src/thread-stream.ts:145:10 'open' -> ''"
+  },
+  "6wc2xrupxu": {
+    "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
+    "where": "packages/domain/src/thread-stream.ts:130:10 'closing' -> ''"
+  },
+  "ar1xfpxak5": {
+    "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
+    "where": "packages/domain/src/thread-stream.ts:252:10 'idle' -> ''"
+  },
+  "btja9hzi12": {
+    "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
+    "where": "packages/domain/src/thread-stream.ts:93:10 'requested' -> ''"
+  },
+  "ef9k64qdr2": {
+    "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
+    "where": "packages/domain/src/thread-stream.ts:114:10 'closing' -> ''"
+  },
+  "ewbs6ogz56": {
+    "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
+    "where": "packages/domain/src/thread-stream.ts:283:10 'connecting' -> ''"
+  },
+  "gnp08b05g7": {
+    "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
+    "where": "packages/domain/src/thread-stream.ts:238:10 'requested' -> ''"
+  },
+  "hcmgso0obv": {
+    "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
+    "where": "packages/domain/src/thread-stream.ts:164:10 'hidden' -> ''"
+  },
+  "inlkcj7430": {
+    "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
+    "where": "packages/domain/src/thread-stream.ts:237:10 'idle' -> ''"
+  },
+  "ljogd2spuu": {
+    "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
+    "where": "packages/domain/src/thread-stream.ts:129:10 'backoff' -> ''"
+  },
+  "nkxtq9lqom": {
+    "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
+    "where": "packages/domain/src/thread-stream.ts:254:10 'inflight' -> ''"
+  },
+  "ql1peztess": {
+    "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
+    "where": "packages/domain/src/thread-stream.ts:268:10 'requested' -> ''"
+  },
+  "voa1i7d7pu": {
+    "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
+    "where": "packages/domain/src/thread-stream.ts:131:10 'hidden' -> ''"
+  },
+  "vrejg00hxy": {
+    "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
+    "where": "packages/domain/src/thread-stream.ts:222:10 'idle' -> ''"
+  },
+  "yykqqmupb5": {
+    "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
+    "where": "packages/domain/src/thread-stream.ts:223:10 'requested' -> ''"
   }
 }
