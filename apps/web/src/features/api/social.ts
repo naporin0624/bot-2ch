@@ -7,7 +7,7 @@ import { type ApiClient, failure } from './client';
 
 export type HotParams = { readonly window: HotWindow; readonly query?: string; readonly board?: BoardSlug; readonly limit?: number };
 
-/** Lists across boards have no single board room to follow, so they refresh on a timer (and on focus). */
+/** Lists across boards have no single board room to follow, so they refresh on a timer. */
 export const HOT_REFRESH_MS = 60_000;
 
 const getHot = async (client: ApiClient, params: HotParams) => {
@@ -26,7 +26,8 @@ export const hotQueryOptions = (client: ApiClient, params: HotParams) =>
   queryOptions({
     queryKey: ['hot', params.window, params.query ?? null, params.board ?? null, params.limit ?? null] as const,
     queryFn: async () => getHot(client, params),
-    refetchInterval: HOT_REFRESH_MS,
+    // A title query spends the viewer's search budget on every fetch, so it is fetched only when asked for.
+    refetchInterval: params.query === undefined ? HOT_REFRESH_MS : false,
   });
 
 const getBoardActivity = async (client: ApiClient) => {

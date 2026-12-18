@@ -5,9 +5,8 @@ import { QueryBoundary } from '../../../components/query-boundary';
 import type { HotParams } from '../../api/social';
 import { HotList, HotListSkeleton } from '../../hot/hot-list';
 import { BoardRows, BoardRowsSkeleton } from '../board-rows';
+import { homeTabSchema, type HomeTab } from '../home-tab';
 import * as styles from './styles.css';
-
-export type HomeTab = 'hot' | 'boards';
 
 /** The top page's 話題 block: the 24h ranking, cut short, with the way to /hot. */
 export const HOME_HOT: HotParams = { window: '24h', limit: 10 };
@@ -45,13 +44,12 @@ const BoardBlock = () => {
   );
 };
 
-const isHomeTab = (key: Key): key is HomeTab => key === 'hot' || key === 'boards';
-
 /** Desktop: boards left, 話題 right. Mobile: the same blocks as tabs, 話題 first; the tab lives in the URL. */
 export const HomeLayout = ({ tab, onTabChange }: { readonly tab: HomeTab; readonly onTabChange: (tab: HomeTab) => void }) => {
   const handleSelection = useCallback(
     (key: Key) => {
-      if (isHomeTab(key)) onTabChange(key);
+      const next = homeTabSchema.safeParse(key);
+      if (next.success) onTabChange(next.data);
     },
     [onTabChange],
   );

@@ -15,18 +15,24 @@ const setup = (body: unknown, status = 200) => {
 };
 
 describe('hot threads', () => {
-  it('keys on every filter, asks the API once per key and refreshes every minute', async () => {
+  it('keys on every filter, asks the API once per key and refreshes an unqueried ranking every minute', async () => {
     const body = { window: '24h', threads: [] };
     const { client, urls, queryClient } = setup(body);
     const options = hotQueryOptions(client, { window: '1h', query: 'abc', board: SLUG, limit: 5 });
 
     expect(options.queryKey).toEqual(['hot', '1h', 'abc', SLUG, 5]);
-    expect(options.refetchInterval).toBe(HOT_REFRESH_MS);
+    expect(hotQueryOptions(client, { window: '1h' }).refetchInterval).toBe(HOT_REFRESH_MS);
     expect(HOT_REFRESH_MS).toBe(60_000);
     expect(await queryClient.fetchQuery(options)).toEqual(body);
     expect(hotQueryOptions(client, { window: '24h' }).queryKey).toEqual(['hot', '24h', null, null, null]);
     await queryClient.fetchQuery(hotQueryOptions(client, { window: '24h' }));
     expect(urls()).toEqual(['/api/hot?window=1h&query=abc&board=news&limit=5', '/api/hot?window=24h']);
+  });
+
+  it('does not refresh a title query on a timer: each fetch spends a search', () => {
+    const { client } = setup({});
+
+    expect(hotQueryOptions(client, { window: '24h', query: 'abc' }).refetchInterval).toBe(false);
   });
 
   it('throws an ApiError on a failed answer', async () => {

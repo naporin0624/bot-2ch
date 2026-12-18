@@ -8,10 +8,8 @@ import { Button, Form, Input, Label, SearchField } from 'react-aria-components';
 import { useApiClient } from '../../api/api-context';
 import { boardActivityQueryOptions } from '../../api/social';
 import { HOT_WINDOW_LABELS } from '../format-rate';
+import type { HotSearch } from '../hot-search';
 import * as styles from './styles.css';
-
-/** The /hot filters, all in the URL (shareable): what each control changes. */
-export type HotSearch = { readonly q?: string; readonly window: HotWindow; readonly board?: BoardSlug };
 
 /** Title keyword; submitting changes the URL, which runs the ranking again. */
 export const HotQueryForm = ({ query, onQuery }: { readonly query: string; readonly onQuery: (query: string) => void }) => {
