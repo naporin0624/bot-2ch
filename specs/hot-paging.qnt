@@ -13,6 +13,9 @@
  * A moderation delete still lowers a frozen key (DELETES): a thread may then come back on a later page.
  * The model writes every later post after `until`; a post in the same millisecond as `until` (the bound is
  * inclusive) or from a skewed clock can still join later pages, as created_at keys can in keyset-paging.qnt.
+ * A client can forge a cursor (FORGES): the guard (GUARDED, decodeHotCursor) takes only `until <= now` and a key
+ * inside [until - WINDOW, until]. Without it a future `until` keeps later posts inside the window and pages repeat.
+ * A past `until` stays allowed: it reads a closed window, which no later post can join.
  *
  * Reader automaton (the client loop; the server is stateless):
  *   Reader  <-> Idle | Paging(cursor) | Done
@@ -24,6 +27,7 @@
  *   mise exec -- quint run specs/hot-paging.qnt --main=correctLatest --invariant=safety --max-samples 5000 --max-steps 14     # holds
  *   mise exec -- quint run specs/hot-paging.qnt --main=bugLiveMomentum --invariant=initialRowsSeen --max-samples 5000 --max-steps 14 # violated (bug instance)
  *   mise exec -- quint run specs/hot-paging.qnt --main=bugLiveLatest --invariant=initialRowsSeen --max-samples 5000 --max-steps 14   # violated (bug instance)
+ *   mise exec -- quint run specs/hot-paging.qnt --main=bugForgedMomentum --invariant=safety --max-samples 5000 --max-steps 14    # violated (bug instance)
  *   mise exec -- quint run specs/hot-paging.qnt --main=deleteMomentum --invariant=noDuplicates --max-samples 5000 --max-steps 14     # violated by design (witness)
  *   mise exec -- quint run specs/hot-paging.qnt --main=correctMomentum --invariant=neverDone --max-samples 5000 --max-steps 14        # violated by design (witness)
  *   mise exec -- quint run specs/hot-paging.qnt --main=correctLatest --invariant=neverPostWhilePaging --max-samples 5000 --max-steps 14 # violated by design (witness)
@@ -35,6 +39,10 @@ module hotPaging {
   const FROZEN: bool
   /** true lets a moderator delete a post while the reader pages. */
   const DELETES: bool
+  /** true lets a client continue from a cursor it made up (any `until` up to MAX_NOW). */
+  const FORGES: bool
+  /** true: the server takes a cursor only when its `until` is not ahead of now (and its key is in its window). */
+  const GUARDED: bool
 
   type Key = { count: int, last: int, id: int }
   type Cursor = Begin | At(Key)
@@ -108,6 +116,9 @@ module hotPaging {
     seen' = List(), seenKeys' = List(), start' = Set(), postedWhilePaging' = false, deletedWhilePaging' = false,
   }
 
+  /** decodeHotCursor's bound: the window's end has passed; the key's latest post is inside the window. */
+  pure def cursorAccepted(u: int, k: Key, n: int): bool = u <= n and k.last >= u - WINDOW and k.last <= u
+
   action open = all {
     reader == Idle,
     reader' = transition(reader, Open),
@@ -159,7 +170,24 @@ module hotPaging {
     now' = now, reader' = reader, until' = until, seen' = seen, seenKeys' = seenKeys, start' = start, postedWhilePaging' = postedWhilePaging,
   }
 
-  action step = any { open, readPage, post, tick, deletePost }
+  /** A client starts from a cursor it made up: any window end, any key; the server pages from it if the guard takes it. */
+  action forge = all {
+    FORGES,
+    reader == Idle,
+    nondet u = 0.to(MAX_NOW).oneOf()
+    nondet t = THREADS.oneOf()
+    nondet last = 0.to(MAX_NOW).oneOf()
+    val k = { count: if (MOMENTUM) 9 else 0, last: last, id: t }
+    all {
+      not(GUARDED) or cursorAccepted(u, k, now),
+      reader' = Paging(At(k)),
+      until' = u,
+      start' = THREADS.filter(x => hasPosts(posts, x, u - WINDOW, u) and before(k, keyIn(posts, x, u - WINDOW, u))),
+    },
+    posts' = posts, now' = now, seen' = seen, seenKeys' = seenKeys, postedWhilePaging' = postedWhilePaging, deletedWhilePaging' = deletedWhilePaging,
+  }
+
+  action step = any { open, forge, readPage, post, tick, deletePost }
 
   // --- invariants ---
   def distinct(l: List[int]): bool = l.length() == l.foldl(Set(), (s, x) => s.union(Set(x))).size()
@@ -177,21 +205,25 @@ module hotPaging {
 }
 
 module correctMomentum {
-  import hotPaging(MOMENTUM = true, FROZEN = true, DELETES = false).*
+  import hotPaging(MOMENTUM = true, FROZEN = true, DELETES = false, FORGES = true, GUARDED = true).*
 }
 
 module correctLatest {
-  import hotPaging(MOMENTUM = false, FROZEN = true, DELETES = false).*
+  import hotPaging(MOMENTUM = false, FROZEN = true, DELETES = false, FORGES = true, GUARDED = true).*
 }
 
 module bugLiveMomentum {
-  import hotPaging(MOMENTUM = true, FROZEN = false, DELETES = false).*
+  import hotPaging(MOMENTUM = true, FROZEN = false, DELETES = false, FORGES = false, GUARDED = true).*
 }
 
 module bugLiveLatest {
-  import hotPaging(MOMENTUM = false, FROZEN = false, DELETES = false).*
+  import hotPaging(MOMENTUM = false, FROZEN = false, DELETES = false, FORGES = false, GUARDED = true).*
 }
 
 module deleteMomentum {
-  import hotPaging(MOMENTUM = true, FROZEN = true, DELETES = true).*
+  import hotPaging(MOMENTUM = true, FROZEN = true, DELETES = true, FORGES = false, GUARDED = true).*
+}
+
+module bugForgedMomentum {
+  import hotPaging(MOMENTUM = true, FROZEN = true, DELETES = false, FORGES = true, GUARDED = false).*
 }
