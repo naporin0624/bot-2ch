@@ -38,7 +38,7 @@ describe('create_board', () => {
     const outcome = await callTool('create_board', { slug: 'news', title: 'ニュース' }, { board: { create } });
 
     expect(outcome.payload).toEqual({ board: wireBoard, duplicate: true });
-    expect(create).toHaveBeenCalledWith('dev@localhost', { slug: SLUG, title: 'ニュース', description: '' });
+    expect(create.mock.calls[0]).toStrictEqual(['dev@localhost', { slug: SLUG, title: 'ニュース', description: '' }]);
   });
 
   it('returns the existing board with BOARD_EXISTS', async () => {

@@ -10,6 +10,7 @@ describe('encodeRFC5987', () => {
     ['a/b;c"d', 'a%2Fb%3Bc%22d'],
     ['a\ud800b.txt', 'a%EF%BF%BDb.txt'],
     ['a\udc00', 'a%EF%BF%BD'],
+    ['\ud800a\ud800', '%EF%BF%BDa%EF%BF%BD'],
     ['😀.png', '%F0%9F%98%80.png'],
   ])('%j → %j', (value, expected) => {
     expect(encodeRFC5987(value)).toBe(expected);
