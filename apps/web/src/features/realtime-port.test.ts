@@ -75,7 +75,7 @@ describe('useThreadStream (the view seam over the real hook)', () => {
     const api = createApiClient(async (input) => {
       const url = new URL(String(input instanceof Request ? input.url : input), 'http://localhost');
       afters.push(`${url.pathname}?after=${url.searchParams.get('after') ?? ''}`);
-      return Response.json(page([]));
+      return Response.json(page(url.pathname.includes(other) ? [10] : []));
     });
     const queryClient = new QueryClient();
     for (const id of [THREAD_ID, other]) queryClient.setQueryData(threadPostsQueryOptions(api, id).queryKey, { pages: [page([1])], pageParams: [{ kind: 'tail' }] });
@@ -89,6 +89,9 @@ describe('useThreadStream (the view seam over the real hook)', () => {
 
     expect(sockets.map((s) => s.url.endsWith(other))).toEqual([false, true]);
     expect(afters).toEqual([`/api/threads/${other}/posts?after=9`]);
+    const loaded = (id: ThreadID) => flattenPosts(queryClient.getQueryData(threadPostsQueryOptions(api, id).queryKey) ?? { pages: [], pageParams: [] }).map((p) => p.no);
+    expect(loaded(other)).toEqual([1, 10]);
+    expect(loaded(THREAD_ID)).toEqual([1]);
   });
 
   it('dials the board room of the list it shows and refetches that list on open', async () => {

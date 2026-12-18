@@ -99,6 +99,10 @@
     "reason": "never-default: state and events are built by the useThreadStream driver from typed callbacks (WS messages are zod-parsed into signaled{lastNo} there), not taken from public input; unreachable",
     "where": "packages/domain/src/thread-stream.ts:286:14 { const _exhaustive: never = pull; return _exhaustive; } -> {}"
   },
+  "1gpxidxjs5t": {
+    "reason": "equivalent: undefined > maxBytes is false, so an unknown length is never refused here either way",
+    "where": "apps/web/src/server/services/attachment/url-fetch.ts:31:14 response.length !== undefined -> true"
+  },
   "1gxz0u2wy7i": {
     "reason": "equivalent: an undefined var becomes the fallback either way, since any non-digit string fails the digits-only check just like the empty string",
     "where": "apps/web/src/server/limits.ts:17:34 '' -> 'Stryker was here!'"
@@ -158,6 +162,10 @@
   "1nminv6gox1": {
     "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
     "where": "packages/domain/src/room.ts:79:10 'greeting' -> ''"
+  },
+  "1npje5ylcji": {
+    "reason": "equivalent: the 'fetched' case returns its input unchanged; without the label the never-default returns the same state",
+    "where": "apps/web/src/server/services/attachment/url-fetch.ts:81:10 'fetched' -> ''"
   },
   "1nxem2bw23x": {
     "reason": "never-default: the state and event are built by the UI driver (and PostBody by our own REST API); never taken from public input",
@@ -446,6 +454,10 @@
   "ei7rj5gefn": {
     "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
     "where": "apps/web/src/server/services/realtime/board-batch.ts:100:10 'queued' -> ''"
+  },
+  "fc5vv0a13r": {
+    "reason": "equivalent: past the end head[at] is undefined !== 0xff, so the walk returns undefined either way",
+    "where": "apps/web/src/server/services/attachment/image-size.ts:66:10 at + 1 -> at - 1"
   },
   "fqi7u0pufj": {
     "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
