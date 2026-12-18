@@ -26,20 +26,9 @@ export const toRange = (window: PostWindow, requested: number | undefined): Post
   }
 };
 
-/**
- * Which posts come back whole: in order, a body that fits what is left of `maxChars` is whole and spends its
- * length; a longer one comes back as its excerpt and spends that.
- */
+/** Which posts come back whole: each body of at most `maxChars` (the contract's per-post reading of max_chars). */
 export const planBodies = (records: readonly PostRecord[], maxChars: number): ReadonlySet<PostNo> =>
-  records.reduce(
-    (acc, record) => {
-      if (record.state.kind === 'deleted') return acc;
-      const { bodyChars, excerpt } = record.state;
-      if (bodyChars <= acc.left) return { left: acc.left - bodyChars, whole: new Set([...acc.whole, record.no]) };
-      return { left: Math.max(0, acc.left - Array.from(excerpt).length), whole: acc.whole };
-    },
-    { left: maxChars, whole: new Set<PostNo>() },
-  ).whole;
+  new Set(records.flatMap((record) => (record.state.kind === 'visible' && record.state.bodyChars <= maxChars ? [record.no] : [])));
 
 /** Continue after the last post read while the thread has more. */
 export const nextAfterOf = (records: readonly PostRecord[], postCount: number): PostNo | null => {

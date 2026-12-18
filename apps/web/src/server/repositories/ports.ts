@@ -142,7 +142,7 @@ export interface AttachmentRepository {
 export interface ModerationRepository {
   isBanned(principal: Principal): Storage<boolean>;
   ban(principal: Principal, reason: string, by: Principal, now: EpochMillis): Storage<void>;
-  /** Soft-deletes a visible post; `false` when it was already deleted. */
+  /** Soft-deletes a visible post and marks its attachments deleted (object requested) in one batch; `false` when it was already deleted. */
   deletePost(threadID: ThreadID, no: PostNo, reason: string, now: EpochMillis): Storage<boolean>;
   /** Soft-deletes a live thread; `false` when it was already deleted. */
   deleteThread(threadID: ThreadID, reason: string, now: EpochMillis): Storage<boolean>;

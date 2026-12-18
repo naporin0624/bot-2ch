@@ -199,14 +199,33 @@ describe('post.create', () => {
       expect(deps.bodies.delete).toHaveBeenCalledWith('bodies/ID1');
     });
 
-    it('deletes the staged body when the batch itself fails, and survives a failed delete', async () => {
+    it('leaves the body to the Cron when the batch itself fails (it may have committed)', async () => {
       const { service, deps, deferred } = setup();
       const outage = new StorageUnavailableError();
       deps.posts.append.mockReturnValue(errAsync(outage));
-      deps.bodies.delete.mockReturnValue(errAsync(outage));
 
       expect(await service.create(ALICE, input({ body: long }))).toEqual(err(outage));
-      await Promise.allSettled(deferred());
+      expect(deferred()).toEqual([]);
+      expect(deps.bodies.delete).not.toHaveBeenCalled();
+    });
+
+    it('keeps the body of a committed post even when reading it back fails', async () => {
+      const { service, deps, deferred } = setup();
+      const outage = new StorageUnavailableError();
+      deps.posts.require.mockReturnValue(errAsync(outage));
+
+      expect(await service.create(ALICE, input({ body: long }))).toEqual(err(outage));
+      expect(deferred()).toEqual([]);
+    });
+
+    it('survives a failed compensating delete', async () => {
+      const { service, deps, deferred } = setup();
+      deps.posts.append.mockReturnValue(okAsync({ kind: 'notBumped' }));
+      deps.threads.require.mockReturnValueOnce(okAsync(threadRecord())).mockReturnValueOnce(okAsync(threadRecord({ state: { kind: 'archived' } })));
+      deps.bodies.delete.mockReturnValue(errAsync(new StorageUnavailableError()));
+
+      expect(await service.create(ALICE, input({ body: long }))).toEqual(err(new ThreadArchivedError(THREAD_ID)));
+      expect((await Promise.allSettled(deferred())).map((outcome) => outcome.status)).toEqual(['fulfilled']);
       expect(deps.bodies.delete).toHaveBeenCalledWith('bodies/ID1');
     });
 

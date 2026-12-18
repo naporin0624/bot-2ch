@@ -1,7 +1,7 @@
 import { PostNotFoundError, StorageUnavailableError } from '@bot-2ch/domain/errors';
 import { ATTACHMENT_TTL_MS, MAX_POSTS_PER_THREAD } from '@bot-2ch/domain/limits';
 import type { Author, PostNo, ThreadID, Trip } from '@bot-2ch/domain/model';
-import { errAsync, okAsync, ResultAsync } from 'neverthrow';
+import { errAsync, okAsync, Result, ResultAsync } from 'neverthrow';
 import type { DB } from './d1';
 import { constraintHit, fromStorage } from './d1';
 import type { AppendOutcome, AttachmentRecord, CreateThreadOutcome, KeyLookup, NewPost, PostRecord, PostRepository, PostRange, StoredBody } from './ports';
@@ -132,14 +132,16 @@ const withDetails = (d1: D1Database, threadID: ThreadID, posts: readonly PostRow
         .bind(threadID, nos),
       d1.prepare('SELECT from_no, to_no FROM post_replies WHERE thread_id = ?1 AND from_no IN (SELECT value FROM json_each(?2)) ORDER BY from_no, to_no').bind(threadID, nos),
     ]),
-  ).map(([attachments, replies]) => {
+  ).andThen(([attachments, replies]) => {
     const attachmentRows = (attachments?.results ?? []) as readonly AttachmentJoin[];
     const replyRows = (replies?.results ?? []) as readonly ReplyRow[];
-    return posts.map((row) =>
-      toPostRecord(
-        row,
-        attachmentRows.filter((join) => join.post_no === row.no).map(toAttachmentRecord),
-        replyRows.filter((reply) => reply.from_no === row.no).map((reply) => reply.to_no as PostNo),
+    return Result.combine(attachmentRows.map((join) => toAttachmentRecord(join).map((record) => ({ no: join.post_no, record })))).map((records) =>
+      posts.map((row) =>
+        toPostRecord(
+          row,
+          records.filter((entry) => entry.no === row.no).map((entry) => entry.record),
+          replyRows.filter((reply) => reply.from_no === row.no).map((reply) => reply.to_no as PostNo),
+        ),
       ),
     );
   });

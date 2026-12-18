@@ -78,17 +78,11 @@ const commitThread = (deps: ThreadServiceDeps, principal: Principal, input: Crea
   return checkAttachments(deps, content.attachmentIDs, now, principal)
     .andThen(() => stageBody(content, deps.bodies, deps.newID))
     .andThen((stored) =>
-      deps.posts
-        .createThread({ id: threadID, board: input.board, title: input.title, post: toNewPost(content, stored, principal, now) })
-        .andThen((outcome) => afterCreate(deps, principal, threadID, input, content, now, outcome))
-        .map((outcome) => {
-          settleBody(deps, stored, outcome.kind === 'created');
-          return outcome;
-        })
-        .mapErr((error) => {
-          settleBody(deps, stored, false);
-          return error;
-        }),
+      deps.posts.createThread({ id: threadID, board: input.board, title: input.title, post: toNewPost(content, stored, principal, now) }).andThen((outcome) => {
+        // As in post.create: the batch outcome decides the body object, not what happens after it.
+        settleBody(deps, stored, outcome.kind === 'created');
+        return afterCreate(deps, principal, threadID, input, content, now, outcome);
+      }),
     );
 };
 

@@ -9,7 +9,7 @@
 - `apps/web/src/server/jobs/**`: Cron の掃除
 - migration `0002`（次の空き番号）。`schema.ts` に列を足して `drizzle-kit generate` で作る
 - 範囲外だが避けられない変更: `apps/web/vitest.workers.config.ts` に R2（`FILES` `BODIES`）を足す、`apps/web/src/db/schema.ts`
-- `server.ts` の `makeServices` の差し替えは integrator に任せる（realtime ストリームも同じ行を触る）。組み立ては `services/write-services.ts` の `makeWriteServices(env, ctx, realtime)` で出す
+- `server.ts` の `makeServices` の差し替えは integrator に任せる（realtime ストリームも同じ行を触る）。組み立ては `apps/web/src/server/write-services.ts` の `makeWriteServices(env, ctx, realtime)` で出す
 
 ## workerd で確かめた事実（2026-12-18、probe）
 

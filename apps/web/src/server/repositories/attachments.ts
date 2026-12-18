@@ -2,7 +2,7 @@ import { AttachmentNotFoundError } from '@bot-2ch/domain/errors';
 import type { AttachmentLifecycle } from '@bot-2ch/domain/attachment-lifecycle';
 import { ATTACHMENT_TTL_MS } from '@bot-2ch/domain/limits';
 import type { AttachmentID, EpochMillis } from '@bot-2ch/domain/model';
-import { errAsync, okAsync } from 'neverthrow';
+import { errAsync, okAsync, Result } from 'neverthrow';
 import type { ResultAsync } from 'neverthrow';
 import type { StorageUnavailableError } from '@bot-2ch/domain/errors';
 import type { DB } from './d1';
@@ -63,7 +63,7 @@ const insertAttachment = (d1: D1Database, { attachment, r2Key, uploadedBy }: New
 export const createAttachmentRepository = (db: DB): AttachmentRepository => {
   const d1 = db.$client;
   const select = (statement: D1PreparedStatement): ResultAsync<readonly AttachmentRecord[], StorageUnavailableError> =>
-    fromStorage(statement.all()).map(({ results }) => results.map(toAttachmentRecord));
+    fromStorage(statement.all()).andThen(({ results }) => Result.combine(results.map(toAttachmentRecord)));
 
   return {
     insert: (attachment) => insertAttachment(d1, attachment),

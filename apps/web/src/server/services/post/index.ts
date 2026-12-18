@@ -53,17 +53,12 @@ const commit = (deps: WriteDeps, principal: Principal, threadID: ThreadID, conte
   return checkAttachments(deps, content.attachmentIDs, now, principal)
     .andThen(() => stageBody(content, deps.bodies, deps.newID))
     .andThen((stored: StoredBody) =>
-      deps.posts
-        .append(threadID, toNewPost(content, stored, principal, now))
-        .andThen((outcome) => afterAppend(deps, principal, threadID, content, now, outcome))
-        .map((outcome) => {
-          settleBody(deps, stored, outcome.kind === 'created');
-          return outcome;
-        })
-        .mapErr((error) => {
-          settleBody(deps, stored, false);
-          return error;
-        }),
+      deps.posts.append(threadID, toNewPost(content, stored, principal, now)).andThen((outcome) => {
+        // The batch decides: a committed post keeps its body even if the read-back fails; a batch error leaves the
+        // object to the Cron's grace (it may have committed).
+        settleBody(deps, stored, outcome.kind === 'appended');
+        return afterAppend(deps, principal, threadID, content, now, outcome);
+      }),
     );
 };
 

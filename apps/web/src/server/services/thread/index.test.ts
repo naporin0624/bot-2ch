@@ -167,6 +167,14 @@ describe('thread.create', () => {
     expect(deps.bodies.delete).toHaveBeenCalledWith('bodies/ID2');
   });
 
+  it('keeps a long body when the thread was created but reading it back fails', async () => {
+    const { service, deps, deferred } = setup();
+    deps.threads.require.mockReturnValue(errAsync(new StorageUnavailableError()));
+
+    expect((await service.create(ALICE, input({ body: 'y'.repeat(70_000) }))).isErr()).toBe(true);
+    expect(deferred()).toEqual([]);
+  });
+
   it('keeps a long body of a created thread', async () => {
     const { service, deps, deferred } = setup();
     deps.threads.require.mockReturnValue(okAsync(threadRecord({ id: 'ID1' as typeof THREAD_ID })));
@@ -205,7 +213,7 @@ describe('thread.read', () => {
   it('reads the window, loading only the bodies that fit max_chars', async () => {
     const { service, deps } = setup();
     deps.threads.require.mockReturnValue(okAsync(threadRecord({ postCount: 9 })));
-    deps.posts.range.mockReturnValue(okAsync([r2Record(3, 7), r2Record(4, 100)]));
+    deps.posts.range.mockReturnValue(okAsync([r2Record(3, 7), r2Record(4, 11)]));
 
     const result = await service.read({ threadID: THREAD_ID, window: { kind: 'after', after: no(2) }, maxChars: 10, limit: 2 });
 
@@ -215,7 +223,7 @@ describe('thread.read', () => {
       ok([
         [
           { kind: 'full', markdown: 'from r2', chars: 7 },
-          { kind: 'truncated', excerpt: 'exc', chars: 100 },
+          { kind: 'truncated', excerpt: 'exc', chars: 11 },
         ],
         4,
       ]),

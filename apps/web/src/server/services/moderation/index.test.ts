@@ -48,15 +48,15 @@ describe('admin guard', () => {
 });
 
 describe('deletePost', () => {
-  it('soft-deletes the post and removes its attachments after the response', async () => {
+  it('soft-deletes the post (its attachments marked in the same batch) and removes their objects after the response', async () => {
     const { service, deps, settle } = setup();
-    deps.attachments.ofPost.mockReturnValue(okAsync([attached]));
+    deps.attachments.ofPost.mockReturnValue(okAsync([{ ...attached, lifecycle: { kind: 'deleted', deletedAt: NOW, object: 'requested' }, attachment: undefined }]));
 
     expect(await service.deletePost(ROOT, { threadID: THREAD_ID, no: no(3), reason: 'spam' })).toEqual(ok(undefined));
     await settle();
     expect(deps.moderation.deletePost).toHaveBeenCalledWith(THREAD_ID, 3, 'spam', NOW);
     expect(deps.attachments.ofPost).toHaveBeenCalledWith(THREAD_ID, 3);
-    expect(deps.attachments.save.mock.calls[0]?.[1]).toEqual({ kind: 'deleted', deletedAt: NOW, object: 'requested' });
+    expect(deps.attachments.save).toHaveBeenCalledExactlyOnceWith(attached.id, { kind: 'deleted', deletedAt: NOW, object: 'done' }, NOW);
     expect(deps.files.delete).toHaveBeenCalledOnce();
   });
 

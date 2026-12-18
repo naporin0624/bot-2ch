@@ -30,28 +30,17 @@ describe('toRange', () => {
 const deleted = (n: number): PostRecord => ({ threadID: 'T' as ThreadID, no: no(n), createdAt: 0, state: { kind: 'deleted', deletedAt: 1, reason: 'x' } });
 
 describe('planBodies', () => {
-  it('keeps bodies whole while they fit, and charges excerpts for the rest', () => {
-    // bodies: 5, 10 (excerpt 3), 5, 2 chars
+  it('keeps each body of at most max_chars whole, however many there are', () => {
     const records = [visibleRecord(1, 'aaaaa'), visibleRecord(2, 'bbbbbbbbbb'), visibleRecord(3, 'ccccc'), visibleRecord(4, 'dd')];
 
-    expect([...planBodies(records, 12)]).toEqual([1]);
-    expect([...planBodies(records, 13)]).toEqual([1, 3]);
-    expect([...planBodies(records, 15)]).toEqual([1, 2]);
-    expect([...planBodies(records, 100)]).toEqual([1, 2, 3, 4]);
+    expect([...planBodies(records, 5)]).toEqual([1, 3, 4]);
+    expect([...planBodies(records, 4)]).toEqual([4]);
+    expect([...planBodies(records, 10)]).toEqual([1, 2, 3, 4]);
   });
 
-  it('fits a body of exactly the budget', () => {
-    expect([...planBodies([visibleRecord(1, 'abc')], 3)]).toEqual([1]);
-    expect([...planBodies([visibleRecord(1, 'abc')], 2)]).toEqual([]);
-  });
-
-  it('never lets the budget go negative after an excerpt', () => {
-    expect([...planBodies([visibleRecord(1, 'abcdef'), visibleRecord(2, '')], 1)]).toEqual([2]);
-  });
-
-  it('counts the excerpt in code points', () => {
-    // excerpt '😀😀😀' is 3 code points; 4 - 3 leaves 1 for 'z'
-    expect([...planBodies([visibleRecord(1, '😀😀😀😀😀'), visibleRecord(2, 'z')], 4)]).toEqual([2]);
+  it('counts code points', () => {
+    expect([...planBodies([visibleRecord(1, '😀😀')], 2)]).toEqual([1]);
+    expect([...planBodies([visibleRecord(1, '😀😀')], 1)]).toEqual([]);
   });
 
   it('skips deleted posts', () => {

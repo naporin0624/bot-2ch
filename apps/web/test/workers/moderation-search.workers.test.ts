@@ -8,7 +8,7 @@ import type { ModerationRepository, NewPost, PostRepository, SearchRepository, U
 import { createPostRepository } from '../../src/server/repositories/posts';
 import { createRateLimit } from '../../src/server/repositories/rate-limit';
 import { createSearchRepository, createUpdatesRepository } from '../../src/server/repositories/search';
-import { ALICE, BOB, NOW, OTHER_THREAD, resetDB, SLUG, seedBoard, seedThread, THREAD } from './seed';
+import { ALICE, BOB, NOW, OTHER_THREAD, resetDB, SLUG, seedAttachment, seedBoard, seedThread, THREAD } from './seed';
 
 const no = (n: number) => n as PostNo;
 let moderation: ModerationRepository;
@@ -46,12 +46,23 @@ describe('moderation repository', () => {
     expect(await moderation.isBanned('carol' as Principal)).toEqual(ok(false));
   });
 
-  it('soft-deletes a post once', async () => {
-    await posts.append(THREAD, post('x'));
+  it('soft-deletes a post once, marking only its live attachments deleted in the same batch', async () => {
+    const ids = ['01JFZ8Y3X5K7M9N0P1Q2R3S4A1', '01JFZ8Y3X5K7M9N0P1Q2R3S4A2', '01JFZ8Y3X5K7M9N0P1Q2R3S4A3'] as const;
+    for (const id of ids) await seedAttachment(id);
+    await posts.append(THREAD, { ...post('x'), attachmentIDs: [ids[0], ids[1]] as unknown as NewPost['attachmentIDs'] });
+    await posts.append(THREAD, { ...post('y'), attachmentIDs: [ids[2]] as unknown as NewPost['attachmentIDs'] });
+    await env.DB.prepare('UPDATE attachments SET swept_at = 1 WHERE id = ?').bind(ids[1]).run();
 
     expect(await moderation.deletePost(THREAD, no(1), 'spam', 9)).toEqual(ok(true));
-    expect(await moderation.deletePost(THREAD, no(1), 'spam', 9)).toEqual(ok(false));
-    expect(await moderation.deletePost(THREAD, no(2), 'spam', 9)).toEqual(ok(false));
+    const marks = (await env.DB.prepare('SELECT id, deleted_at FROM attachments ORDER BY id').all<{ id: string; deleted_at: number | null }>()).results;
+    expect(marks).toEqual([
+      { id: ids[0], deleted_at: 9 },
+      { id: ids[1], deleted_at: null },
+      { id: ids[2], deleted_at: null },
+    ]);
+    expect(await moderation.deletePost(THREAD, no(1), 'spam', 10)).toEqual(ok(false));
+    expect(await moderation.deletePost(THREAD, no(3), 'spam', 9)).toEqual(ok(false));
+    expect((await env.DB.prepare('SELECT deleted_at FROM attachments WHERE id = ?').bind(ids[0]).first<{ deleted_at: number }>())?.deleted_at).toBe(9);
   });
 
   it('soft-deletes a thread once and lists it until purged', async () => {

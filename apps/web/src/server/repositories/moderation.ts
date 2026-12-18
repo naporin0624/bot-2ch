@@ -18,10 +18,20 @@ export const createModerationRepository = (db: DB): ModerationRepository => {
           .bind(principal, reason, by, now)
           .run(),
       ).map(() => undefined),
+    // The post and its attachments in one batch: attachment-lifecycle `delete` (live → deleted{requested}) is
+    // durable before any R2 work, so listObjectRequested retries it if the deferred purge fails.
     deletePost: (threadID, no, reason, now) =>
-      fromStorage(d1.prepare('UPDATE posts SET deleted_at = ?3, deleted_reason = ?4 WHERE thread_id = ?1 AND no = ?2 AND deleted_at IS NULL RETURNING no').bind(threadID, no, now, reason).all()).map(
-        ({ results }) => results.length === 1,
-      ),
+      fromStorage(
+        d1.batch([
+          d1.prepare('UPDATE posts SET deleted_at = ?3, deleted_reason = ?4 WHERE thread_id = ?1 AND no = ?2 AND deleted_at IS NULL RETURNING no').bind(threadID, no, now, reason),
+          d1
+            .prepare(
+              `UPDATE attachments SET deleted_at = ?3 WHERE deleted_at IS NULL AND swept_at IS NULL AND changes() = 1
+               AND id IN (SELECT attachment_id FROM post_attachments WHERE thread_id = ?1 AND no = ?2)`,
+            )
+            .bind(threadID, no, now),
+        ]),
+      ).map(([deleted]) => (deleted?.results.length ?? 0) === 1),
     deleteThread: (threadID, reason, now) =>
       fromStorage(d1.prepare('UPDATE threads SET deleted_at = ?2, deleted_reason = ?3 WHERE id = ?1 AND deleted_at IS NULL RETURNING id').bind(threadID, now, reason).all()).map(
         ({ results }) => results.length === 1,

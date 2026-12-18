@@ -1,6 +1,9 @@
 import type { AttachmentLifecycle } from '@bot-2ch/domain/attachment-lifecycle';
 import { ATTACHMENT_TTL_MS, MAX_POSTS_PER_THREAD } from '@bot-2ch/domain/limits';
 import type { Attachment, AttachmentID, AttachmentState, BoardSlug, EpochMillis, Principal, Thread, ThreadID, ThreadState } from '@bot-2ch/domain/model';
+import { StorageUnavailableError } from '@bot-2ch/domain/errors';
+import { err, ok } from 'neverthrow';
+import type { Result } from 'neverthrow';
 import { z } from 'zod';
 import type { AttachmentRecord, ThreadRecord } from './ports';
 
@@ -99,8 +102,12 @@ const toAttachment = (row: AttachmentRow, state: AttachmentState): Attachment =>
   return row.kind === 'image' ? { ...base, kind: 'image', width: row.width ?? 0, height: row.height ?? 0, alt: row.alt } : { ...base, kind: 'file' };
 };
 
-export const toAttachmentRecord = (raw: unknown): AttachmentRecord => {
-  const row = attachmentRowSchema.parse(raw);
+export const toAttachmentRecord = (raw: unknown): Result<AttachmentRecord, StorageUnavailableError> => {
+  const parsed = attachmentRowSchema.safeParse(raw);
+  return parsed.success ? ok(recordOf(parsed.data)) : err(new StorageUnavailableError({ cause: parsed.error }));
+};
+
+const recordOf = (row: AttachmentRow): AttachmentRecord => {
   const lifecycle = toLifecycle(row);
   const state = liveState(lifecycle);
   return { id: row.id as AttachmentID, r2Key: row.r2_key, lifecycle, attachment: state === undefined ? undefined : toAttachment(row, state) };
