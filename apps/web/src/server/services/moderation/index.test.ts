@@ -64,8 +64,30 @@ describe('deletePost', () => {
     const { service, deps, settle } = setup();
     deps.attachments.ofPost.mockReturnValue(errAsync(new StorageUnavailableError()));
 
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
     expect(await service.deletePost(ROOT, { threadID: THREAD_ID, no: no(3), reason: 'spam' })).toEqual(ok(undefined));
     expect((await settle()).map((outcome) => outcome.status)).toEqual(['fulfilled']);
+    expect(logged).toHaveBeenCalledWith(`[moderation] purge of post ${THREAD_ID}/3 failed; the Cron retries`, expect.any(StorageUnavailableError));
+    logged.mockRestore();
+  });
+
+  it('names the thread in a failed thread or board purge', async () => {
+    const { service, deps, settle } = setup();
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    deps.attachments.ofThread.mockReturnValue(errAsync(new StorageUnavailableError()));
+    deps.moderation.deleteBoard.mockReturnValue(okAsync([THREAD_ID]));
+
+    await service.deleteThread(ROOT, { threadID: THREAD_ID, reason: 'x' });
+    deps.threads.require.mockReturnValue(okAsync(threadRecord({ state: { kind: 'deleted', deletedAt: 1 } })));
+    await service.deleteBoard(ROOT, { board: SLUG, reason: 'x' });
+    await settle();
+
+    expect(logged.mock.calls.map(([message]) => message)).toEqual([
+      `[moderation] purge of thread ${THREAD_ID} failed; the Cron retries`,
+      `[moderation] purge of thread ${THREAD_ID} failed; the Cron retries`,
+    ]);
+    logged.mockRestore();
   });
 
   it('reports a post that is missing or already deleted', async () => {

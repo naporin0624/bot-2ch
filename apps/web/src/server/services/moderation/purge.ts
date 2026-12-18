@@ -2,7 +2,7 @@ import { fx as attachmentFx, transition as attachmentTransition } from '@bot-2ch
 import type { AttachmentEvent, AttachmentLifecycle } from '@bot-2ch/domain/attachment-lifecycle';
 import type { StorageUnavailableError } from '@bot-2ch/domain/errors';
 import type { EpochMillis } from '@bot-2ch/domain/model';
-import { fromThread, fx as threadFx, transition as threadTransition } from '@bot-2ch/domain/thread-lifecycle';
+import { fromThread, fx as threadFx } from '@bot-2ch/domain/thread-lifecycle';
 import type { ThreadLifecycle } from '@bot-2ch/domain/thread-lifecycle';
 import { okAsync } from 'neverthrow';
 import type { ResultAsync } from 'neverthrow';
@@ -58,7 +58,8 @@ const purgeAttachments = (deps: PurgeDeps, record: ThreadRecord, state: Extract<
   deps.attachments
     .ofThread(record.thread.id)
     .andThen((attachments) => sequence(attachments, (attachment) => dispatchAttachment(deps, attachment, { kind: 'delete', at: state.deletedAt }, now)))
-    .andThen(() => (threadTransition(state, { kind: 'purged' }) === state ? okAsync(undefined) : deps.moderation.markPurged(record.thread.id, now)));
+    // `purged`: deleted{requested} → deleted{done}, saved as threads.purged_at.
+    .andThen(() => deps.moderation.markPurged(record.thread.id, now));
 
 /** fx(state) of a thread (notifyDeleted, purgeAttachments); notifyPosted is the tools' job, not moderation's. */
 export const runThreadFx = (deps: PurgeDeps, record: ThreadRecord, state: ThreadLifecycle, now: EpochMillis): Storage<void> =>
