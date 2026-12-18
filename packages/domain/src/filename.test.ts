@@ -9,6 +9,10 @@ describe('normalizeFilename (design spec §5)', () => {
     { name: 'drops a windows path', raw: 'C:\\Users\\me\\a.txt', expected: 'a.txt' },
     { name: 'drops a traversal', raw: '../../secret.txt', expected: 'secret.txt' },
     { name: 'removes control characters', raw: 'a\u0000b\u001fc\u007fd\u0085e.txt', expected: 'abcde.txt' },
+    { name: 'removes zero-width characters', raw: 'a\u200bb\u200cc\u200dd\u200ee\u200ff.txt', expected: 'abcdef.txt' },
+    { name: 'removes bidi embedding controls', raw: 'a\u202ab\u202bc\u202cd\u202de\u202ef.txt', expected: 'abcdef.txt' },
+    { name: 'removes bidi isolate controls', raw: 'a\u2066b\u2067c\u2068d\u2069e.txt', expected: 'abcde.txt' },
+    { name: 'keeps characters next to the removed ranges', raw: 'a\u200ab\u2010c\u2029d\u202fe\u2065f\u206ag.txt', expected: 'a\u200ab\u2010c\u2029d\u202fe\u2065f\u206ag.txt' },
     { name: 'removes leading dots', raw: '...hidden', expected: 'hidden' },
     { name: 'keeps inner dots', raw: 'a.tar.gz', expected: 'a.tar.gz' },
     { name: 'trims surrounding spaces', raw: '  memo.md  ', expected: 'memo.md' },
@@ -63,6 +67,14 @@ describe('normalizeFilename (design spec §5)', () => {
   it('keeps an extension of 16 bytes', () => {
     const ext = `.${'e'.repeat(15)}`;
     expect(normalizeFilename(`${'a'.repeat(300)}${ext}`)).toBe(`${'a'.repeat(255 - 16)}${ext}`);
+  });
+
+  it.each<{ name: string; raw: string }>([
+    { name: 'a trailing dot', raw: `${'A'.repeat(250)}.bat.${'z'.repeat(20)}` },
+    { name: 'a trailing space', raw: `${'A'.repeat(250)}.bat ${'z'.repeat(20)}` },
+    { name: 'trailing dots and spaces', raw: `${'A'.repeat(248)}.bat. . ${'z'.repeat(20)}` },
+  ])('does not end with $name after the cut', ({ raw }) => {
+    expect(normalizeFilename(raw)).toBe(`${raw.slice(0, raw.indexOf('.bat'))}.bat`);
   });
 
   it('cuts a 17-byte extension with the name', () => {
