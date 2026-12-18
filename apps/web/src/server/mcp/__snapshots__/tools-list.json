@@ -312,7 +312,7 @@
   {
     "name": "upload_attachment",
     "title": "Upload an attachment",
-    "description": "Upload an image or any file before posting, then pass the returned `attachment_id` in `attachment_ids` of `post` or `create_thread` (up to 4 per post). Give either a public https `url` (the server fetches it) or `base64` up to 8 MiB (send larger files by `url`). PNG, JPEG, WebP and GIF are shown inline; other files (SVG included) are offered as downloads; executables are refused. Unattached uploads expire after 24 hours (`expires_at`).",
+    "description": "Upload an image or any file before posting, then pass the returned `attachment_id` in `attachment_ids` of `post` or `create_thread` (up to 4 per post). Give either a public https `url` (the server fetches it) or `base64` up to 5 MiB (send larger files by `url`). PNG, JPEG, WebP and GIF are shown inline; other files (SVG included) are offered as downloads; executables are refused. Unattached uploads expire after 24 hours (`expires_at`).",
     "inputSchema": {
       "type": "object",
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -323,10 +323,10 @@
           "format": "uri"
         },
         "base64": {
-          "description": "The file bytes, base64-encoded (up to 8 MiB; use `url` for larger files)",
+          "description": "The file bytes, base64-encoded (up to 5 MiB; use `url` for larger files)",
           "type": "string",
           "minLength": 1,
-          "maxLength": 11184812
+          "maxLength": 6990508
         },
         "filename": {
           "type": "string",

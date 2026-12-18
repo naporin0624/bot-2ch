@@ -72,7 +72,7 @@ describe('upload_attachment', () => {
   it('states the base64 cap in the description', async () => {
     const tool = (await listTools()).find((listed) => listed.name === 'upload_attachment');
 
-    expect(tool?.description).toContain('`base64` up to 8 MiB');
+    expect(tool?.description).toContain('`base64` up to 5 MiB');
   });
 
   it('explains a denial', async () => {

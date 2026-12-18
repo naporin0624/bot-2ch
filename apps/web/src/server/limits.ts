@@ -1,3 +1,5 @@
+import { MAX_BASE64_ATTACHMENT_BYTES } from '@bot-2ch/domain/limits';
+
 // Byte limits from vars (design spec §5, §14). The domain validates the same values; this sizes bodyLimit.
 
 export type Limits = {
@@ -8,8 +10,8 @@ export type Limits = {
 
 export const DEFAULT_LIMITS: Limits = { maxBodyBytes: 1_048_576, maxImageBytes: 10_485_760, maxAttachmentBytes: 26_214_400 };
 
-/** upload_attachment's base64 path is for small files; larger ones go through `url`. */
-export const BASE64_UPLOAD_MAX_BYTES = 8_388_608;
+/** upload_attachment's base64 path is for small files; larger ones go through `url`. The domain owns the value. */
+export const BASE64_UPLOAD_MAX_BYTES = MAX_BASE64_ATTACHMENT_BYTES;
 
 const JSON_OVERHEAD_BYTES = 65_536;
 

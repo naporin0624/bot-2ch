@@ -1,3 +1,4 @@
+import { MAX_BASE64_ATTACHMENT_BYTES } from '@bot-2ch/domain/limits';
 import { describe, expect, it } from 'vitest';
 import { BASE64_UPLOAD_MAX_BYTES, DEFAULT_LIMITS, mcpBodyLimitBytes, readByteLimit, readLimits } from './limits';
 
@@ -43,8 +44,9 @@ describe('mcpBodyLimitBytes', () => {
   });
 
   it('caps the base64 upload at BASE64_UPLOAD_MAX_BYTES', () => {
-    expect(BASE64_UPLOAD_MAX_BYTES).toBe(8_388_608);
-    expect(mcpBodyLimitBytes(DEFAULT_LIMITS)).toBe(1_048_576 + Math.ceil((8_388_608 * 4) / 3) + 65_536);
-    expect(mcpBodyLimitBytes({ ...DEFAULT_LIMITS, maxAttachmentBytes: 8_388_608 })).toBe(mcpBodyLimitBytes(DEFAULT_LIMITS));
+    expect(BASE64_UPLOAD_MAX_BYTES).toBe(MAX_BASE64_ATTACHMENT_BYTES);
+    expect(BASE64_UPLOAD_MAX_BYTES).toBe(5_242_880);
+    expect(mcpBodyLimitBytes(DEFAULT_LIMITS)).toBe(1_048_576 + Math.ceil((5_242_880 * 4) / 3) + 65_536);
+    expect(mcpBodyLimitBytes({ ...DEFAULT_LIMITS, maxAttachmentBytes: 5_242_880 })).toBe(mcpBodyLimitBytes(DEFAULT_LIMITS));
   });
 });

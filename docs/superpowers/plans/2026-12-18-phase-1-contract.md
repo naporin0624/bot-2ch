@@ -46,3 +46,12 @@ ACCESS_TEAM_DOMAIN=https://<your-team>.cloudflareaccess.com
 ACCESS_AUD=<your-access-application-aud>
 TRIP_PEPPER=<random-secret-for-trip-hmac>
 ```
+
+## 統合時の決定（Phase 1 integrator）
+
+- **凍結ファイルは変えない。** `AttachmentState` に swept / deleted を足す要望は採らない。消えた添付は wire に出ないので、`attachment-lifecycle.ts` の `AttachmentLifecycle` だけが持つ。`purge`（スレ）・`object`（添付）・`uploadedBy` も行の内部情報なので、`fromThread(thread, purge)` / `fromAttachmentState(state, uploadedBy)` の引数で渡す（`Attachment` は wire に出し、principal は表示しない方針のため）。
+- **一度だけの effect は状態に印を持つ。** `purgeAttachments` と `deleteObject` は、印が `requested` の間だけ `fx` が出す。D1 に `threads.purged_at` と添付の削除済みの印を持たせ、Cron が `requested` の行を組み立て直して `fx` をもう一度実行する（列は Phase 2 で services と一緒に足す）。`notifyPosted` / `notifyDeleted` は合図にすぎず、周期 pull で回復するので印を持たない。
+- **冪等キーはスレをまたいで一意。** `decidePost` は `{ threadID, no }` を受け、別スレのキーは `ValidationError`（`idempotency_key`）。`create_thread` の再送は `decideCreateThread`（キーを持つのが 1 番のレスなら duplicate）。エラークラスは増やさない。
+- **base64 アップロードの上限は 5 MiB**（`@bot-2ch/domain/limits` の `MAX_BASE64_ATTACHMENT_BYTES`）。`apps/web` はこれを import する。
+- **トリップは 10 文字**（設計書 §8.3）。`packages-domain.md` を合わせた。
+- **未決のまま**: `is_archived` を立てる操作（`archive` イベントはあるが呼ぶものがない）、`ban_principal` の対象の知り方、`boards` の `create_board` 用 `idempotency_key` 列。
