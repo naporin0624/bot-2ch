@@ -18,7 +18,7 @@ export const block = css({
   gap: '2',
 });
 
-export const header = css({
+export const headerRoot = css({
   display: 'flex',
   flexWrap: 'wrap',
   alignItems: 'center',

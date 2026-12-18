@@ -24,7 +24,7 @@ const HotBlock = ({ sort, onSortChange }: HotBlockProps) => {
   const more = useMemo(() => ({ sort: sortSearch(sort) }), [sort]);
   return (
     <section className={styles.block} aria-labelledby={headingID}>
-      <div className={styles.header}>
+      <div className={styles.headerRoot}>
         <h2 className={styles.heading} id={headingID} lang="en">
           Threads (24h)
         </h2>

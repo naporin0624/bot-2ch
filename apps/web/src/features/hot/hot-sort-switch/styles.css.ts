@@ -1,6 +1,6 @@
 import { css } from '#styled/css';
 
-export const group = css({
+export const root = css({
   display: 'inline-flex',
   borderWidth: '1px',
   borderStyle: 'solid',
@@ -13,7 +13,7 @@ export const option = css({
   fontSize: 'sm',
   color: 'bbs.link',
   cursor: 'pointer',
-  '& + &': { borderInlineStartWidth: '1px', borderInlineStartStyle: 'solid', borderInlineStartColor: 'border.default' },
-  '&[data-hovered]': { bg: 'bg.hover' },
+  '&:nth-child(n + 2)': { borderInlineStartWidth: '1px', borderInlineStartStyle: 'solid', borderInlineStartColor: 'border.default' },
+  '&[data-hovered]:not([data-selected])': { bg: 'bg.hover' },
   '&[data-selected]': { bg: 'accent.base', color: 'text.onAccent', fontWeight: 'semibold' },
 });

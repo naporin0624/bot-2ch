@@ -26,6 +26,6 @@ The top page's Hot column and `/hot` get a "Hot | Latest" switch kept in the URL
 5. repository `hot.ts`: two SQL (per order) with `until` and the keyset predicate; workers tests for ties, paging, EXPLAIN.
 6. service: decode cursor → filter → `hotPage`; `{ threads, nextCursor }`.
 7. REST / MCP / wire / description / tools-list snapshot / `pnpm docs:tools` / smoke.
-8. UI: `sort` search param on `/` (`hot=latest`) and `/hot` (`sort=latest`), `ToggleButtonGroup`, the row shows the
+8. UI: `sort` search param on `/` and `/hot` (`?sort=latest`; momentum stays out of the URL), `ToggleButtonGroup`, the row shows the
    last post time in Latest (`formatActivityTime` against `dataUpdatedAt`).
 9. mutator, gates, browser check at 1280 / 390.

@@ -11,6 +11,8 @@
  * A post written after the first page lands after `until` and never joins; the window no longer slides.
  * FROZEN = false models aggregating over the live window [now - WINDOW, now] and loses the no-gap guarantee.
  * A moderation delete still lowers a frozen key (DELETES): a thread may then come back on a later page.
+ * The model writes every later post after `until`; a post in the same millisecond as `until` (the bound is
+ * inclusive) or from a skewed clock can still join later pages, as created_at keys can in keyset-paging.qnt.
  *
  * Reader automaton (the client loop; the server is stateless):
  *   Reader  <-> Idle | Paging(cursor) | Done
