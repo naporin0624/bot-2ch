@@ -90,3 +90,11 @@ export const image = css({
   height: 'auto',
   marginBlock: '2',
 });
+
+/** `@◆trip`: reads as a name, not a URL. */
+export const mention = css({
+  color: 'bbs.link',
+  fontWeight: 'semibold',
+  textDecoration: 'none',
+  '&[data-hovered]': { textDecoration: 'underline' },
+});

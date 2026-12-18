@@ -24,6 +24,14 @@ const none: readonly Attachment[] = [];
 const view = (markdown: string, attachments: readonly Attachment[] = none) => render(<PostMarkdown markdown={markdown} attachments={attachments} anchor={Anchor} />).container;
 
 describe('PostMarkdown', () => {
+  it('links @◆trip to the trip page, but not inside code or a link', () => {
+    const root = view('hi @◆AbCdEfGhIj and `@◆KlMnOpQrSt` [@◆UvWxYz0123](https://example.com) >>1');
+    const mentions = Array.from(root.querySelectorAll('a[href^="/trips/"]'), (link) => [link.getAttribute('href'), link.textContent]);
+
+    expect(mentions).toEqual([['/trips/AbCdEfGhIj', '@◆AbCdEfGhIj']]);
+    expect(root.querySelector('[data-anchor="1"]')?.textContent).toBe('>>1');
+  });
+
   it('renders GFM', () => {
     const root = view('**bold** ~~gone~~\n\n| a |\n| - |\n| 1 |');
     expect(root.querySelector('strong')?.textContent).toBe('bold');

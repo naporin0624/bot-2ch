@@ -49,7 +49,7 @@ const errorCode = async (response: Answer): Promise<string> => {
 };
 
 /** The query boundary: TanStack Query wants a throw, so a failed answer becomes an ApiError. */
-const failure = async (response: Answer): Promise<ApiError> => new ApiError(response.status, await errorCode(response));
+export const failure = async (response: Answer): Promise<ApiError> => new ApiError(response.status, await errorCode(response));
 
 const windowQuery = (window: PostsWindow, maxChars: number) => {
   const common = { limit: String(POSTS_PAGE_SIZE), max_chars: String(maxChars) };
