@@ -15,7 +15,7 @@ const MAX_CURSOR_CHARS = 512;
 /** Query length cap (design spec §6). */
 export const MAX_QUERY_CHARS = 200;
 /** Top-level paths a board slug would shadow (`/$board` sits next to them). */
-export const RESERVED_SLUGS: readonly string[] = ['api', 'mcp', 'ws', 'files', 'search', 'assets'];
+export const RESERVED_SLUGS: readonly string[] = ['api', 'mcp', 'ws', 'files', 'search', 'assets', 'hot', 'trips'];
 /** Characters one read_thread post or read_post call returns at most. */
 export const MAX_READ_CHARS = 200_000;
 const MAX_PAGE_POSTS = 100;
