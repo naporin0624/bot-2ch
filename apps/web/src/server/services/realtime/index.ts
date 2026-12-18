@@ -51,7 +51,7 @@ const allowed = (allowConnection: RealtimeDeps['allowConnection'], request: Requ
       console.error('[realtime.connect] rate limit unavailable', error);
       return okAsync(true);
     })
-    .andThen((allow) => (allow ? okAsync(withRoomTag(request, key)) : errAsync(new RateLimitedError(ADMISSION_RETRY_AFTER_MS))));
+    .andThen((allow) => (allow ? ResultAsync.fromSafePromise(withRoomTag(request, key)) : errAsync(new RateLimitedError(ADMISSION_RETRY_AFTER_MS))));
 
 export const makeRealtimeService = ({ room, waitUntil, environment, allowConnection }: RealtimeDeps): RealtimeService => {
   const stub = (ref: RoomRef): RoomStub => room.getByName(roomName(ref), ROOM_RETRY);

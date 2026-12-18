@@ -3,7 +3,7 @@ import { runDurableObjectAlarm, runInDurableObject } from 'cloudflare:test';
 import { env } from 'cloudflare:workers';
 import { describe, expect, it } from 'vitest';
 import { RoomDO } from '../../src/realtime/room';
-import { MAX_CLIENT_CONNECTIONS, ROOM_TAG_HEADER } from '../../src/server/services/realtime/admission';
+import { MAX_CLIENT_CONNECTIONS, ROOM_TAG_HEADER, withRoomTag } from '../../src/server/services/realtime/admission';
 import type { BoardBatch } from '../../src/server/services/realtime/board-batch';
 
 // The Room DO in workerd (design spec §2.3). Hibernation cannot be forced from a test; the DO keeps no fields, so
@@ -183,12 +183,23 @@ describe('RoomDO: admission', () => {
     expect(await runInDurableObject(stub, async (_instance: RoomDO, state) => state.getWebSockets('ws:unverified').length)).toBe(MAX_CLIENT_CONNECTIONS);
   });
 
-  it('accepts a principal whose key is longer than the 256-character tag limit', async () => {
+  it('counts a principal whose key is over the 256-character tag limit by its hashed tag', async () => {
+    const stub = room('thread');
+    const tagged = await withRoomTag(new Request('https://room.internal/', { headers: upgradeAs() }), `ws:${'a'.repeat(300)}@example.com`);
+    const tag = tagged.headers.get(ROOM_TAG_HEADER) ?? '';
+
+    await open(stub, upgradeAs(tag));
+
+    expect(tag).toMatch(/^ws:sha256:[0-9a-f]{64}$/);
+    expect(await runInDurableObject(stub, async (_instance: RoomDO, state) => state.getWebSockets(tag).length)).toBe(1);
+  });
+
+  it('counts a raw tag header over the limit in the shared bucket, since the service never sends one', async () => {
     const stub = room('thread');
 
-    await open(stub, upgradeAs(`ws:${'a'.repeat(300)}@example.com`));
+    await open(stub, upgradeAs(`ws:${'a'.repeat(300)}`));
 
-    expect(await runInDurableObject(stub, async (_instance: RoomDO, state) => state.getWebSockets(`ws:${'a'.repeat(253)}`).length)).toBe(1);
+    expect(await runInDurableObject(stub, async (_instance: RoomDO, state) => state.getWebSockets('ws:unverified').length)).toBe(1);
   });
 });
 
