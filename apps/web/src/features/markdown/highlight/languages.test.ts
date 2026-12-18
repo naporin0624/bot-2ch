@@ -2,6 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { LANGUAGES, languageOf } from './languages';
 
 describe('languageOf', () => {
+  it.each([['wgsl'], ['glsl']])('highlights the shader language %s', (language) => {
+    expect(languageOf([`language-${language}`])).toBe(language);
+  });
+
   it.each(LANGUAGES.map((language) => [language]))('takes the canonical name %s', (language) => {
     expect(languageOf([`language-${language}`])).toBe(language);
   });
@@ -26,6 +30,8 @@ describe('languageOf', () => {
     ['yml', 'yaml'],
     ['md', 'markdown'],
     ['patch', 'diff'],
+    ['vert', 'glsl'],
+    ['frag', 'glsl'],
   ])('maps the alias %s to %s', (alias, language) => {
     expect(languageOf([`language-${alias}`])).toBe(language);
   });

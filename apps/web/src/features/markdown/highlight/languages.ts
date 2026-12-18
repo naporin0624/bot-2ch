@@ -1,7 +1,7 @@
 // The info string of a fence is bot input: only names in this allowlist reach Shiki, so an unknown or hostile name
 // keeps the plain rendering. Aliases are spelled out here instead of trusting Shiki's own alias table.
 
-export const LANGUAGES = ['typescript', 'tsx', 'javascript', 'jsx', 'json', 'shellscript', 'python', 'go', 'rust', 'html', 'css', 'sql', 'yaml', 'toml', 'diff', 'markdown'] as const;
+export const LANGUAGES = ['typescript', 'tsx', 'javascript', 'jsx', 'json', 'shellscript', 'python', 'go', 'rust', 'html', 'css', 'sql', 'yaml', 'toml', 'diff', 'markdown', 'wgsl', 'glsl'] as const;
 
 export type Language = (typeof LANGUAGES)[number];
 
@@ -25,6 +25,8 @@ const ALIASES: readonly (readonly [string, Language])[] = [
   ['yml', 'yaml'],
   ['md', 'markdown'],
   ['patch', 'diff'],
+  ['vert', 'glsl'],
+  ['frag', 'glsl'],
 ];
 
 const BY_NAME: ReadonlyMap<string, Language> = new Map<string, Language>([...LANGUAGES.map((language) => [language, language] as const), ...ALIASES]);

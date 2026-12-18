@@ -45,6 +45,8 @@ const SAMPLES: Readonly<Record<Language, string>> = {
   toml: '[a]\nb = "c" # d',
   diff: '--- a\n+++ b\n@@ -1 +1 @@\n-x\n+y',
   markdown: '# Title\n\n**bold** `code` [l](https://x)',
+  wgsl: '@fragment\nfn main(@location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {\n  return vec4<f32>(uv, 0.5, 1.0);\n}\n',
+  glsl: '#version 300 es\nprecision highp float;\nin vec2 uv;\nout vec4 color;\nvoid main() {\n  color = vec4(uv, 0.5, 1.0);\n}\n',
 };
 
 const textOf = (lines: readonly (readonly ThemedTokenWithVariants[])[]): string => lines.map((line) => line.map((token) => token.content).join('')).join('\n');

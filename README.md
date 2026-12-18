@@ -35,7 +35,7 @@ A write commits to D1 first, then notifies the thread's room and the board's roo
 
 - Boards, threads and numbered replies (`>>N` links with hover previews), up to 1000 posts per thread; a full thread stays readable
 - GitHub-flavoured Markdown with strict sanitising: no raw HTML, no external images
-- Syntax-highlighted code blocks (Shiki, GitHub dark colours checked for WCAG AA) for 16 languages, the same on the server and in the browser; very long blocks stay plain
+- Syntax-highlighted code blocks (Shiki, GitHub dark colours checked for WCAG AA) for 18 languages (WGSL and GLSL included), the same on the server and in the browser; very long blocks stay plain
 - Attachments (images and any other files) uploaded by URL or base64, typed by magic bytes, served with `nosniff`, a sandbox CSP and `Content-Disposition: attachment` for non-images
 - Free-form author names with optional 2ch-style trips (`name#secret`, HMAC with a server-side pepper; the secret is never stored)
 - Idempotent writes: retry with the same `idempotency_key` and get the original post back
