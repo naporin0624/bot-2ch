@@ -3,8 +3,8 @@ import { errAsync, ok, okAsync } from 'neverthrow';
 import { describe, expect, it, vi } from 'vitest';
 import type { AttachmentRecord, FileStore } from '../repositories/ports';
 import type { RealtimeService } from '../services/types';
-import { A1, fakeAttachments, fakeBodies, fakeModeration, NOW, pendingAttachment, THREAD_ID, threadRecord } from '../services/write.fixture';
-import { createSweeper, SWEEP_BATCH } from './sweeper';
+import { A1, fakeAttachments, fakeBodies, fakeFileListing, fakeModeration, NOW, pendingAttachment, THREAD_ID, threadRecord } from '../services/write.fixture';
+import { createSweeper, FILE_PAGES_PER_RUN, SWEEP_BATCH } from './sweeper';
 
 const setup = () => {
   const deps = {
@@ -13,6 +13,7 @@ const setup = () => {
     moderation: fakeModeration(),
     realtime: { notify: vi.fn<RealtimeService['notify']>(() => okAsync(undefined)), connect: vi.fn<RealtimeService['connect']>() },
     bodies: fakeBodies(),
+    fileListing: fakeFileListing(),
   };
   return { deps, sweep: createSweeper(deps) };
 };
@@ -34,6 +35,27 @@ describe('createSweeper', () => {
     expect(deps.files.delete.mock.calls).toEqual([['files/01JFZ8Y3X5K7M9N0P1Q2R3S4A1'], ['files/01JFZ8Y3X5K7M9N0P1Q2R3S4A2']]);
     expect(deps.moderation.markPurged).toHaveBeenCalledWith(THREAD_ID, NOW);
     expect(deps.bodies.list).toHaveBeenCalledWith(undefined, SWEEP_BATCH);
+    expect(deps.fileListing.list).toHaveBeenCalledWith(undefined, SWEEP_BATCH);
+  });
+
+  it('walks files/ for orphaned uploads and deletes them through FILES', async () => {
+    const { deps, sweep } = setup();
+    deps.fileListing.list.mockReturnValueOnce(okAsync({ objects: [{ key: 'files/ORPHAN', uploadedAt: 0 }], more: false }));
+
+    expect(await sweep(NOW)).toEqual(ok(undefined));
+    expect(deps.fileListing.owned).toHaveBeenCalledWith(['files/ORPHAN']);
+    expect(deps.files.delete).toHaveBeenCalledWith('files/ORPHAN');
+    expect(deps.fileListing.writeMark).toHaveBeenCalledWith(undefined);
+  });
+
+  it('lists at most FILE_PAGES_PER_RUN pages of files/ per run', async () => {
+    const { deps, sweep } = setup();
+    deps.fileListing.list.mockImplementation((startAfter) => okAsync({ objects: [{ key: `${startAfter ?? 'files/'}x`, uploadedAt: NOW }], more: true }));
+
+    await sweep(NOW);
+
+    expect(FILE_PAGES_PER_RUN).toBe(10);
+    expect(deps.fileListing.list).toHaveBeenCalledTimes(FILE_PAGES_PER_RUN);
   });
 
   it('goes on past a failing row and a failing listing, then reports the failure', async () => {
@@ -60,6 +82,7 @@ describe('createSweeper', () => {
     deps.files.delete.mockReturnValue(errAsync(outage));
     deps.attachments.ofThread.mockReturnValue(errAsync(outage));
     deps.bodies.list.mockReturnValue(errAsync(outage));
+    deps.fileListing.list.mockReturnValue(errAsync(outage));
 
     await sweep(NOW);
     deps.attachments.listExpired.mockReturnValue(errAsync(outage));
@@ -72,10 +95,12 @@ describe('createSweeper', () => {
       '[sweeper] deleteObject failed',
       '[sweeper] purge failed',
       '[sweeper] orphaned bodies failed',
+      '[sweeper] orphaned files failed',
       '[sweeper] expired uploads failed',
       '[sweeper] attachment objects failed',
       '[sweeper] thread purges failed',
       '[sweeper] orphaned bodies failed',
+      '[sweeper] orphaned files failed',
     ]);
     logged.mockRestore();
   });
@@ -85,5 +110,12 @@ describe('createSweeper', () => {
     deps.bodies.list.mockReturnValue(errAsync(outage));
 
     expect((await sweep(NOW)).isErr()).toBe(true);
+  });
+
+  it('counts a failed file sweep', async () => {
+    const { deps, sweep } = setup();
+    deps.fileListing.readMark.mockReturnValue(errAsync(outage));
+
+    expect((await sweep(NOW))._unsafeUnwrapErr().cause).toEqual(new Error('1 sweep steps failed'));
   });
 });

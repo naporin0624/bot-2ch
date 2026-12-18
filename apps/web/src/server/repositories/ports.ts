@@ -205,6 +205,16 @@ export interface BodyStore {
   writeMark(lastKey: string | undefined): Storage<void>;
 }
 
+/** files/ as the Cron walks it: R2's listing, which keys an attachments row holds, and where the last walk stopped. */
+export interface FileListing {
+  /** Up to `limit` objects under files/ in key order, after the key `startAfter`; `more` when the listing was cut. */
+  list(startAfter: string | undefined, limit: number): Storage<{ readonly objects: readonly ListedObject[]; readonly more: boolean }>;
+  /** The keys among `keys` that an attachments row holds, whatever its state (the lifecycle owns those objects). */
+  owned(keys: readonly string[]): Storage<ReadonlySet<string>>;
+  readMark(): Storage<string | undefined>;
+  writeMark(lastKey: string | undefined): Storage<void>;
+}
+
 /** What the object store learned while the bytes streamed through. */
 export type StoredObject = { readonly sha256: string; readonly head: Uint8Array };
 

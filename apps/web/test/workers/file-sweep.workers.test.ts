@@ -1,0 +1,81 @@
+import { env } from 'cloudflare:workers';
+import { ok } from 'neverthrow';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { createBodyStore } from '../../src/server/repositories/bodies';
+import { createFileListing, createFileStore } from '../../src/server/repositories/files';
+import type { FileListing } from '../../src/server/repositories/ports';
+import { FILE_SWEEP_GRACE_MS } from '../../src/server/services/attachment/file-object';
+import { sweepFiles } from '../../src/server/services/attachment/file-sweep';
+import { resetDB, seedAttachment } from './seed';
+
+// The FILES orphan sweep on local R2 and D1 (specs/file-object.qnt, specs/prefix-walk.qnt).
+
+const OWNED = '01JFZ8Y3X5K7M9N0P1Q2R3S4A1';
+const SWEPT = '01JFZ8Y3X5K7M9N0P1Q2R3S4A2';
+const ORPHAN = '01JFZ8Y3X5K7M9N0P1Q2R3S4A3';
+
+let listing: FileListing;
+let db: Awaited<ReturnType<typeof resetDB>>;
+
+const keysIn = async (bucket: R2Bucket, prefix: string) => (await bucket.list({ prefix })).objects.map((object) => object.key);
+
+beforeEach(async () => {
+  db = await resetDB();
+  for (const key of await keysIn(env.FILES, '')) await env.FILES.delete(key);
+  listing = createFileListing(env.FILES, db);
+});
+
+describe('file listing', () => {
+  it('lists files/ only, page by page, with the upload time', async () => {
+    await env.FILES.put('bodies/not-a-file', 'x');
+    for (const id of [OWNED, SWEPT, ORPHAN]) await env.FILES.put(`files/${id}`, 'x');
+
+    const first = (await listing.list(undefined, 2))._unsafeUnwrap();
+    expect(first.objects.map((object) => object.key)).toEqual([`files/${OWNED}`, `files/${SWEPT}`]);
+    expect(first.objects[0]?.uploadedAt).toBeGreaterThan(0);
+    expect(first.more).toBe(true);
+    expect((await listing.list(`files/${SWEPT}`, 2))._unsafeUnwrap()).toEqual({ objects: [expect.objectContaining({ key: `files/${ORPHAN}` })], more: false });
+  });
+
+  it('owns a key whose attachments row exists in any state, and only by the exact key', async () => {
+    await seedAttachment(OWNED);
+    await seedAttachment(SWEPT, { sweptAt: 5 });
+
+    expect(await listing.owned([`files/${OWNED}`, `files/${SWEPT}`, `files/${ORPHAN}`, `files/${OWNED}x`, `other/${OWNED}`])).toEqual(ok(new Set([`files/${OWNED}`, `files/${SWEPT}`])));
+    expect(await listing.owned([])).toEqual(ok(new Set()));
+  });
+
+  it('keeps its own walk mark, apart from the bodies walk', async () => {
+    const bodies = createBodyStore(env.BODIES, db);
+    await bodies.writeMark('bodies/b');
+
+    expect(await listing.readMark()).toEqual(ok(undefined));
+    await listing.writeMark(`files/${OWNED}`);
+    expect(await listing.readMark()).toEqual(ok(`files/${OWNED}`));
+    expect(await bodies.readMark()).toEqual(ok('bodies/b'));
+    await listing.writeMark(undefined);
+    expect(await listing.readMark()).toEqual(ok(undefined));
+  });
+});
+
+describe('sweepFiles end to end', () => {
+  it('deletes an upload that never got its row, past the grace, and keeps the owned ones', async () => {
+    await seedAttachment(OWNED);
+    await seedAttachment(SWEPT, { sweptAt: 5 });
+    for (const id of [OWNED, SWEPT, ORPHAN]) await env.FILES.put(`files/${id}`, 'x');
+    const later = Date.now() + FILE_SWEEP_GRACE_MS;
+
+    expect(await sweepFiles(listing, createFileStore(env.FILES), later, { pageSize: 2, maxPages: 5 })).toEqual(ok(0));
+
+    expect(await keysIn(env.FILES, 'files/')).toEqual([`files/${OWNED}`, `files/${SWEPT}`]);
+    expect(await listing.readMark()).toEqual(ok(undefined));
+  });
+
+  it('leaves a young unowned object alone (its upload may still insert the row)', async () => {
+    await env.FILES.put(`files/${ORPHAN}`, 'x');
+
+    await sweepFiles(listing, createFileStore(env.FILES), Date.now(), { pageSize: 2, maxPages: 5 });
+
+    expect(await keysIn(env.FILES, 'files/')).toEqual([`files/${ORPHAN}`]);
+  });
+});

@@ -11,6 +11,7 @@ import type { AttachmentRepository, FileStore, StoredObject } from '../../reposi
 import type { WriteGuard } from '../moderation/write-guard';
 import type { AttachmentService, AttachmentSource, UploadAttachmentInput } from '../types';
 import { fetchAttachment, streamOf } from './fetcher';
+import { fx, transition } from './file-object';
 import type { FetchedBody, FetchPorts } from './fetcher';
 import { imageSize } from './image-size';
 
@@ -80,14 +81,26 @@ export const toAttachment = (
   return size === undefined ? { ...base, kind: 'file' } : { ...base, kind: 'image', ...size, alt: upload.alt ?? null };
 };
 
-/** A refused upload has no row: nothing else would ever delete its object. */
-const deleteRefused = (deps: AttachmentServiceDeps, key: string): void =>
-  deps.defer(
-    deps.files.delete(key).match(
-      () => undefined,
-      (cause) => console.error('[attachment] failed to delete a refused upload', key, cause),
-    ),
-  );
+/** A refused upload has no row (file-object.ts: staged → refused): its fx deletes the object after the response. */
+const deleteRefused = (deps: AttachmentServiceDeps, key: string): void => {
+  for (const effect of fx(transition({ kind: 'staged' }, { kind: 'refused' }))) {
+    switch (effect.kind) {
+      case 'deleteObject':
+        // A failed DELETE leaves an orphan for the Cron (fromListing after the grace).
+        deps.defer(
+          deps.files.delete(key).match(
+            () => undefined,
+            (cause) => console.error('[attachment] failed to delete a refused upload', key, cause),
+          ),
+        );
+        break;
+      default: {
+        const _exhaustive: never = effect.kind;
+        return _exhaustive;
+      }
+    }
+  }
+};
 
 const store = (deps: AttachmentServiceDeps, principal: Principal, input: UploadAttachmentInput, filename: string, fetched: FetchedBody): ResultAsync<Attachment, UploadError> => {
   const id = deps.newID() as AttachmentID;
