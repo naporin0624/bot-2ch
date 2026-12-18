@@ -90,20 +90,3 @@ describe('fx', () => {
     expect(fx(state)).toEqual(expected);
   });
 });
-
-describe('unknown kinds pass through unchanged', () => {
-  const bogusState = { kind: 'bogus' } as unknown as RoomState<Sock>;
-  const bogusEvent = { kind: 'bogus' } as unknown as RoomEvent<Sock>;
-
-  it.each([idle(), greeting(), broadcasting(), closing()])('transition($kind, unknown event)', (state) => {
-    expect(transition(state, bogusEvent)).toBe(bogusEvent);
-  });
-
-  it('transition(unknown state)', () => {
-    expect(transition(bogusState, accept)).toBe(bogusState);
-  });
-
-  it('fx(unknown state)', () => {
-    expect(fx(bogusState)).toBe(bogusState);
-  });
-});

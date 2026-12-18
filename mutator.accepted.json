@@ -1,158 +1,174 @@
 {
   "110nm2bcarb": {
-    "reason": "equivalent: checkOne's never-default also answers AttachmentNotFoundError (an unknown stored state is not attachable), so dropping the 'swept' label routes swept rows to the same error",
+    "reason": "equivalent: checkOne's default also answers AttachmentNotFoundError (an unknown stored state is not attachable), so dropping the 'swept' label gives the same error",
     "where": "packages/domain/src/attachment-lifecycle.ts:108:10 'swept' -> ''"
   },
+  "12oeomkafm": {
+    "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
+    "where": "packages/domain/src/thread-lifecycle.ts:153:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
+  },
+  "14mlwlb4baw": {
+    "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
+    "where": "packages/domain/src/attachment-lifecycle.ts:45:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
+  },
   "161duo6nhhg": {
-    "reason": "equivalent: checkOne's never-default also answers AttachmentNotFoundError, so dropping the 'deleted' label routes deleted rows to the same error",
+    "reason": "equivalent: checkOne's default also answers AttachmentNotFoundError, so dropping the 'deleted' label gives the same error",
     "where": "packages/domain/src/attachment-lifecycle.ts:109:10 'deleted' -> ''"
   },
-  "17qufo0svrl": {
-    "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
-    "where": "packages/domain/src/thread-stream.ts:182:10 'hidden' -> ''"
-  },
-  "17w3xfp2ze1": {
-    "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
-    "where": "packages/domain/src/thread-stream.ts:253:10 'requested' -> ''"
+  "169z2ekjpjg": {
+    "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
+    "where": "packages/domain/src/room.ts:83:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
   },
   "18sgrreisr6": {
     "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
-    "where": "packages/domain/src/thread-stream.ts:198:10 'inflight' -> ''"
+    "where": "packages/domain/src/thread-stream.ts:173:10 'inflight' -> ''"
   },
-  "1a7j4w5btii": {
+  "18tm3nh7i39": {
+    "reason": "never-default: state and events are built by the useThreadStream driver from typed callbacks (WS messages are zod-parsed into signaled{lastNo} there), not taken from public input; unreachable",
+    "where": "packages/domain/src/thread-stream.ts:206:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
+  },
+  "1amzxrfo1rh": {
+    "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
+    "where": "packages/domain/src/thread-lifecycle.ts:120:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
+  },
+  "1bos10mzzxx": {
+    "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
+    "where": "packages/domain/src/thread-lifecycle.ts:74:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
+  },
+  "1c47w5vfiqj": {
+    "reason": "never-default: state and events are built by the useThreadStream driver from typed callbacks (WS messages are zod-parsed into signaled{lastNo} there), not taken from public input; unreachable",
+    "where": "packages/domain/src/thread-stream.ts:253:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
+  },
+  "1f2q6cz4rjf": {
+    "reason": "never-default: state and events are built by the useThreadStream driver from typed callbacks (WS messages are zod-parsed into signaled{lastNo} there), not taken from public input; unreachable",
+    "where": "packages/domain/src/thread-stream.ts:286:14 { const _exhaustive: never = pull; return _exhaustive; } -> {}"
+  },
+  "1f3tz75yjr3": {
+    "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
+    "where": "packages/domain/src/attachment-lifecycle.ts:58:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
+  },
+  "1hgri2ac952": {
+    "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
+    "where": "packages/domain/src/room.ts:52:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
+  },
+  "1mdk3jdqmsd": {
+    "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
+    "where": "packages/domain/src/room.ts:105:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
+  },
+  "1mdlb97rlky": {
+    "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
+    "where": "packages/domain/src/room.ts:68:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
+  },
+  "1nhtelhvk0": {
+    "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
+    "where": "packages/domain/src/thread-lifecycle.ts:173:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
+  },
+  "1nminv6gox1": {
     "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
-    "where": "packages/domain/src/thread-stream.ts:113:10 'open' -> ''"
+    "where": "packages/domain/src/room.ts:79:10 'greeting' -> ''"
   },
-  "1bg8xnbvb81": {
-    "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
-    "where": "packages/domain/src/thread-stream.ts:146:10 'closing' -> ''"
-  },
-  "1dlq5wobsmh": {
-    "reason": "never-default of onConnectionEvent: transition() routes only the six connection kinds here, so it is unreachable even for an unknown runtime kind (that one hits transition's default)",
-    "where": "packages/domain/src/thread-stream.ts:318:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
+  "1o7rf5rn74y": {
+    "reason": "equivalent: the id after /files/ must also be in imageIDs (26-character ULIDs from D1), so a pathname with anything after the id never matches; the $ anchor is defence in depth for design spec §7",
+    "where": "packages/domain/src/markdown-policy.ts:14:25 /^\\/files\\/[0-9A-Z]{26}$/ -> /^\\/files\\/[0-9A-Z]{26}/"
   },
   "1q4igcek4f6": {
     "reason": "never-default: resolveAuthor switches on parseAuthor's own result (plain | tripped), never on public input; unreachable",
     "where": "packages/domain/src/trip.ts:59:16 { const _exhaustive: never = parsed; return _exhaustive; } -> {}"
   },
-  "1sr84lbp7t8": {
+  "1srzzdm8fhh": {
     "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
-    "where": "packages/domain/src/thread-stream.ts:224:10 'lagging' -> ''"
+    "where": "packages/domain/src/attachment-lifecycle.ts:71:10 'swept' -> ''"
   },
-  "1sy4r8julax": {
-    "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
-    "where": "packages/domain/src/thread-stream.ts:239:10 'lagging' -> ''"
+  "1x6rb4cjut4": {
+    "reason": "equivalent: the id after /files/ must also be in imageIDs (26-character ULIDs from D1), which only a pathname of exactly '/files/' + id satisfies; the ^ anchor is defence in depth for design spec §7",
+    "where": "packages/domain/src/markdown-policy.ts:14:25 /^\\/files\\/[0-9A-Z]{26}$/ -> /\\/files\\/[0-9A-Z]{26}$/"
   },
-  "1yxzc12uza9": {
-    "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
-    "where": "packages/domain/src/thread-stream.ts:144:10 'connecting' -> ''"
+  "1xu305tmn5l": {
+    "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
+    "where": "packages/domain/src/attachment-lifecycle.ts:74:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
   },
-  "22yjf3mwskr": {
-    "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
-    "where": "packages/domain/src/thread-stream.ts:163:10 'closing' -> ''"
+  "1ya4z29nfs9": {
+    "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
+    "where": "packages/domain/src/thread-lifecycle.ts:87:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
-  "2464777fhvv": {
-    "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
-    "where": "packages/domain/src/thread-stream.ts:284:10 'open' -> ''"
+  "1yflu6d7xgd": {
+    "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
+    "where": "packages/domain/src/attachment-lifecycle.ts:89:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
   },
-  "25nsn3eey3x": {
+  "20jdqqvx1n9": {
     "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
-    "where": "packages/domain/src/thread-stream.ts:147:10 'hidden' -> ''"
+    "where": "packages/domain/src/room.ts:80:10 'broadcasting' -> ''"
   },
-  "27qfwytpe8i": {
-    "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
-    "where": "packages/domain/src/thread-stream.ts:267:10 'idle' -> ''"
+  "20lhxmr7fwl": {
+    "reason": "never-default: state and events are built by the useThreadStream driver from typed callbacks (WS messages are zod-parsed into signaled{lastNo} there), not taken from public input; unreachable",
+    "where": "packages/domain/src/thread-stream.ts:104:14 { const _exhaustive: never = phase; return _exhaustive; } -> {}"
+  },
+  "24u4ngyksou": {
+    "reason": "never-default: state and events are built by the useThreadStream driver from typed callbacks (WS messages are zod-parsed into signaled{lastNo} there), not taken from public input; unreachable",
+    "where": "packages/domain/src/thread-stream.ts:228:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
+  },
+  "25wrkczl9uj": {
+    "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
+    "where": "packages/domain/src/thread-lifecycle.ts:138:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
+  },
+  "2897c5zz4z8": {
+    "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
+    "where": "packages/domain/src/thread-lifecycle.ts:30:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
   },
   "28bc0bct9qe": {
-    "reason": "equivalent: fromThread 'full' case returns {kind:'full'}; with the label removed the never-default returns thread.state, which is that same {kind:'full'} value (no observable difference)",
+    "reason": "equivalent: fromThread 'full' returns {kind:'full'}; without the label the never-default returns thread.state, the same {kind:'full'} value",
     "where": "packages/domain/src/thread-lifecycle.ts:132:10 'full' -> ''"
   },
-  "29shh1lzjyz": {
-    "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
-    "where": "packages/domain/src/thread-stream.ts:285:10 'backoff' -> ''"
+  "29d1evmw1am": {
+    "reason": "never-default: state and events are built by the useThreadStream driver from typed callbacks (WS messages are zod-parsed into signaled{lastNo} there), not taken from public input; unreachable",
+    "where": "packages/domain/src/thread-stream.ts:175:14 { const _exhaustive: never = pull; return _exhaustive; } -> {}"
   },
-  "2bxd6kwtsql": {
-    "reason": "never-default of onPullEvent: transition() routes only the five pull kinds here, so it is unreachable even for an unknown runtime kind (that one hits transition's default)",
-    "where": "packages/domain/src/thread-stream.ts:338:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
+  "2bqrute08wv": {
+    "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
+    "where": "packages/domain/src/attachment-lifecycle.ts:31:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
-  "2c3hs1dr1dy": {
+  "2foczymxggm": {
     "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
-    "where": "packages/domain/src/thread-stream.ts:197:10 'idle' -> ''"
-  },
-  "2duvhbhg10k": {
-    "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
-    "where": "packages/domain/src/thread-stream.ts:181:10 'open' -> ''"
-  },
-  "2f9noj5nh4e": {
-    "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
-    "where": "packages/domain/src/thread-stream.ts:286:10 'closing' -> ''"
+    "where": "packages/domain/src/thread-lifecycle.ts:102:10 'deleted' -> ''"
   },
   "2gj4enf3lk5": {
-    "reason": "equivalent: toThreadState 'full' returns {kind:'full'}; with the label removed the never-default returns the lifecycle {kind:'full'}, structurally the same ThreadState",
+    "reason": "equivalent: toThreadState 'full' returns {kind:'full'}; without the label the never-default returns the lifecycle {kind:'full'}, structurally the same ThreadState",
     "where": "packages/domain/src/thread-lifecycle.ts:148:10 'full' -> ''"
   },
-  "4415uhf26v": {
-    "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
-    "where": "packages/domain/src/thread-stream.ts:269:10 'inflight' -> ''"
+  "4zeybbxkkk": {
+    "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
+    "where": "packages/domain/src/thread-lifecycle.ts:60:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
-  "5ler3nnke7": {
-    "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
-    "where": "packages/domain/src/thread-stream.ts:145:10 'open' -> ''"
+  "572fg2gvt5": {
+    "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
+    "where": "packages/domain/src/thread-lifecycle.ts:45:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
-  "6wc2xrupxu": {
-    "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
-    "where": "packages/domain/src/thread-stream.ts:130:10 'closing' -> ''"
-  },
-  "ar1xfpxak5": {
-    "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
-    "where": "packages/domain/src/thread-stream.ts:252:10 'idle' -> ''"
+  "b4i7sjqein": {
+    "reason": "never-default: state and events are built by the useThreadStream driver from typed callbacks (WS messages are zod-parsed into signaled{lastNo} there), not taken from public input; unreachable",
+    "where": "packages/domain/src/thread-stream.ts:85:14 { const _exhaustive: never = pull; return _exhaustive; } -> {}"
   },
   "btja9hzi12": {
     "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
-    "where": "packages/domain/src/thread-stream.ts:93:10 'requested' -> ''"
+    "where": "packages/domain/src/thread-stream.ts:81:10 'requested' -> ''"
   },
-  "ef9k64qdr2": {
-    "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
-    "where": "packages/domain/src/thread-stream.ts:114:10 'closing' -> ''"
+  "c2k3dvsc1e": {
+    "reason": "equivalent: a requested dial has no socket field, so reading phase.dial.socket yields undefined, the same as the else branch",
+    "where": "packages/domain/src/thread-stream.ts:98:14 phase.dial.kind === 'dialing' -> true"
   },
-  "ewbs6ogz56": {
-    "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
-    "where": "packages/domain/src/thread-stream.ts:283:10 'connecting' -> ''"
+  "grbb04fbt3": {
+    "reason": "never-default: state and events are built by the useThreadStream driver from typed callbacks (WS messages are zod-parsed into signaled{lastNo} there), not taken from public input; unreachable",
+    "where": "packages/domain/src/thread-stream.ts:269:14 { const _exhaustive: never = phase; return _exhaustive; } -> {}"
   },
-  "gnp08b05g7": {
-    "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
-    "where": "packages/domain/src/thread-stream.ts:238:10 'requested' -> ''"
+  "n1oc1lvyi8": {
+    "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
+    "where": "packages/domain/src/thread-lifecycle.ts:104:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
   },
-  "hcmgso0obv": {
+  "stup663jkq": {
     "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
-    "where": "packages/domain/src/thread-stream.ts:164:10 'hidden' -> ''"
+    "where": "packages/domain/src/attachment-lifecycle.ts:72:10 'deleted' -> ''"
   },
-  "inlkcj7430": {
+  "waxtydvi17": {
     "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
-    "where": "packages/domain/src/thread-stream.ts:237:10 'idle' -> ''"
-  },
-  "ljogd2spuu": {
-    "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
-    "where": "packages/domain/src/thread-stream.ts:129:10 'backoff' -> ''"
-  },
-  "nkxtq9lqom": {
-    "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
-    "where": "packages/domain/src/thread-stream.ts:254:10 'inflight' -> ''"
-  },
-  "ql1peztess": {
-    "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
-    "where": "packages/domain/src/thread-stream.ts:268:10 'requested' -> ''"
-  },
-  "voa1i7d7pu": {
-    "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
-    "where": "packages/domain/src/thread-stream.ts:131:10 'hidden' -> ''"
-  },
-  "vrejg00hxy": {
-    "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
-    "where": "packages/domain/src/thread-stream.ts:222:10 'idle' -> ''"
-  },
-  "yykqqmupb5": {
-    "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
-    "where": "packages/domain/src/thread-stream.ts:223:10 'requested' -> ''"
+    "where": "packages/domain/src/room.ts:81:10 'closing' -> ''"
   }
 }

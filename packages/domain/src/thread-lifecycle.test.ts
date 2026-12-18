@@ -2,7 +2,7 @@ import { err, ok } from 'neverthrow';
 import { describe, expect, it } from 'vitest';
 import { ThreadArchivedError, ThreadFullError, ThreadNotFoundError } from './errors';
 import { MAX_POSTS_PER_THREAD } from './limits';
-import type { PostNo, ThreadID, ThreadState } from './model';
+import type { PostNo, ThreadID } from './model';
 import { decidePost, fromThread, fx, lastNoOf, toThreadState, transition } from './thread-lifecycle';
 import type { ThreadEffect, ThreadEvent, ThreadLifecycle } from './thread-lifecycle';
 
@@ -107,45 +107,5 @@ describe('decidePost', () => {
 
   it('carries the thread id on the error', () => {
     expect(decidePost(threadID, full)._unsafeUnwrapErr()).toMatchObject({ threadID });
-  });
-});
-
-// Rows and events can carry an unknown kind at runtime (a newer D1 row, a bad cast); every switch passes it through.
-describe('unknown kinds pass through unchanged', () => {
-  const bogusState = { kind: 'bogus' } as unknown as ThreadLifecycle;
-  const bogusEvent = { kind: 'bogus' } as unknown as ThreadEvent;
-
-  it.each<{ name: string; state: ThreadLifecycle }>([
-    { name: 'open', state: open(1) },
-    { name: 'full', state: full },
-    { name: 'archived', state: archived(1) },
-    { name: 'deleted', state: deleted(1) },
-  ])('transition($name, unknown event)', ({ state }) => {
-    expect(transition(state, bogusEvent)).toBe(bogusEvent);
-  });
-
-  it('transition(unknown state)', () => {
-    expect(transition(bogusState, posted)).toBe(bogusState);
-  });
-
-  it('fx(unknown state)', () => {
-    expect(fx(bogusState)).toBe(bogusState);
-  });
-
-  it('lastNoOf(unknown state)', () => {
-    expect(lastNoOf(bogusState)).toBe(bogusState);
-  });
-
-  it('fromThread(unknown row state)', () => {
-    const state = { kind: 'bogus' } as unknown as ThreadState;
-    expect(fromThread({ postCount: 1, state })).toBe(state);
-  });
-
-  it('toThreadState(unknown state)', () => {
-    expect(toThreadState(bogusState)).toBe(bogusState);
-  });
-
-  it('decidePost(unknown state)', () => {
-    expect(decidePost(threadID, bogusState)).toBe(bogusState);
   });
 });

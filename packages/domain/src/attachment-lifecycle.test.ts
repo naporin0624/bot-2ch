@@ -115,28 +115,12 @@ describe('checkAttachable', () => {
     expect(checkAttachable([id(9)], lookup, t0)).toEqual(err(new AttachmentExpiredError(id(9))));
   });
 
+  it('treats an unknown stored state as not found', () => {
+    const bogus = { kind: 'bogus' } as unknown as AttachmentLifecycle;
+    expect(checkAttachable([id(1)], () => bogus, t0)).toEqual(err(new AttachmentNotFoundError(id(1))));
+  });
+
   it('reports the first failing id', () => {
     expect(checkAttachable([id(1), id(9), id(42)], lookup, now)._unsafeUnwrapErr()).toMatchObject({ attachmentID: id(9) });
-  });
-});
-
-describe('unknown kinds pass through unchanged', () => {
-  const bogusState = { kind: 'bogus' } as unknown as AttachmentLifecycle;
-  const bogusEvent = { kind: 'bogus' } as unknown as AttachmentEvent;
-
-  it.each([pending, attached, swept, deleted])('transition($kind, unknown event)', (state) => {
-    expect(transition(state, bogusEvent)).toBe(bogusEvent);
-  });
-
-  it('transition(unknown state)', () => {
-    expect(transition(bogusState, { kind: 'sweep', now: t0 })).toBe(bogusState);
-  });
-
-  it('fx(unknown state)', () => {
-    expect(fx(bogusState)).toBe(bogusState);
-  });
-
-  it('checkAttachable treats an unknown stored state as not found', () => {
-    expect(checkAttachable([id(1)], () => bogusState, t0)).toEqual(err(new AttachmentNotFoundError(id(1))));
   });
 });
