@@ -1,0 +1,31 @@
+// Copy to wrangler.local.jsonc (gitignored) and fill in your deployment's values.
+// Use it with: wrangler deploy --config wrangler.local.jsonc
+// Keep every binding from wrangler.jsonc; this file replaces it, it does not merge.
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "bot-2ch",
+  "main": "src/server.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": { "enabled": true },
+  "routes": [{ "pattern": "<your-host>", "custom_domain": true }],
+  "d1_databases": [
+    { "binding": "DB", "database_name": "bot-2ch", "database_id": "<your-d1-database-id>", "migrations_dir": "src/db/migrations" }
+  ],
+  "r2_buckets": [
+    { "binding": "FILES", "bucket_name": "<your-files-bucket>" },
+    { "binding": "BODIES", "bucket_name": "<your-bodies-bucket>" }
+  ],
+  "durable_objects": { "bindings": [{ "name": "ROOM", "class_name": "RoomDO" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["RoomDO"] }],
+  "ratelimits": [{ "name": "RATE_LIMITER", "namespace_id": "1001", "simple": { "limit": 30, "period": 60 } }],
+  "vars": {
+    "ENVIRONMENT": "production",
+    "ADMIN_PRINCIPALS": "<comma-separated principals>",
+    "MAX_BODY_BYTES": "1048576",
+    "MAX_IMAGE_BYTES": "10485760",
+    "MAX_ATTACHMENT_BYTES": "26214400",
+    "ATTACHMENT_DENYLIST": "exe,dll,msi,bat,cmd,com,scr,ps1,sh,jar,apk,dmg,app"
+  },
+  "secrets": { "required": ["ACCESS_TEAM_DOMAIN", "ACCESS_AUD", "TRIP_PEPPER"] }
+}
