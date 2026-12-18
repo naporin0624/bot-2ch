@@ -1,0 +1,63 @@
+{
+  "name": "@bot-2ch/ui",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "imports": {
+    "#styled/css": {
+      "types": "./styled-system/css/index.d.ts",
+      "default": "./styled-system/css/index.mjs"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "panda:codegen": "panda codegen",
+    "build": "panda codegen && tsdown && panda ship --outfile dist/panda.buildinfo.json",
+    "test": "vitest run",
+    "test:browser": "vitest --config vitest.browser.config.ts run",
+    "typecheck": "panda codegen && tsgo --noEmit -p tsconfig.json"
+  },
+  "peerDependencies": {
+    "@pandacss/dev": "^1.7.2",
+    "react": "^19.2.1",
+    "react-aria-components": "^1.14.0",
+    "react-dom": "^19.2.1"
+  },
+  "devDependencies": {
+    "@pandacss/dev": "^1.7.2",
+    "@testing-library/react": "^16.3.1",
+    "@types/node": "^24.19.5",
+    "@types/react": "^19.2.7",
+    "@types/react-dom": "^19.2.3",
+    "@typescript/native-preview": "7.0.0-dev.20260613.1",
+    "@vitejs/plugin-react": "^5.2.0",
+    "@vitest/browser": "5.1.2",
+    "@vitest/browser-playwright": "5.1.2",
+    "jsdom": "27.4.0",
+    "playwright": "^1.57.0",
+    "react": "^19.2.3",
+    "react-aria-components": "^1.14.0",
+    "react-dom": "^19.2.3",
+    "tsdown": "^0.23.4",
+    "typescript": "5.9.3",
+    "vite": "8.4.4",
+    "vitest": "5.1.2",
+    "vitest-browser-react": "2.3.0"
+  },
+  "exports": {
+    "./button-group": "./dist/button-group/index.js",
+    "./context-menu": "./dist/context-menu/index.js",
+    "./dialog": "./dist/dialog/index.js",
+    "./disclosure": "./dist/disclosure/index.js",
+    "./error-fallback": "./dist/error-fallback/index.js",
+    "./number-field": "./dist/number-field/index.js",
+    "./preset": "./dist/preset.js",
+    "./select-field": "./dist/select-field/index.js",
+    "./splash": "./dist/splash/index.js",
+    "./toggle-field": "./dist/toggle-field/index.js",
+    "./package.json": "./package.json",
+    "./panda.buildinfo.json": "./dist/panda.buildinfo.json"
+  }
+}
