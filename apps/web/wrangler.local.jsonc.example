@@ -1,5 +1,6 @@
 // Copy to wrangler.local.jsonc (gitignored) and fill in your deployment's values.
-// Use it with: wrangler deploy --config wrangler.local.jsonc
+// Build and deploy with it: WRANGLER_CONFIG=wrangler.local.jsonc pnpm build && pnpm exec wrangler deploy
+// (`wrangler deploy --config` alone skips the Vite build, so the entry cannot resolve.)
 // Keep every binding from wrangler.jsonc; this file replaces it, it does not merge.
 {
   "$schema": "./node_modules/wrangler/config-schema.json",

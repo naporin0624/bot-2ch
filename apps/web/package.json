@@ -11,11 +11,12 @@
   },
   "scripts": {
     "cf-typegen": "wrangler types --strict-vars=false",
-    "panda:codegen": "panda codegen",
-    "dev": "panda codegen && vite dev",
-    "build": "panda codegen && vite build",
+    "ui:ensure": "test -f ../../packages/ui/dist/preset.js || pnpm -F @bot-2ch/ui build",
+    "panda:codegen": "pnpm ui:ensure && panda codegen",
+    "dev": "pnpm panda:codegen && vite dev",
+    "build": "pnpm panda:codegen && vite build",
     "test": "vitest run",
-    "typecheck": "wrangler types --strict-vars=false && panda codegen && tsgo --noEmit -p tsconfig.json"
+    "typecheck": "wrangler types --strict-vars=false && pnpm panda:codegen && tsgo --noEmit -p tsconfig.json"
   },
   "dependencies": {
     "@bot-2ch/domain": "workspace:*",
@@ -24,6 +25,7 @@
     "@modelcontextprotocol/server": "^2.6.0",
     "@tanstack/react-query": "^5.108.8",
     "@tanstack/react-router": "^1.171.0",
+    "@tanstack/react-router-ssr-query": "^1.167.3",
     "@tanstack/react-start": "^1.170.1",
     "drizzle-orm": "^0.45.4",
     "durabcast": "^0.2.4",
@@ -33,10 +35,12 @@
     "react": "^19.2.3",
     "react-aria-components": "^1.23.0",
     "react-dom": "^19.2.3",
+    "react-error-boundary": "^6.1.7",
     "react-markdown": "^10.1.0",
     "rehype-sanitize": "^6.0.0",
     "remark-gfm": "^4.0.1",
     "ulid": "^3.0.2",
+    "unist-util-visit": "^5.2.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
@@ -44,6 +48,8 @@
     "@cloudflare/vitest-plugin": "^1.13.0",
     "@pandacss/dev": "^1.7.2",
     "@testing-library/react": "^16.3.1",
+    "@types/hast": "^3.0.5",
+    "@types/mdast": "^4.0.4",
     "@types/node": "^24.19.5",
     "@types/react": "^19.2.7",
     "@types/react-dom": "^19.2.3",
