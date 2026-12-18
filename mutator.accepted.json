@@ -484,7 +484,7 @@
     "where": "apps/web/src/server/services/post/body-object.ts:27:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
   "kp3l3elp68": {
-    "reason": "never-default: ThreadState comes from Thread rows parsed with zod (rows.ts) or the notify RPC our own services send; unreachable",
+    "reason": "never-default: ThreadState reaches compareThreadVersion from Thread rows parsed with zod (rows.ts) via the notify RPC, and in the browser from board frames that wire.ts decodes with zod (threadStateSchema); unreachable",
     "where": "apps/web/src/server/services/realtime/board-batch.ts:64:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
   },
   "l5sho7nxyg": {

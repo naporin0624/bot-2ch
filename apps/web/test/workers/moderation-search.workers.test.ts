@@ -1,3 +1,4 @@
+import { StorageUnavailableError } from '@bot-2ch/domain/errors';
 import { env } from 'cloudflare:workers';
 import type { BoardSlug, PostNo, Principal } from '@bot-2ch/domain/model';
 import { ok } from 'neverthrow';
@@ -228,5 +229,15 @@ describe('rate limit', () => {
     const limit = createRateLimit({ limit: async () => ({ success: false }) });
 
     expect(await limit('k')).toEqual(ok(false));
+  });
+
+  it('turns a missing or synchronously throwing binding into a storage error, not a crash', async () => {
+    expect((await createRateLimit(undefined)('k'))._unsafeUnwrapErr()).toBeInstanceOf(StorageUnavailableError);
+    const throwing = {
+      limit: () => {
+        throw new TypeError('not a binding');
+      },
+    } as unknown as RateLimit;
+    expect((await createRateLimit(throwing)('k'))._unsafeUnwrapErr()).toBeInstanceOf(StorageUnavailableError);
   });
 });
