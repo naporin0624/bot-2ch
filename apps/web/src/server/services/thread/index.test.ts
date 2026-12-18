@@ -6,11 +6,14 @@ import { describe, expect, it, vi } from 'vitest';
 import type { PostRecord, UpdatesRepository } from '../../repositories/ports';
 import type { WriteGuard } from '../moderation/write-guard';
 import { A1, ALICE, fakeBoards, fakeWriteDeps, NOW, no, OTHER_ID, pendingAttachment, SLUG, thread, THREAD_ID, threadRecord, visibleRecord } from '../write.fixture';
-import { createThreadService, RECENT_POSTS, THREAD_PAGE_SIZE, UPDATES_PAGE_POSTS } from './index';
+import type { PageOrder } from '@bot-2ch/domain/cursor';
+import { THREADS_PAGE, UPDATES_THREADS } from '@bot-2ch/domain/read-params';
+import { createThreadService, RECENT_POSTS, UPDATES_PAGE_POSTS } from './index';
 
 const hmac = async () => new Uint8Array(32);
 const KEY = 'k' as IdempotencyKey;
-const board: Board = { slug: SLUG, title: 'n', description: '', createdAt: NOW };
+const board: Board = { slug: SLUG, title: 'n', description: '', createdAt: NOW, lastPostedAt: NOW };
+const BUMP_DESC: PageOrder = { sort: 'bump', direction: 'desc' };
 
 const setup = (guard: WriteGuard = () => okAsync(undefined)) => {
   const world = fakeWriteDeps();
@@ -29,30 +32,59 @@ const wholePost = (n: number, text: string, chars = 5, threadID = THREAD_ID) => 
 });
 
 describe('thread.list', () => {
-  it('lists a page of a live board and keys the cursor by the sort', async () => {
+  it('lists a page of a live board and keys the cursor by the sort and direction', async () => {
     const { service, deps } = setup();
-    const rows = Array.from({ length: THREAD_PAGE_SIZE + 1 }, (_, index) => thread({ id: `T${index}` as typeof THREAD_ID, createdAt: index, lastPostedAt: 100 + index }));
+    const rows = Array.from({ length: 4 }, (_, index) => thread({ id: `T${index}` as typeof THREAD_ID, createdAt: index, lastPostedAt: 100 + index }));
     deps.threads.list.mockReturnValue(okAsync(rows));
-    const last = rows[THREAD_PAGE_SIZE - 1];
 
-    expect((await service.list({ board: SLUG, sort: 'bump' })).map((page) => page.nextCursor)).toEqual(ok(encodePageCursor({ at: last?.lastPostedAt ?? 0, id: last?.id ?? '' })));
-    expect((await service.list({ board: SLUG, sort: 'new' })).map((page) => page.nextCursor)).toEqual(ok(encodePageCursor({ at: last?.createdAt ?? 0, id: last?.id ?? '' })));
-    expect(deps.threads.list).toHaveBeenCalledWith(SLUG, 'bump', undefined, THREAD_PAGE_SIZE + 1);
+    expect((await service.list({ board: SLUG, sort: 'bump', direction: 'desc', limit: 3 })).map((page) => [page.items, page.nextCursor])).toEqual(
+      ok([rows.slice(0, 3), encodePageCursor(BUMP_DESC, { at: 102, id: 'T2' })]),
+    );
+    expect((await service.list({ board: SLUG, sort: 'new', direction: 'asc', limit: 3 })).map((page) => page.nextCursor)).toEqual(
+      ok(encodePageCursor({ sort: 'new', direction: 'asc' }, { at: 2, id: 'T2' })),
+    );
+    expect(deps.threads.list).toHaveBeenNthCalledWith(1, SLUG, { order: BUMP_DESC, limit: 4 });
+    expect(deps.threads.list).toHaveBeenNthCalledWith(2, SLUG, { order: { sort: 'new', direction: 'asc' }, limit: 4 });
+  });
+
+  it('reads one more than the default page without a limit', async () => {
+    const { service, deps } = setup();
+
+    await service.list({ board: SLUG, sort: 'bump', direction: 'desc' });
+
+    expect(deps.threads.list).toHaveBeenCalledWith(SLUG, { order: BUMP_DESC, limit: THREADS_PAGE.default + 1 });
   });
 
   it('passes the decoded cursor', async () => {
     const { service, deps } = setup();
 
-    await service.list({ board: SLUG, sort: 'new', cursor: encodePageCursor({ at: 3, id: 'X' }) });
+    await service.list({ board: SLUG, sort: 'bump', direction: 'desc', cursor: encodePageCursor(BUMP_DESC, { at: 3, id: 'X' }) });
 
-    expect(deps.threads.list).toHaveBeenCalledWith(SLUG, 'new', { at: 3, id: 'X' }, THREAD_PAGE_SIZE + 1);
+    expect(deps.threads.list).toHaveBeenCalledWith(SLUG, { order: BUMP_DESC, after: { at: 3, id: 'X' }, limit: THREADS_PAGE.default + 1 });
   });
 
-  it('refuses a missing board and a bad cursor', async () => {
-    const { service } = setup();
+  it.each([
+    ['猫の集会', { kind: 'fullText', phrase: '"猫の集会"' }],
+    ['abc', { kind: 'fullText', phrase: '"abc"' }],
+    ['  ab ', { kind: 'substring', pattern: '%ab%' }],
+    ['5%', { kind: 'substring', pattern: '%5\\%%' }],
+  ])('filters by the title %j', async (query, title) => {
+    const { service, deps } = setup();
 
-    expect(await service.list({ board: 'nope' as BoardSlug, sort: 'bump' })).toEqual(err(new BoardNotFoundError('nope' as BoardSlug)));
-    expect((await service.list({ board: SLUG, sort: 'bump', cursor: 'bad' as PageCursor }))._unsafeUnwrapErr()).toBeInstanceOf(ValidationError);
+    await service.list({ board: SLUG, sort: 'bump', direction: 'desc', query });
+
+    expect(deps.threads.list).toHaveBeenCalledWith(SLUG, { order: BUMP_DESC, limit: THREADS_PAGE.default + 1, title });
+  });
+
+  it('refuses a missing board, a bad cursor, a cursor of another order and a blank query', async () => {
+    const { service, deps } = setup();
+    const base = { board: SLUG, sort: 'bump', direction: 'desc' } as const;
+
+    expect(await service.list({ ...base, board: 'nope' as BoardSlug })).toEqual(err(new BoardNotFoundError('nope' as BoardSlug)));
+    expect((await service.list({ ...base, cursor: 'bad' as PageCursor }))._unsafeUnwrapErr()).toBeInstanceOf(ValidationError);
+    expect((await service.list({ ...base, direction: 'asc', cursor: encodePageCursor(BUMP_DESC, { at: 3, id: 'X' }) }))._unsafeUnwrapErr()).toBeInstanceOf(ValidationError);
+    expect(await service.list({ ...base, query: '  ' })).toEqual(err(new ValidationError([{ path: 'query', message: 'query is empty' }])));
+    expect(deps.threads.list).not.toHaveBeenCalled();
   });
 });
 
@@ -243,7 +275,7 @@ describe('thread.read', () => {
 
     const result = await service.read({ threadID: THREAD_ID, window: { kind: 'after', after: no(2) }, maxChars: 10, limit: 2 });
 
-    expect(deps.posts.range).toHaveBeenCalledWith(THREAD_ID, { from: 3, to: 1000, limit: 2, fromEnd: false });
+    expect(deps.posts.range).toHaveBeenCalledWith(THREAD_ID, { from: 3, to: 1000, limit: 2, fromEnd: false, order: 'asc' });
     expect(deps.bodies.get).toHaveBeenCalledExactlyOnceWith('bodies/3');
     expect(result.map((posts) => [posts.posts.map((post) => (post.state.kind === 'visible' ? post.state.body : undefined)), posts.nextAfterNo])).toEqual(
       ok([
@@ -263,8 +295,26 @@ describe('thread.read', () => {
     deps.threads.require.mockReturnValue(okAsync(threadRecord({ postCount: 2 })));
 
     expect(await service.read({ threadID: THREAD_ID, window: { kind: 'tail' } })).toEqual(
-      ok({ thread: thread({ postCount: 2 }), posts: [wholePost(1, 'hello'), { threadID: THREAD_ID, no: 2, createdAt: NOW, state: removed.state }], nextAfterNo: null }),
+      ok({ thread: thread({ postCount: 2 }), posts: [wholePost(1, 'hello'), { threadID: THREAD_ID, no: 2, createdAt: NOW, state: removed.state }], nextAfterNo: null, nextBeforeNo: null }),
     );
+  });
+
+  it('reads newest first with order desc and gives both continuations', async () => {
+    const { service, deps } = setup();
+    deps.threads.require.mockReturnValue(okAsync(threadRecord({ postCount: 9 })));
+    deps.posts.range.mockReturnValue(okAsync([visibleRecord(8, 'h'), visibleRecord(7, 'g')]));
+
+    const result = await service.read({ threadID: THREAD_ID, window: { kind: 'before', before: no(9) }, limit: 2, order: 'desc' });
+
+    expect(deps.posts.range).toHaveBeenCalledWith(THREAD_ID, { from: 1, to: 8, limit: 2, fromEnd: true, order: 'desc' });
+    expect(result.map((posts) => [posts.posts.map((post) => post.no), posts.nextAfterNo, posts.nextBeforeNo])).toEqual(ok([[8, 7], 8, 7]));
+  });
+
+  it('rejects after with order desc before reading', async () => {
+    const { service, deps } = setup();
+
+    expect((await service.read({ threadID: THREAD_ID, window: { kind: 'after', after: no(2) }, order: 'desc' }))._unsafeUnwrapErr()).toBeInstanceOf(ValidationError);
+    expect(deps.posts.range).not.toHaveBeenCalled();
   });
 
   it('hides a deleted thread', async () => {
@@ -308,6 +358,26 @@ describe('thread.updates', () => {
     await service.updates({});
 
     expect(updates.changesSince).toHaveBeenLastCalledWith(0, undefined, UPDATES_PAGE_POSTS);
+  });
+
+  it('stops before the (limit + 1)-th thread and continues after the last row it kept', async () => {
+    const { service, updates } = setup();
+    const OTHER = 'T2' as typeof THREAD_ID;
+    updates.changesSince.mockReturnValue(okAsync({ rows: [...rows, { seq: 6, threadID: OTHER, board: SLUG, title: 'u', no: no(1) }], maxSeq: 9 }));
+
+    expect(await service.updates({ since: encodeUpdatesCursor(3), limit: 1 })).toEqual(
+      ok({ threads: [{ threadID: THREAD_ID, board: SLUG, title: 't', lastNo: 3, newCount: 2 }], nextSince: encodeUpdatesCursor(5) }),
+    );
+  });
+
+  it('keeps every thread up to the default limit', async () => {
+    const { service, updates } = setup();
+    const many = Array.from({ length: UPDATES_THREADS.default + 1 }, (_, index) => ({ seq: 10 + index, threadID: `T${index}` as typeof THREAD_ID, board: SLUG, title: 't', no: no(1) }));
+    updates.changesSince.mockReturnValue(okAsync({ rows: many, maxSeq: 900 }));
+
+    const result = await service.updates({ since: encodeUpdatesCursor(3) });
+
+    expect(result.map((value) => [value.threads.length, value.nextSince])).toEqual(ok([UPDATES_THREADS.default, encodeUpdatesCursor(10 + UPDATES_THREADS.default - 1)]));
   });
 
   it('refuses a bad cursor and a missing board', async () => {

@@ -1,153 +1,9 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "6bb95647-18a5-49f0-a647-168c7fcb4e66",
+  "id": "e90da588-5c6a-4b3c-87c7-a3cd9c5f5fa5",
   "prevId": "8376dbc1-ace3-4197-a408-416ee69eb9db",
   "tables": {
-    "attachment_uploads": {
-      "name": "attachment_uploads",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "r2_key": {
-          "name": "r2_key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "upload_id": {
-          "name": "upload_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "filename": {
-          "name": "filename",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "bytes": {
-          "name": "bytes",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "alt": {
-          "name": "alt",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "uploaded_by_principal": {
-          "name": "uploaded_by_principal",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "expires_at": {
-          "name": "expires_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "claimed_at": {
-          "name": "claimed_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "verified_at": {
-          "name": "verified_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "rejected_at": {
-          "name": "rejected_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "rejection": {
-          "name": "rejection",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "expired_at": {
-          "name": "expired_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "cleaned_at": {
-          "name": "cleaned_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        }
-      },
-      "indexes": {
-        "attachment_uploads_expiry_idx": {
-          "name": "attachment_uploads_expiry_idx",
-          "columns": [
-            "verified_at",
-            "rejected_at",
-            "expired_at",
-            "expires_at"
-          ],
-          "isUnique": false
-        },
-        "attachment_uploads_cleanup_idx": {
-          "name": "attachment_uploads_cleanup_idx",
-          "columns": [
-            "cleaned_at",
-            "rejected_at",
-            "expired_at"
-          ],
-          "isUnique": false
-        }
-      },
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "checkConstraints": {
-        "attachment_uploads_bytes": {
-          "name": "attachment_uploads_bytes",
-          "value": "\"attachment_uploads\".\"bytes\" > 0"
-        },
-        "attachment_uploads_rejection": {
-          "name": "attachment_uploads_rejection",
-          "value": "(\"attachment_uploads\".\"rejected_at\" IS NULL) = (\"attachment_uploads\".\"rejection\" IS NULL)"
-        }
-      }
-    },
     "attachments": {
       "name": "attachments",
       "columns": {
@@ -373,6 +229,14 @@
           "notNull": true,
           "autoincrement": false
         },
+        "last_posted_at": {
+          "name": "last_posted_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 0
+        },
         "deleted_at": {
           "name": "deleted_at",
           "type": "integer",
@@ -388,7 +252,24 @@
           "autoincrement": false
         }
       },
-      "indexes": {},
+      "indexes": {
+        "boards_new_idx": {
+          "name": "boards_new_idx",
+          "columns": [
+            "created_at",
+            "slug"
+          ],
+          "isUnique": false
+        },
+        "boards_bump_idx": {
+          "name": "boards_bump_idx",
+          "columns": [
+            "last_posted_at",
+            "slug"
+          ],
+          "isUnique": false
+        }
+      },
       "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
@@ -673,6 +554,15 @@
           ],
           "isUnique": false,
           "where": "\"posts\".\"body_r2_key\" IS NOT NULL"
+        },
+        "posts_author_trip_idx": {
+          "name": "posts_author_trip_idx",
+          "columns": [
+            "author_trip",
+            "seq"
+          ],
+          "isUnique": false,
+          "where": "\"posts\".\"author_trip\" IS NOT NULL"
         }
       },
       "foreignKeys": {
@@ -823,7 +713,7 @@
           "name": "threads_board_bump_idx",
           "columns": [
             "board_slug",
-            "\"last_posted_at\" DESC",
+            "last_posted_at",
             "id"
           ],
           "isUnique": false
@@ -832,7 +722,7 @@
           "name": "threads_board_new_idx",
           "columns": [
             "board_slug",
-            "\"created_at\" DESC",
+            "created_at",
             "id"
           ],
           "isUnique": false
@@ -871,21 +761,6 @@
     "columns": {}
   },
   "internal": {
-    "indexes": {
-      "threads_board_bump_idx": {
-        "columns": {
-          "\"last_posted_at\" DESC": {
-            "isExpression": true
-          }
-        }
-      },
-      "threads_board_new_idx": {
-        "columns": {
-          "\"created_at\" DESC": {
-            "isExpression": true
-          }
-        }
-      }
-    }
+    "indexes": {}
   }
 }

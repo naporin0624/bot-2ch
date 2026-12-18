@@ -2,8 +2,7 @@ import { err, ok } from 'neverthrow';
 import type { Result } from 'neverthrow';
 import { z } from 'zod';
 import { ValidationError } from './errors';
-import { DEFAULT_READ_MAX_CHARS, MAX_ATTACHMENTS_PER_POST, MAX_BASE64_ATTACHMENT_BYTES, MAX_POSTS_PER_THREAD } from './limits';
-import type { PostNo, ThreadID } from './model';
+import { MAX_ATTACHMENTS_PER_POST, MAX_BASE64_ATTACHMENT_BYTES, MAX_POSTS_PER_THREAD } from './limits';
 
 // Wire schemas: REST params / queries and MCP tool inputs (design spec §8.1, snake_case wire names) share these.
 // Size limits that depend on Worker vars (body bytes, attachment bytes) are checked later with limits.ts.
@@ -18,7 +17,6 @@ export const MAX_QUERY_CHARS = 200;
 export const RESERVED_SLUGS: readonly string[] = ['api', 'mcp', 'ws', 'files', 'search', 'assets'];
 /** Characters one read_thread post or read_post call returns at most. */
 export const MAX_READ_CHARS = 200_000;
-const MAX_PAGE_POSTS = 100;
 
 const ulid = () => z.string().regex(ULID, 'must be a ULID');
 const text = (max: number) => z.string().trim().min(1).max(max);
@@ -55,19 +53,11 @@ export const attachmentIDsSchema = z.array(attachmentIDSchema).max(MAX_ATTACHMEN
 export const filenameSchema = text(255);
 export const altSchema = z.string().max(1000);
 
-export const listBoardsInput = z.object({ cursor: pageCursorSchema.optional() });
-
 export const createBoardInput = z.object({
   slug: boardSlugSchema,
   title: boardTitleSchema,
   description: boardDescriptionSchema.default(''),
   idempotency_key: idempotencyKeySchema.optional(),
-});
-
-export const listThreadsInput = z.object({
-  board: boardSlugSchema,
-  sort: threadSortSchema.default('bump'),
-  cursor: pageCursorSchema.optional(),
 });
 
 export const createThreadInput = z.object({
@@ -86,21 +76,6 @@ export const postInput = z.object({
   attachment_ids: attachmentIDsSchema,
   idempotency_key: idempotencyKeySchema.optional(),
 });
-
-export const readThreadInput = z
-  .object({
-    thread_id: threadIDSchema,
-    after_no: z.int().min(0).max(MAX_POSTS_PER_THREAD).optional(),
-    before_no: postNoSchema.optional(),
-    around_no: postNoSchema.optional(),
-    tail: z.int().min(1).max(MAX_PAGE_POSTS).optional(),
-    max_chars: z.int().min(1).max(MAX_READ_CHARS).optional(),
-    limit: z.int().min(1).max(MAX_PAGE_POSTS).optional(),
-  })
-  .refine((input) => [input.after_no, input.before_no, input.around_no, input.tail].filter((value) => value !== undefined).length <= 1, {
-    message: 'pass at most one of after_no, before_no, around_no, tail',
-    path: ['after_no'],
-  });
 
 export const readPostInput = z.object({
   thread_id: threadIDSchema,
@@ -129,17 +104,6 @@ export const uploadAttachmentInput = z
 
 export const readAttachmentInput = z.object({ attachment_id: attachmentIDSchema });
 
-export const searchInput = z.object({
-  query: searchQuerySchema,
-  board: boardSlugSchema.optional(),
-  mode: searchModeSchema.optional(),
-});
-
-export const getUpdatesInput = z.object({
-  since: updatesCursorSchema.optional(),
-  board: boardSlugSchema.optional(),
-});
-
 export const deletePostInput = z.object({ thread_id: threadIDSchema, no: postNoSchema, reason: reasonSchema });
 export const deleteThreadInput = z.object({ thread_id: threadIDSchema, reason: reasonSchema });
 export const deleteBoardInput = z.object({ board: boardSlugSchema, reason: reasonSchema });
@@ -154,30 +118,3 @@ export const parseInput = <S extends z.ZodType>(schema: S, input: unknown): Resu
   if (parsed.success) return ok(parsed.data);
   return err(toValidationError(parsed.error));
 };
-
-/** Same shape as ReadThreadInput / PostWindow in apps/web's service contract. */
-export type ReadThreadRequest = {
-  readonly threadID: ThreadID;
-  readonly window:
-    | { readonly kind: 'after'; readonly after?: PostNo }
-    | { readonly kind: 'before'; readonly before: PostNo }
-    | { readonly kind: 'around'; readonly around: PostNo }
-    | { readonly kind: 'tail' };
-  readonly maxChars: number;
-  readonly limit: number | undefined;
-};
-
-const toWindow = (input: z.output<typeof readThreadInput>): ReadThreadRequest['window'] => {
-  if (input.before_no !== undefined) return { kind: 'before', before: input.before_no };
-  if (input.around_no !== undefined) return { kind: 'around', around: input.around_no };
-  if (input.tail !== undefined) return { kind: 'tail' };
-  // after_no 0 (or none) reads from the first post.
-  return input.after_no === undefined || input.after_no === 0 ? { kind: 'after' } : { kind: 'after', after: input.after_no as PostNo };
-};
-
-export const toReadThread = (input: z.output<typeof readThreadInput>): ReadThreadRequest => ({
-  threadID: input.thread_id,
-  window: toWindow(input),
-  maxChars: input.max_chars ?? DEFAULT_READ_MAX_CHARS,
-  limit: input.tail ?? input.limit,
-});

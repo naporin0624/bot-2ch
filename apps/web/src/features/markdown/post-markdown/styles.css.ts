@@ -1,6 +1,8 @@
 import { css } from '#styled/css';
 
 export const root = css({
+  minWidth: '[0]',
+  width: 'full',
   maxWidth: 'postMeasure',
   lineHeight: 'post',
   wordBreak: '[auto-phrase]',
@@ -28,6 +30,7 @@ export const quote = css({
 });
 
 export const pre = css({
+  maxWidth: 'full',
   marginBlock: '2',
   padding: '3',
   overflowX: 'auto',

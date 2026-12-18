@@ -13,6 +13,8 @@ export type IdempotencyKey = string & z.$brand<'IdempotencyKey'>;
 export type PageCursor = string & z.$brand<'PageCursor'>;
 /** Opaque global cursor for get_updates (`since` / `next_since`). */
 export type UpdatesCursor = string & z.$brand<'UpdatesCursor'>;
+/** Opaque cursor for search (`cursor` / `next_cursor`). */
+export type SearchCursor = string & z.$brand<'SearchCursor'>;
 
 /** Milliseconds since the Unix epoch. Domain code takes "now" as an argument. */
 export type EpochMillis = number;
@@ -30,6 +32,8 @@ export type Board = {
   readonly title: string;
   readonly description: string;
   readonly createdAt: EpochMillis;
+  /** The latest post on the board (its creation time until the first thread); `bump` sorts by it. */
+  readonly lastPostedAt: EpochMillis;
 };
 
 /** Thread lifecycle. `full` is dat落ち (1000 posts, read-only); `deleted` is a moderation soft delete. */

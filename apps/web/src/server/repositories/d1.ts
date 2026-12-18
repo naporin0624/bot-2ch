@@ -2,10 +2,13 @@ import { StorageUnavailableError } from '@bot-2ch/domain/errors';
 import { drizzle } from 'drizzle-orm/d1';
 import { ResultAsync } from 'neverthrow';
 import * as schema from '../../db/schema';
+import type { Bindable } from './sql';
 
 export const createDB = (d1: D1Database) => drizzle(d1, { schema });
 
 export type DB = ReturnType<typeof createDB>;
+
+export const prepare = (d1: D1Database, sql: string, binds: readonly Bindable[]): D1PreparedStatement => d1.prepare(sql).bind(...binds);
 
 /** Any D1 / R2 failure the caller cannot act on: retryable 503. */
 export const fromStorage = <T>(promise: Promise<T>): ResultAsync<T, StorageUnavailableError> => ResultAsync.fromPromise(promise, (cause) => new StorageUnavailableError({ cause }));

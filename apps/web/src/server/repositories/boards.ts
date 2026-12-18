@@ -1,15 +1,16 @@
 import { BoardNotFoundError } from '@bot-2ch/domain/errors';
 import type { Board, BoardSlug } from '@bot-2ch/domain/model';
-import { and, desc, eq, isNull, lt, or } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 import { errAsync, okAsync } from 'neverthrow';
 import { boards } from '../../db/schema';
 import type { DB } from './d1';
-import { fromStorage } from './d1';
+import { fromStorage, prepare } from './d1';
+import { listBoardsSQL } from './boards-sql';
 import type { BoardRepository } from './ports';
 
-const columns = { slug: boards.slug, title: boards.title, description: boards.description, createdAt: boards.createdAt };
+const columns = { slug: boards.slug, title: boards.title, description: boards.description, createdAt: boards.createdAt, lastPostedAt: boards.lastPostedAt };
 
-type BoardRow = { readonly slug: string; readonly title: string; readonly description: string; readonly createdAt: number };
+type BoardRow = { readonly slug: string; readonly title: string; readonly description: string; readonly createdAt: number; readonly lastPostedAt: number };
 
 const toBoard = (row: BoardRow): Board => ({ ...row, slug: row.slug as BoardSlug });
 
@@ -24,16 +25,10 @@ export const createBoardRepository = (db: DB): BoardRepository => {
     ).andThen((row) => (row === undefined ? errAsync(new BoardNotFoundError(slug)) : okAsync(toBoard(row))));
 
   return {
-    list: (after, limit) =>
-      fromStorage(
-        db
-          .select(columns)
-          .from(boards)
-          .where(and(isNull(boards.deletedAt), after === undefined ? undefined : or(lt(boards.createdAt, after.at), and(eq(boards.createdAt, after.at), lt(boards.slug, after.id)))))
-          .orderBy(desc(boards.createdAt), desc(boards.slug))
-          .limit(limit)
-          .all(),
-      ).map((rows) => rows.map(toBoard)),
+    list: (query) => {
+      const { sql, binds } = listBoardsSQL(query);
+      return fromStorage(prepare(db.$client, sql, binds).all<BoardRow>()).map(({ results }) => results.map(toBoard));
+    },
     require: (slug) => find(slug, true),
     requireAny: (slug) => find(slug, false),
     insert: (board, principal) =>

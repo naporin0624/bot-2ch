@@ -4,7 +4,7 @@ import type { Author, PostNo, ThreadID, Trip } from '@bot-2ch/domain/model';
 import { errAsync, okAsync, Result, ResultAsync } from 'neverthrow';
 import type { DB } from './d1';
 import { constraintHit, fromStorage } from './d1';
-import type { AppendOutcome, AttachmentRecord, CreateThreadOutcome, KeyLookup, NewPost, PostRecord, PostRepository, PostRange, StoredBody } from './ports';
+import type { AppendOutcome, AttachmentRecord, CreateThreadOutcome, KeyLookup, NewPost, OrderedRange, PostRecord, PostRepository, StoredBody } from './ports';
 import { attachmentColumnsOf, toAttachmentRecord } from './rows';
 
 // The numbering batch (design spec §4). Every statement after the bump is tied to it through changes(): it runs
@@ -188,14 +188,14 @@ export const createPostRepository = (db: DB): PostRepository => {
         .andThen((row) => (row === null ? errAsync(new PostNotFoundError(threadID, no)) : withDetails(d1, threadID, [row])))
         .andThen(([record]) => (record === undefined ? errAsync(new PostNotFoundError(threadID, no)) : okAsync(record))),
 
-    range: (threadID, range: PostRange) =>
+    range: (threadID, range: OrderedRange) =>
       fromStorage(
         d1
           .prepare(`SELECT ${POST_COLUMNS} FROM posts WHERE thread_id = ?1 AND no BETWEEN ?2 AND ?3 ORDER BY no ${range.fromEnd ? 'DESC' : 'ASC'} LIMIT ?4`)
           .bind(threadID, range.from, range.to, range.limit)
           .all<PostRow>(),
       )
-        .map(({ results }) => results.toSorted((a, b) => a.no - b.no))
+        .map(({ results }) => results.toSorted((a, b) => (range.order === 'asc' ? a.no - b.no : b.no - a.no)))
         .andThen((rows) => withDetails(d1, threadID, rows)),
   };
 };

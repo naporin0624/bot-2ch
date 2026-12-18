@@ -1,13 +1,15 @@
 import { BoardNotFoundError, StorageUnavailableError, ThreadNotFoundError } from '@bot-2ch/domain/errors';
 import type { ValidationError } from '@bot-2ch/domain/errors';
 import { decodeUpdatesCursor, encodeUpdatesCursor } from '@bot-2ch/domain/cursor';
-import type { BoardSlug, Post, Principal, Thread, ThreadID, UpdatesCursor, WriteOutcome } from '@bot-2ch/domain/model';
+import type { PageKey } from '@bot-2ch/domain/cursor';
+import type { BoardSlug, Post, Principal, Thread, ThreadID, ThreadSort, UpdatesCursor, WriteOutcome } from '@bot-2ch/domain/model';
+import { THREADS_PAGE, UPDATES_THREADS } from '@bot-2ch/domain/read-params';
 import { decideCreateThread } from '@bot-2ch/domain/thread-lifecycle';
 import type { CreateThreadDecision } from '@bot-2ch/domain/thread-lifecycle';
 import type { TripHMAC } from '@bot-2ch/domain/trip';
-import { errAsync, okAsync } from 'neverthrow';
+import { errAsync, ok, okAsync, Result } from 'neverthrow';
 import type { ResultAsync } from 'neverthrow';
-import type { BoardRepository, Changes, CreateThreadOutcome, PostRecord, ThreadRecord, UpdatesRepository } from '../../repositories/ports';
+import type { BoardRepository, Changes, CreateThreadOutcome, PostRecord, TextMatch, ThreadRecord, UpdatesRepository } from '../../repositories/ports';
 import type { WriteGuard } from '../moderation/write-guard';
 import { pageOf, readCursor } from '../page';
 import { loadText, prepareContent, stageBody, toNewPost } from '../post/content';
@@ -15,10 +17,10 @@ import type { PreparedContent } from '../post/content';
 import { fitBody, toPost } from '../post/post-view';
 import { checkAttachments, created, duplicate, lookupKey, mayBeOwnResend, notAgain, readWholePost, rejectAttachments, settleBody } from '../post/writer';
 import type { WriteDeps } from '../post/writer';
-import type { CreatedThread, CreateThreadInput, ThreadService, Updates } from '../types';
-import { groupChanges, nextAfterOf, nextSeqOf, planBodies, toRange } from './window';
+import type { CreatedThread, CreateThreadInput, ListThreadsInput, ThreadService, Updates } from '../types';
+import { checkQuery, textMatchOf } from '../search/index';
+import { cutToThreads, groupChanges, nextAfterOf, nextBeforeOf, nextSinceOf, planBodies, planRead } from './window';
 
-export const THREAD_PAGE_SIZE = 50;
 /** get_updates reads at most this many posts per call. */
 export const UPDATES_PAGE_POSTS = 500;
 /** Without `since`, get_updates shows the threads of this many latest posts. */
@@ -142,29 +144,58 @@ const readSince = (raw: UpdatesCursor | undefined, deps: ThreadServiceDeps, boar
 const requireBoardIfGiven = (deps: ThreadServiceDeps, board: BoardSlug | undefined): ResultAsync<void, BoardNotFoundError | StorageUnavailableError> =>
   board === undefined ? okAsync(undefined) : deps.boards.require(board).map(() => undefined);
 
-const toUpdates = (changes: Changes): Updates => ({
-  threads: groupChanges(changes.rows),
-  nextSince: encodeUpdatesCursor(nextSeqOf(changes.rows, UPDATES_PAGE_POSTS, changes.maxSeq)),
-});
+const toUpdates = (changes: Changes, limit: number): Updates => {
+  const page = cutToThreads(changes.rows, limit);
+  return { threads: groupChanges(page.rows), nextSince: encodeUpdatesCursor(nextSinceOf(page, UPDATES_PAGE_POSTS, changes.maxSeq)) };
+};
+
+/** The keyset position of a thread under the sort. */
+const threadKey =
+  (sort: ThreadSort) =>
+  (thread: Thread): PageKey => {
+    switch (sort) {
+      case 'bump':
+        return { at: thread.lastPostedAt, id: thread.id };
+      case 'new':
+        return { at: thread.createdAt, id: thread.id };
+      default: {
+        const _exhaustive: never = sort;
+        return _exhaustive;
+      }
+    }
+  };
+
+/** No query: every thread; a query: checked, then matched by FTS or LIKE. */
+const titleOf = (query: string | undefined): Result<{ readonly title?: TextMatch }, ValidationError> =>
+  query === undefined ? ok({}) : checkQuery(query).map((checked) => ({ title: textMatchOf(checked) }));
+
+const listThreads = (deps: ThreadServiceDeps, { board, sort, direction, limit = THREADS_PAGE.default, query, cursor }: ListThreadsInput): ReturnType<ThreadService['list']> => {
+  const order = { sort, direction };
+  return Result.combine([readCursor(cursor, order), titleOf(query)])
+    .asyncAndThen(([after, title]) => deps.boards.require(board).andThen(() => deps.threads.list(board, { order, after, limit: limit + 1, ...title })))
+    .map((rows) => pageOf(rows, limit, threadKey(sort), order));
+};
 
 export const createThreadService = (deps: ThreadServiceDeps): ThreadService => ({
-  list: ({ board, sort, cursor }) =>
-    readCursor(cursor)
-      .asyncAndThen((after) => deps.boards.require(board).andThen(() => deps.threads.list(board, sort, after, THREAD_PAGE_SIZE + 1)))
-      .map((rows) => pageOf(rows, THREAD_PAGE_SIZE, (thread: Thread) => ({ at: sort === 'bump' ? thread.lastPostedAt : thread.createdAt, id: thread.id }))),
+  list: (input) => listThreads(deps, input),
   get: (threadID) => requireLive(deps, threadID).map((record) => record.thread),
   create: (principal, input) => createThread(deps, principal, input),
-  read: ({ threadID, window, maxChars, limit }) =>
-    requireLive(deps, threadID).andThen((record) =>
-      deps.posts
-        .range(threadID, toRange(window, limit))
-        .andThen((records) =>
-          loadPlanned(deps, records, maxChars ?? Number.POSITIVE_INFINITY).map((posts) => ({ thread: record.thread, posts, nextAfterNo: nextAfterOf(records, record.thread.postCount) })),
+  read: ({ threadID, window, maxChars, limit, order = 'asc' }) =>
+    planRead(window, order, limit).asyncAndThen((range) =>
+      requireLive(deps, threadID).andThen((record) =>
+        deps.posts.range(threadID, range).andThen((records) =>
+          loadPlanned(deps, records, maxChars ?? Number.POSITIVE_INFINITY).map((posts) => ({
+            thread: record.thread,
+            posts,
+            nextAfterNo: nextAfterOf(records, record.thread.postCount),
+            nextBeforeNo: nextBeforeOf(records),
+          })),
         ),
+      ),
     ),
-  updates: ({ since, board }) =>
+  updates: ({ since, board, limit = UPDATES_THREADS.default }) =>
     requireBoardIfGiven(deps, board)
       .andThen(() => readSince(since, deps, board))
       .andThen((seq) => deps.updates.changesSince(seq, board, UPDATES_PAGE_POSTS))
-      .map(toUpdates),
+      .map((changes) => toUpdates(changes, limit)),
 });

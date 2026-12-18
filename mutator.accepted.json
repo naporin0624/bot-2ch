@@ -19,6 +19,10 @@
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
     "where": "packages/domain/src/attachment-lifecycle.ts:72:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
+  "11lnp4z2ve1": {
+    "reason": "equivalent: any fallback string that is not a scrolling key name gives 'press', as '' does",
+    "where": "apps/web/src/features/thread/follow.ts:63:39 '' -> 'Stryker was here!'"
+  },
   "11yqp8lzwf8": {
     "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
     "where": "apps/web/src/server/services/moderation/purge.ts:74:16 { const _exhaustive: never = effect; return _exhaustive; } -> {}"
@@ -26,6 +30,10 @@
   "12b2dl0rv4r": {
     "reason": "never-default: the stream state, events and effects are built by the stream driver from typed callbacks (WS frames are zod-parsed first), never taken from public input; unreachable",
     "where": "packages/domain/src/thread-stream.ts:586:14 { const _exhaustive: never = life; return _exhaustive; } -> {}"
+  },
+  "12ekoeyxv1d": {
+    "reason": "never-default: sort / direction / order / search sort reach the services only from MCP args and REST queries parsed by the z.enum schemas in packages/domain/src/read-params.ts (or are built internally); unreachable",
+    "where": "apps/web/src/server/services/thread/window.ts:60:14 { const _exhaustive: never = order; return _exhaustive; } -> {}"
   },
   "12oeomkafm": {
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
@@ -67,9 +75,17 @@
     "reason": "equivalent: Hono registers a sub-app route path of empty string the same as slash, so the mounted path is unchanged",
     "where": "apps/web/src/server/mcp/route.ts:11:8 '/' -> ''"
   },
+  "16pwecuaryu": {
+    "reason": "never-default: the PostWindow is built only by toPostWindow (post-window.ts) from validated MCP / REST inputs; unreachable",
+    "where": "apps/web/src/server/services/thread/window.ts:45:14 { const _exhaustive: never = window; return _exhaustive; } -> {}"
+  },
   "16v7314umof": {
     "reason": "equivalent: height (be16 at +5) is read before width (be16 at +7) in the head, so an undefined height implies an undefined width",
     "where": "apps/web/src/server/services/attachment/image-size.ts:20:26 height === undefined -> false"
+  },
+  "171oncne45k": {
+    "reason": "never-default: sort / direction / order / search sort reach the services only from MCP args and REST queries parsed by the z.enum schemas in packages/domain/src/read-params.ts (or are built internally); unreachable",
+    "where": "packages/domain/src/cursor.ts:55:14 { const _exhaustive: never = direction; return _exhaustive;… -> {}"
   },
   "177m615dt8s": {
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
@@ -79,13 +95,13 @@
     "reason": "equivalent: the regex group (\\d*) always participates in a match, so the destructuring default never applies",
     "where": "packages/domain/src/byte-range.ts:35:26 '' -> 'Stryker was here!'"
   },
-  "17k3vnmoz4d": {
-    "reason": "never-default: the state and event are built by the UI driver (and PostBody by our own REST API); never taken from public input",
-    "where": "apps/web/src/features/thread/follow.ts:61:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
-  },
   "17pf5eli5tc": {
     "reason": "never-default: sort is the hook argument the board route takes from validateSearch / threadSortSchema (z.enum); not reachable unvalidated",
     "where": "apps/web/src/server/services/realtime/board-cache.ts:13:14 { const _exhaustive: never = sort; return _exhaustive; } -> {}"
+  },
+  "184eok6q2kp": {
+    "reason": "equivalent: with no records the bound is undefined, and undefined < postCount / undefined > 1 are both false, so the answer is null either way; the check only narrows the type",
+    "where": "apps/web/src/server/services/thread/window.ts:82:10 lowest !== undefined -> true"
   },
   "18qtdfl37m3": {
     "reason": "never-default: the stream state, events and effects are built by the stream driver from typed callbacks (WS frames are zod-parsed first), never taken from public input; unreachable",
@@ -227,6 +243,10 @@
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
     "where": "packages/domain/src/room.ts:75:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
+  "1kz7970zlnc": {
+    "reason": "never-default: the switched value (sort, direction, cursor kind, title match) is built by the service from zod-validated input or a decoded cursor before it reaches the SQL builder; unreachable",
+    "where": "apps/web/src/server/repositories/threads-sql.ts:26:14 { const _exhaustive: never = title; return _exhaustive; } -> {}"
+  },
   "1l5ty8xi0i4": {
     "reason": "never-default: the theme variant is a literal 'light' / 'dark' passed by tokensToHast, never public input; unreachable",
     "where": "apps/web/src/features/markdown/highlight/palette.ts:25:14 { const _exhaustive: never = variant; return _exhaustive; } -> {}"
@@ -279,6 +299,10 @@
     "reason": "never-default: the walk / file-object state, event and effect are built by the sweep drivers (prefix-walk run(), fromListing, fx) and the upload path, never taken raw from public input; unreachable",
     "where": "apps/web/src/server/services/attachment/file-object.ts:42:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
+  "1nzn3s7ebgh": {
+    "reason": "never-default: the switched value (sort, direction, cursor kind, title match) is built by the service from zod-validated input or a decoded cursor before it reaches the SQL builder; unreachable",
+    "where": "apps/web/src/server/repositories/boards-sql.ts:12:14 { const _exhaustive: never = sort; return _exhaustive; } -> {}"
+  },
   "1o0yxxnu33y": {
     "reason": "never-default: PostBody and PostState come from our own REST API's JSON without client-side parsing; an unknown kind would mean the server broke the frozen model.ts contract, which the server's tests guard. Not a public input",
     "where": "apps/web/src/features/thread/cache.ts:41:14 { const _exhaustive: never = post.state; return _exhaustive… -> {}"
@@ -286,6 +310,10 @@
   "1o7rf5rn74y": {
     "reason": "equivalent: the id after /files/ must also be in imageIDs (26-character ULIDs from D1), so a pathname with anything after the id never matches; the $ anchor is defence in depth for design spec §7",
     "where": "packages/domain/src/markdown-policy.ts:14:25 /^\\/files\\/[0-9A-Z]{26}$/ -> /^\\/files\\/[0-9A-Z]{26}/"
+  },
+  "1olf30uchh4": {
+    "reason": "never-default: the switched value (sort, direction, cursor kind, title match) is built by the service from zod-validated input or a decoded cursor before it reaches the SQL builder; unreachable",
+    "where": "apps/web/src/server/repositories/threads-sql.ts:13:14 { const _exhaustive: never = sort; return _exhaustive; } -> {}"
   },
   "1p6poprcmil": {
     "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
@@ -318,6 +346,10 @@
   "1qre1ads9yt": {
     "reason": "never-default: the walk / file-object state, event and effect are built by the sweep drivers (prefix-walk run(), fromListing, fx) and the upload path, never taken raw from public input; unreachable",
     "where": "apps/web/src/server/services/sweep/prefix-walk.ts:137:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
+  },
+  "1r2h05f4iwu": {
+    "reason": "equivalent: with no records the bound is undefined, and undefined < postCount / undefined > 1 are both false, so the answer is null either way; the check only narrows the type",
+    "where": "apps/web/src/server/services/thread/window.ts:76:10 highest !== undefined -> true"
   },
   "1rl1m6e8krc": {
     "reason": "not reachable under node, not equivalent: the .client() branch (the browser fetch) exists only in the browser bundle the Start compiler builds; vitest runs createIsomorphicFn's .server() branch. Covered only by a browser/E2E run",
@@ -407,6 +439,10 @@
     "reason": "equivalent: () => undefined is as falsy as () => false for fetched.failed()",
     "where": "apps/web/src/server/services/attachment/index.ts:50:135 false -> undefined"
   },
+  "21xxx1fypnf": {
+    "reason": "never-default: sort / direction / order / search sort reach the services only from MCP args and REST queries parsed by the z.enum schemas in packages/domain/src/read-params.ts (or are built internally); unreachable",
+    "where": "apps/web/src/server/services/board/index.ts:27:16 { const _exhaustive: never = sort; return _exhaustive; } -> {}"
+  },
   "21zfae6zdz0": {
     "reason": "never-default: the walk / file-object state, event and effect are built by the sweep drivers (prefix-walk run(), fromListing, fx) and the upload path, never taken raw from public input; unreachable",
     "where": "apps/web/src/server/services/sweep/prefix-walk.ts:206:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
@@ -478,6 +514,10 @@
   "26mam5ssqws": {
     "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
     "where": "apps/web/src/server/services/attachment/fetcher.ts:156:16 { const _exhaustive: never = state; return _exhaustive; } -> {}"
+  },
+  "27asdzm8dm": {
+    "reason": "never-default: sort / direction / order / search sort reach the services only from MCP args and REST queries parsed by the z.enum schemas in packages/domain/src/read-params.ts (or are built internally); unreachable",
+    "where": "packages/domain/src/cursor.ts:87:14 { const _exhaustive: never = sort; return _exhaustive; } -> {}"
   },
   "27md0vzdqbu": {
     "reason": "never-default: the once slot's state, event and effect are built only by its own driver (once), never taken from public input; unreachable",
@@ -563,17 +603,9 @@
     "reason": "never-default: the stream state, events and effects are built by the stream driver from typed callbacks (WS frames are zod-parsed first), never taken from public input; unreachable",
     "where": "packages/domain/src/thread-stream.ts:393:14 { const _exhaustive: never = phase; return _exhaustive; } -> {}"
   },
-  "2bv7c4eozio": {
-    "reason": "never-default: the state and event are built by the UI driver (and PostBody by our own REST API); never taken from public input",
-    "where": "apps/web/src/features/thread/follow.ts:77:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
-  },
   "2c3hs1dr1dy": {
     "reason": "equivalent: no-op case label in pullOnIssued (idle returns its input); with the label removed the never-default returns the same pull",
     "where": "packages/domain/src/thread-stream.ts:172:10 'idle' -> ''"
-  },
-  "2c8t6ip616q": {
-    "reason": "never-default: the state and event are built by the UI driver (and PostBody by our own REST API); never taken from public input",
-    "where": "apps/web/src/features/thread/follow.ts:128:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
   "2cgnbp7esm7": {
     "reason": "equivalent: a claim that changed the session always yields completing (transition table); the check only narrows the type",
@@ -615,9 +647,17 @@
     "reason": "equivalent: the error is swallowed by the driver's settle (pullFailed); its message is never shown",
     "where": "apps/web/src/realtime/use-thread-stream.ts:27:11 'the thread posts query is not in the cache' -> ''"
   },
+  "31dsy0azfx": {
+    "reason": "equivalent: the bisection only reads indices below items.length, so items[middle] is always defined; ?. only satisfies noUncheckedIndexedAccess",
+    "where": "apps/web/src/features/thread/thread-view/place.ts:20:26 ?. -> ."
+  },
   "32nb9jrkpi": {
     "reason": "never-default: the pre-parser's fence state and line reading are built only by its own classify / step, never taken from input; unreachable",
     "where": "apps/web/src/features/markdown/pre-parse.ts:75:14 { const _exhaustive: never = fence; return _exhaustive; } -> {}"
+  },
+  "33h581z0yc": {
+    "reason": "never-default: the switched value (sort, direction, cursor kind, title match) is built by the service from zod-validated input or a decoded cursor before it reaches the SQL builder; unreachable",
+    "where": "apps/web/src/server/repositories/sql.ts:37:14 { const _exhaustive: never = direction; return _exhaustive;… -> {}"
   },
   "3kmf4dxoig": {
     "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
@@ -663,6 +703,10 @@
     "reason": "never-default: the board batch state is rebuilt by the RoomDO driver from ctx.storage (written only by that driver) and the runtime alarm, and changes come from the notify RPC on the internal ROOM binding (RealtimeService builds them from typed signals); not reachable from public input",
     "where": "apps/web/src/server/services/realtime/board-batch.ts:89:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
+  "6x12ffh6g4": {
+    "reason": "never-default: the switched value (sort, direction, cursor kind, title match) is built by the service from zod-validated input or a decoded cursor before it reaches the SQL builder; unreachable",
+    "where": "apps/web/src/server/repositories/sql.ts:24:14 { const _exhaustive: never = direction; return _exhaustive;… -> {}"
+  },
   "79ll7i6mr2": {
     "reason": "never-default: the state and event are built by the UI driver (and PostBody by our own REST API); never taken from public input",
     "where": "apps/web/src/features/thread/follow.ts:100:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
@@ -674,6 +718,10 @@
   "916n8tehag": {
     "reason": "never-default: the state and event are built by the UI driver (and PostBody by our own REST API); never taken from public input",
     "where": "apps/web/src/features/markdown/read-more.ts:86:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
+  },
+  "ae5bqfn5o2": {
+    "reason": "never-default: the switched value (sort, direction, cursor kind, title match) is built by the service from zod-validated input or a decoded cursor before it reaches the SQL builder; unreachable",
+    "where": "apps/web/src/server/repositories/search-sql.ts:83:14 { const _exhaustive: never = page.sort; return _exhaustive;… -> {}"
   },
   "aeumt3gfag": {
     "reason": "equivalent: any sentinel other than webm / matroska is treated the same (not a video)",
@@ -823,6 +871,10 @@
     "reason": "never-default: UploadSession / UploadEvent / UploadRejection are built by the domain and services; rows are rebuilt by sessionOf and the rejection JSON is parsed with zod in repositories/uploads.ts",
     "where": "packages/domain/src/attachment-upload.ts:110:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
   },
+  "o1u9y4n389": {
+    "reason": "never-default: sort / direction / order / search sort reach the services only from MCP args and REST queries parsed by the z.enum schemas in packages/domain/src/read-params.ts (or are built internally); unreachable",
+    "where": "packages/domain/src/cursor.ts:42:14 { const _exhaustive: never = sort; return _exhaustive; } -> {}"
+  },
   "o2r5krpefr": {
     "reason": "equivalent: the dropped case label falls to the never-default, which returns its switched value, i.e. the same state the case returned",
     "where": "apps/web/src/server/services/sweep/prefix-walk.ts:135:10 'failed' -> ''"
@@ -834,6 +886,10 @@
   "oenrb8wi8h": {
     "reason": "never-default: the state and event are built by the UI driver (and PostBody by our own REST API); never taken from public input",
     "where": "apps/web/src/features/markdown/read-more.ts:105:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
+  },
+  "p0nem4sb4v": {
+    "reason": "never-default: the TextMatch is built only by textMatchOf in the same module; unreachable",
+    "where": "apps/web/src/server/services/search/index.ts:58:14 { const _exhaustive: never = match; return _exhaustive; } -> {}"
   },
   "p4diyahcsc": {
     "reason": "equivalent: PLACEHOLDER_UUID only tests match[1] of RESOURCE_UUID, which is always exactly one 36-character UUID, and the pattern itself is 36 characters, so dropping ^ or $ cannot change the result",
@@ -875,6 +931,10 @@
     "reason": "never-default: the walk / file-object state, event and effect are built by the sweep drivers (prefix-walk run(), fromListing, fx) and the upload path, never taken raw from public input; unreachable",
     "where": "apps/web/src/server/services/sweep/prefix-walk.ts:75:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
+  "sve8nnifzu": {
+    "reason": "never-default: sort / direction / order / search sort reach the services only from MCP args and REST queries parsed by the z.enum schemas in packages/domain/src/read-params.ts (or are built internally); unreachable",
+    "where": "apps/web/src/server/services/thread/index.ts:161:16 { const _exhaustive: never = sort; return _exhaustive; } -> {}"
+  },
   "tj5wf009hq": {
     "reason": "never-default: the stream state, events and effects are built by the stream driver from typed callbacks (WS frames are zod-parsed first), never taken from public input; unreachable",
     "where": "packages/domain/src/thread-stream.ts:409:14 { const _exhaustive: never = step; return _exhaustive; } -> {}"
@@ -902,6 +962,10 @@
   "v5rafpyrbu": {
     "reason": "equivalent: without the 'ready' case the never-default returns the same state, which is what the ready case returns",
     "where": "apps/web/src/features/markdown/highlight/once.ts:37:10 'ready' -> ''"
+  },
+  "vdyqeuoy7a": {
+    "reason": "never-default: the switched value (sort, direction, cursor kind, title match) is built by the service from zod-validated input or a decoded cursor before it reaches the SQL builder; unreachable",
+    "where": "apps/web/src/server/repositories/search-sql.ts:35:14 { const _exhaustive: never = after; return _exhaustive; } -> {}"
   },
   "vf7cch7cwm": {
     "reason": "never-default: PostBody comes from our own REST API's JSON without client-side parsing; an unknown kind would mean the server broke the frozen model.ts contract, which the server's tests guard. Not a public input",
@@ -962,6 +1026,10 @@
   "zhob079o0n": {
     "reason": "never-default: errors and denial reasons come from service ResultAsync error channels (typed classes), not from MCP or HTTP input",
     "where": "apps/web/src/server/mcp/tool-result.ts:20:14 { const _exhaustive: never = reason; return _exhaustive; } -> {}"
+  },
+  "zmq43626xq": {
+    "reason": "equivalent: ORDER BY with an empty direction keyword is ascending in SQLite, the same as ASC",
+    "where": "apps/web/src/server/repositories/search-sql.ts:82:35 'ASC' -> ''"
   },
   "zw79rr94ye": {
     "reason": "never-default: attachments, post bodies and post states are domain values returned by services (repositories parse D1 rows), not public input",

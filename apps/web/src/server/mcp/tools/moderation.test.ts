@@ -1,3 +1,4 @@
+import type { SearchCursor } from '@bot-2ch/domain/model';
 import { ForbiddenError, RateLimitedError } from '@bot-2ch/domain/errors';
 import { errAsync, okAsync } from 'neverthrow';
 import { describe, expect, it, vi } from 'vitest';
@@ -83,12 +84,12 @@ describe('search', () => {
   const hit: SearchHit = { threadID: THREAD_ID, board: SLUG, no: no(3), title: 't', excerpt: 'e', score: 1 };
 
   it('searches with the trimmed query', async () => {
-    const search = vi.fn<SearchService['search']>(() => okAsync([hit]));
+    const search = vi.fn<SearchService['search']>(() => okAsync({ hits: [hit], nextCursor: 's1_r_1_2' as SearchCursor }));
 
     const outcome = await callTool('search', { query: ' 雑談 ', board: 'news', mode: 'keyword' }, { search: { search } });
 
-    expect(outcome).toEqual({ isError: false, payload: { hits: [{ thread_id: THREAD_ID, board: 'news', no: 3, title: 't', excerpt: 'e', score: 1 }] } });
-    expect(search).toHaveBeenCalledWith({ query: '雑談', board: SLUG, mode: 'keyword' });
+    expect(outcome).toEqual({ isError: false, payload: { hits: [{ thread_id: THREAD_ID, board: 'news', no: 3, title: 't', excerpt: 'e', score: 1 }], next_cursor: 's1_r_1_2' } });
+    expect(search).toHaveBeenCalledWith({ query: '雑談', board: SLUG, mode: 'keyword', sort: 'relevance' });
   });
 
   it('maps a rate limit', async () => {

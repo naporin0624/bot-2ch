@@ -1,8 +1,9 @@
 import type { AttachmentNotFoundError, BoardNotFoundError, PostNotFoundError, StorageUnavailableError, ThreadNotFoundError } from '@bot-2ch/domain/errors';
 import type { AttachmentLifecycle } from '@bot-2ch/domain/attachment-lifecycle';
 import type { UploadSession } from '@bot-2ch/domain/attachment-upload';
-import type { PageKey } from '@bot-2ch/domain/cursor';
-import type { Attachment, AttachmentID, Author, Board, BoardSlug, EpochMillis, IdempotencyKey, PostNo, Principal, Thread, ThreadID, ThreadSort } from '@bot-2ch/domain/model';
+import type { PageKey, PageOrder, SearchAfter } from '@bot-2ch/domain/cursor';
+import type { SearchSort, SortOrder } from '@bot-2ch/domain/read-params';
+import type { Attachment, AttachmentID, Author, Board, BoardSlug, EpochMillis, IdempotencyKey, PostNo, Principal, Thread, ThreadID, Trip } from '@bot-2ch/domain/model';
 import type { EarlierPost, PurgeMark } from '@bot-2ch/domain/thread-lifecycle';
 import type { ResultAsync } from 'neverthrow';
 
@@ -13,9 +14,12 @@ type Storage<T> = ResultAsync<T, StorageUnavailableError>;
 
 // --- boards ---
 
+/** One keyset page: the order, where the previous page stopped, and how many rows to read. */
+export type ListQuery = { readonly order: PageOrder; readonly after?: PageKey; readonly limit: number };
+
 export interface BoardRepository {
-  /** Live boards, newest first, after the keyset position. */
-  list(after: PageKey | undefined, limit: number): Storage<readonly Board[]>;
+  /** Live boards in the order, strictly after the keyset position. */
+  list(query: ListQuery): Storage<readonly Board[]>;
   require(slug: BoardSlug): ResultAsync<Board, BoardNotFoundError | StorageUnavailableError>;
   /** `taken` when the slug exists, deleted boards included. */
   insert(board: Board, principal: Principal): Storage<'inserted' | 'taken'>;
@@ -28,9 +32,12 @@ export interface BoardRepository {
 /** A thread row as the lifecycle needs it: the wire Thread plus the purge mark. */
 export type ThreadRecord = { readonly thread: Thread; readonly purge: PurgeMark };
 
+/** A text filter: an FTS5 trigram phrase (≥ 3 characters) or an escaped LIKE pattern. */
+export type TextMatch = { readonly kind: 'fullText'; readonly phrase: string } | { readonly kind: 'substring'; readonly pattern: string };
+
 export interface ThreadRepository {
-  /** Live threads of a live board, by bump (last_posted_at) or new (created_at), after the keyset position. */
-  list(board: BoardSlug, sort: ThreadSort, after: PageKey | undefined, limit: number): Storage<readonly Thread[]>;
+  /** Live threads of a live board, by bump (last_posted_at) or new (created_at), strictly after the keyset position. */
+  list(board: BoardSlug, query: ListQuery & { readonly title?: TextMatch }): Storage<readonly Thread[]>;
   /** Any row, deleted included; the lifecycle decides what a deleted thread means. */
   require(threadID: ThreadID): ResultAsync<ThreadRecord, ThreadNotFoundError | StorageUnavailableError>;
 }
@@ -91,6 +98,9 @@ export type PostRecord = {
 /** A closed range of post numbers, ascending, at most `limit` posts from the low end (or the high end with `fromEnd`). */
 export type PostRange = { readonly from: number; readonly to: number; readonly limit: number; readonly fromEnd: boolean };
 
+/** A range and the order its posts come back in. */
+export type OrderedRange = PostRange & { readonly order: SortOrder };
+
 export type KeyLookup = { readonly kind: 'miss' } | { readonly kind: 'hit'; readonly post: EarlierPost };
 
 export interface PostRepository {
@@ -100,7 +110,7 @@ export interface PostRepository {
   /** Thread row (only on a live board) and post 1 in one batch. */
   createThread(thread: NewThread): Storage<CreateThreadOutcome>;
   require(threadID: ThreadID, no: PostNo): ResultAsync<PostRecord, PostNotFoundError | StorageUnavailableError>;
-  range(threadID: ThreadID, range: PostRange): Storage<readonly PostRecord[]>;
+  range(threadID: ThreadID, range: OrderedRange): Storage<readonly PostRecord[]>;
 }
 
 // --- attachments ---
@@ -157,19 +167,33 @@ export interface ModerationRepository {
 // --- search and updates ---
 
 export type SearchRow = {
+  /** The post's global write order: the keyset of every sort. */
+  readonly seq: number;
   readonly threadID: ThreadID;
   readonly board: BoardSlug;
   readonly no: PostNo;
   readonly title: string;
   readonly excerpt: string;
   readonly score: number;
+  /** relevance: the newest seq of the ranked window (the next cursor keeps it); 0 for new / old. */
+  readonly ceiling: number;
 };
 
+/** Which posts may match, besides the text. */
+export type SearchFilter = { readonly board?: BoardSlug; readonly threadID?: ThreadID; readonly trip?: Trip };
+
+/** One page of hits: the order, where the previous page stopped, and how many rows to read. */
+/** `window`: relevance ranks only the newest this many matches (up to the cursor's ceiling). */
+export type SearchPageQuery = { readonly sort: SearchSort; readonly after?: SearchAfter; readonly limit: number; readonly window: number };
+
+/**
+ * The text to look for. `needle` is the query itself (scores count its occurrences); `phrase` is the FTS5 phrase
+ * (≥ 3 characters) and `pattern` the escaped LIKE pattern of a shorter query.
+ */
 export interface SearchRepository {
-  /** FTS5 trigram MATCH of a phrase (≥ 3 characters). */
-  fullText(phrase: string, board: BoardSlug | undefined, limit: number): Storage<readonly SearchRow[]>;
+  fullText(match: { readonly phrase: string; readonly needle: string }, filter: SearchFilter, page: SearchPageQuery): Storage<readonly SearchRow[]>;
   /** Substring match on excerpts of live posts, newer than `since`. */
-  substring(text: string, board: BoardSlug | undefined, since: EpochMillis, limit: number): Storage<readonly SearchRow[]>;
+  substring(match: { readonly pattern: string; readonly needle: string; readonly since: EpochMillis }, filter: SearchFilter, page: SearchPageQuery): Storage<readonly SearchRow[]>;
 }
 
 /** One post written after a cursor, with its thread. */

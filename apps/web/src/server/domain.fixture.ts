@@ -6,7 +6,7 @@ export const THREAD_ID = '01JFZ8Y3X5K7M9N0P1Q2R3S4TA' as ThreadID;
 export const CURSOR = 'cursor-2' as PageCursor;
 export const no = (n: number) => n as PostNo;
 
-export const board: Board = { slug: SLUG, title: 'ニュース', description: 'news board', createdAt: 1_700_000_000_000 };
+export const board: Board = { slug: SLUG, title: 'ニュース', description: 'news board', createdAt: 1_700_000_000_000, lastPostedAt: 1_700_000_100_000 };
 
 export const thread: Thread = {
   id: THREAD_ID,

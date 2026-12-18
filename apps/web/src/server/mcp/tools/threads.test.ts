@@ -20,19 +20,19 @@ describe('list_threads', () => {
     const outcome = await callTool('list_threads', { board: 'news' }, { thread: { list } });
 
     expect(outcome).toEqual({ isError: false, payload: { threads: [toWireThread(thread)], next_cursor: 'cursor-2' } });
-    expect(list).toHaveBeenCalledWith({ board: SLUG, sort: 'bump' });
+    expect(list).toHaveBeenCalledWith({ board: SLUG, sort: 'bump', direction: 'desc' });
   });
 
-  it('passes sort and cursor', async () => {
+  it('passes sort, direction, limit, query and cursor', async () => {
     const list = vi.fn<ThreadService['list']>(() => okAsync({ items: [], nextCursor: null }));
 
-    await callTool('list_threads', { board: 'news', sort: 'new', cursor: 'cursor-2' }, { thread: { list } });
+    await callTool('list_threads', { board: 'news', sort: 'new', direction: 'asc', limit: 7, query: ' 猫 ', cursor: 'cursor-2' }, { thread: { list } });
 
-    expect(list).toHaveBeenCalledWith({ board: SLUG, sort: 'new', cursor: CURSOR });
+    expect(list).toHaveBeenCalledWith({ board: SLUG, sort: 'new', direction: 'asc', limit: 7, query: '猫', cursor: CURSOR });
   });
 
-  it('rejects an unknown sort', async () => {
-    expect(await callTool('list_threads', { board: 'news', sort: 'hot' })).toMatchObject({ isError: true, payload: { code: 'VALIDATION_FAILED' } });
+  it.each([{ sort: 'hot' }, { direction: 'up' }, { limit: 101 }, { query: '' }])('rejects %j', async (args) => {
+    expect(await callTool('list_threads', { board: 'news', ...args })).toMatchObject({ isError: true, payload: { code: 'VALIDATION_FAILED' } });
   });
 
   it('points to list_boards when the board is missing', async () => {
@@ -110,7 +110,7 @@ describe('create_thread', () => {
 });
 
 describe('read_thread', () => {
-  const page = { thread, posts: [visiblePost], nextAfterNo: no(1) };
+  const page = { thread, posts: [visiblePost], nextAfterNo: no(1), nextBeforeNo: null };
 
   it('takes a limit up to the service cap of 100 and refuses more', async () => {
     const read = vi.fn<ThreadService['read']>(() => okAsync(page));
@@ -137,7 +137,7 @@ describe('read_thread', () => {
     const outcome = await callTool('read_thread', { thread_id: THREAD_ID, ...args }, { thread: { read } });
 
     expect(outcome).toEqual({ isError: false, payload: toWireThreadPosts(page) });
-    expect(read.mock.calls[0]?.[0]).toStrictEqual({ threadID: THREAD_ID, window, maxChars: 20_000 });
+    expect(read.mock.calls[0]?.[0]).toStrictEqual({ threadID: THREAD_ID, window, maxChars: 20_000, order: 'asc' });
   });
 
   it('passes max_chars and limit', async () => {
@@ -145,7 +145,29 @@ describe('read_thread', () => {
 
     await callTool('read_thread', { thread_id: THREAD_ID, max_chars: 100, limit: 10 }, { thread: { read } });
 
-    expect(read).toHaveBeenCalledWith({ threadID: THREAD_ID, window: { kind: 'after' }, maxChars: 100, limit: 10 });
+    expect(read).toHaveBeenCalledWith({ threadID: THREAD_ID, window: { kind: 'after' }, maxChars: 100, limit: 10, order: 'asc' });
+  });
+
+  it('reads newest first with order desc', async () => {
+    const read = vi.fn<ThreadService['read']>(() => okAsync({ ...page, nextBeforeNo: no(1) }));
+
+    const outcome = await callTool('read_thread', { thread_id: THREAD_ID, order: 'desc', before_no: 9 }, { thread: { read } });
+
+    expect(outcome).toMatchObject({ isError: false, payload: { next_before_no: 1 } });
+    expect(read).toHaveBeenCalledWith({ threadID: THREAD_ID, window: { kind: 'before', before: no(9) }, maxChars: 20_000, order: 'desc' });
+  });
+
+  it.each([{ after_no: 0 }, { after_no: 3 }])('rejects %j with order desc', async (args) => {
+    const read = vi.fn<ThreadService['read']>(() => okAsync(page));
+
+    const outcome = await callTool('read_thread', { thread_id: THREAD_ID, order: 'desc', ...args }, { thread: { read } });
+
+    expect(outcome).toMatchObject({ isError: true, payload: { code: 'VALIDATION_FAILED', hint: 'Fix these arguments and call again: order.' } });
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it('rejects an unknown order', async () => {
+    expect(await callTool('read_thread', { thread_id: THREAD_ID, order: 'newest' })).toMatchObject({ isError: true, payload: { code: 'VALIDATION_FAILED' } });
   });
 
   it('rejects two windows', async () => {
@@ -176,5 +198,15 @@ describe('get_updates', () => {
 
     expect(outcome).toEqual({ isError: false, payload: { threads: [{ thread_id: THREAD_ID, board: 'news', title: 't', last_no: 4, new_count: 2 }], next_since: 's2' } });
     expect(updates).toHaveBeenCalledWith({ since: 's1', board: SLUG });
+  });
+
+  it('passes a limit and refuses one above the cap', async () => {
+    const updates = vi.fn<ThreadService['updates']>(() => okAsync({ threads: [], nextSince: 's2' as UpdatesCursor }));
+
+    await callTool('get_updates', { limit: 3 }, { thread: { updates } });
+    const refused = await callTool('get_updates', { limit: 501 }, { thread: { updates } });
+
+    expect(updates).toHaveBeenCalledExactlyOnceWith({ limit: 3 });
+    expect(refused).toMatchObject({ isError: true, payload: { code: 'VALIDATION_FAILED' } });
   });
 });

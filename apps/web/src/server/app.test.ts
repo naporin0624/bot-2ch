@@ -8,7 +8,7 @@ import { fakeServices } from './services/fake.fixture';
 import { type VerifyAccessToken } from './middleware/access-auth';
 import type { BoardService, MakeServices } from './services/types';
 
-const board: Board = { slug: 'news' as BoardSlug, title: 'ニュース', description: '', createdAt: 1 };
+const board: Board = { slug: 'news' as BoardSlug, title: 'ニュース', description: '', createdAt: 1, lastPostedAt: 1 };
 
 afterEach(() => {
   vi.restoreAllMocks();

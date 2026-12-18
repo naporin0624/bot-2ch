@@ -6,7 +6,8 @@ import { quietDeps } from '../../app.fixture';
 import { fakeEnv, fakeExecutionContext } from '../../env.fixture';
 import { SEARCH_RETRY_AFTER_MS } from '../../middleware/search-limit';
 import { fakeServices } from '../../services/fake.fixture';
-import type { BoardService, SearchService } from '../../services/types';
+import type { BoardService, SearchService, ThreadService } from '../../services/types';
+import { encodeSearchCursor } from '@bot-2ch/domain/cursor';
 import { readRpc } from '../mcp.fixture';
 
 // The MCP search tool spends the same per-principal SEARCH_RATE_LIMITER bucket as /api/search (design spec §6).
@@ -23,9 +24,10 @@ type Limiter = { readonly limit: ReturnType<typeof vi.fn<RateLimit['limit']>> };
 const limiter = (success: boolean): Limiter => ({ limit: vi.fn<RateLimit['limit']>(async () => ({ success })) });
 
 const callAs = async (deps: AppDeps, env: Env, name: string, args: object) => {
-  const search = vi.fn<SearchService['search']>(() => okAsync([]));
+  const search = vi.fn<SearchService['search']>(() => okAsync({ hits: [], nextCursor: null }));
   const list = vi.fn<BoardService['list']>(() => okAsync({ items: [], nextCursor: null }));
-  const res = await createApp(() => fakeServices({ search: { search }, board: { list } }), deps).request(
+  const threads = vi.fn<ThreadService['list']>(() => okAsync({ items: [], nextCursor: null }));
+  const res = await createApp(() => fakeServices({ search: { search }, board: { list }, thread: { list: threads } }), deps).request(
     '/mcp',
     {
       method: 'POST',
@@ -37,7 +39,7 @@ const callAs = async (deps: AppDeps, env: Env, name: string, args: object) => {
   );
   const message = await readRpc(res);
   const payload: unknown = JSON.parse(message.result?.content?.[0]?.text ?? 'null');
-  return { isError: message.result?.isError === true, payload, search, list };
+  return { isError: message.result?.isError === true, payload, search, list, threads };
 };
 
 const devCall = async (limit: RateLimit | undefined) =>
@@ -78,6 +80,26 @@ describe('search tool: per-principal rate limit', () => {
     expect(limit.limit).not.toHaveBeenCalled();
   });
 
+  it('spends the bucket for a list_threads title query, and refuses over the limit', async () => {
+    const limit = limiter(false);
+
+    const { isError, payload, threads } = await callAs(quietDeps, fakeEnv({ ENVIRONMENT: 'development', SEARCH_RATE_LIMITER: limit }), 'list_threads', { board: 'news', query: 'abc' });
+
+    expect({ isError, payload }).toMatchObject({ isError: true, payload: { code: 'RATE_LIMITED' } });
+    expect(limit.limit).toHaveBeenCalledExactlyOnceWith({ key: 'search:dev' });
+    expect(threads).not.toHaveBeenCalled();
+  });
+
+  it('leaves the bucket alone for list_threads without a query', async () => {
+    const limit = limiter(false);
+
+    const { isError, threads } = await callAs(quietDeps, fakeEnv({ ENVIRONMENT: 'development', SEARCH_RATE_LIMITER: limit }), 'list_threads', { board: 'news' });
+
+    expect(isError).toBe(false);
+    expect(threads).toHaveBeenCalledOnce();
+    expect(limit.limit).not.toHaveBeenCalled();
+  });
+
   it('lets the search through when the binding is not configured (logged)', async () => {
     const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
 
@@ -101,5 +123,35 @@ describe('search tool: per-principal rate limit', () => {
     expect(isError).toBe(false);
     expect(search).toHaveBeenCalledOnce();
     expect(logged).toHaveBeenCalledOnce();
+  });
+});
+
+describe('search tool: arguments', () => {
+  it('defaults to relevance and maps the filters', async () => {
+    const thread = '01JFZ8Y3X5K7M9N0P1Q2R3S4TA';
+    const cursor = encodeSearchCursor('old', { score: 0, seq: 3, ceiling: 0 });
+
+    const plain = await callAs(quietDeps, fakeEnv({ ENVIRONMENT: 'development', SEARCH_RATE_LIMITER: limiter(true) }), 'search', { query: 'abc' });
+    const full = await callAs(quietDeps, fakeEnv({ ENVIRONMENT: 'development', SEARCH_RATE_LIMITER: limiter(true) }), 'search', {
+      query: 'abc',
+      board: 'news',
+      mode: 'keyword',
+      sort: 'old',
+      limit: 5,
+      cursor,
+      thread_id: thread,
+      trip: 'AbCdEfGh_-',
+    });
+
+    expect(plain.payload).toEqual({ hits: [], next_cursor: null });
+    expect(plain.search).toHaveBeenCalledWith({ query: 'abc', sort: 'relevance' });
+    expect(full.search).toHaveBeenCalledWith({ query: 'abc', board: 'news', mode: 'keyword', sort: 'old', limit: 5, cursor, threadID: thread, trip: 'AbCdEfGh_-' });
+  });
+
+  it.each([{ sort: 'score' }, { limit: 101 }, { trip: '◆x' }, { thread_id: 'x' }])('rejects %j', async (args) => {
+    const { isError, payload, search } = await callAs(quietDeps, fakeEnv({ ENVIRONMENT: 'development', SEARCH_RATE_LIMITER: limiter(true) }), 'search', { query: 'abc', ...args });
+
+    expect({ isError, payload }).toMatchObject({ isError: true, payload: { code: 'VALIDATION_FAILED' } });
+    expect(search).not.toHaveBeenCalled();
   });
 });

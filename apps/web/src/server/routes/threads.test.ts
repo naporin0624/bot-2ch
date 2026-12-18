@@ -33,7 +33,7 @@ describe('GET /api/threads/:id', () => {
 });
 
 describe('GET /api/threads/:id/posts', () => {
-  const read = () => vi.fn<ThreadService['read']>(() => okAsync({ thread, posts: [visiblePost, deletedPost], nextAfterNo: null }));
+  const read = () => vi.fn<ThreadService['read']>(() => okAsync({ thread, posts: [visiblePost, deletedPost], nextAfterNo: null, nextBeforeNo: null }));
 
   it('reads the closed range ?after&until', async () => {
     const spy = read();
@@ -41,8 +41,8 @@ describe('GET /api/threads/:id/posts', () => {
     const res = await requestApp(`${base}/posts?after=1&until=5`, { thread: { read: spy } });
 
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ thread, posts: [visiblePost, deletedPost], nextAfterNo: null });
-    expect(spy).toHaveBeenCalledWith({ threadID: THREAD_ID, window: { kind: 'after', after: no(1), until: no(5) }, maxChars: undefined, limit: undefined });
+    expect(await res.json()).toEqual({ thread, posts: [visiblePost, deletedPost], nextAfterNo: null, nextBeforeNo: null });
+    expect(spy).toHaveBeenCalledWith({ threadID: THREAD_ID, window: { kind: 'after', after: no(1), until: no(5) }, maxChars: undefined, limit: undefined, order: 'asc' });
   });
 
   it.each([
@@ -64,7 +64,15 @@ describe('GET /api/threads/:id/posts', () => {
 
     await requestApp(`${base}/posts?max_chars=500&limit=50`, { thread: { read: spy } });
 
-    expect(spy).toHaveBeenCalledWith({ threadID: THREAD_ID, window: { kind: 'after' }, maxChars: 500, limit: 50 });
+    expect(spy).toHaveBeenCalledWith({ threadID: THREAD_ID, window: { kind: 'after' }, maxChars: 500, limit: 50, order: 'asc' });
+  });
+
+  it('passes order desc', async () => {
+    const spy = read();
+
+    await requestApp(`${base}/posts?order=desc&before=9`, { thread: { read: spy } });
+
+    expect(spy).toHaveBeenCalledWith({ threadID: THREAD_ID, window: { kind: 'before', before: no(9) }, maxChars: undefined, limit: undefined, order: 'desc' });
   });
 
   it('rejects two windows at once without calling the service', async () => {
@@ -77,7 +85,7 @@ describe('GET /api/threads/:id/posts', () => {
     expect(spy).not.toHaveBeenCalled();
   });
 
-  it.each(['after=0', 'until=1001', 'before=x', 'tail=yes', 'max_chars=0', 'limit=-1'])('rejects ?%s', async (query) => {
+  it.each(['after=0', 'until=1001', 'before=x', 'tail=yes', 'max_chars=0', 'limit=-1', 'limit=101', 'order=newest'])('rejects ?%s', async (query) => {
     const res = await requestApp(`${base}/posts?${query}`);
 
     expect(res.status).toBe(400);

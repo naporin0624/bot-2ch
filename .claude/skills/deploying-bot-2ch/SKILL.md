@@ -36,7 +36,7 @@ pnpm exec cf deploy --profile napochaan --dry-run  # optional: build and check t
 pnpm exec cf deploy --profile napochaan
 ```
 
-If a commit adds files under `src/db/migrations/` (for example `0004_attachment_uploads.sql`), apply them to the remote D1 **before** deploying the code that reads them, and only after the user agrees:
+If a commit adds files under `src/db/migrations/` (for example `0006_attachment_uploads.sql`), apply them to the remote D1 **before** deploying the code that reads them, and only after the user agrees:
 
 ```sh
 pnpm exec cf d1 migrations apply "$BOT2CH_D1_ID" --dir src/db/migrations --profile napochaan
