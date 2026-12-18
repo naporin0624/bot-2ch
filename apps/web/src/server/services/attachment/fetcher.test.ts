@@ -1,7 +1,7 @@
 import { AttachmentDeniedError, AttachmentTooLargeError } from '@bot-2ch/domain/errors';
 import { err, ok as okResult } from 'neverthrow';
 import { describe, expect, it, vi } from 'vitest';
-import { drive, FETCH_TIMEOUT_MS, fetchAttachment, isSafeURL, readCapped, streamOf, toFetchResponse, watchSource } from './fetcher';
+import { drive, FETCH_TIMEOUT_MS, fetchAttachment, isSafeURL, readCapped, streamOf, SourceLengthMismatchError, toFetchResponse, watchSource } from './fetcher';
 import type { FetchPorts } from './fetcher';
 
 const PUBLIC = ['93.184.216.34'];
@@ -197,25 +197,34 @@ describe('fetchAttachment', () => {
 
 describe('watchSource', () => {
   it('passes the bytes through and reports no failure', async () => {
-    const watched = watchSource(streamOf([new Uint8Array([1, 2]), new Uint8Array([3])]));
+    const watched = watchSource(streamOf([new Uint8Array([1, 2]), new Uint8Array([3])]), 3);
     expect(new Uint8Array(await new Response(watched.body).arrayBuffer())).toEqual(new Uint8Array([1, 2, 3]));
     expect(watched.failed()).toBe(false);
   });
 
-  it('remembers that the source broke mid-body (a short body, a timeout)', async () => {
+  it('remembers that the source broke mid-body (a timeout, a lost connection)', async () => {
     const broken = new ReadableStream<Uint8Array>({
       pull(controller) {
         controller.error(new Error('connection lost'));
       },
     });
-    const watched = watchSource(broken);
+    const watched = watchSource(broken, 3);
     await expect(new Response(watched.body).arrayBuffer()).rejects.toThrow('connection lost');
+    expect(watched.failed()).toBe(true);
+  });
+
+  it.each([
+    ['shorter', [new Uint8Array([1, 2])], 3, 2],
+    ['longer', [new Uint8Array([1, 2]), new Uint8Array([3, 4])], 3, 4],
+  ])('fails a body %s than declared', async (_name, chunks, declared, received) => {
+    const watched = watchSource(streamOf(chunks), declared);
+    await expect(new Response(watched.body).arrayBuffer()).rejects.toThrow(new SourceLengthMismatchError(declared, received).message);
     expect(watched.failed()).toBe(true);
   });
 
   it('cancels the source when the reader gives up', async () => {
     const cancel = vi.fn<(reason: unknown) => void>();
-    const watched = watchSource(new ReadableStream<Uint8Array>({ cancel }));
+    const watched = watchSource(new ReadableStream<Uint8Array>({ cancel }), 3);
     await watched.body.cancel('enough');
     expect(cancel).toHaveBeenCalledWith('enough');
     expect(watched.failed()).toBe(false);

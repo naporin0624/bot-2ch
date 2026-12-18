@@ -1,6 +1,7 @@
 import { QueryClient } from '@tanstack/react-query';
 import { createRouter } from '@tanstack/react-router';
 import { setupRouterSsrQueryIntegration } from '@tanstack/react-router-ssr-query';
+import { NotFound, RouteError } from './components/route-fallbacks';
 import { getApiFetch } from './features/api/api-fetch';
 import { type ApiClient, createApiClient } from './features/api/client';
 import { routeTree } from './routeTree.gen';
@@ -19,6 +20,8 @@ export const getRouter = () => {
     context,
     scrollRestoration: true,
     defaultPreload: 'intent',
+    defaultNotFoundComponent: NotFound,
+    defaultErrorComponent: RouteError,
   });
   setupRouterSsrQueryIntegration({ router, queryClient });
   return router;

@@ -1,8 +1,7 @@
 import { HeadContent, Outlet, Scripts, createRootRouteWithContext, useRouter } from '@tanstack/react-router';
-import type { ErrorComponentProps } from '@tanstack/react-router';
 import { type ReactNode, useCallback } from 'react';
-import { Button, Link, RouterProvider } from 'react-aria-components';
-import { PageMain } from '../components/page-main';
+import { RouterProvider } from 'react-aria-components';
+import { NotFound, RouteError } from '../components/route-fallbacks';
 import { SiteLayout } from '../components/site-layout';
 import { ApiClientProvider } from '../features/api/api-context';
 import { SITE_NAME } from '../features/route/page';
@@ -42,26 +41,6 @@ const RootComponent = () => {
         </ApiClientProvider>
       </RouterProvider>
     </RootDocument>
-  );
-};
-
-const NotFound = () => (
-  <PageMain>
-    <h1>ページが見つかりません</h1>
-    <p>
-      板かスレッドが削除されたか、URL が違います。<Link href="/">板の一覧へ戻る</Link>
-    </p>
-  </PageMain>
-);
-
-const RouteError = ({ reset }: ErrorComponentProps) => {
-  const handleRetry = useCallback(() => reset(), [reset]);
-  return (
-    <PageMain>
-      <h1>読み込めませんでした</h1>
-      <p>時間をおいてもう一度お試しください。</p>
-      <Button onPress={handleRetry}>もう一度読み込む</Button>
-    </PageMain>
   );
 };
 

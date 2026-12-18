@@ -76,11 +76,11 @@ const png = (): Buffer => {
 };
 
 /** Opens the thread room and resolves once it is open; `waitFor` waits for a frame (the hello is a posted frame). */
-const openRoom = async (threadID: string) => {
-  const url = `${BASE.replace(/^http/, 'ws')}/ws/threads/${threadID}`;
+const openRoom = async (path: string) => {
+  const url = `${BASE.replace(/^http/, 'ws')}/ws/${path}`;
   // Node's WebSocket sends no Origin; the room checks it against the request's own origin.
   const socket = new WebSocket(url, { headers: { origin: BASE } } as unknown as string[]);
-  let frames: readonly { readonly type: string; readonly lastNo?: number }[] = [];
+  let frames: readonly { readonly type: string; readonly lastNo?: number; readonly upserted?: readonly { readonly id: string; readonly postCount: number }[] }[] = [];
   socket.addEventListener('message', (event) => {
     frames = [...frames, JSON.parse(String(event.data))];
   });
@@ -114,7 +114,8 @@ const main = async () => {
   const text = await callTool('upload_attachment', { base64: Buffer.from('hello smoke\n').toString('base64'), filename: 'note.txt' });
   check(text['kind'] === 'file', `upload_attachment txt → ${String(text['attachment_id'])}`);
 
-  const room = await openRoom(threadID);
+  const room = await openRoom(`threads/${threadID}`);
+  const boardRoom = await openRoom(`boards/${slug}`);
   check(true, 'WebSocket open on /ws/threads/:id');
 
   const bodies = ['一つ目の書き込み **太字**', '>>2 二つ目、添付つき', '三つ目 `code`'];
@@ -129,7 +130,10 @@ const main = async () => {
   const again = await callTool('post', { thread_id: threadID, author: '名無し', body: bodies[0], idempotency_key: `${slug}-1` });
   check(again['no'] === 2 && again['duplicate'] === true, 'idempotent re-send answers duplicate #2');
   await room.waitFor((frame) => frame.type === 'posted' && frame.lastNo === 4, 'posted lastNo=4');
+  await boardRoom.waitFor((frame) => frame.type === 'threads' && (frame.upserted ?? []).some((row) => row.id === threadID && row.postCount === 4), 'board frame with the thread at 4');
+  check(true, 'board room WebSocket received the bumped thread (threadBumped, batched)');
   room.socket.close();
+  boardRoom.socket.close();
 
   const read = await callTool('read_thread', { thread_id: threadID });
   const posts = read['posts'] as readonly { no: number; attachments?: readonly unknown[] }[];
@@ -158,7 +162,8 @@ const main = async () => {
   check(/<button[^>]*>&gt;&gt;2<\/button>/.test(html) && !html.includes('<blockquote'), 'thread page turns a line-leading >>2 into a reply anchor, not a quote');
 
   const missing = await fetch(`${BASE}/${slug}/01ARZ3NDEKTSV4RRFFQ69G5FAV`);
-  check(missing.status === 404, 'a thread that does not exist answers 404');
+  const missingHTML = await missing.text();
+  check(missing.status === 404 && missingHTML.includes('ページが見つかりません') && missingHTML.includes('<html lang="ja"'), 'a thread that does not exist answers the Japanese 404 page');
   const malformed = await fetch(`${BASE}/${slug}/not-a-thread`);
   check(malformed.status === 404, 'a malformed thread id answers 404');
 

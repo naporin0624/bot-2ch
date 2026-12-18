@@ -144,22 +144,45 @@ export const streamOf = (chunks: readonly Uint8Array[]): ReadableStream<Uint8Arr
 
 const NEVER_FAILED = (): boolean => false;
 
+/** The source ended before (or ran past) the length it declared. */
+export class SourceLengthMismatchError extends Error {
+  override readonly name = 'SourceLengthMismatchError';
+
+  constructor(
+    readonly declared: number,
+    readonly received: number,
+  ) {
+    super(`the source declared ${declared} bytes and sent ${received}`);
+  }
+}
+
 /**
- * The source as R2 reads it, remembering whether the source itself broke (shorter than declared, the timeout
- * mid-body): that is the sender's fault (fetch-failed), not a storage outage worth retrying.
+ * The source as R2 reads it, remembering whether the source itself broke (it errored, e.g. the timeout
+ * mid-body, or sent other than `declared` bytes): that is the sender's fault (fetch-failed), not a storage
+ * outage worth retrying.
  */
-export const watchSource = (source: ReadableStream<Uint8Array>): { readonly body: ReadableStream<Uint8Array>; readonly failed: () => boolean } => {
+export const watchSource = (source: ReadableStream<Uint8Array>, declared: number): { readonly body: ReadableStream<Uint8Array>; readonly failed: () => boolean } => {
   const reader = source.getReader();
   let broken = false;
+  let received = 0;
+  const fail = (controller: ReadableStreamDefaultController<Uint8Array>, error: unknown): void => {
+    broken = true;
+    controller.error(error);
+  };
   const body = new ReadableStream<Uint8Array>({
     async pull(controller) {
       try {
         const chunk = await reader.read();
-        if (chunk.done) controller.close();
+        if (chunk.done) {
+          if (received === declared) controller.close();
+          else fail(controller, new SourceLengthMismatchError(declared, received));
+          return;
+        }
+        received = received + chunk.value.length;
+        if (received > declared) fail(controller, new SourceLengthMismatchError(declared, received));
         else controller.enqueue(chunk.value);
       } catch (error) {
-        broken = true;
-        controller.error(error);
+        fail(controller, error);
       }
     },
     async cancel(reason) {
@@ -171,7 +194,7 @@ export const watchSource = (source: ReadableStream<Uint8Array>): { readonly body
 
 /** A length is needed for R2: a body without one is read (up to the cap) first. */
 const sizedBody = (state: Extract<UrlFetch, { kind: 'fetched' }>, maxBytes: number): ResultAsync<FetchedBody, FetchError> => {
-  if (state.length !== undefined) return okAsync({ ...watchSource(state.body), length: state.length });
+  if (state.length !== undefined) return okAsync({ ...watchSource(state.body, state.length), length: state.length });
   return ResultAsync.fromPromise(readCapped(state.body, maxBytes), () => new AttachmentDeniedError('fetch-failed')).andThen((collected) =>
     collected.bytes > maxBytes ? errAsync(new AttachmentTooLargeError(collected.bytes, maxBytes)) : okAsync({ body: streamOf(collected.chunks), length: collected.bytes, failed: NEVER_FAILED }),
   );
