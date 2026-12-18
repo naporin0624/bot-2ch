@@ -74,6 +74,9 @@ const runFollow = (effect: FollowEffect, place: Place, end: RefObject<HTMLElemen
     case 'loadLatest':
       drivers.paging.dispatch({ kind: 'requested', request: { kind: 'latest' }, origin: 'reader' });
       return;
+    case 'readForward':
+      drivers.paging.dispatch({ kind: 'requested', request: { kind: 'forward', to: effect.to }, origin: 'auto' });
+      return;
     case 'holdPosition':
       drivers.follow.dispatch({ kind: 'held', residual: place.hold(effect.residual) });
       return;
@@ -117,7 +120,7 @@ const observeResize = (element: HTMLElement | undefined, callback: () => void): 
 };
 
 /** The latest values the window listeners read between renders. */
-type Latest = { readonly lastNo: number; readonly end: number; readonly newestLoaded: boolean };
+type Latest = { readonly lastNo: number; readonly end: number; readonly newestLoaded: boolean; readonly gaps: readonly FollowGap[] };
 
 type Measure = { readonly driver: Driver<FollowState, FollowEvent>; readonly place: Place; readonly end: RefObject<HTMLDivElement | null>; readonly latest: RefObject<Latest> };
 
@@ -170,12 +173,12 @@ type FollowInput = { readonly start: number; readonly posts: readonly Post[]; re
 const useCommits = (driver: Driver<FollowState, FollowEvent>, { posts, end, gaps }: Pick<FollowInput, 'posts' | 'end' | 'gaps'>): RefObject<Latest> => {
   const lastNo = posts.at(-1)?.no ?? 0;
   const newestLoaded = lastNo >= end;
-  const latest = useRef<Latest>({ lastNo, end, newestLoaded });
+  const latest = useRef<Latest>({ lastNo, end, newestLoaded, gaps });
   const committed = useRef<Commit>({ lastNo, count: posts.length, newestLoaded, gapsKey: gapsKeyOf(gaps) });
   useLayoutEffect(() => {
     // USEEFFECT_JUSTIFICATION: posts and gap pages are in the DOM only after this commit; the automaton decides before paint whether to follow, hold or move focus
     const now = posts.at(-1)?.no ?? 0;
-    latest.current = { lastNo: now, end, newestLoaded: now >= end };
+    latest.current = { lastNo: now, end, newestLoaded: now >= end, gaps };
     const next: Commit = { lastNo: now, count: posts.length, newestLoaded: now >= end, gapsKey: gapsKeyOf(gaps) };
     const events = commitEvents(committed.current, next, gaps);
     committed.current = next;
@@ -192,13 +195,21 @@ const usePresses = (drivers: Drivers, latest: RefObject<Latest>, posts: readonly
   }, [drivers, latest, posts, seen]);
   const jumpLatest = useCallback(() => drivers.follow.dispatch({ kind: 'jumpLatest', lastNo: latest.current.end, loaded: latest.current.newestLoaded }), [drivers, latest]);
   const readGap = useCallback(
-    (gap: Gap, request: paging.RangeRequest, origin: paging.PagingOrigin) => {
-      if (origin === 'reader') drivers.follow.dispatch({ kind: 'gapRequested', from: gap.from, to: gap.to });
-      drivers.paging.dispatch({ kind: 'requested', request, origin });
+    (gap: Gap, request: paging.RangeRequest) => {
+      drivers.follow.dispatch({ kind: 'gapRequested', from: gap.from, to: gap.to });
+      drivers.paging.dispatch({ kind: 'requested', request, origin: 'reader' });
     },
     [drivers],
   );
-  return { jumpUnread, jumpLatest, readGap };
+  /** The marker at `index` came near the viewport; the follow automaton decides whether to read on. */
+  const approachGap = useCallback(
+    (index: number, fromBelow: boolean) => {
+      const gap = latest.current.gaps[index];
+      if (gap !== undefined) drivers.follow.dispatch({ kind: 'gapApproached', to: gap.to, fromBelow });
+    },
+    [drivers, latest],
+  );
+  return { jumpUnread, jumpLatest, readGap, approachGap };
 };
 
 /** Driver of the view's automata: measurements, commits and the reader's presses in; scrolls, focus and range reads out. */
@@ -211,9 +222,9 @@ const useThreadDrivers = ({ start, posts, end, gaps, source }: FollowInput) => {
   const pagingState = useSyncExternalStore(drivers.paging.subscribe, drivers.paging.getState, drivers.paging.getState);
   const latest = useCommits(drivers.follow, { posts, end, gaps });
   useFollowMeasure({ driver: drivers.follow, place, end: endRef, latest });
-  const { jumpUnread, jumpLatest, readGap } = usePresses(drivers, latest, posts, seenNoOf(follow));
+  const { jumpUnread, jumpLatest, readGap, approachGap } = usePresses(drivers, latest, posts, seenNoOf(follow));
   const awaitingLatest = follow.kind === 'reading' && follow.jump.kind === 'awaitingLatest';
-  return { endRef, list, unread: unreadCount(follow, end), awaitingLatest, paging: pagingState, jumpUnread, jumpLatest, readGap };
+  return { endRef, list, unread: unreadCount(follow, end), awaitingLatest, paging: pagingState, jumpUnread, jumpLatest, readGap, approachGap };
 };
 
 const ThreadNotice = ({ thread }: { readonly thread: Thread }) => {
@@ -247,36 +258,40 @@ const NewPostsBadge = ({ unread, onJump }: { readonly unread: number; readonly o
 const sameRequest = (a: paging.RangeRequest | undefined, b: paging.RangeRequest): boolean => JSON.stringify(a) === JSON.stringify(b);
 
 type GapMarkerProps = {
+  readonly index: number;
   readonly gap: Gap;
   readonly state: paging.PagingState;
-  readonly onRead: (gap: Gap, request: paging.RangeRequest, origin: paging.PagingOrigin) => void;
+  readonly onRead: (gap: Gap, request: paging.RangeRequest) => void;
+  readonly onApproach: (index: number, fromBelow: boolean) => void;
 };
 
 /**
- * Starts the forward read when the marker's top nears the viewport (scrolling down from >>1). The top sentinel only
- * intersects below the viewport top, so a reader held at the marker from below does not read on and on.
+ * Reports when the marker's top comes near the viewport, and whether it came from below. One observer per marker for
+ * its lifetime: a new one would report a marker already on screen after every commit.
  */
-const useAutoRead = (gap: Gap, onRead: GapMarkerProps['onRead']): RefObject<HTMLDivElement | null> => {
+const useApproach = (index: number, onApproach: GapMarkerProps['onApproach']): RefObject<HTMLDivElement | null> => {
   const top = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    // USEEFFECT_JUSTIFICATION: observes the marker's intersection with the viewport (an external event); a new gap start re-observes, so a short page reads on
+    // USEEFFECT_JUSTIFICATION: observes the marker's intersection with the viewport (an external event) and only dispatches into the follow automaton
     const target = top.current;
     if (target === null || typeof IntersectionObserver === 'undefined') return undefined;
     const observer = new IntersectionObserver(
       (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) onRead(gap, { kind: 'forward', to: gap.to }, 'auto');
+        const near = entries.find((entry) => entry.isIntersecting);
+        // From below: the top shows in the lower half or the band (a reader coming up from the tail sees it at the top edge).
+        if (near !== undefined) onApproach(index, near.boundingClientRect.top >= window.innerHeight / 2);
       },
       { rootMargin: AUTO_READ_MARGIN },
     );
     observer.observe(target);
     return () => observer.disconnect();
-  }, [gap, onRead]);
+  }, [index, onApproach]);
   return top;
 };
 
 /** Posts not loaded between two ranges (2ch's 次100 / 前100): read the next page forward or the previous one backward. */
-const GapMarker = ({ gap, state, onRead }: GapMarkerProps) => {
-  const top = useAutoRead(gap, onRead);
+const GapMarker = ({ index, gap, state, onRead, onApproach }: GapMarkerProps) => {
+  const top = useApproach(index, onApproach);
   const forward = useMemo<paging.RangeRequest>(() => ({ kind: 'forward', to: gap.to }), [gap.to]);
   const backward = useMemo<paging.RangeRequest>(() => ({ kind: 'backward', from: gap.from }), [gap.from]);
   const forwardTo = Math.min(gap.from + POSTS_PAGE_SIZE - 1, gap.to);
@@ -284,8 +299,8 @@ const GapMarker = ({ gap, state, onRead }: GapMarkerProps) => {
   const loading = paging.loadingRequest(state);
   const failed = paging.failedRequest(state);
   const failedHere = sameRequest(failed, forward) || sameRequest(failed, backward);
-  const readForward = useCallback(() => onRead(gap, forward, 'reader'), [gap, forward, onRead]);
-  const readBackward = useCallback(() => onRead(gap, backward, 'reader'), [gap, backward, onRead]);
+  const readForward = useCallback(() => onRead(gap, forward), [gap, forward, onRead]);
+  const readBackward = useCallback(() => onRead(gap, backward), [gap, backward, onRead]);
   return (
     <li className={styles.gap} data-gap="">
       <div ref={top} className={styles.gapTop} />
@@ -348,7 +363,7 @@ export const ThreadView = ({ threadID }: { readonly threadID: ThreadID }) => {
               </li>
             ) : (
               // Keyed by its place among the gaps: a read moves `from` or `to`, and the focused button stays the same element.
-              <GapMarker key={`gap-${gaps.indexOf(item)}`} gap={item} state={view.paging} onRead={view.readGap} />
+              <GapMarker key={`gap-${gaps.indexOf(item)}`} index={gaps.indexOf(item)} gap={item} state={view.paging} onRead={view.readGap} onApproach={view.approachGap} />
             ),
           )}
         </ol>

@@ -31,7 +31,9 @@ const json = (body: unknown): Response => new Response(JSON.stringify(body), { h
 /** Renders the thread with `pages` loaded (the end is the highest postCount); range reads answer `reads` in order. */
 const setup = async (pages: readonly ThreadPosts[], ...reads: readonly ThreadPosts[]) => {
   let left = reads;
-  const fetch = async (): Promise<Response> => {
+  let requested: readonly string[] = [];
+  const fetch = async (input: RequestInfo | URL): Promise<Response> => {
+    requested = [...requested, String(input instanceof Request ? input.url : input)];
     const [next = page([])] = left;
     left = left.slice(1);
     return json(next);
@@ -48,7 +50,7 @@ const setup = async (pages: readonly ThreadPosts[], ...reads: readonly ThreadPos
       </ApiClientProvider>
     </QueryClientProvider>,
   );
-  return queryClient;
+  return { queryClient, requests: () => requested };
 };
 
 const arrive = (queryClient: QueryClient, nos: readonly number[]) =>
@@ -126,7 +128,7 @@ describe('ThreadView in a browser', () => {
   });
 
   it('follows new posts to the end for a reader who is there', async () => {
-    const queryClient = await setup([page(range(1, 40))]);
+    const { queryClient } = await setup([page(range(1, 40))]);
     await scrollToBottom();
 
     arrive(queryClient, [41, 42, 43]);
@@ -136,7 +138,7 @@ describe('ThreadView in a browser', () => {
   });
 
   it('keeps a reader above the end where they are and shows the badge stuck to the bottom', async () => {
-    const queryClient = await setup([page(range(1, 40))]);
+    const { queryClient } = await setup([page(range(1, 40))]);
     await scrollToY(1200);
     const anchor = readingPost();
     const before = anchor.getBoundingClientRect().top;
@@ -152,7 +154,7 @@ describe('ThreadView in a browser', () => {
   });
 
   it('jumps from the badge to the first unread post and focuses it', async () => {
-    const queryClient = await setup([page(range(1, 40))]);
+    const { queryClient } = await setup([page(range(1, 40))]);
     await scrollToY(0);
     arrive(queryClient, [41, 42]);
 
@@ -163,11 +165,36 @@ describe('ThreadView in a browser', () => {
     expect(browser.getByRole('button', { name: /新着/ }).query()).toBeNull();
   });
 
+  it('holds the place again once the badge jump has settled (scrollend)', async () => {
+    const { queryClient } = await setup([page(range(1, 60))]);
+    await scrollToY(0);
+    arrive(queryClient, [61, 62]);
+    await browser.getByRole('button', { name: '新着 2 件' }).click();
+    await expect.poll(() => document.activeElement?.id, { timeout: 5000 }).toBe('res-61');
+    await expect.poll(() => window.scrollY, { timeout: 5000 }).toBeGreaterThan(1000);
+    const settled = async (): Promise<number> => {
+      const y = window.scrollY;
+      await nextFrame();
+      await nextFrame();
+      return window.scrollY === y ? y : settled();
+    };
+    await settled();
+    const anchor = readingPost();
+    const before = anchor.getBoundingClientRect().top;
+    const above = postAbove(anchor);
+
+    grow(queryClient, above);
+    await nextFrame();
+    await nextFrame();
+
+    expectInPlace(anchor, before);
+  });
+
   it.each([
     ['replaced by the deleted notice (shrinks)', (queryClient: QueryClient, no: number) => replacePost(queryClient, no, deleted)],
     ['growing in place (read-more opening, late content)', grow],
   ])('keeps what the reader is looking at in place when a post above is %s', async (_case, change) => {
-    const queryClient = await setup([page(range(1, 40))]);
+    const { queryClient } = await setup([page(range(1, 40))]);
     await scrollToY(1600);
     const anchor = readingPost();
     const before = anchor.getBoundingClientRect().top;
@@ -227,12 +254,30 @@ describe('ThreadView in a browser', () => {
     expect(browser.getByText('31〜150 の 120 件は読み込んでいません').query()).not.toBeNull();
   });
 
+  /** Scrolls down in wheel-sized steps, as a reader does, until `done`. */
+  const scrollDownUntil = async (done: () => boolean): Promise<void> => {
+    if (done() || window.scrollY + window.innerHeight >= document.documentElement.scrollHeight) return;
+    await scrollToY(window.scrollY + 300);
+    await scrollDownUntil(done);
+  };
+
   it('reads the next page by itself while the reader scrolls down from >>1', async () => {
     await setup([page(range(1, 30), 200)], page(range(31, 80), 200));
-    await scrollToBottom();
+    await scrollDownUntil(() => document.getElementById('res-31') !== null);
 
     await expect.element(browser.getByText('post 31 line 0')).toBeInTheDocument();
     expect(browser.getByText('81〜200 の 120 件は読み込んでいません').query()).not.toBeNull();
+  });
+
+  it('最新へ on a long thread reads only the tail: the gap stays, nothing is read forward while it scrolls past', async () => {
+    const { requests } = await setup([page(range(1, 50), 400)], page(range(351, 400), 400));
+
+    await browser.getByRole('button', { name: '最新へ' }).click();
+
+    await expect.poll(() => document.activeElement?.id, { timeout: 5000 }).toBe('res-400');
+    await expect.poll(() => inViewport(article(400)), { timeout: 8000 }).toBe(true);
+    expect(requests().map((url) => new URL(url, 'http://x').search)).toEqual(['?limit=50&max_chars=20000&tail=1&order=desc']);
+    expect(browser.getByText('51〜350 の 300 件は読み込んでいません').query()).not.toBeNull();
   });
 
   it('reaches 最新へ from the keyboard at the top of the thread', async () => {

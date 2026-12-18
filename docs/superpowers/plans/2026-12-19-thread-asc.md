@@ -26,8 +26,10 @@ asc|desc, `before` cursors, filters for MCP and REST) stay; only the thread page
 - 最新へ: with the newest post loaded it scrolls to the end and focuses the newest post; otherwise it reads the tail
   (`tail=1&order=desc`, the feat/order-limit read) and then does that. The reader scrolling meanwhile cancels the jump.
 - Gaps: at most one in practice (head grows forward, the tail and pulls grow at the end), but the code derives any
-  number. Each gap marker has a forward and a backward button (2ch's 次100 / 前100), forward also runs automatically
-  when the marker's top comes near the viewport while scrolling down. A failed automatic read does not retry by
+  number. Each gap marker has a forward and a backward button (2ch's 次100 / 前100). Forward also runs by itself, one
+  page per approach, only when the reader scrolls down onto the marker: its top shows in the lower half of the viewport
+  or the 600px band below it, and no jump of ours (最新へ, the badge) is running. One IntersectionObserver per marker
+  for its lifetime, so a commit or a hold never reports the marker again. A failed automatic read does not retry by
   itself; the marker shows the failure and the buttons retry.
 
 ## Reads and cache (`features/thread/cache.ts`, `features/api/*`)
@@ -55,14 +57,17 @@ asc|desc, `before` cursors, filters for MCP and REST) stay; only the thread page
 
 - `following{scroll: idle|requested|started, hold, residual, focus}`: at the end with the newest loaded.
   `postsArrived` → `scroll: requested` → `scrollToEnd`. A resize while idle holds the place (a post above growing must
-  not push the end out of view).
-- `reading{seenNo, jump, hold, residual, focus}`; `jump`: `idle | awaitingLatest{load: requested|issued} |
-  requested{no} | started`. Layout changes (posts arriving, gap pages inserted above, a post above resized) hold the
+  not push the end out of view); a layout change while our scroll runs re-aims it at the new end (a gap page passing
+  by would otherwise make it land short; a hold would cancel the smooth scroll).
+- `reading{seenNo, jump, hold, residual, autoRead, focus}`; `jump`: `idle | awaitingLatest{load: requested|issued} |
+  requested{no} | started` (`started` ends on `scrollSettled` = `scrollend`, a reader scroll, or a drag up);
+  `autoRead: none | requested{to}` (`gapApproached{to, fromBelow}` → fx `readForward`). Layout changes (posts arriving, gap pages inserted above, a post above resized) hold the
   place (`place.ts`, native anchoring off); `seenNo` starts at `S`, so the badge counts arrivals only.
 - Events: `seesEnd`, `leftEnd{lastNo, up}`, `userScrolled{scroll|press}`, `postsArrived`, `layoutChanged`, `held`,
   `scrollSettled` (`scrollend`), `jumpUnread{no, lastNo}`, `jumpLatest{lastNo, loaded}`, `latestShown`, `latestFailed`,
-  `gapRequested{from, to}`, `gapsShown{gaps}`, `gapFailed`, `issued`.
-- `fx`: `scrollToEnd`, `scrollToPost{no}`, `loadLatest`, `holdPosition{residual}`, `focusPost{no}`.
+  `gapRequested{from, to}`, `gapsShown{gaps}`, `gapFailed`, `gapApproached{to, fromBelow}`, `issued`.
+- `fx`: `scrollToEnd`, `scrollToPost{no}`, `loadLatest`, `readForward{to}`, `holdPosition{residual}`, `focusPost{no}`.
+- `latestShown` moves focus only when 最新へ was waiting (a pull that reaches the end after a trailing gap does not).
 - Removed (newest-first only): `atTop`, `seesTop`/`leftTop`, `scrollToTop`, the Tab-keeps-badge logic (`movedBy`,
   `focus` input), `older*` events and `olderPageTop`/`olderWindow`.
 - Focus: the badge → the first unread post; 最新へ → the newest post; a gap button whose gap closes → post `from`
@@ -81,20 +86,20 @@ asc|desc, `before` cursors, filters for MCP and REST) stay; only the thread page
 - `thread-follow.qnt` rewritten for oldest first: init with the head end below the thread's end, the reader above
   or at the end; actions: posts arrive, a post above resizes, gap pages insert above / below, scroll steps, the
   reader scrolls / presses / drags, badge, 最新へ (+ tail read), scrollend.
-  - Invariants: `noShift`, `newestFollowedAtEnd` (a reader at the end sees the arrival: no badge, a scroll requested),
-    `unreadCountsArrivals`, `noHoldWhileJumping`, `jumpLandsAfterTail` (the 最新へ scroll never runs before the
-    newest post is loaded), `focusOnlyWhenAsked`, `focusOnlyWhenButtonGone`, `holdRunsOnce`, `focusRunsOnce`.
-  - Bugs: `bugNoHold`, `bugHoldArrivalsOnly`, `bugFollowAbove` (scrolls to the end on arrival while reading),
-    `bugSeenFromLoaded` (seenNo from the loaded max: counts the unloaded middle), `bugJumpBeforeTail`,
-    `bugLeaveWhileScrolling`, `bugIgnoreUserInput`, `bugPressCancelsJump`, `bugFocusOnArrival`,
-    `bugFocusWhileGapLeft`. Witnesses: reading with unread, held, held for a resize, followed, jumped to unread,
-    jumped to latest after a tail read, focused after a gap closed.
+  - Invariants (`safety`): `noShift`, `followsAtEnd`, `followNotLost`, `landsAtEnd`, `autoReadsOnlyFromReader`,
+    `staysAbove`, `unreadCountsArrivals`, `jumpLandsAfterTail`, `jumpNotCancelledByPress`, `followingHasNewest`,
+    `holdRunsOnce`, `focusRunsOnce`, `latestRunsOnce`, `autoRunsOnce`, `focusOnlyWhenAsked`, `focusOnlyWhenButtonGone`.
+  - Bugs: `bugNoHold`, `bugHoldArrivalsOnly`, `bugNoFollow`, `bugNoReaim`, `bugAutoAnytime`, `bugFollowAbove`,
+    `bugSeenFromLoaded`, `bugJumpBeforeTail`, `bugLeaveWhileScrolling`, `bugIgnoreUserInput`, `bugPressCancelsJump`,
+    `bugFocusOnArrival`, `bugFocusAnyLatest`, `bugFocusWhileGapLeft`.
+  - Witnesses: `neverReadingUnread`, `neverHeld`, `neverFollowed`, `neverJumpedUnread`, `neverLatestAfterTail`,
+    `neverAutoRead`, `neverFocusedGap`.
 - `thread-ranges.qnt` (new): server posts grow; head read, forward / backward / tail reads, pulls from `S`.
-  - Invariants: `ascendingNoDuplicates` (the shown list), `gapsExact` (markers cover exactly the missing nos up to
-    the end), `pullsFromEnd` (a pull never re-reads below `S`), `singleFlight`.
-  - Bugs: `bugPullFromLoaded` (stream starts at the loaded max: reads the middle as new), `bugUnboundedForward`
-    (forward read without `until` overlaps the tail: duplicates), `bugAutoRetry` (a failed automatic read retries by
-    itself forever). Witnesses: a gap closes, the tail is read with a gap left.
+  - Invariants (`safety`): `pullsAfterEnd`, `forwardStaysInGap`, `noAutoRetry`, `pressesServed`, `fetchRunsOnce`,
+    `loadedCommitted`, `gapsExact`. (The shown list is ordered and duplicate-free by construction: `flattenPosts` keys
+    by no and sorts.)
+  - Bugs: `bugPullFromLoaded`, `bugUnboundedForward`, `bugAutoRetry`, `bugDropPress`.
+  - Witnesses: `neverGapClosed`, `neverTailWithGap`, `neverQueued`.
 
 ## TDD steps (Red first, table tests)
 
@@ -107,7 +112,9 @@ asc|desc, `before` cursors, filters for MCP and REST) stay; only the thread page
 7. Browser (`thread-view.browser.test.tsx`, Chromium + WebKit): the place holds when a gap page is inserted above
    and when a post above resizes; a reader at the end follows; the badge is sticky at the bottom and jumps to the
    first unread; 最新へ reads the tail and lands on the newest.
-8. Playwright against `pnpm dev`/smoke with a thread of more than 150 posts at 1280 and 390 px.
+8. Playwright against the smoke stack (development build, `vite preview`) with a thread of 420+ posts at 1280 and
+   390 px: order, auto read on wheel scrolling, 最新へ (only the tail read, the gap stays), follow at the end, badge,
+   badge onto a pulled post below a trailing gap (no range reads), `>>N`, Tab to 最新へ.
 9. Gates: lint, typecheck, test, test:workers, browser, spec, mutator `--since origin/main` (prune the accepted
    entries pinned to the replaced lines), smoke, build + `cf deploy --dry-run`, gitleaks,
    check:deployment-values, docs:tools --check.

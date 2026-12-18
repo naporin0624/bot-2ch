@@ -51,20 +51,25 @@ class FakeResizeObserver {
   }
 }
 
-let intersections: readonly ((entries: readonly { isIntersecting: boolean }[]) => void)[] = [];
+type Entry = { readonly isIntersecting: boolean; readonly boundingClientRect: { readonly top: number } };
+let intersections: readonly ((entries: readonly Entry[]) => void)[] = [];
+/** How many times a marker was observed: a new observer reports its first intersection, so it must not be remade per commit. */
+let observed = 0;
 /** jsdom has no IntersectionObserver: a test says when a gap marker comes into view. */
 class FakeIntersectionObserver {
-  constructor(private readonly callback: (entries: readonly { isIntersecting: boolean }[]) => void) {}
+  constructor(private readonly callback: (entries: readonly Entry[]) => void) {}
   observe(): void {
+    observed += 1;
     intersections = [...intersections, this.callback];
   }
   disconnect(): void {
     intersections = intersections.filter((callback) => callback !== this.callback);
   }
 }
-const gapInView = () =>
+/** The marker's top enters from below (top 900 > innerHeight 768), or shows in the upper half (a commit, the tail side). */
+const gapInView = (top = 900) =>
   act(() => {
-    for (const callback of intersections) callback([{ isIntersecting: true }]);
+    for (const callback of intersections) callback([{ isIntersecting: true, boundingClientRect: { top } }]);
   });
 
 beforeEach(() => {
@@ -79,6 +84,7 @@ beforeEach(() => {
   vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(() => ({ top: endBottom - 1, bottom: endBottom }) as DOMRect);
   resized = [];
   intersections = [];
+  observed = 0;
   vi.stubGlobal('ResizeObserver', FakeResizeObserver);
   vi.stubGlobal('IntersectionObserver', FakeIntersectionObserver);
 });
@@ -240,6 +246,31 @@ describe('ThreadView', () => {
     expect(await screen.findByText('読み込めませんでした。もう一度押してください。')).toBeTruthy();
     await gapInView();
     expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not read on by itself for a marker already on screen (a commit, a hold, coming up from the tail)', async () => {
+    const { urls } = setup(page([post(1), post(2)], ofThread(200)), page(range(3, 52), ofThread(200)));
+    await gapInView(300);
+    await act(async () => undefined);
+    expect(urls()).toEqual([]);
+  });
+
+  it('keeps one observer per marker across reads, so a commit does not start another read', async () => {
+    setup(page([post(1), post(2)], ofThread(200)), page(range(3, 52), ofThread(200)));
+    const before = observed;
+    await gapInView();
+    await waitFor(() => expect(gapTexts()).toEqual(['53〜200 の 148 件は読み込んでいません']));
+    expect(observed).toBe(before);
+  });
+
+  it('does not read on by itself while 最新へ reads the tail and scrolls past the marker', async () => {
+    const { urls } = setup(page([post(1), post(2)], ofThread(200)), page(range(151, 200), ofThread(200)));
+    fireEvent.click(screen.getByRole('button', { name: '最新へ' }));
+    await gapInView();
+    await waitFor(() => expect(document.activeElement?.id).toBe('res-200'));
+    await gapInView();
+    expect(urls()).toEqual([`/api/threads/${THREAD_ID}/posts?limit=50&max_chars=20000&tail=1&order=desc`]);
+    expect(gapTexts()).toEqual(['3〜150 の 148 件は読み込んでいません']);
   });
 
   it('最新へ with the newest post loaded scrolls to the end and focuses it', () => {

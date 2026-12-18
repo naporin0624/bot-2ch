@@ -25,6 +25,7 @@ const reading = (seenNo: number, jump: ReadingJump = IDLE, patch: Partial<Omit<R
   jump,
   hold: { kind: 'none' },
   residual: 0,
+  autoRead: { kind: 'none' },
   focus: NO_FOCUS,
   ...patch,
 });
@@ -48,6 +49,8 @@ const LATEST_FAILED: FollowEvent = { kind: 'latestFailed' };
 const GAP_REQUESTED: FollowEvent = { kind: 'gapRequested', from: 51, to: 850 };
 const gapsShown = (...gaps: [number, number][]): FollowEvent => ({ kind: 'gapsShown', gaps: gaps.map(([from, to]) => ({ from, to })) });
 const GAP_FAILED: FollowEvent = { kind: 'gapFailed' };
+const approached = (fromBelow: boolean): FollowEvent => ({ kind: 'gapApproached', to: 850, fromBelow });
+const AUTO = { autoRead: { kind: 'requested', to: 850 } } as const;
 
 describe('initialFollow', () => {
   it('reads at the thread end the page opened with until the first measurement', () => {
@@ -172,8 +175,26 @@ describe('transition: focus of the gap buttons (both variants)', () => {
     ['following issued with nothing requested', following('started'), ISSUED],
     ['a gap failure without a press', reading(5), GAP_FAILED],
     ['gaps shown without a press', reading(5), gapsShown()],
+    ['a marker on screen', reading(5), approached(false)],
+    ['a marker passed by our jump', reading(5, STARTED), approached(true)],
+    ['a marker while following', following('started'), approached(true)],
   ])('returns the same object when nothing changes (%s), so scroll events do not re-render', (_, state, event) => {
     expect(transition(state, event)).toBe(state);
+  });
+});
+
+describe('transition: reading on by itself (a gap marker near the viewport)', () => {
+  it.each<[string, FollowState, FollowEvent, FollowState]>([
+    ['the reader scrolled down onto the marker: read the next page', reading(5), approached(true), reading(5, IDLE, AUTO)],
+    ['a marker already on screen (a commit, a hold, coming up from the tail) is not read', reading(5), approached(false), reading(5)],
+    ['our jump to a post passing it is not the reader', reading(5, STARTED), approached(true), reading(5, STARTED)],
+    ['a jump not yet issued is not the reader either', reading(5, toPost(6)), approached(true), reading(5, toPost(6))],
+    ['最新へ reading the tail is not the reader', reading(5, LOADING), approached(true), reading(5, LOADING)],
+    ['following (our scroll to the end passing it) never reads on', following('started'), approached(true), following('started')],
+    ['following idle has no marker below', following('idle'), approached(true), following('idle')],
+    ['issued takes the request (one read per approach)', reading(5, IDLE, AUTO), ISSUED, reading(5)],
+  ])('%s', (_, state, event, next) => {
+    expect(transition(state, event)).toEqual(next);
   });
 });
 
@@ -199,6 +220,7 @@ describe('fx', () => {
     ],
     ['focus alone', following('idle', focusOn(4)), [{ kind: 'focusPost', no: 4 }]],
     ['a focus wait is not an effect', following('idle', awaitingGap), []],
+    ['reading on by itself', reading(5, IDLE, AUTO), [{ kind: 'readForward', to: 850 }]],
   ])('%s', (_, state, effects) => {
     expect(fx(state)).toEqual(effects);
   });

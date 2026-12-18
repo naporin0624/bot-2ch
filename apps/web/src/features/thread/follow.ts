@@ -18,13 +18,24 @@ export type ReadingJump =
   | { readonly kind: 'requested'; readonly no: number }
   | { readonly kind: 'started' };
 
+/** requested: the reader scrolled down onto a gap marker; read the next page forward once. */
+export type FollowAutoRead = { readonly kind: 'none' } | { readonly kind: 'requested'; readonly to: number };
+
 /** What a reader input does: scrolls (wheel, touch, scrolling keys, Tab), or not (a click, other keys). */
 export type ReaderInput = 'scroll' | 'press';
 
 /** residual: the sub-pixel the last hold could not scroll (the window scrolls by whole pixels); the next hold adds it. */
 export type FollowState =
   | { readonly kind: 'following'; readonly scroll: FollowScroll; readonly hold: FollowHold; readonly residual: number; readonly focus: FollowFocus }
-  | { readonly kind: 'reading'; readonly seenNo: number; readonly jump: ReadingJump; readonly hold: FollowHold; readonly residual: number; readonly focus: FollowFocus };
+  | {
+      readonly kind: 'reading';
+      readonly seenNo: number;
+      readonly jump: ReadingJump;
+      readonly hold: FollowHold;
+      readonly residual: number;
+      readonly autoRead: FollowAutoRead;
+      readonly focus: FollowFocus;
+    };
 
 export type FollowGap = { readonly from: number; readonly to: number };
 
@@ -53,12 +64,15 @@ export type FollowEvent =
   /** After the commit that changed the gaps: every gap left. */
   | { readonly kind: 'gapsShown'; readonly gaps: readonly FollowGap[] }
   | { readonly kind: 'gapFailed' }
+  /** A gap marker's top came near the viewport; fromBelow: it entered the look-ahead band below the viewport. */
+  | { readonly kind: 'gapApproached'; readonly to: number; readonly fromBelow: boolean }
   | { readonly kind: 'issued' };
 
 export type FollowEffect =
   | { readonly kind: 'scrollToEnd' }
   | { readonly kind: 'scrollToPost'; readonly no: number }
   | { readonly kind: 'loadLatest' }
+  | { readonly kind: 'readForward'; readonly to: number }
   | { readonly kind: 'holdPosition'; readonly residual: number }
   | { readonly kind: 'focusPost'; readonly no: number };
 
@@ -70,9 +84,10 @@ const NO_HOLD: FollowHold = { kind: 'none' };
 const HOLD: FollowHold = { kind: 'requested' };
 const IDLE: ReadingJump = { kind: 'idle' };
 const AWAIT_LATEST: ReadingJump = { kind: 'awaitingLatest', load: 'requested' };
+const NO_AUTO_READ: FollowAutoRead = { kind: 'none' };
 
 /** Reading at the thread's end the page opened with (not the loaded max) until the driver's first measurement. */
-export const initialFollow = (end: number): FollowState => ({ kind: 'reading', seenNo: end, jump: IDLE, hold: NO_HOLD, residual: 0, focus: NO_FOCUS });
+export const initialFollow = (end: number): FollowState => ({ kind: 'reading', seenNo: end, jump: IDLE, hold: NO_HOLD, residual: 0, autoRead: NO_AUTO_READ, focus: NO_FOCUS });
 
 const SCROLL_KEYS: ReadonlySet<string> = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' ', 'Tab']);
 
@@ -83,7 +98,7 @@ export const readerInputOf = (event: { readonly type: string; readonly key?: str
 };
 
 const following = (scroll: FollowScroll, focus: FollowFocus): FollowState => ({ kind: 'following', scroll, hold: NO_HOLD, residual: 0, focus });
-const reading = (seenNo: number, jump: ReadingJump, focus: FollowFocus): FollowState => ({ kind: 'reading', seenNo, jump, hold: NO_HOLD, residual: 0, focus });
+const reading = (seenNo: number, jump: ReadingJump, focus: FollowFocus): FollowState => ({ kind: 'reading', seenNo, jump, hold: NO_HOLD, residual: 0, autoRead: NO_AUTO_READ, focus });
 const followNewest = (lastNo: number): FollowState => following('requested', { kind: 'requested', no: lastNo });
 
 /** Steps that change nothing return the same object, so scroll events do not re-render the view. */
@@ -241,7 +256,7 @@ const onIssued = (state: FollowState): FollowState => {
     }
     case 'reading': {
       const jump = issuedJump(state.jump);
-      return jump === state.jump && state.hold.kind === 'none' ? state : { ...state, jump, hold: NO_HOLD };
+      return jump === state.jump && state.hold.kind === 'none' && state.autoRead.kind === 'none' ? state : { ...state, jump, hold: NO_HOLD, autoRead: NO_AUTO_READ };
     }
     default: {
       const _exhaustive: never = state;
@@ -279,8 +294,16 @@ const onGapEvent = (state: FollowState, event: Extract<FollowEvent, { kind: 'gap
   }
 };
 
+/** Only the reader scrolling down onto a marker reads on by itself: not our scroll, not a marker already on screen. */
+const onGapApproached = (state: FollowState, event: Extract<FollowEvent, { kind: 'gapApproached' }>): FollowState => {
+  if (state.kind === 'following' || !event.fromBelow || state.jump.kind !== 'idle') return state;
+  return { ...state, autoRead: { kind: 'requested', to: event.to } };
+};
+
 export const transition = (state: FollowState, event: FollowEvent): FollowState => {
   switch (event.kind) {
+    case 'gapApproached':
+      return onGapApproached(state, event);
     case 'gapRequested':
     case 'gapsShown':
     case 'gapFailed':
@@ -329,12 +352,15 @@ const scrollFx = (state: FollowState): readonly FollowEffect[] => {
   }
 };
 
+const autoReadFx = (state: FollowState): readonly FollowEffect[] => (state.kind === 'reading' && state.autoRead.kind === 'requested' ? [{ kind: 'readForward', to: state.autoRead.to }] : []);
+
 const holdFx = (state: FollowState): readonly FollowEffect[] => (state.hold.kind === 'requested' ? [{ kind: 'holdPosition', residual: state.residual }] : []);
 
 /** Scroll first; focus after, without scrolling (the scroll is ours to run). */
 export const fx = (state: FollowState): readonly FollowEffect[] => [
   ...scrollFx(state),
   ...holdFx(state),
+  ...autoReadFx(state),
   ...(state.focus.kind === 'requested' ? [{ kind: 'focusPost', no: state.focus.no } as const] : []),
 ];
 
