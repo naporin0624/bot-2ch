@@ -487,6 +487,10 @@
     "reason": "equivalent: a dropped case label falls into the never-default branch, which returns the same value (the state / phase) that the case returns",
     "where": "packages/domain/src/thread-stream.ts:391:10 'hidden' -> ''"
   },
+  "2ewefqtu9ml": {
+    "reason": "equivalent: Hono's route() joins the base path with mergePath, which treats '' and '/' as the same root mount",
+    "where": "apps/web/src/server/app.ts:75:12 '/' -> ''"
+  },
   "2f5wzrjk467": {
     "reason": "unreachable: drive() never rejects (every effect catches its own failure), so the fromPromise mapper never runs",
     "where": "apps/web/src/server/services/attachment/fetcher.ts:147:88 'fetch-failed' -> ''"
@@ -698,6 +702,10 @@
   "qokaswlso7": {
     "reason": "unreachable: drive() returns only when fx(state) is empty, i.e. fetched or failed; checking / fetching never come back",
     "where": "apps/web/src/server/services/attachment/fetcher.ts:154:12 'fetching' -> ''"
+  },
+  "rc07od41ls": {
+    "reason": "equivalent: Hono's route() joins the base path with mergePath, which treats '' and '/' as the same root mount",
+    "where": "apps/web/src/server/app.ts:78:12 '/' -> ''"
   },
   "ru5aec9pgm": {
     "reason": "equivalent: formatToParts of the fixed ja-JP formatter always yields every requested part; the ?. / ?? '' fallback is unreachable",
