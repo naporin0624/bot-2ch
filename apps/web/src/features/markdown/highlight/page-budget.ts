@@ -4,7 +4,7 @@ import { MAX_POST_CHARS } from './budget';
 // this budget over its posts in order, so a post's allowance depends only on the posts before it in its page and
 // does not change when new posts are appended (SSR and hydration see the same pages).
 
-/** Highlighted characters one page of posts may spend (~3 posts at the post cap; ~175 ms at the measured worst). */
+/** Highlighted characters one page of posts may spend (~3 posts at the post cap; 6 blocks at ~32 ms each at the measured worst). */
 export const MAX_PAGE_CHARS = 24_000;
 
 const FENCE_RUN = /`{3}|~{3}/;

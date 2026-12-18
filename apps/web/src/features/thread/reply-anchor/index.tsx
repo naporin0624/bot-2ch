@@ -5,6 +5,7 @@ import { Button, Dialog, DialogTrigger, Popover } from 'react-aria-components';
 import { ErrorBoundary } from 'react-error-boundary';
 import { useApiClient } from '../../api/api-context';
 import { postQueryOptions } from '../../api/queries';
+import { MAX_PREVIEW_CHARS } from '../../markdown/highlight/budget';
 import { postElementID } from '../../markdown/reply-anchor';
 import { findLoadedPost, threadPostsKey, type ThreadPostsData } from '../cache';
 import { PostItem } from '../post-item';
@@ -19,7 +20,7 @@ const PreviewPost = ({ threadID, no }: { readonly threadID: ThreadID; readonly n
     ...postQueryOptions(client, threadID, no),
     initialData: () => findLoadedPost(queryClient.getQueryData<ThreadPostsData>(threadPostsKey(threadID)), no),
   });
-  return <PostItem threadID={threadID} post={post} anchor={ReplyAnchor} variant="preview" />;
+  return <PostItem threadID={threadID} post={post} anchor={ReplyAnchor} variant="preview" highlightChars={MAX_PREVIEW_CHARS} />;
 };
 
 /** Moves to the post: its article takes focus (so the popover's focus restore does not scroll back) and the URL keeps the hash. */

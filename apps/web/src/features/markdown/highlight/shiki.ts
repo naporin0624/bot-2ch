@@ -1,4 +1,4 @@
-import { createHighlighterCoreSync } from '@shikijs/core';
+import { createShikiPrimitive } from '@shikijs/core';
 import { createJavaScriptRegexEngine } from '@shikijs/engine-javascript';
 import css from '@shikijs/langs/css';
 import diff from '@shikijs/langs/diff';
@@ -18,7 +18,7 @@ import typescript from '@shikijs/langs/typescript';
 import yaml from '@shikijs/langs/yaml';
 import githubDark from '@shikijs/themes/github-dark';
 import githubLight from '@shikijs/themes/github-light';
-import type { HighlighterCore } from '@shikijs/types';
+import type { RegexEngine, ShikiPrimitive } from '@shikijs/types';
 
 /** The theme names Shiki registers for the two variants. */
 export const SHIKI_THEMES = { light: 'github-light', dark: 'github-dark' } as const;
@@ -28,9 +28,9 @@ export const SHIKI_THEMES = { light: 'github-light', dark: 'github-dark' } as co
 export const ENGINE_OPTIONS = { target: 'ES2018' } as const;
 
 /** The highlighter for post code blocks: fine-grained grammars, no WASM. */
-export const createPostShiki = (): HighlighterCore =>
-  createHighlighterCoreSync({
+export const createPostShiki = (engine: RegexEngine = createJavaScriptRegexEngine(ENGINE_OPTIONS)): ShikiPrimitive =>
+  createShikiPrimitive({
     themes: [githubLight, githubDark],
     langs: [typescript, tsx, javascript, jsx, json, shellscript, python, go, rust, html, css, sql, yaml, toml, diff, markdown],
-    engine: createJavaScriptRegexEngine(ENGINE_OPTIONS),
+    engine,
   });

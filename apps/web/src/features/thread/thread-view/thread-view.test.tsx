@@ -8,6 +8,8 @@ import { THREAD_ID, deletedPost, thread, visiblePost } from '../../../server/dom
 import type { ThreadPosts } from '../../../server/services/types';
 import { ApiClientProvider } from '../../api/api-context';
 import { type ApiFetch, createApiClient } from '../../api/client';
+import type { CodeHighlighter } from '../../markdown/highlight/highlighter';
+import { CodeHighlighterProvider } from '../../markdown/highlight-context';
 import { appendPosts, threadPostsKey, type ThreadPostsData } from '../cache';
 import { ThreadView } from './index';
 
@@ -73,6 +75,9 @@ afterEach(() => {
 
 const urlText = (input: RequestInfo | URL | undefined): string => (input instanceof Request ? input.url : String(input instanceof URL ? input.href : input));
 
+/** Colours every line of a block in one token, so a highlighted block has a span inside its code. */
+const colouring: CodeHighlighter = { highlight: (source) => source.split('\n').map((content) => [{ content, offset: 0, variants: { dark: { color: '#ffffff' } } }]) };
+
 const setup = (first: ThreadPosts, older?: ThreadPosts) => {
   const fetch = vi.fn<ApiFetch>(async () => new Response(JSON.stringify(older), { headers: { 'content-type': 'application/json' } }));
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -81,9 +86,11 @@ const setup = (first: ThreadPosts, older?: ThreadPosts) => {
   render(
     <QueryClientProvider client={queryClient}>
       <ApiClientProvider client={createApiClient(fetch)}>
-        <Suspense>
-          <ThreadView threadID={THREAD_ID} />
-        </Suspense>
+        <CodeHighlighterProvider highlighter={colouring}>
+          <Suspense>
+            <ThreadView threadID={THREAD_ID} />
+          </Suspense>
+        </CodeHighlighterProvider>
       </ApiClientProvider>
     </QueryClientProvider>,
   );
@@ -232,5 +239,17 @@ describe('ThreadView', () => {
     const dialog = await screen.findByRole('dialog', { name: 'レス 1' });
     expect(within(dialog).getByText('first')).toBeTruthy();
     expect(within(dialog).getByRole('link', { name: 'レス 1 へ移動' }).getAttribute('href')).toBe('#res-1');
+  });
+
+  it('spends one page budget across the posts: once earlier posts use it up, a later post is plain', () => {
+    const block = `\`\`\`ts\n${`${'x'.repeat(99)}\n`.repeat(39)}\`\`\``;
+    setup(page([1, 2, 3, 4].map((no) => post(no, `${block}\n\n${block}`))));
+    const highlighted = [...document.querySelectorAll('article[id]')].map((article) => [...article.querySelectorAll('pre code')].map((code) => code.querySelector('span') !== null));
+    expect(highlighted).toEqual([
+      [true, true],
+      [true, true],
+      [true, true],
+      [false, false],
+    ]);
   });
 });

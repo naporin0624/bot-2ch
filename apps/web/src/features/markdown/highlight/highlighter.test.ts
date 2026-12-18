@@ -1,11 +1,32 @@
-import type { HighlighterCore, ThemedTokenWithVariants } from '@shikijs/types';
+import { createJavaScriptRegexEngine } from '@shikijs/engine-javascript';
+import type { RegexEngine, ShikiPrimitive, ThemedTokenWithVariants } from '@shikijs/types';
 import { describe, expect, it, vi } from 'vitest';
-import { MAX_LINE_CHARS } from './budget';
-import { createCodeHighlighter } from './highlighter';
+import { MAX_LINE_CHARS, decide, initialBudget } from './budget';
+import { FallbackRefusedError, type Tokenize, createCodeHighlighter, refuseFallback } from './highlighter';
 import { LANGUAGES, type Language } from './languages';
-import { createPostShiki } from './shiki';
+import { ENGINE_OPTIONS, createPostShiki } from './shiki';
 
-const highlighter = createCodeHighlighter(createPostShiki());
+/** The post engine, counting scanner calls: the work a block costs, independent of the clock. */
+const countingEngine = (): RegexEngine & { readonly calls: () => number } => {
+  const engine = createJavaScriptRegexEngine(ENGINE_OPTIONS);
+  let calls = 0;
+  return {
+    createString: (source) => engine.createString(source),
+    createScanner: (patterns) => {
+      const scanner = engine.createScanner(patterns);
+      return {
+        findNextMatchSync: (string, start, options) => {
+          calls += 1;
+          return scanner.findNextMatchSync(string, start, options);
+        },
+      };
+    },
+    calls: () => calls,
+  };
+};
+
+const engine = countingEngine();
+const highlighter = createCodeHighlighter(createPostShiki(engine));
 
 const SAMPLES: Readonly<Record<Language, string>> = {
   typescript: 'const a: number = 1;',
@@ -41,26 +62,53 @@ describe('createCodeHighlighter (real Shiki, JS regex engine)', () => {
   it('gives the same tokens every time (no time-dependent output)', () => {
     expect(highlighter.highlight(SAMPLES.tsx, 'tsx')).toEqual(highlighter.highlight(SAMPLES.tsx, 'tsx'));
   });
+
+  // Shiki's merged dual-theme tokenizer gives up past its stack-depth and scope caps and then tokenizes once per
+  // theme, matching theme rules against the whole scope stack on every push. Within the text caps that took 1-2 s.
+  it.each([
+    ['`"', 50],
+    ['$("', 50],
+    ['"`$(', 30],
+  ])('leaves a nesting block of %j (width %i) plain within bounded work, instead of the per-theme fallback', (unit, width) => {
+    const line = unit.repeat(width).slice(0, width);
+    const source = Array.from({ length: Math.floor(4000 / (width + 1)) }, () => line).join('\n');
+    expect(decide(initialBudget, source).kind).toBe('highlight');
+    const before = engine.calls();
+    expect(highlighter.highlight(source, 'shellscript')).toBeUndefined();
+    expect(engine.calls() - before).toBeLessThan(3000);
+  });
 });
 
 describe('createCodeHighlighter (fake Shiki)', () => {
   const tokens: ThemedTokenWithVariants[][] = [[{ content: 'a', offset: 0, variants: {} }]];
+  const shiki = {} as ShikiPrimitive;
 
   it('asks for both themes, the language, and the line cap with no time limit', () => {
-    const codeToTokensWithThemes = vi.fn<HighlighterCore['codeToTokensWithThemes']>(() => tokens);
-    expect(createCodeHighlighter({ codeToTokensWithThemes }).highlight('a', 'python')).toBe(tokens);
-    expect(codeToTokensWithThemes).toHaveBeenCalledWith('a', {
-      lang: 'python',
-      themes: { light: 'github-light', dark: 'github-dark' },
-      tokenizeMaxLineLength: MAX_LINE_CHARS + 1,
-      tokenizeTimeLimit: 0,
-    });
+    const tokenize = vi.fn<Tokenize>(() => tokens);
+    expect(createCodeHighlighter(shiki, tokenize).highlight('a', 'python')).toBe(tokens);
+    expect(tokenize).toHaveBeenCalledWith(
+      shiki,
+      'a',
+      { lang: 'python', themes: { light: 'github-light', dark: 'github-dark' }, tokenizeMaxLineLength: MAX_LINE_CHARS + 1, tokenizeTimeLimit: 0 },
+      expect.any(Function),
+    );
+  });
+
+  it('refuses the per-theme fallback: the block is plain when the merged tokenizer gives up', () => {
+    const tokenize = vi.fn<Tokenize>((primitive, code, options, fallback) => (fallback ?? (() => tokens))(primitive, code, { ...options, theme: 'github-dark' }) as never);
+    expect(createCodeHighlighter(shiki, tokenize).highlight('a', 'python')).toBeUndefined();
+  });
+
+  it('refuses with a named error that says why', () => {
+    expect(() => refuseFallback()).toThrow(FallbackRefusedError);
+    expect(() => refuseFallback()).toThrow('the merged dual-theme tokenizer gave up on this block');
+    expect(new FallbackRefusedError().name).toBe('FallbackRefusedError');
   });
 
   it('gives nothing when Shiki throws (e.g. a stack overflow on a pathological line)', () => {
-    const codeToTokensWithThemes = vi.fn<HighlighterCore['codeToTokensWithThemes']>(() => {
+    const tokenize = vi.fn<Tokenize>(() => {
       throw new RangeError('Maximum call stack size exceeded');
     });
-    expect(createCodeHighlighter({ codeToTokensWithThemes }).highlight('a', 'python')).toBeUndefined();
+    expect(createCodeHighlighter(shiki, tokenize).highlight('a', 'python')).toBeUndefined();
   });
 });

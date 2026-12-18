@@ -15,8 +15,8 @@ export type PostItemProps = {
   readonly anchor: ReplyAnchorComponent;
   /** `list` is a post in the thread (with its id to jump to); `preview` is the same post inside a popover. */
   readonly variant: 'list' | 'preview';
-  /** Code characters the body may highlight (the thread's page budget); a preview takes the post cap. */
-  readonly highlightChars?: number;
+  /** Code characters the body may highlight: the post's share of its page budget, or MAX_PREVIEW_CHARS in a preview. */
+  readonly highlightChars: number;
 };
 
 const VisibleBody = ({
@@ -30,7 +30,7 @@ const VisibleBody = ({
   readonly post: Post;
   readonly state: Extract<Post['state'], { kind: 'visible' }>;
   readonly anchor: ReplyAnchorComponent;
-  readonly highlightChars?: number;
+  readonly highlightChars: number;
 }) => {
   const client = useApiClient();
   const fetchChunk = useCallback(async (offset: number, length: number) => readChunk(client, threadID, post.no, offset, length), [client, threadID, post.no]);

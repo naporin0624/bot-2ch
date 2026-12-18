@@ -159,7 +159,7 @@ export const ThreadView = ({ threadID }: { readonly threadID: ThreadID }) => {
         <ol className={styles.posts}>
           {posts.map((post) => (
             <li key={post.no} className={styles.post}>
-              <PostItem threadID={threadID} post={post} anchor={ReplyAnchor} variant="list" highlightChars={allowances.get(post.no)} />
+              <PostItem threadID={threadID} post={post} anchor={ReplyAnchor} variant="list" highlightChars={allowances.get(post.no) ?? 0} />
             </li>
           ))}
         </ol>
