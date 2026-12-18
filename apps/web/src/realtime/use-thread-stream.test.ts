@@ -89,6 +89,49 @@ describe('useThreadStream', () => {
     expect(loadedNos(client, key)).toEqual([1, 2, 3]);
   });
 
+  it('shows the thread as deleted when the pull answers 404 (the thread or its board was deleted), and stops retrying', async () => {
+    const client = new QueryClient();
+    client.setQueryData(key, loaded(posts([1, 2])));
+    const fetchPage = vi.fn<ThreadStreamOptions['fetchPage']>(async () => Promise.reject(new ApiError(404, 'THREAD_NOT_FOUND')));
+    vi.setSystemTime(1234);
+
+    renderHook(() => useThreadStream({ ...deleting, threadID: THREAD_ID, initialLastNo: 2, queryKey: key, fetchPage, openSocket }), { wrapper: wrapper(client) });
+    act(() => sockets()[0]?.fire('open'));
+    await flush();
+    await act(async () => vi.advanceTimersByTimeAsync(RECONNECT_BASE_MS * 8));
+
+    expect(client.getQueryData<ThreadPostsData>(key)?.pages.at(-1)?.thread.state).toEqual({ kind: 'deleted', deletedAt: 1234 });
+    expect(loadedNos(client, key)).toEqual([1, 2]);
+    expect(fetchPage).toHaveBeenCalledOnce();
+  });
+
+  it('settles a 404 pull even when the posts are not cached', async () => {
+    const client = new QueryClient();
+    const fetchPage = vi.fn<ThreadStreamOptions['fetchPage']>(async () => Promise.reject(new ApiError(404, 'THREAD_NOT_FOUND')));
+
+    renderHook(() => useThreadStream({ ...deleting, threadID: THREAD_ID, initialLastNo: 2, queryKey: key, fetchPage, openSocket }), { wrapper: wrapper(client) });
+    act(() => sockets()[0]?.fire('open'));
+    await flush();
+    await act(async () => vi.advanceTimersByTimeAsync(RECONNECT_BASE_MS * 8));
+
+    expect(client.getQueryData(key)).toBeUndefined();
+    expect(fetchPage).toHaveBeenCalledOnce();
+  });
+
+  it('retries a pull that fails with anything but 404', async () => {
+    const client = new QueryClient();
+    client.setQueryData(key, loaded(posts([1, 2])));
+    const fetchPage = vi.fn<ThreadStreamOptions['fetchPage']>(async () => Promise.reject(new ApiError(503, 'STORAGE_UNAVAILABLE')));
+
+    renderHook(() => useThreadStream({ ...deleting, threadID: THREAD_ID, initialLastNo: 2, queryKey: key, fetchPage, openSocket }), { wrapper: wrapper(client) });
+    act(() => sockets()[0]?.fire('open'));
+    await flush();
+    await act(async () => vi.advanceTimersByTimeAsync(RECONNECT_BASE_MS * 8));
+
+    expect(client.getQueryData<ThreadPostsData>(key)?.pages.at(-1)?.thread.state).toEqual({ kind: 'open' });
+    expect(fetchPage.mock.calls.length).toBeGreaterThan(1);
+  });
+
   it('fails the pull while the posts are not cached, so the range is pulled again once they are', async () => {
     const client = new QueryClient();
     const fetchPage = vi.fn<ThreadStreamOptions['fetchPage']>(async (_id: ThreadID, afterNo: number) => (afterNo === 1 ? posts([2]) : posts([])));

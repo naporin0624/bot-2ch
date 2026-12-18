@@ -2,8 +2,18 @@ import type { PageCursor, PostNo } from '@bot-2ch/domain/model';
 import { QueryClient } from '@tanstack/react-query';
 import { describe, expect, it, vi } from 'vitest';
 import { SLUG, THREAD_ID, board, thread, visiblePost } from '../../server/domain.fixture';
-import { type ApiFetch, createApiClient } from './client';
-import { boardQueryOptions, boardsQueryOptions, postQueryOptions, searchQueryOptions, threadListQueryOptions, threadPostsQueryOptions } from './queries';
+import { ApiError, type ApiFetch, createApiClient } from './client';
+import {
+  boardQueryKey,
+  boardQueryOptions,
+  boardsQueryOptions,
+  retryUnlessNotFound,
+  viewerQueryOptions,
+  postQueryOptions,
+  searchQueryOptions,
+  threadListQueryOptions,
+  threadPostsQueryOptions,
+} from './queries';
 
 const urlText = (input: RequestInfo | URL | undefined): string => (input instanceof Request ? input.url : String(input instanceof URL ? input.href : input));
 
@@ -11,6 +21,22 @@ const setup = (body: unknown) => {
   const fetch = vi.fn<ApiFetch>(async () => new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } }));
   return { client: createApiClient(fetch), urls: () => fetch.mock.calls.map(([input]) => urlText(input)), queryClient: new QueryClient() };
 };
+
+describe('retryUnlessNotFound', () => {
+  it.each<[string, number, Error, boolean]>([
+    ['a 404 at once', 0, new ApiError(404, 'BOARD_NOT_FOUND'), false],
+    ['a 503 the first time', 0, new ApiError(503, 'STORAGE_UNAVAILABLE'), true],
+    ['a network failure the third time', 2, new TypeError('offline'), true],
+    ['anything after three retries', 3, new ApiError(503, 'STORAGE_UNAVAILABLE'), false],
+  ])('%s', (_name, failureCount, error, expected) => {
+    expect(retryUnlessNotFound(failureCount, error)).toBe(expected);
+  });
+
+  it("is the board query's retry policy, keyed by boardQueryKey", () => {
+    const { client } = setup({});
+    expect(boardQueryOptions(client, SLUG)).toMatchObject({ queryKey: boardQueryKey(SLUG), retry: retryUnlessNotFound });
+  });
+});
 
 describe('query options', () => {
   it('load boards and a board', async () => {
@@ -21,6 +47,13 @@ describe('query options', () => {
     expect(boardQueryOptions(client, SLUG).queryKey).toEqual(['board', SLUG]);
     await queryClient.fetchQuery(boardQueryOptions(client, SLUG));
     expect(urls()).toEqual(['/api/boards', '/api/boards/news']);
+  });
+
+  it('load the viewer', async () => {
+    const { client, urls, queryClient } = setup({ admin: false });
+    expect(viewerQueryOptions(client).queryKey).toEqual(['viewer']);
+    expect(await queryClient.fetchQuery(viewerQueryOptions(client))).toEqual({ admin: false });
+    expect(urls()).toEqual(['/api/viewer']);
   });
 
   it('page thread lists by cursor', async () => {

@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { createStreamDriver } from './stream-driver';
 import type { PullOutcome } from './stream-driver';
 import { FakeSocket } from './fake-socket.fixture';
-import type { BoardFrame } from '../server/services/realtime/wire';
+import type { BoardRoomFrame } from '../server/services/realtime/wire';
 
 /** A manual clock: timers run only when the test advances. */
 const fakeClock = () => {
@@ -40,7 +40,7 @@ const setup = (initialLastNo = 10) => {
   let pulls: readonly Deferred[] = [];
   const clock = fakeClock();
   let rereads: readonly Reread[] = [];
-  let messages: readonly BoardFrame[] = [];
+  let messages: readonly BoardRoomFrame[] = [];
   let microtasks: readonly (() => void)[] = [];
   const driver = createStreamDriver<FakeSocket>({
     url: () => 'wss://bbs.example/ws/threads/x',
@@ -134,6 +134,18 @@ describe('createStreamDriver', () => {
 
     expect(messages()).toEqual([{ type: 'threads', upserted: [], deleted: [] }]);
     expect(pulls()).toHaveLength(1);
+  });
+
+  it('hands a boardDeleted frame to the cache like any board frame', async () => {
+    const { driver, sockets, pulls, messages } = setup(0);
+    driver.start();
+    sockets()[0]?.fire('open');
+    pulls()[0]?.resolve({ hasMore: false });
+    await flush();
+
+    sockets()[0]?.fire('message', '{"type":"boardDeleted"}');
+
+    expect(messages()).toEqual([{ type: 'boardDeleted' }]);
   });
 
   it('reconnects with full-jitter backoff after a drop', () => {

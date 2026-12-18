@@ -3,13 +3,24 @@ import type { BoardSlug, PageCursor, PostNo, ThreadID, ThreadSort } from '@bot-2
 import { infiniteQueryOptions, queryOptions } from '@tanstack/react-query';
 import { threadListKey } from '../board/cache';
 import { olderWindow, threadPostsKey } from '../thread/cache';
-import { type ApiClient, type PostsWindow, getBoard, getPost, listBoards, listThreads, readPosts, search } from './client';
+import { type ApiClient, ApiError, type PostsWindow, getBoard, getPost, getViewer, listBoards, listThreads, readPosts, search } from './client';
+
+const MAX_RETRIES = 3;
+
+/** TanStack Query's default of three retries, except for a 404. */
+export const retryUnlessNotFound = (failureCount: number, error: Error): boolean => !(error instanceof ApiError && error.status === 404) && failureCount < MAX_RETRIES;
 
 // One queryOptions factory per resource: the route loader and the component share them (declarative-data-loading).
 
+/** Whether the admin controls show; the server checks the principal again on every write. */
+export const viewerQueryOptions = (client: ApiClient) => queryOptions({ queryKey: ['viewer'] as const, queryFn: async () => getViewer(client) });
+
 export const boardsQueryOptions = (client: ApiClient) => queryOptions({ queryKey: ['boards'] as const, queryFn: async () => listBoards(client) });
 
-export const boardQueryOptions = (client: ApiClient, slug: BoardSlug) => queryOptions({ queryKey: ['board', slug] as const, queryFn: async () => getBoard(client, slug) });
+export const boardQueryKey = (slug: BoardSlug) => ['board', slug] as const;
+
+/** A 404 is final (the board was deleted): no retry, so the deleted notice shows at once. */
+export const boardQueryOptions = (client: ApiClient, slug: BoardSlug) => queryOptions({ queryKey: boardQueryKey(slug), queryFn: async () => getBoard(client, slug), retry: retryUnlessNotFound });
 
 export const threadListQueryOptions = (client: ApiClient, board: BoardSlug, sort: ThreadSort) =>
   infiniteQueryOptions({

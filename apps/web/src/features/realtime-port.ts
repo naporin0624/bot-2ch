@@ -5,7 +5,7 @@ import { useBoardStream as useBoardRoom } from '../realtime/use-board-stream';
 import { useThreadStream as useThreadRoom } from '../realtime/use-thread-stream';
 import { useApiClient } from './api/api-context';
 import { getPost, readPosts } from './api/client';
-import { postQueryKey } from './api/queries';
+import { boardQueryKey, postQueryKey } from './api/queries';
 import { threadListKey } from './board/cache';
 import { threadPostsKey } from './thread/cache';
 
@@ -32,5 +32,6 @@ export const useThreadStream = (threadID: ThreadID, lastLoadedNo: number): void 
 
 export const useBoardStream = (board: BoardSlug, sort: ThreadSort): void => {
   const queryKey = useMemo(() => threadListKey(board, sort), [board, sort]);
-  useBoardRoom({ board, sort, queryKey });
+  const boardKey = useMemo(() => boardQueryKey(board), [board]);
+  useBoardRoom({ board, sort, queryKey, boardKey });
 };

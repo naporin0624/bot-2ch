@@ -1,10 +1,10 @@
-import type { Post, PostNo } from '@bot-2ch/domain/model';
+import type { Post, PostNo, Thread } from '@bot-2ch/domain/model';
 import { describe, expect, it } from 'vitest';
 import { THREAD_ID, deletedPost, thread, visiblePost } from '../../server/domain.fixture';
 import type { ThreadPosts } from '../../server/services/types';
 import { MAX_POST_CHARS } from '../markdown/highlight/budget';
 import { MAX_PAGE_CHARS } from '../markdown/highlight/page-budget';
-import { type ThreadPostsData, appendPosts, findLoadedPost, flattenPosts, highlightAllowances, lastLoadedNo, latestThread, olderWindow, replacePost, threadPostsKey } from './cache';
+import { type ThreadPostsData, appendPosts, findLoadedPost, flattenPosts, highlightAllowances, lastLoadedNo, latestThread, markThreadDeleted, olderWindow, replacePost, threadPostsKey } from './cache';
 
 const post = (no: number): Post => ({ ...visiblePost, no: no as PostNo });
 const page = (...nos: number[]): ThreadPosts => ({ thread, posts: nos.map(post), nextAfterNo: null });
@@ -103,5 +103,28 @@ describe('highlightAllowances', () => {
     const allowances = highlightAllowances(data(pageOf(full(1), full(2), full(3)), pageOf(full(4))));
     expect(allowances.get(4 as PostNo)).toBe(MAX_POST_CHARS);
     expect(allowances.get(3 as PostNo)).toBe(MAX_POST_CHARS);
+  });
+});
+
+describe('markThreadDeleted', () => {
+  const stated = (state: Thread['state']): ThreadPosts => ({ thread: { ...thread, state }, posts: [], nextAfterNo: null });
+
+  it('marks the newest thread metadata deleted, so the view shows the notice', () => {
+    const marked = markThreadDeleted(data(stated({ kind: 'open' }), stated({ kind: 'full' }), stated({ kind: 'open' })), 9);
+
+    expect(marked.pages.map((p) => p.thread.state)).toEqual([{ kind: 'open' }, { kind: 'full' }, { kind: 'deleted', deletedAt: 9 }]);
+    expect(latestThread(marked)?.state).toEqual({ kind: 'deleted', deletedAt: 9 });
+  });
+
+  it('keeps a thread that is already deleted as it is', () => {
+    const before = data(stated({ kind: 'deleted', deletedAt: 3 }));
+
+    expect(markThreadDeleted(before, 9)).toBe(before);
+  });
+
+  it('leaves an empty cache alone', () => {
+    const empty = data();
+
+    expect(markThreadDeleted(empty, 9)).toBe(empty);
   });
 });

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import type { ThreadID } from '@bot-2ch/domain/model';
+import type { BoardSlug, ThreadID } from '@bot-2ch/domain/model';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, renderHook } from '@testing-library/react';
 import type { ReactNode } from 'react';
@@ -150,7 +150,21 @@ describe('useThreadStream (the view seam over the real hook)', () => {
     expect(loaded(THREAD_ID)).toEqual([1]);
   });
 
-  it('dials the board room of the list it shows and refetches that list on open', async () => {
+  it('pulls the board it now shows after the board changes', async () => {
+    const queryClient = new QueryClient();
+    const invalidate = vi.spyOn(queryClient, 'invalidateQueries').mockResolvedValue(undefined);
+    const wrapper = ({ children }: { readonly children: ReactNode }) => <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>;
+    const other = 'misc' as BoardSlug;
+
+    const { rerender } = renderHook(({ board }: { readonly board: BoardSlug }) => useBoardStream(board, 'bump'), { wrapper, initialProps: { board: SLUG } });
+    rerender({ board: other });
+    act(() => sockets.at(-1)?.fire('open'));
+    await flush();
+
+    expect(invalidate.mock.calls.at(-1)).toEqual([{ queryKey: ['board', other], exact: true }]);
+  });
+
+  it('dials the board room of the list it shows and refetches that list and the board on open', async () => {
     const queryClient = new QueryClient();
     const invalidate = vi.spyOn(queryClient, 'invalidateQueries').mockResolvedValue(undefined);
     const wrapper = ({ children }: { readonly children: ReactNode }) => <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>;
@@ -163,6 +177,11 @@ describe('useThreadStream (the view seam over the real hook)', () => {
     await flush();
 
     expect(sockets[0]?.url).toBe(`ws://localhost:3000/ws/boards/${SLUG}`);
-    expect(invalidate.mock.calls).toEqual([[{ queryKey: ['board', SLUG, 'threads', 'new'] }], [{ queryKey: ['board', SLUG, 'threads', 'bump'] }]]);
+    expect(invalidate.mock.calls).toEqual([
+      [{ queryKey: ['board', SLUG, 'threads', 'new'] }],
+      [{ queryKey: ['board', SLUG], exact: true }],
+      [{ queryKey: ['board', SLUG, 'threads', 'bump'] }],
+      [{ queryKey: ['board', SLUG], exact: true }],
+    ]);
   });
 });
