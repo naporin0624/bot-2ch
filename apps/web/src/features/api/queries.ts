@@ -25,7 +25,8 @@ export const boardsQueryOptions = (client: ApiClient) => queryOptions({ queryKey
 export const boardQueryKey = (slug: BoardSlug) => ['board', slug] as const;
 
 /** A 404 is final (the board was deleted): no retry, so the deleted notice shows at once. */
-export const boardQueryOptions = (client: ApiClient, slug: BoardSlug) => queryOptions({ queryKey: boardQueryKey(slug), queryFn: async () => getBoard(client, slug), retry: retryUnlessNotFound(isServer) });
+export const boardQueryOptions = (client: ApiClient, slug: BoardSlug) =>
+  queryOptions({ queryKey: boardQueryKey(slug), queryFn: async () => getBoard(client, slug), retry: retryUnlessNotFound(isServer) });
 
 export const threadListQueryOptions = (client: ApiClient, board: BoardSlug, sort: ThreadSort) =>
   infiniteQueryOptions({
