@@ -1,4 +1,5 @@
 import { ValidationError } from '@bot-2ch/domain/errors';
+import { MAX_QUERY_CHARS } from '@bot-2ch/domain/schemas';
 import type { BoardSlug, EpochMillis } from '@bot-2ch/domain/model';
 import { err, ok, okAsync } from 'neverthrow';
 import type { Result, ResultAsync } from 'neverthrow';
@@ -6,8 +7,6 @@ import type { BoardRepository, SearchRepository, SearchRow } from '../../reposit
 import type { SearchService } from '../types';
 import type { StorageUnavailableError } from '@bot-2ch/domain/errors';
 
-/** Query length cap in code points (design spec §6). */
-export const MAX_QUERY_CHARS = 200;
 /** The trigram index needs 3 characters; shorter queries scan excerpts instead. */
 export const MIN_FULL_TEXT_CHARS = 3;
 /** A short query only scans this recent a window of posts. */

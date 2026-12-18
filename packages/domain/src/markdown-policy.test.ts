@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { LINK_REL, MAX_RENDER_CHARS, MAX_RENDER_DEPTH, imageURL, linkURL, parseReplyRefs, transformURL } from './markdown-policy';
+import { LINK_REL, LINK_SCHEMES, MAX_RENDER_CHARS, MAX_RENDER_DEPTH, imageURL, linkURL, parseReplyRefs, replyRefPattern, transformURL } from './markdown-policy';
 import type { PostNo } from './model';
 
 const origin = 'https://bbs.example.test';
@@ -89,5 +89,20 @@ describe('parseReplyRefs (>>N, written to post_replies)', () => {
     { name: 'inside text', markdown: 'see>>4.', expected: no(4) },
   ])('$name', ({ markdown, expected }) => {
     expect(parseReplyRefs(markdown)).toEqual(expected);
+  });
+});
+
+describe('shared patterns (the UI renders with the same ones)', () => {
+  it('names the link schemes without the colon', () => {
+    expect(LINK_SCHEMES).toEqual(['http', 'https', 'mailto']);
+  });
+
+  it('builds a fresh global >>N pattern on every call', () => {
+    const first = replyRefPattern();
+    expect(first.flags).toBe('g');
+    expect(first.exec('>>12 ＞＞3')?.[1]).toBe('12');
+    expect(replyRefPattern()).not.toBe(first);
+    expect(replyRefPattern().lastIndex).toBe(0);
+    expect(Array.from('>>12 ＞＞3 >x'.matchAll(replyRefPattern()), (match) => match[1])).toEqual(['12', '3']);
   });
 });

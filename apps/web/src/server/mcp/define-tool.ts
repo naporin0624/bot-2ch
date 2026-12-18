@@ -3,7 +3,7 @@ import type { Principal, ThreadID } from '@bot-2ch/domain/model';
 import type { CallToolResult, StandardSchemaWithJSON, ToolAnnotations } from '@modelcontextprotocol/server';
 import type { ResultAsync } from 'neverthrow';
 import type { z } from 'zod';
-import { toValidationError } from '../schemas';
+import { toValidationError } from '@bot-2ch/domain/schemas';
 import type { RealtimeSignal, Services } from '../services/types';
 import { toolError, toolJson } from './tool-result';
 

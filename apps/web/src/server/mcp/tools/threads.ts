@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { MAX_WINDOW_POSTS } from '../../services/thread/window';
 import { toPostWindow } from '../../post-window';
-import { boardSlugSchema, pageCursorSchema, postNoSchema, threadIDSchema, threadSortSchema, updatesCursorSchema } from '../../schemas';
+import { boardSlugSchema, pageCursorSchema, postNoSchema, threadIDSchema, threadSortSchema, updatesCursorSchema } from '@bot-2ch/domain/schemas';
 import { defineTool, notifyAfterWrite, respond } from '../define-tool';
 import { toWireThread, toWireThreadPosts, toWireUpdates, writtenAuthor } from '../wire';
 import { DEFAULT_MAX_CHARS, newPostShape, toNewPostInput, WRITING_GUIDE } from './inputs';

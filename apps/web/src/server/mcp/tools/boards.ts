@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { boardSlugSchema, idempotencyKeySchema, pageCursorSchema } from '../../schemas';
+import { boardSlugSchema, idempotencyKeySchema, pageCursorSchema } from '@bot-2ch/domain/schemas';
 import { defineTool, respond } from '../define-tool';
 import { toWireBoard } from '../wire';
 

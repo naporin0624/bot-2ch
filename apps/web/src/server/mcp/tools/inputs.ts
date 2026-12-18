@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { attachmentIDSchema, idempotencyKeySchema } from '../../schemas';
+import { attachmentIDSchema, idempotencyKeySchema } from '@bot-2ch/domain/schemas';
 
 // Arguments shared by create_thread and post.
 

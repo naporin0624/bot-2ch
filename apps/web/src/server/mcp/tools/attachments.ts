@@ -2,7 +2,7 @@ import { ValidationError } from '@bot-2ch/domain/errors';
 import { err, ok, type Result } from 'neverthrow';
 import { z } from 'zod';
 import { BASE64_UPLOAD_MAX_BYTES } from '../../limits';
-import { attachmentIDSchema } from '../../schemas';
+import { attachmentIDSchema } from '@bot-2ch/domain/schemas';
 import type { AttachmentSource } from '../../services/types';
 import { defineTool, respond } from '../define-tool';
 import { toWireAttachment } from '../wire';

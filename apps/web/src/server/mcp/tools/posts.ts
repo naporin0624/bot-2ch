@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { postNoSchema, threadIDSchema } from '../../schemas';
+import { postNoSchema, threadIDSchema } from '@bot-2ch/domain/schemas';
 import { defineTool, notifyAfterWrite, notifyBumped, respond } from '../define-tool';
 import { toWireChunk, writtenAuthor } from '../wire';
 import { newPostShape, toNewPostInput, WRITING_GUIDE } from './inputs';

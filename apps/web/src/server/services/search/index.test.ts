@@ -4,7 +4,8 @@ import { err, errAsync, ok, okAsync } from 'neverthrow';
 import { describe, expect, it, vi } from 'vitest';
 import type { SearchRepository } from '../../repositories/ports';
 import { fakeBoards, NOW, SLUG } from '../write.fixture';
-import { checkQuery, createSearchService, MAX_QUERY_CHARS, SEARCH_LIMIT, SHORT_QUERY_WINDOW_MS, toLikePattern, toPhrase } from './index';
+import { MAX_QUERY_CHARS } from '@bot-2ch/domain/schemas';
+import { checkQuery, createSearchService, SEARCH_LIMIT, SHORT_QUERY_WINDOW_MS, toLikePattern, toPhrase } from './index';
 
 const setup = () => {
   const boards = fakeBoards();

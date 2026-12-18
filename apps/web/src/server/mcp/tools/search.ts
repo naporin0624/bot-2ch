@@ -1,6 +1,5 @@
 import { z } from 'zod';
-import { searchQuerySchema } from '../../routes/search';
-import { boardSlugSchema, searchModeSchema } from '../../schemas';
+import { boardSlugSchema, searchModeSchema, searchQuerySchema } from '@bot-2ch/domain/schemas';
 import { defineTool, respond } from '../define-tool';
 import { toWireHit } from '../wire';
 

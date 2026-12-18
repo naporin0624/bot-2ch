@@ -5,13 +5,17 @@ import { ValidationError } from './errors';
 import { DEFAULT_READ_MAX_CHARS, MAX_ATTACHMENTS_PER_POST, MAX_BASE64_ATTACHMENT_BYTES, MAX_POSTS_PER_THREAD } from './limits';
 import type { PostNo, ThreadID } from './model';
 
-// MCP tool inputs (design spec §8.1), with the snake_case wire names. Size limits that depend on
-// wrangler vars (body bytes, attachment bytes) are checked later with limits.ts.
+// Wire schemas: REST params / queries and MCP tool inputs (design spec §8.1, snake_case wire names) share these.
+// Size limits that depend on wrangler vars (body bytes, attachment bytes) are checked later with limits.ts.
 
 const ULID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
 const PRINTABLE_ASCII = /^[!-~]+$/;
 const BASE64_CHARS = /^[A-Za-z0-9+/]*={0,2}$/;
-const MAX_CURSOR_CHARS = 256;
+const MAX_CURSOR_CHARS = 512;
+/** Query length cap (design spec §6). */
+export const MAX_QUERY_CHARS = 200;
+/** Top-level paths a board slug would shadow (`/$board` sits next to them). */
+export const RESERVED_SLUGS: readonly string[] = ['api', 'mcp', 'ws', 'files', 'search', 'assets'];
 const MAX_READ_CHARS = 200_000;
 const MAX_PAGE_POSTS = 100;
 
@@ -21,6 +25,7 @@ const text = (max: number) => z.string().trim().min(1).max(max);
 export const boardSlugSchema = z
   .string()
   .regex(/^[a-z0-9-]{2,32}$/, 'must be 2-32 characters of a-z, 0-9 and -')
+  .refine((slug) => !RESERVED_SLUGS.includes(slug), 'reserved for a site path')
   .brand<'BoardSlug'>();
 export const threadIDSchema = ulid().brand<'ThreadID'>();
 export const attachmentIDSchema = ulid().brand<'AttachmentID'>();
@@ -28,7 +33,15 @@ export const postNoSchema = z.int().min(1).max(MAX_POSTS_PER_THREAD).brand<'Post
 export const idempotencyKeySchema = z.string().max(128).regex(PRINTABLE_ASCII, 'must be 1-128 printable ASCII characters').brand<'IdempotencyKey'>();
 export const pageCursorSchema = z.string().min(1).max(MAX_CURSOR_CHARS).brand<'PageCursor'>();
 export const updatesCursorSchema = z.string().min(1).max(MAX_CURSOR_CHARS).brand<'UpdatesCursor'>();
-export const principalSchema = z.string().min(1).max(256).brand<'Principal'>();
+export const principalSchema = z.string().min(1).max(320).brand<'Principal'>();
+export const threadSortSchema = z.enum(['bump', 'new']);
+export const searchModeSchema = z.enum(['keyword', 'semantic', 'hybrid']);
+export const searchQuerySchema = text(MAX_QUERY_CHARS);
+
+/** Query strings carry numbers as text. */
+export const queryPostNoSchema = z.coerce.number().pipe(postNoSchema);
+export const queryCountSchema = z.coerce.number().int().min(1);
+export const queryOffsetSchema = z.coerce.number().int().min(0);
 
 const titleSchema = text(120);
 /** Raw `名前#秘密`; the name itself is checked by trip.ts. */
@@ -48,7 +61,7 @@ export const createBoardInput = z.object({
 
 export const listThreadsInput = z.object({
   board: boardSlugSchema,
-  sort: z.enum(['bump', 'new']).default('bump'),
+  sort: threadSortSchema.default('bump'),
   cursor: pageCursorSchema.optional(),
 });
 
@@ -112,9 +125,9 @@ export const uploadAttachmentInput = z
 export const readAttachmentInput = z.object({ attachment_id: attachmentIDSchema });
 
 export const searchInput = z.object({
-  query: text(200),
+  query: searchQuerySchema,
   board: boardSlugSchema.optional(),
-  mode: z.enum(['keyword', 'semantic', 'hybrid']).optional(),
+  mode: searchModeSchema.optional(),
 });
 
 export const getUpdatesInput = z.object({
@@ -127,10 +140,14 @@ export const deleteThreadInput = z.object({ thread_id: threadIDSchema, reason: r
 export const deleteBoardInput = z.object({ board: boardSlugSchema, reason: reasonSchema });
 export const banPrincipalInput = z.object({ principal: principalSchema, reason: reasonSchema });
 
+/** Each issue named by its dotted path; a failure of the value itself is `(root)`. */
+export const toValidationError = (error: z.core.$ZodError): ValidationError =>
+  new ValidationError(error.issues.map((issue) => ({ path: issue.path.length === 0 ? '(root)' : issue.path.map(String).join('.'), message: issue.message })));
+
 export const parseInput = <S extends z.ZodType>(schema: S, input: unknown): Result<z.output<S>, ValidationError> => {
   const parsed = schema.safeParse(input);
   if (parsed.success) return ok(parsed.data);
-  return err(new ValidationError(parsed.error.issues.map((issue) => ({ path: issue.path.map(String).join('.'), message: issue.message }))));
+  return err(toValidationError(parsed.error));
 };
 
 /** Same shape as ReadThreadInput / PostWindow in apps/web's service contract. */

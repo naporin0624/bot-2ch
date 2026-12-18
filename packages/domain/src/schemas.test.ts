@@ -1,6 +1,6 @@
 import { err, ok } from 'neverthrow';
 import { describe, expect, it } from 'vitest';
-import type { z } from 'zod';
+import { z } from 'zod';
 import { ValidationError } from './errors';
 import {
   attachmentIDSchema,
@@ -14,6 +14,18 @@ import {
   getUpdatesInput,
   idempotencyKeySchema,
   listBoardsInput,
+  MAX_QUERY_CHARS,
+  pageCursorSchema,
+  principalSchema,
+  queryCountSchema,
+  queryOffsetSchema,
+  queryPostNoSchema,
+  RESERVED_SLUGS,
+  searchModeSchema,
+  searchQuerySchema,
+  threadSortSchema,
+  toValidationError,
+  updatesCursorSchema,
   listThreadsInput,
   parseInput,
   postInput,
@@ -68,11 +80,11 @@ describe('list_boards', () => {
     ],
     [
       { name: 'an empty cursor', value: { cursor: '' } },
-      { name: 'a long cursor', value: { cursor: 'c'.repeat(257) } },
+      { name: 'a long cursor', value: { cursor: 'c'.repeat(513) } },
     ],
   );
 
-  it('accepts a cursor of 256 characters', () => expect(passes(listBoardsInput, { cursor: 'c'.repeat(256) })).toBe(true));
+  it('accepts a cursor of 512 characters', () => expect(passes(listBoardsInput, { cursor: 'c'.repeat(512) })).toBe(true));
 });
 
 describe('create_board', () => {
@@ -300,7 +312,7 @@ describe('read_attachment / search / get_updates', () => {
     ],
     [
       { name: 'an empty since', value: { since: '' } },
-      { name: 'a long since', value: { since: 's'.repeat(257) } },
+      { name: 'a long since', value: { since: 's'.repeat(513) } },
     ],
   );
 });
@@ -324,11 +336,11 @@ describe('admin tools', () => {
     banPrincipalInput,
     [
       { name: 'a principal', value: { principal: 'bot@example.test', reason: 'spam' } },
-      { name: 'a 256-character principal', value: { principal: 'p'.repeat(256), reason: 'r' } },
+      { name: 'a 320-character principal', value: { principal: 'p'.repeat(320), reason: 'r' } },
     ],
     [
       { name: 'an empty principal', value: { principal: '', reason: 'spam' } },
-      { name: 'a 257-character principal', value: { principal: 'p'.repeat(257), reason: 'r' } },
+      { name: 'a 321-character principal', value: { principal: 'p'.repeat(321), reason: 'r' } },
     ],
   );
 });
@@ -376,6 +388,89 @@ describe('parseInput', () => {
       parseInput(deleteBoardInput, 'x')
         ._unsafeUnwrapErr()
         .issues.map((issue) => issue.path),
-    ).toEqual(['']);
+    ).toEqual(['(root)']);
+  });
+});
+
+describe('reserved slugs', () => {
+  it('lists the top-level site paths a board would shadow', () => {
+    expect(RESERVED_SLUGS).toEqual(['api', 'mcp', 'ws', 'files', 'search', 'assets']);
+  });
+
+  it.each(['api', 'mcp', 'ws', 'files', 'search', 'assets'])('refuses the slug %s', (slug) => {
+    expect(boardSlugSchema.safeParse(slug).error?.issues.map((issue) => issue.message)).toEqual(['reserved for a site path']);
+  });
+
+  it('accepts slugs that only contain a reserved word', () => {
+    expect(passes(boardSlugSchema, 'api-talk')).toBe(true);
+    expect(passes(boardSlugSchema, 'wss')).toBe(true);
+  });
+
+  it('closes create_board to a reserved slug', () => {
+    expect(passes(createBoardInput, { slug: 'files', title: 't', description: '' })).toBe(false);
+  });
+});
+
+describe('bounded strings', () => {
+  it.each([
+    [principalSchema, 320],
+    [pageCursorSchema, 512],
+    [updatesCursorSchema, 512],
+  ] as const)('bounds a string to 1..%#', (schema, max) => {
+    expect(passes(schema, 'a')).toBe(true);
+    expect(passes(schema, 'a'.repeat(max))).toBe(true);
+    expect(passes(schema, '')).toBe(false);
+    expect(passes(schema, 'a'.repeat(max + 1))).toBe(false);
+  });
+});
+
+describe('enums', () => {
+  it('accepts every sort and search mode', () => {
+    expect(threadSortSchema.options).toEqual(['bump', 'new']);
+    expect(searchModeSchema.options).toEqual(['keyword', 'semantic', 'hybrid']);
+  });
+});
+
+describe('search query', () => {
+  it('caps a query at MAX_QUERY_CHARS after trimming', () => {
+    expect(MAX_QUERY_CHARS).toBe(200);
+    expect(searchQuerySchema.parse(`  ${'q'.repeat(200)}  `)).toBe('q'.repeat(200));
+    expect(passes(searchQuerySchema, 'q'.repeat(201))).toBe(false);
+    expect(passes(searchQuerySchema, '   ')).toBe(false);
+  });
+});
+
+describe('query string numbers', () => {
+  it.each([
+    ['1', 1],
+    ['1000', 1000],
+  ])('coerces the query post number %j', (raw, no) => expect(queryPostNoSchema.parse(raw)).toBe(no));
+  it.each(['0', '1001', 'x', '1.5'])('rejects the query post number %j', (raw) => expect(passes(queryPostNoSchema, raw)).toBe(false));
+
+  it('coerces counts from 1 and offsets from 0', () => {
+    expect(queryCountSchema.parse('1')).toBe(1);
+    expect(passes(queryCountSchema, '0')).toBe(false);
+    expect(passes(queryCountSchema, '1.5')).toBe(false);
+    expect(queryOffsetSchema.parse('0')).toBe(0);
+    expect(passes(queryOffsetSchema, '-1')).toBe(false);
+    expect(passes(queryOffsetSchema, '0.5')).toBe(false);
+  });
+});
+
+describe('toValidationError', () => {
+  it('names each violating field by its dotted path', () => {
+    const result = z.object({ a: z.object({ b: z.string() }), c: z.number() }).safeParse({ a: { b: 1 }, c: 'x' });
+
+    const error = toValidationError(result.error ?? new z.ZodError([]));
+
+    expect(error).toBeInstanceOf(ValidationError);
+    expect(error.issues.map((issue) => issue.path)).toEqual(['a.b', 'c']);
+    expect(error.issues.every((issue) => issue.message.length > 0)).toBe(true);
+  });
+
+  it('names a root-level failure (root)', () => {
+    const result = z.string().safeParse(1);
+
+    expect(toValidationError(result.error ?? new z.ZodError([])).issues.map((issue) => issue.path)).toEqual(['(root)']);
   });
 });
