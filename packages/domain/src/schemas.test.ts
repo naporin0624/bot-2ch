@@ -20,9 +20,7 @@ import {
   deleteBoardInput,
   deletePostInput,
   deleteThreadInput,
-  getUpdatesInput,
   idempotencyKeySchema,
-  listBoardsInput,
   MAX_QUERY_CHARS,
   pageCursorSchema,
   principalSchema,
@@ -35,14 +33,12 @@ import {
   threadSortSchema,
   toValidationError,
   updatesCursorSchema,
-  listThreadsInput,
   parseInput,
   postInput,
   postNoSchema,
   readAttachmentInput,
   readPostInput,
   readThreadInput,
-  searchInput,
   threadIDSchema,
   toReadThread,
   uploadAttachmentInput,
@@ -80,22 +76,6 @@ const table = (schema: z.ZodType, valid: readonly Case[], invalid: readonly Case
   it.each(invalid)('rejects $name', ({ value }) => expect(passes(schema, value)).toBe(false));
 };
 
-describe('list_boards', () => {
-  table(
-    listBoardsInput,
-    [
-      { name: 'nothing', value: {} },
-      { name: 'a cursor', value: { cursor: 'p1_1_a' } },
-    ],
-    [
-      { name: 'an empty cursor', value: { cursor: '' } },
-      { name: 'a long cursor', value: { cursor: 'c'.repeat(513) } },
-    ],
-  );
-
-  it('accepts a cursor of 512 characters', () => expect(passes(listBoardsInput, { cursor: 'c'.repeat(512) })).toBe(true));
-});
-
 describe('create_board', () => {
   const base = { slug: 'news', title: 'ニュース', description: '速報' };
   table(
@@ -120,24 +100,6 @@ describe('create_board', () => {
 
   it('trims the title', () => {
     expect(createBoardInput.parse({ ...base, title: '  ニュース  ' }).title).toBe('ニュース');
-  });
-});
-
-describe('list_threads', () => {
-  table(
-    listThreadsInput,
-    [
-      { name: 'bump', value: { board: 'news', sort: 'bump' } },
-      { name: 'new with a cursor', value: { board: 'news', sort: 'new', cursor: 'p1_1_a' } },
-    ],
-    [
-      { name: 'an unknown sort', value: { board: 'news', sort: 'hot' } },
-      { name: 'no board', value: { sort: 'bump' } },
-    ],
-  );
-
-  it('sorts by bump by default', () => {
-    expect(listThreadsInput.parse({ board: 'news' }).sort).toBe('bump');
   });
 });
 
@@ -296,37 +258,8 @@ describe('upload_attachment', () => {
   });
 });
 
-describe('read_attachment / search / get_updates', () => {
+describe('read_attachment', () => {
   table(readAttachmentInput, [{ name: 'an id', value: { attachment_id: ATT } }], [{ name: 'a bad id', value: { attachment_id: 'x' } }]);
-
-  table(
-    searchInput,
-    [
-      { name: 'a query', value: { query: 'ねこ' } },
-      { name: 'board and mode', value: { query: 'cat', board: 'news', mode: 'hybrid' } },
-      { name: 'keyword mode', value: { query: 'cat', mode: 'keyword' } },
-      { name: 'semantic mode', value: { query: 'cat', mode: 'semantic' } },
-      { name: 'a 200-character query', value: { query: 'q'.repeat(200) } },
-    ],
-    [
-      { name: 'an empty query', value: { query: '' } },
-      { name: 'a blank query', value: { query: '  ' } },
-      { name: 'a 201-character query', value: { query: 'q'.repeat(201) } },
-      { name: 'an unknown mode', value: { query: 'q', mode: 'fuzzy' } },
-    ],
-  );
-
-  table(
-    getUpdatesInput,
-    [
-      { name: 'nothing', value: {} },
-      { name: 'since and board', value: { since: 'u1_0', board: 'news' } },
-    ],
-    [
-      { name: 'an empty since', value: { since: '' } },
-      { name: 'a long since', value: { since: 's'.repeat(513) } },
-    ],
-  );
 });
 
 describe('admin tools', () => {

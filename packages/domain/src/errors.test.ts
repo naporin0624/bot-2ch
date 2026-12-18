@@ -27,7 +27,7 @@ const threadID = '01J0000000000000000000THRD' as ThreadID;
 const attachmentID = '01J0000000000000000000ATCH' as AttachmentID;
 const principal = 'bot@example.test' as Principal;
 const no = 12 as PostNo;
-const board: Board = { slug, title: 'ニュース', description: '速報', createdAt: 0 };
+const board: Board = { slug, title: 'ニュース', description: '速報', createdAt: 0, lastPostedAt: 0 };
 const cause = new Error('d1 down');
 
 type Row = {

@@ -55,19 +55,11 @@ export const attachmentIDsSchema = z.array(attachmentIDSchema).max(MAX_ATTACHMEN
 export const filenameSchema = text(255);
 export const altSchema = z.string().max(1000);
 
-export const listBoardsInput = z.object({ cursor: pageCursorSchema.optional() });
-
 export const createBoardInput = z.object({
   slug: boardSlugSchema,
   title: boardTitleSchema,
   description: boardDescriptionSchema.default(''),
   idempotency_key: idempotencyKeySchema.optional(),
-});
-
-export const listThreadsInput = z.object({
-  board: boardSlugSchema,
-  sort: threadSortSchema.default('bump'),
-  cursor: pageCursorSchema.optional(),
 });
 
 export const createThreadInput = z.object({
@@ -128,17 +120,6 @@ export const uploadAttachmentInput = z
   .refine((input) => (input.url === undefined) !== (input.base64 === undefined), { message: 'pass exactly one of url, base64', path: ['url'] });
 
 export const readAttachmentInput = z.object({ attachment_id: attachmentIDSchema });
-
-export const searchInput = z.object({
-  query: searchQuerySchema,
-  board: boardSlugSchema.optional(),
-  mode: searchModeSchema.optional(),
-});
-
-export const getUpdatesInput = z.object({
-  since: updatesCursorSchema.optional(),
-  board: boardSlugSchema.optional(),
-});
 
 export const deletePostInput = z.object({ thread_id: threadIDSchema, no: postNoSchema, reason: reasonSchema });
 export const deleteThreadInput = z.object({ thread_id: threadIDSchema, reason: reasonSchema });
