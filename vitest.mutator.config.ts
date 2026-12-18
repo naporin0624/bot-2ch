@@ -10,6 +10,8 @@ export default defineConfig({
       'packages/domain/src/**/*.test.ts',
       'apps/web/src/server/**/*.test.ts',
       'apps/web/src/features/**/*.test.ts',
+      // The realtime seam's hook test renders providers as JSX; the component tests (*.test.tsx) stay out.
+      'apps/web/src/features/realtime-port.test.tsx',
       'apps/web/src/realtime/**/*.test.ts',
       'apps/web/src/config/**/*.test.ts',
       'scripts/**/*.test.ts',

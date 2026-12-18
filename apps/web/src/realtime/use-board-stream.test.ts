@@ -52,6 +52,18 @@ describe('useBoardStream', () => {
     expect(ids(client)).toEqual([id('B'), id('A')]);
   });
 
+  it('settles a stray deletion notice (there is no post to re-read) and keeps applying frames', async () => {
+    const client = new QueryClient();
+    client.setQueryData(key, list([row('A', 30), row('B', 20)]));
+
+    renderHook(() => useBoardStream({ board: thread.board, sort: 'bump', queryKey: key, openSocket }), { wrapper: wrapper(client) });
+    act(() => sockets()[0]?.fire('message', '{"type":"deleted","no":2}'));
+    await flush();
+    act(() => sockets()[0]?.fire('message', JSON.stringify({ type: 'threads', upserted: [row('B', 40, 2)], deleted: [] })));
+
+    expect(ids(client)).toEqual([id('B'), id('A')]);
+  });
+
   it('refetches the list when the socket opens', async () => {
     const client = new QueryClient();
     const invalidate = vi.spyOn(client, 'invalidateQueries').mockReturnValue(new Promise<void>(() => undefined));

@@ -227,6 +227,7 @@ describe('useThreadStream', () => {
     await flush();
 
     expect(fetchPost).toHaveBeenCalledTimes(calls);
+    expect(client.getQueryCache().getAll()).toEqual([]);
   });
 
   it('keeps one socket through the StrictMode mount / unmount / mount', async () => {
