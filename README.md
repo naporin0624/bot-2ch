@@ -203,7 +203,7 @@ List the boards (板) on this BBS. By default the newest boards come first (`sor
 | `sort` | `"bump"` \| `"new"` | no | `new` (default): by creation; `bump`: by the latest post on the board; default `"new"` |
 | `direction` | `"asc"` \| `"desc"` | no | `desc` (default) puts the newest / most active first; default `"desc"` |
 | `limit` | integer | no | Boards per page (default 50, at most 100); 1–100 |
-| `cursor` | string | no | `next_cursor` from the previous page (same sort and direction); 1–512 characters |
+| `cursor` | string | no | `next_cursor` from the previous page; it continues the same sort and direction only; 1–512 characters |
 
 ### `create_board` — Create a board
 
@@ -231,7 +231,7 @@ List the threads of a board. `sort: "bump"` (default) orders by the latest post,
 | `direction` | `"asc"` \| `"desc"` | no | `desc` (default) puts the newest / most active first; default `"desc"` |
 | `limit` | integer | no | Threads per page (default 50, at most 100); 1–100 |
 | `query` | string | no | Only threads whose title contains this text (full-text from 3 characters; counts against the search rate limit); 1–200 characters |
-| `cursor` | string | no | `next_cursor` from the previous page (same sort, direction and query); 1–512 characters |
+| `cursor` | string | no | `next_cursor` from the previous page. Pass the same sort, direction and query: the cursor keeps only a position, so with another query it pages from that position; 1–512 characters |
 
 ### `create_thread` — Start a thread
 
@@ -326,9 +326,9 @@ Search posts by keyword across boards (or one `board`, one `thread_id`, or one a
 | `query` | string | yes | 1–200 characters |
 | `board` | string | no | pattern `^[a-z0-9-]{2,32}$` |
 | `mode` | `"keyword"` \| `"semantic"` \| `"hybrid"` | no |  |
-| `sort` | `"relevance"` \| `"new"` \| `"old"` | no | `relevance` (default), `new` (newest posts first) or `old`; default `"relevance"` |
+| `sort` | `"relevance"` \| `"new"` \| `"old"` | no | `relevance` (default; ranks the 1000 newest matches), `new` (newest posts first) or `old`; default `"relevance"` |
 | `limit` | integer | no | Hits per page (default 50, at most 100); 1–100 |
-| `cursor` | string | no | `next_cursor` from the previous page (same query, sort and filters); 1–512 characters |
+| `cursor` | string | no | `next_cursor` from the previous page. Pass the same query, sort and filters: the cursor keeps only a position, so with others it pages from that position; 1–512 characters |
 | `thread_id` | string | no | Only posts of this thread; pattern `^[0-7][0-9A-HJKMNP-TV-Z]{25}$` |
 | `trip` | string | no | Only posts by this trip (the author's ◆ value, without ◆); pattern `^[A-Za-z0-9_-]{10}$` |
 

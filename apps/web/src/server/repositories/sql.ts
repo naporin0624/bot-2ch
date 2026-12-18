@@ -28,8 +28,18 @@ export const sqlDirection = (direction: SortOrder): 'ASC' | 'DESC' => {
   }
 };
 
-/** Strictly after the keyset position in the reading direction: `(a, b) > (?, ?)` ascending, `<` descending. */
-export const beyond = (columns: string, direction: SortOrder, values: readonly Bindable[]): Fragment =>
-  fragment(`(${columns}) ${direction === 'asc' ? '>' : '<'} (${values.map(() => '?').join(', ')})`, ...values);
+const afterIn = (direction: SortOrder): '>' | '<' => {
+  switch (direction) {
+    case 'asc':
+      return '>';
+    case 'desc':
+      return '<';
+    default: {
+      const _exhaustive: never = direction;
+      return _exhaustive;
+    }
+  }
+};
 
-export const prepare = (d1: D1Database, sql: string, binds: readonly Bindable[]): D1PreparedStatement => d1.prepare(sql).bind(...binds);
+/** Strictly after the keyset position in the reading direction: `(a, b) > (?, ?)` ascending, `<` descending. */
+export const beyond = (columns: string, direction: SortOrder, values: readonly Bindable[]): Fragment => fragment(`(${columns}) ${afterIn(direction)} (${values.map(() => '?').join(', ')})`, ...values);

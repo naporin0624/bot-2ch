@@ -131,8 +131,8 @@ describe('search repository', () => {
     await posts.append(OTHER_THREAD, post('別の雑談スレです'));
   });
 
-  const relevance = { sort: 'relevance', limit: 10 } as const;
-  const newest = { sort: 'new', limit: 10 } as const;
+  const relevance = { sort: 'relevance', limit: 10, window: 1000 } as const;
+  const newest = { sort: 'new', limit: 10, window: 1000 } as const;
   const fts = { phrase: '"雑談ス"', needle: '雑談ス' };
   const like = (pattern: string, since = 0) => ({ pattern, needle: '雑談', since });
 

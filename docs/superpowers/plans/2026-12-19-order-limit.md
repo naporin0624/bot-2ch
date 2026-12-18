@@ -57,7 +57,7 @@ Migration 0004 (drizzle-kit generate):
 Migration 0005 (custom):
 - backfill `boards.last_posted_at = max(created_at, max(threads.last_posted_at))`
 - triggers on `threads` insert / `last_posted_at` update keep the board's activity monotonic. Triggers do not count in `changes()`, so the numbering batch is untouched.
-- `threads_fts` (FTS5 trigram, `title`, `thread_id UNINDEXED`), backfilled from live threads, with insert and delete-mark triggers like `posts_fts`
+- `threads_fts` (FTS5 trigram over `title` and `thread_id`; deletes find their row by `thread_id : "<id>"`, title queries are restricted to `title`), backfilled from live threads, with insert and delete-mark triggers like `posts_fts`
 
 A title query on list_threads uses FTS when it has at least 3 characters, and `title LIKE` (escaped) within the board below that. It spends `rateLimitKey('search', …)` on MCP and REST; a list without `query` spends nothing.
 

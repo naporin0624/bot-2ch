@@ -4,13 +4,17 @@ import type { SearchAfter } from '@bot-2ch/domain/cursor';
 import type { BoardSlug, PostNo, ThreadID, Trip } from '@bot-2ch/domain/model';
 import { ok } from 'neverthrow';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { createBoardRepository, listBoardsSQL } from '../../src/server/repositories/boards';
+import { createBoardRepository } from '../../src/server/repositories/boards';
+import { listBoardsSQL } from '../../src/server/repositories/boards-sql';
 import { createModerationRepository } from '../../src/server/repositories/moderation';
 import type { BoardRepository, NewPost, PostRepository, SearchRepository, SearchRow, ThreadRepository } from '../../src/server/repositories/ports';
 import { createPostRepository } from '../../src/server/repositories/posts';
-import { createSearchRepository, fullTextSource, searchSQL, substringSource } from '../../src/server/repositories/search';
+import { createSearchRepository } from '../../src/server/repositories/search';
+import { fullTextSource, searchSQL, substringSource } from '../../src/server/repositories/search-sql';
+import { fragment } from '../../src/server/repositories/sql';
 import type { Fragment } from '../../src/server/repositories/sql';
-import { createThreadRepository, listThreadsSQL } from '../../src/server/repositories/threads';
+import { createThreadRepository } from '../../src/server/repositories/threads';
+import { listThreadsSQL } from '../../src/server/repositories/threads-sql';
 import { ALICE, NOW, OTHER_THREAD, resetDB, seedBoard, seedThread, SLUG, THREAD } from './seed';
 
 // Ordering, keyset cursors, filters and query plans of the read tools (plan 2026-12-19-order-limit, specs/keyset-paging.qnt).
@@ -149,6 +153,27 @@ describe('list_threads order and title filter', () => {
     expect((await env.DB.prepare('SELECT count(*) AS n FROM threads_fts WHERE thread_id = ?').bind(threadID(0)).first<{ n: number }>())?.n).toBe(0);
   });
 
+  it('drops a removed thread from the title index and keeps the others', async () => {
+    await env.DB.prepare('DELETE FROM threads WHERE id = ?').bind(threadID(2)).run();
+
+    const left = await env.DB.prepare('SELECT thread_id FROM threads_fts ORDER BY thread_id').all<{ thread_id: string }>();
+    expect(left.results.map((row) => row.thread_id)).toEqual([0, 1, 3, 4, 9].map(threadID));
+  });
+
+  it('matches the title only, never the thread id the index also holds', async () => {
+    expect(await ids({ order: { sort: 'new', direction: 'asc' }, limit: 10, title: { kind: 'fullText', phrase: '"01JFZ8Y3"' } })).toEqual(ok([]));
+  });
+
+  it.each(['threads_fts_after_delete', 'threads_fts_after_delete_mark'])('%s finds the thread’s index row through the index, not a scan', async (trigger) => {
+    const row = await env.DB.prepare("SELECT sql FROM sqlite_master WHERE type = 'trigger' AND name = ?").bind(trigger).first<{ sql: string }>();
+    const body = /BEGIN([\s\S]*);\s*END/.exec(row?.sql ?? '')?.[1] ?? '';
+    const keys = body.match(/(OLD|NEW)\.`id`/g) ?? [];
+    const detail = await plan(fragment(body.replaceAll(/(OLD|NEW)\.`id`/g, '?'), ...keys.map(() => threadID(1))));
+
+    expect(body).toContain('DELETE FROM');
+    expect(detail).not.toMatch(/SCAN threads_fts VIRTUAL TABLE INDEX 0:$/m);
+  });
+
   it.each([
     ['bump', 'desc', 'threads_board_bump_idx'],
     ['bump', 'asc', 'threads_board_bump_idx'],
@@ -185,13 +210,13 @@ describe('search order, cursors and filters', () => {
 
   const afterOf = (sort: 'relevance' | 'new' | 'old', row: SearchRow | undefined): { readonly after?: SearchAfter } => {
     if (row === undefined) return {};
-    return { after: sort === 'relevance' ? { kind: 'score', score: row.score, seq: row.seq } : { kind: 'seq', seq: row.seq } };
+    return { after: sort === 'relevance' ? { kind: 'score', score: row.score, seq: row.seq, ceiling: row.ceiling } : { kind: 'seq', seq: row.seq } };
   };
 
   const fullText =
     (sort: 'relevance' | 'new' | 'old', filter = {}) =>
     async (after: SearchRow | undefined) =>
-      (await search.fullText({ phrase: '"cat"', needle: 'cat' }, filter, { sort, ...afterOf(sort, after), limit: 3 }))._unsafeUnwrap();
+      (await search.fullText({ phrase: '"cat"', needle: 'cat' }, filter, { sort, ...afterOf(sort, after), limit: 3, window: 1000 }))._unsafeUnwrap();
 
   it.each([
     ['new', [5, 3, 2, 1]],
@@ -223,9 +248,33 @@ describe('search order, cursors and filters', () => {
     expect(before.every((seq) => seen.includes(seq))).toBe(true);
   });
 
+  it('keeps the relevance pages to the posts of its first page’s window while posts are written between pages', async () => {
+    const before = (await all(fullText('relevance'))).map((row) => row.seq);
+    const between = async () => {
+      await posts.append(THREAD, newPost('cat cat cat cat cat'));
+    };
+
+    const seen = (await all(fullText('relevance'), between)).map((row) => row.seq);
+
+    expect(seen.toSorted((a, b) => a - b)).toEqual(before.toSorted((a, b) => a - b));
+  });
+
+  it('ranks only the newest `window` matches and keeps that window for the next pages', async () => {
+    const page = async (after?: SearchAfter) =>
+      (await search.fullText({ phrase: '"cat"', needle: 'cat' }, {}, { sort: 'relevance', ...(after === undefined ? {} : { after }), limit: 1, window: 2 }))._unsafeUnwrap();
+
+    const first = await page();
+    await posts.append(THREAD, newPost('cat cat cat cat cat cat'));
+    const second = await page({ kind: 'score', score: first[0]?.score ?? 0, seq: first[0]?.seq ?? 0, ceiling: first[0]?.ceiling ?? 0 });
+
+    expect(first.map((row) => [row.seq, row.ceiling])).toEqual([[5, 5]]);
+    expect(second.map((row) => [row.seq, row.ceiling])).toEqual([[3, 5]]);
+  });
+
   it('filters by thread and by trip on both paths', async () => {
     const seqs = async (filter: object) => (await fullText('new', filter)(undefined)).map((row) => row.seq);
-    const short = async (filter: object) => (await search.substring({ pattern: '%ca%', needle: 'ca', since: 0 }, filter, { sort: 'new', limit: 10 }))._unsafeUnwrap().map((row) => row.seq);
+    const short = async (filter: object) =>
+      (await search.substring({ pattern: '%ca%', needle: 'ca', since: 0 }, filter, { sort: 'new', limit: 10, window: 1000 }))._unsafeUnwrap().map((row) => row.seq);
 
     expect(await seqs({ threadID: OTHER_THREAD })).toEqual([2]);
     expect(await seqs({ trip: TRIP })).toEqual([2]);
@@ -236,7 +285,7 @@ describe('search order, cursors and filters', () => {
 
   it('scores the short-query path the same way and pages it by (score, seq)', async () => {
     const run = async (after: SearchRow | undefined) =>
-      (await search.substring({ pattern: '%ca%', needle: 'ca', since: 0 }, {}, { sort: 'relevance', ...afterOf('relevance', after), limit: 3 }))._unsafeUnwrap();
+      (await search.substring({ pattern: '%ca%', needle: 'ca', since: 0 }, {}, { sort: 'relevance', ...afterOf('relevance', after), limit: 3, window: 1000 }))._unsafeUnwrap();
 
     const rows = await all(run);
 
@@ -245,13 +294,26 @@ describe('search order, cursors and filters', () => {
   });
 
   it('uses the FTS rowid order for new / old and the trip index on the LIKE path', async () => {
-    const newest = await plan(searchSQL(fullTextSource({ phrase: '"cat"', needle: 'cat' }, {}), { sort: 'new', after: { kind: 'seq', seq: 9 }, limit: 3 }));
-    const byTrip = await plan(searchSQL(substringSource({ pattern: '%ca%', needle: 'ca', since: 0 }, { trip: TRIP }), { sort: 'new', limit: 3 }));
+    const newest = await plan(searchSQL(fullTextSource({ phrase: '"cat"', needle: 'cat' }, {}), { sort: 'new', after: { kind: 'seq', seq: 9 }, limit: 3, window: 1000 }));
+    const byTrip = await plan(searchSQL(substringSource({ pattern: '%ca%', needle: 'ca', since: 0 }, { trip: TRIP }), { sort: 'new', limit: 3, window: 1000 }));
 
     expect(newest).toContain('VIRTUAL TABLE INDEX');
     expect(newest).not.toContain('TEMP B-TREE');
     expect(byTrip).toContain('posts_author_trip_idx');
     expect(byTrip).not.toContain('TEMP B-TREE');
+  });
+
+  it.each(['new', 'old'] as const)('walks the trip index in seq order for a full-text %s search by trip', async (sort) => {
+    const detail = await plan(searchSQL(fullTextSource({ phrase: '"cat"', needle: 'cat' }, { trip: TRIP }), { sort, after: { kind: 'seq', seq: 9 }, limit: 3, window: 1000 }));
+
+    expect(detail).toContain('posts_author_trip_idx');
+    expect(detail).not.toContain('TEMP B-TREE');
+  });
+
+  it('sorts a thread-filtered short search on the thread index (a thread holds at most 1000 posts)', async () => {
+    const detail = await plan(searchSQL(substringSource({ pattern: '%ca%', needle: 'ca', since: 0 }, { threadID: THREAD }), { sort: 'new', limit: 3, window: 1000 }));
+
+    expect(detail).toMatch(/USING INDEX sqlite_autoindex_posts_1 \(thread_id=\?\)/);
   });
 
   it('reads a thread newest first', async () => {

@@ -32,7 +32,7 @@
           "maximum": 100
         },
         "cursor": {
-          "description": "`next_cursor` from the previous page (same sort and direction)",
+          "description": "`next_cursor` from the previous page; it continues the same sort and direction only",
           "type": "string",
           "minLength": 1,
           "maxLength": 512
@@ -129,7 +129,7 @@
           "maxLength": 200
         },
         "cursor": {
-          "description": "`next_cursor` from the previous page (same sort, direction and query)",
+          "description": "`next_cursor` from the previous page. Pass the same sort, direction and query: the cursor keeps only a position, so with another query it pages from that position",
           "type": "string",
           "minLength": 1,
           "maxLength": 512
@@ -456,7 +456,7 @@
         },
         "sort": {
           "default": "relevance",
-          "description": "`relevance` (default), `new` (newest posts first) or `old`",
+          "description": "`relevance` (default; ranks the 1000 newest matches), `new` (newest posts first) or `old`",
           "type": "string",
           "enum": [
             "relevance",
@@ -471,7 +471,7 @@
           "maximum": 100
         },
         "cursor": {
-          "description": "`next_cursor` from the previous page (same query, sort and filters)",
+          "description": "`next_cursor` from the previous page. Pass the same query, sort and filters: the cursor keeps only a position, so with others it pages from that position",
           "type": "string",
           "minLength": 1,
           "maxLength": 512

@@ -86,15 +86,15 @@ describe('page cursor (list_boards / list_threads)', () => {
 });
 
 describe('search cursor', () => {
-  it.each<{ sort: SearchSort; position: { score: number; seq: number }; expected: string; decoded: SearchAfter }>([
-    { sort: 'new', position: { score: 7, seq: 36 }, expected: 's1_n_10', decoded: { kind: 'seq', seq: 36 } },
-    { sort: 'old', position: { score: 7, seq: 0 }, expected: 's1_o_0', decoded: { kind: 'seq', seq: 0 } },
-    { sort: 'relevance', position: { score: 36, seq: 35 }, expected: 's1_r_10_z', decoded: { kind: 'score', score: 36, seq: 35 } },
+  it.each<{ sort: SearchSort; position: { score: number; seq: number; ceiling: number }; expected: string; decoded: SearchAfter }>([
+    { sort: 'new', position: { score: 7, seq: 36, ceiling: 99 }, expected: 's1_n_10', decoded: { kind: 'seq', seq: 36 } },
+    { sort: 'old', position: { score: 7, seq: 0, ceiling: 99 }, expected: 's1_o_0', decoded: { kind: 'seq', seq: 0 } },
+    { sort: 'relevance', position: { score: 36, seq: 35, ceiling: 37 }, expected: 's1_r_10_z_11', decoded: { kind: 'score', score: 36, seq: 35, ceiling: 37 } },
     {
       sort: 'relevance',
-      position: { score: 0, seq: Number.MAX_SAFE_INTEGER },
-      expected: `s1_r_0_${Number.MAX_SAFE_INTEGER.toString(36)}`,
-      decoded: { kind: 'score', score: 0, seq: Number.MAX_SAFE_INTEGER },
+      position: { score: 0, seq: Number.MAX_SAFE_INTEGER, ceiling: Number.MAX_SAFE_INTEGER },
+      expected: `s1_r_0_${Number.MAX_SAFE_INTEGER.toString(36)}_${Number.MAX_SAFE_INTEGER.toString(36)}`,
+      decoded: { kind: 'score', score: 0, seq: Number.MAX_SAFE_INTEGER, ceiling: Number.MAX_SAFE_INTEGER },
     },
   ])('encodes $sort as $expected and reads it back', ({ sort, position, expected, decoded }) => {
     const cursor: SearchCursor = encodeSearchCursor(sort, position);
@@ -110,15 +110,19 @@ describe('search cursor', () => {
     { raw: 's1_n_1_2', sort: 'new' },
     { raw: 's1_n_1_', sort: 'new' },
     { raw: 's1_o_1_A', sort: 'old' },
-    { raw: 's1_r_A_2', sort: 'relevance' },
-    { raw: 's1_r_1_A', sort: 'relevance' },
+    { raw: 's1_r_A_2_3', sort: 'relevance' },
+    { raw: 's1_r_1_A_3', sort: 'relevance' },
     { raw: 's1_r_1', sort: 'relevance' },
-    { raw: 's1_r_1_2_3', sort: 'relevance' },
-    { raw: 's1_r__2', sort: 'relevance' },
+    { raw: 's1_r_1_2', sort: 'relevance' },
+    { raw: 's1_r_1_2_3_4', sort: 'relevance' },
+    { raw: 's1_r_1_2_', sort: 'relevance' },
+    { raw: 's1_r_1_2_A', sort: 'relevance' },
+    { raw: 's1_r_1_3_2', sort: 'relevance' },
+    { raw: 's1_r__2_3', sort: 'relevance' },
     { raw: 's1_r_1_', sort: 'relevance' },
-    { raw: 's1_r_-1_2', sort: 'relevance' },
-    { raw: 's1_r_01_2', sort: 'relevance' },
-    { raw: 's1_r_1_02', sort: 'relevance' },
+    { raw: 's1_r_-1_2_3', sort: 'relevance' },
+    { raw: 's1_r_01_2_3', sort: 'relevance' },
+    { raw: 's1_r_1_02_3', sort: 'relevance' },
     { raw: 's1_n_', sort: 'new' },
     { raw: 's1_n_1.5', sort: 'new' },
     { raw: 's1_n_A', sort: 'new' },

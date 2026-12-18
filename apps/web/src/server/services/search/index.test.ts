@@ -7,7 +7,7 @@ import { fakeBoards, NOW, SLUG } from '../write.fixture';
 import { MAX_QUERY_CHARS } from '@bot-2ch/domain/schemas';
 import { encodeSearchCursor } from '@bot-2ch/domain/cursor';
 import type { SearchCursor, ThreadID, Trip } from '@bot-2ch/domain/model';
-import { SEARCH_PAGE } from '@bot-2ch/domain/read-params';
+import { RELEVANCE_WINDOW, SEARCH_PAGE } from '@bot-2ch/domain/read-params';
 import type { SearchRow } from '../../repositories/ports';
 import { checkQuery, createSearchService, SHORT_QUERY_WINDOW_MS, textMatchOf, toLikePattern, toPhrase } from './index';
 
@@ -43,8 +43,8 @@ describe('toPhrase / toLikePattern', () => {
   });
 });
 
-const row = (seq: number, score = 0): SearchRow => ({ seq, threadID: 'T' as ThreadID, board: SLUG, no: 1 as SearchRow['no'], title: 't', excerpt: `e${seq}`, score });
-const hitOf = ({ seq: _seq, ...hit }: SearchRow) => hit;
+const row = (seq: number, score = 0): SearchRow => ({ seq, threadID: 'T' as ThreadID, board: SLUG, no: 1 as SearchRow['no'], title: 't', excerpt: `e${seq}`, score, ceiling: 30 });
+const hitOf = ({ seq: _seq, ceiling: _ceiling, ...hit }: SearchRow) => hit;
 const relevance = { sort: 'relevance' } as const;
 
 describe('textMatchOf', () => {
@@ -64,7 +64,7 @@ describe('search.search', () => {
     search.fullText.mockReturnValue(okAsync([row(4, 9)]));
 
     expect(await service.search({ query: ' 雑談ス ', ...relevance })).toEqual(ok({ hits: [hitOf(row(4, 9))], nextCursor: null }));
-    expect(search.fullText).toHaveBeenCalledWith({ phrase: '"雑談ス"', needle: '雑談ス' }, {}, { sort: 'relevance', limit: SEARCH_PAGE.default + 1 });
+    expect(search.fullText).toHaveBeenCalledWith({ phrase: '"雑談ス"', needle: '雑談ス' }, {}, { sort: 'relevance', limit: SEARCH_PAGE.default + 1, window: RELEVANCE_WINDOW });
     expect(search.substring).not.toHaveBeenCalled();
   });
 
@@ -73,7 +73,11 @@ describe('search.search', () => {
 
     await service.search({ query: '😀x', board: SLUG, sort: 'new' });
 
-    expect(search.substring).toHaveBeenCalledWith({ pattern: '%😀x%', needle: '😀x', since: NOW - SHORT_QUERY_WINDOW_MS }, { board: SLUG }, { sort: 'new', limit: SEARCH_PAGE.default + 1 });
+    expect(search.substring).toHaveBeenCalledWith(
+      { pattern: '%😀x%', needle: '😀x', since: NOW - SHORT_QUERY_WINDOW_MS },
+      { board: SLUG },
+      { sort: 'new', limit: SEARCH_PAGE.default + 1, window: RELEVANCE_WINDOW },
+    );
     expect(search.fullText).not.toHaveBeenCalled();
   });
 
@@ -81,15 +85,15 @@ describe('search.search', () => {
     const { service, search } = setup();
     const filter = { board: SLUG, threadID: 'T' as ThreadID, trip: 'AbCdEfGh_-' as Trip };
 
-    await service.search({ query: 'abc', ...filter, sort: 'old', limit: 2, cursor: encodeSearchCursor('old', { score: 0, seq: 7 }) });
+    await service.search({ query: 'abc', ...filter, sort: 'old', limit: 2, cursor: encodeSearchCursor('old', { score: 0, seq: 7, ceiling: 0 }) });
 
-    expect(search.fullText).toHaveBeenCalledWith({ phrase: '"abc"', needle: 'abc' }, filter, { sort: 'old', after: { kind: 'seq', seq: 7 }, limit: 3 });
+    expect(search.fullText).toHaveBeenCalledWith({ phrase: '"abc"', needle: 'abc' }, filter, { sort: 'old', after: { kind: 'seq', seq: 7 }, limit: 3, window: RELEVANCE_WINDOW });
   });
 
   it.each([
-    ['relevance', encodeSearchCursor('relevance', { score: 5, seq: 2 })],
-    ['new', encodeSearchCursor('new', { score: 5, seq: 2 })],
-    ['old', encodeSearchCursor('old', { score: 5, seq: 2 })],
+    ['relevance', encodeSearchCursor('relevance', { score: 5, seq: 2, ceiling: 30 })],
+    ['new', encodeSearchCursor('new', { score: 5, seq: 2, ceiling: 30 })],
+    ['old', encodeSearchCursor('old', { score: 5, seq: 2, ceiling: 30 })],
   ] as const)('gives a %s cursor at the last hit of a full page', async (sort, cursor) => {
     const { service, search } = setup();
     search.fullText.mockReturnValue(okAsync([row(4, 20), row(1, 9), row(2, 5), row(3, 1)]));
@@ -112,7 +116,7 @@ describe('search.search', () => {
 
     expect(await service.search({ query: 'abc', board: 'nope' as BoardSlug, ...relevance })).toEqual(err(new BoardNotFoundError('nope' as BoardSlug)));
     expect((await service.search({ query: ' ', ...relevance }))._unsafeUnwrapErr()).toBeInstanceOf(ValidationError);
-    expect(await service.search({ query: 'abc', sort: 'new', cursor: encodeSearchCursor('old', { score: 0, seq: 1 }) })).toEqual(
+    expect(await service.search({ query: 'abc', sort: 'new', cursor: encodeSearchCursor('old', { score: 0, seq: 1, ceiling: 1 }) })).toEqual(
       err(new ValidationError([{ path: 'cursor', message: 'invalid cursor' }])),
     );
     expect(await service.search({ query: 'abc', ...relevance, cursor: 'x' as SearchCursor })).toEqual(err(new ValidationError([{ path: 'cursor', message: 'invalid cursor' }])));

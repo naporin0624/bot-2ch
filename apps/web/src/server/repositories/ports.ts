@@ -174,13 +174,16 @@ export type SearchRow = {
   readonly title: string;
   readonly excerpt: string;
   readonly score: number;
+  /** relevance: the newest seq of the ranked window (the next cursor keeps it); 0 for new / old. */
+  readonly ceiling: number;
 };
 
 /** Which posts may match, besides the text. */
 export type SearchFilter = { readonly board?: BoardSlug; readonly threadID?: ThreadID; readonly trip?: Trip };
 
 /** One page of hits: the order, where the previous page stopped, and how many rows to read. */
-export type SearchPageQuery = { readonly sort: SearchSort; readonly after?: SearchAfter; readonly limit: number };
+/** `window`: relevance ranks only the newest this many matches (up to the cursor's ceiling). */
+export type SearchPageQuery = { readonly sort: SearchSort; readonly after?: SearchAfter; readonly limit: number; readonly window: number };
 
 /**
  * The text to look for. `needle` is the query itself (scores count its occurrences); `phrase` is the FTS5 phrase

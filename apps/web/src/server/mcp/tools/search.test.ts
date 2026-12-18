@@ -129,7 +129,7 @@ describe('search tool: per-principal rate limit', () => {
 describe('search tool: arguments', () => {
   it('defaults to relevance and maps the filters', async () => {
     const thread = '01JFZ8Y3X5K7M9N0P1Q2R3S4TA';
-    const cursor = encodeSearchCursor('old', { score: 0, seq: 3 });
+    const cursor = encodeSearchCursor('old', { score: 0, seq: 3, ceiling: 0 });
 
     const plain = await callAs(quietDeps, fakeEnv({ ENVIRONMENT: 'development', SEARCH_RATE_LIMITER: limiter(true) }), 'search', { query: 'abc' });
     const full = await callAs(quietDeps, fakeEnv({ ENVIRONMENT: 'development', SEARCH_RATE_LIMITER: limiter(true) }), 'search', {

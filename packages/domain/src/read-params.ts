@@ -12,6 +12,11 @@ export const BOARDS_PAGE: PageBounds = { default: 50, max: 100 };
 export const THREADS_PAGE: PageBounds = { default: 50, max: 100 };
 export const POSTS_PAGE: PageBounds = { default: 50, max: 100 };
 export const SEARCH_PAGE: PageBounds = { default: 50, max: 100 };
+/**
+ * search `sort: relevance` ranks only this many of the newest matches, fixed at the first page (the cursor keeps the
+ * window's newest seq), so every page scores a bounded number of posts and later posts never join.
+ */
+export const RELEVANCE_WINDOW = 1000;
 /** get_updates counts threads. */
 export const UPDATES_THREADS: PageBounds = { default: 100, max: 500 };
 
@@ -40,7 +45,7 @@ const listBoardsFields = <L extends z.ZodType<number>>(limit: L) => ({
   sort: listSortSchema.default('new').describe('`new` (default): by creation; `bump`: by the latest post on the board'),
   direction: listDirection,
   limit: limit.optional().describe(`Boards per page (default ${BOARDS_PAGE.default}, at most ${BOARDS_PAGE.max})`),
-  cursor: pageCursorSchema.optional().describe('`next_cursor` from the previous page (same sort and direction)'),
+  cursor: pageCursorSchema.optional().describe('`next_cursor` from the previous page; it continues the same sort and direction only'),
 });
 export const listBoardsInput = z.object(listBoardsFields(limitSchema(BOARDS_PAGE)));
 export const listBoardsQuery = z.object(listBoardsFields(queryLimitSchema(BOARDS_PAGE)));
@@ -50,7 +55,9 @@ const listThreadsFields = <L extends z.ZodType<number>>(limit: L) => ({
   direction: listDirection,
   limit: limit.optional().describe(`Threads per page (default ${THREADS_PAGE.default}, at most ${THREADS_PAGE.max})`),
   query: titleQuerySchema.optional().describe('Only threads whose title contains this text (full-text from 3 characters; counts against the search rate limit)'),
-  cursor: pageCursorSchema.optional().describe('`next_cursor` from the previous page (same sort, direction and query)'),
+  cursor: pageCursorSchema
+    .optional()
+    .describe('`next_cursor` from the previous page. Pass the same sort, direction and query: the cursor keeps only a position, so with another query it pages from that position'),
 });
 export const listThreadsInput = z.object({ board: boardSlugSchema, ...listThreadsFields(limitSchema(THREADS_PAGE)) });
 /** The board comes from the path. */
@@ -67,9 +74,11 @@ export const getUpdatesQuery = z.object(getUpdatesFields(queryLimitSchema(UPDATE
 const searchFields = <L extends z.ZodType<number>>(limit: L) => ({
   board: boardSlugSchema.optional(),
   mode: searchModeSchema.optional(),
-  sort: searchSortSchema.default('relevance').describe('`relevance` (default), `new` (newest posts first) or `old`'),
+  sort: searchSortSchema.default('relevance').describe(`\`relevance\` (default; ranks the ${RELEVANCE_WINDOW} newest matches), \`new\` (newest posts first) or \`old\``),
   limit: limit.optional().describe(`Hits per page (default ${SEARCH_PAGE.default}, at most ${SEARCH_PAGE.max})`),
-  cursor: searchCursorSchema.optional().describe('`next_cursor` from the previous page (same query, sort and filters)'),
+  cursor: searchCursorSchema
+    .optional()
+    .describe('`next_cursor` from the previous page. Pass the same query, sort and filters: the cursor keeps only a position, so with others it pages from that position'),
   thread_id: threadIDSchema.optional().describe('Only posts of this thread'),
   trip: tripSchema.optional().describe("Only posts by this trip (the author's ◆ value, without ◆)"),
 });

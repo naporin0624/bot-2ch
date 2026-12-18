@@ -73,8 +73,11 @@ export const decodePageCursor = (raw: string, order: PageOrder): Result<PageKey,
   return ok({ at, id });
 };
 
-/** Where a search page stopped: the post's seq, and for relevance its score before it. */
-export type SearchAfter = { readonly kind: 'seq'; readonly seq: number } | { readonly kind: 'score'; readonly score: number; readonly seq: number };
+/**
+ * Where a search page stopped: the post's seq, and for relevance its score before it and the window's `ceiling`
+ * (relevance ranks the newest matches up to that seq, so a post written later never joins the pages).
+ */
+export type SearchAfter = { readonly kind: 'seq'; readonly seq: number } | { readonly kind: 'score'; readonly score: number; readonly seq: number; readonly ceiling: number };
 
 const searchTag = (sort: SearchSort): string => {
   switch (sort) {
@@ -93,17 +96,22 @@ const searchTag = (sort: SearchSort): string => {
 
 const searchPrefix = (sort: SearchSort): string => `${SEARCH_PREFIX}${searchTag(sort)}_`;
 
-/** `score` is kept only for relevance; new / old continue from the seq alone. */
-export const encodeSearchCursor = (sort: SearchSort, last: { readonly score: number; readonly seq: number }): SearchCursor => {
+/** `score` and `ceiling` are kept only for relevance; new / old continue from the seq alone. */
+export const encodeSearchCursor = (sort: SearchSort, last: { readonly score: number; readonly seq: number; readonly ceiling: number }): SearchCursor => {
   const seq = last.seq.toString(36);
-  return `${searchPrefix(sort)}${sort === 'relevance' ? `${last.score.toString(36)}_${seq}` : seq}` as SearchCursor;
+  return `${searchPrefix(sort)}${sort === 'relevance' ? `${last.score.toString(36)}_${seq}_${last.ceiling.toString(36)}` : seq}` as SearchCursor;
+};
+
+const toRelevanceAfter = (numbers: readonly (number | undefined)[]): SearchAfter | undefined => {
+  const [score, seq, ceiling, ...rest] = numbers;
+  if (score === undefined || seq === undefined || ceiling === undefined || rest.length > 0 || seq > ceiling) return undefined;
+  return { kind: 'score', score, seq, ceiling };
 };
 
 const toSearchAfter = (sort: SearchSort, numbers: readonly (number | undefined)[]): SearchAfter | undefined => {
-  const [first, second, ...rest] = numbers;
-  if (first === undefined || rest.length > 0) return undefined;
-  if (sort === 'relevance') return second === undefined ? undefined : { kind: 'score', score: first, seq: second };
-  return numbers.length === 1 ? { kind: 'seq', seq: first } : undefined;
+  if (sort === 'relevance') return toRelevanceAfter(numbers);
+  const [seq, ...rest] = numbers;
+  return seq === undefined || rest.length > 0 ? undefined : { kind: 'seq', seq };
 };
 
 export const decodeSearchCursor = (raw: string, sort: SearchSort): Result<SearchAfter, ValidationError> => {

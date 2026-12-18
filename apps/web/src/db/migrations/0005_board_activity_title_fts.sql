@@ -12,9 +12,11 @@ CREATE TRIGGER `boards_activity_after_thread_bump` AFTER UPDATE OF `last_posted_
   UPDATE `boards` SET `last_posted_at` = NEW.`last_posted_at` WHERE `slug` = NEW.`board_slug` AND `last_posted_at` < NEW.`last_posted_at`;
 END;
 --> statement-breakpoint
--- Titles never change. A thread is keyed by the UNINDEXED thread_id (threads has no stable integer key; see 0001).
--- A DB holding this virtual table cannot be exported: drop it, export, re-create.
-CREATE VIRTUAL TABLE `threads_fts` USING fts5(`title`, `thread_id` UNINDEXED, tokenize = 'trigram');
+-- Titles never change. threads has no stable integer key (its implicit rowid may be renumbered by VACUUM; see 0001),
+-- so thread_id is indexed too: a delete finds its row through `thread_id : "<id>"` instead of scanning every title.
+-- Title queries are restricted to the title column. A DB holding this virtual table cannot be exported: drop it,
+-- export, re-create.
+CREATE VIRTUAL TABLE `threads_fts` USING fts5(`title`, `thread_id`, tokenize = 'trigram');
 --> statement-breakpoint
 INSERT INTO `threads_fts` (`title`, `thread_id`) SELECT `title`, `id` FROM `threads` WHERE `deleted_at` IS NULL;
 --> statement-breakpoint
@@ -23,9 +25,9 @@ CREATE TRIGGER `threads_fts_after_insert` AFTER INSERT ON `threads` WHEN NEW.`de
 END;
 --> statement-breakpoint
 CREATE TRIGGER `threads_fts_after_delete` AFTER DELETE ON `threads` BEGIN
-  DELETE FROM `threads_fts` WHERE `thread_id` = OLD.`id`;
+  DELETE FROM `threads_fts` WHERE `threads_fts` MATCH 'thread_id : "' || OLD.`id` || '"' AND `thread_id` = OLD.`id`;
 END;
 --> statement-breakpoint
 CREATE TRIGGER `threads_fts_after_delete_mark` AFTER UPDATE OF `deleted_at` ON `threads` WHEN NEW.`deleted_at` IS NOT NULL AND OLD.`deleted_at` IS NULL BEGIN
-  DELETE FROM `threads_fts` WHERE `thread_id` = NEW.`id`;
+  DELETE FROM `threads_fts` WHERE `threads_fts` MATCH 'thread_id : "' || NEW.`id` || '"' AND `thread_id` = NEW.`id`;
 END;

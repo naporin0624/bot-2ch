@@ -7,7 +7,7 @@ import type { BoardRepository, SearchFilter, SearchPageQuery, SearchRepository, 
 import { decodeSearchCursor, encodeSearchCursor } from '@bot-2ch/domain/cursor';
 import type { SearchAfter } from '@bot-2ch/domain/cursor';
 import type { SearchCursor } from '@bot-2ch/domain/model';
-import { SEARCH_PAGE } from '@bot-2ch/domain/read-params';
+import { RELEVANCE_WINDOW, SEARCH_PAGE } from '@bot-2ch/domain/read-params';
 import type { SearchSort } from '@bot-2ch/domain/read-params';
 import type { SearchHit, SearchPage, SearchService } from '../types';
 import type { StorageUnavailableError } from '@bot-2ch/domain/errors';
@@ -62,7 +62,7 @@ const run = (deps: SearchServiceDeps, query: string, filter: SearchFilter, page:
   }
 };
 
-const toHit = ({ seq: _seq, ...hit }: SearchRow): SearchHit => hit;
+const toHit = ({ seq: _seq, ceiling: _ceiling, ...hit }: SearchRow): SearchHit => hit;
 
 /** `rows` holds up to limit + 1 hits: the extra one only says that another page follows. */
 const searchPageOf = (rows: readonly SearchRow[], limit: number, sort: SearchSort): SearchPage => {
@@ -77,7 +77,7 @@ export const createSearchService = (deps: SearchServiceDeps): SearchService => (
     const { sort, limit = SEARCH_PAGE.default } = input;
     return Result.combine([checkQuery(input.query), readAfter(input.cursor, sort)])
       .asyncAndThen(([checked, after]) => requireBoardIfGiven(deps, input.board).map(() => ({ checked, after })))
-      .andThen(({ checked, after }) => run(deps, checked, { board: input.board, threadID: input.threadID, trip: input.trip }, { sort, after, limit: limit + 1 }))
+      .andThen(({ checked, after }) => run(deps, checked, { board: input.board, threadID: input.threadID, trip: input.trip }, { sort, after, limit: limit + 1, window: RELEVANCE_WINDOW }))
       .map((rows) => searchPageOf(rows, limit, sort));
   },
 });
