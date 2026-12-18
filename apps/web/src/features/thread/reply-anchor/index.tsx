@@ -1,6 +1,6 @@
 import type { PostNo, ThreadID } from '@bot-2ch/domain/model';
 import { useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
-import { type ReactNode, Suspense, useCallback, useState } from 'react';
+import { type ReactNode, Suspense } from 'react';
 import { Button, Dialog, DialogTrigger, Popover } from 'react-aria-components';
 import { ErrorBoundary } from 'react-error-boundary';
 import { useApiClient } from '../../api/api-context';
@@ -25,14 +25,15 @@ const PreviewPost = ({ threadID, no }: { readonly threadID: ThreadID; readonly n
 const PreviewSkeleton = () => <p className={styles.status}>読み込み中…</p>;
 const PreviewError = () => <p className={styles.status}>このレスは読み込めませんでした</p>;
 
-/** `>>N`: press or hover to preview the post in a popover; the popover links to the post itself (design spec §7). */
+/**
+ * `>>N`: press (click, tap, Enter) to preview the post in a popover that links to the post itself (design spec §7).
+ * Press, not hover: a hover-opened modal popover would trap focus whenever the pointer crossed an anchor.
+ */
 export const ReplyAnchor = ({ no, children }: { readonly no: PostNo; readonly children: ReactNode }) => {
   const threadID = useThreadID();
-  const [isOpen, setOpen] = useState(false);
-  const handleHoverStart = useCallback(() => setOpen(true), []);
   return (
-    <DialogTrigger isOpen={isOpen} onOpenChange={setOpen}>
-      <Button className={styles.anchor} onHoverStart={handleHoverStart} aria-label={`レス ${no} を表示`}>
+    <DialogTrigger>
+      <Button className={styles.anchor} aria-label={`レス ${no} を表示`}>
         {children}
       </Button>
       <Popover className={styles.popover} placement="top start" offset={4}>

@@ -44,7 +44,7 @@
     "where": "packages/domain/src/thread-stream.ts:206:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
   "19ra2g7nckm": {
-    "reason": "client-only branch: the Start compiler keeps .client() only in the browser bundle; vitest runs createIsomorphicFn's .server() branch",
+    "reason": "not reachable under node, not equivalent: the .client() branch (the browser fetch) exists only in the browser bundle the Start compiler builds; vitest runs createIsomorphicFn's .server() branch. Covered only by a browser/E2E run",
     "where": "apps/web/src/features/api/api-fetch.ts:10:27 browserFetch -> undefined"
   },
   "1amzxrfo1rh": {
@@ -108,7 +108,7 @@
     "where": "apps/web/src/server/routes/search.ts:12:53 '/' -> ''"
   },
   "1rl1m6e8krc": {
-    "reason": "client-only branch: the Start compiler keeps .client() only in the browser bundle; vitest runs createIsomorphicFn's .server() branch",
+    "reason": "not reachable under node, not equivalent: the .client() branch (the browser fetch) exists only in the browser bundle the Start compiler builds; vitest runs createIsomorphicFn's .server() branch. Covered only by a browser/E2E run",
     "where": "apps/web/src/features/api/api-fetch.ts:5:55 fetch(input, init) -> undefined"
   },
   "1telmmtaq8t": {
@@ -212,7 +212,7 @@
     "where": "packages/domain/src/thread-lifecycle.ts:148:10 'full' -> ''"
   },
   "4di9v3702j": {
-    "reason": "never-default: the state and event are built by the UI driver (and PostBody by our own REST API); never taken from public input",
+    "reason": "never-default: PostBody comes from our own REST API's JSON without client-side parsing; an unknown kind would mean the server broke the frozen model.ts contract, which the server's tests guard. Not a public input",
     "where": "apps/web/src/features/markdown/read-more.ts:47:14 { const _exhaustive: never = body; return _exhaustive; } -> {}"
   },
   "79ll7i6mr2": {
@@ -316,7 +316,7 @@
     "where": "packages/domain/src/attachment-lifecycle.ts:115:10 'attached' -> ''"
   },
   "vf7cch7cwm": {
-    "reason": "never-default: the state and event are built by the UI driver (and PostBody by our own REST API); never taken from public input",
+    "reason": "never-default: PostBody comes from our own REST API's JSON without client-side parsing; an unknown kind would mean the server broke the frozen model.ts contract, which the server's tests guard. Not a public input",
     "where": "apps/web/src/features/markdown/read-more.ts:33:14 { const _exhaustive: never = body; return _exhaustive; } -> {}"
   },
   "vvc2lms0h9": {

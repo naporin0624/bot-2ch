@@ -13,12 +13,12 @@ import { ReplyAnchor } from '../reply-anchor';
 import { ThreadProvider } from '../thread-context';
 import * as styles from './styles.css';
 
-/** Within this many pixels of the end counts as "at the end". */
+/** The end sentinel within this many pixels of the viewport bottom counts as "at the end". */
 const AT_END_PX = 48;
-const SCROLL_KEYS: ReadonlySet<string> = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' ']);
 const ISSUED: FollowEvent = { kind: 'issued' };
 
-const isAtEnd = (): boolean => window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - AT_END_PX;
+/** Measured on the sentinel scrollToBottom aims at, so a landed scroll always counts as at the end. */
+const isAtEnd = (end: HTMLElement | null): boolean => end !== null && end.getBoundingClientRect().bottom <= window.innerHeight + AT_END_PX;
 
 const scrollBehavior = (): ScrollBehavior => (window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth');
 
@@ -30,7 +30,7 @@ const createFollow = (lastNo: number, end: RefObject<HTMLElement | null>): Drive
     run: () => end.current?.scrollIntoView({ block: 'end', behavior: scrollBehavior() }),
   });
 
-/** Driver of the follow automaton: window scroll / input listeners in, scrollIntoView out. */
+/** Driver of the follow automaton: window scroll events in, scrollIntoView out. */
 const useFollow = (lastNo: number) => {
   const end = useRef<HTMLDivElement>(null);
   const [driver] = useState(() => createFollow(lastNo, end));
@@ -39,24 +39,19 @@ const useFollow = (lastNo: number) => {
   const lastNoRef = useRef(lastNo);
 
   useEffect(() => {
-    // USEEFFECT_JUSTIFICATION: subscribes to window scroll and scroll-causing input (external events) and only dispatches into the follow automaton
-    const measure = () => driver.dispatch(isAtEnd() ? { kind: 'atBottom' } : { kind: 'leftBottom', lastNo: lastNoRef.current });
-    const input = () => driver.dispatch({ kind: 'userScrolled' });
-    const key = (event: KeyboardEvent) => {
-      if (SCROLL_KEYS.has(event.key)) input();
+    // USEEFFECT_JUSTIFICATION: subscribes to window scroll (an external event) and only dispatches into the follow automaton
+    let lastY = window.scrollY;
+    const measure = () => {
+      // Our own scrolls only go down and appended posts fire no scroll event: moving up is the reader
+      // (wheel, keys, scrollbar, a `#res-N` jump).
+      const movedUp = window.scrollY < lastY;
+      lastY = window.scrollY;
+      if (movedUp) driver.dispatch({ kind: 'userScrolled' });
+      driver.dispatch(isAtEnd(end.current) ? { kind: 'atBottom' } : { kind: 'leftBottom', lastNo: lastNoRef.current });
     };
-    const options = { passive: true } as const;
-    window.addEventListener('scroll', measure, options);
-    window.addEventListener('wheel', input, options);
-    window.addEventListener('touchmove', input, options);
-    window.addEventListener('keydown', key);
+    window.addEventListener('scroll', measure, { passive: true });
     measure();
-    return () => {
-      window.removeEventListener('scroll', measure);
-      window.removeEventListener('wheel', input);
-      window.removeEventListener('touchmove', input);
-      window.removeEventListener('keydown', key);
-    };
+    return () => window.removeEventListener('scroll', measure);
   }, [driver]);
 
   useLayoutEffect(() => {

@@ -6,13 +6,14 @@ import { QueryBoundary } from '../../components/query-boundary';
 import { threadPostsQueryOptions } from '../../features/api/queries';
 import { ThreadSkeleton, ThreadView } from '../../features/thread/thread-view';
 
+// key: the follow driver is built from the first render's posts, so another thread gets a fresh view.
 const ThreadPage = () => {
   const { threadId } = Route.useParams();
   const resetKeys = useMemo(() => [threadId], [threadId]);
   return (
     <PageMain>
       <QueryBoundary fallback={<ThreadSkeleton />} resetKeys={resetKeys}>
-        <ThreadView threadID={threadId} />
+        <ThreadView key={threadId} threadID={threadId} />
       </QueryBoundary>
     </PageMain>
   );

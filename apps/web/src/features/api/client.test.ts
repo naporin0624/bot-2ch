@@ -78,6 +78,20 @@ describe('requests', () => {
 });
 
 describe('failures', () => {
+  it.each<[string, (client: ReturnType<typeof createApiClient>) => Promise<unknown>]>([
+    ['listBoards', async (client) => listBoards(client)],
+    ['getBoard', async (client) => getBoard(client, SLUG)],
+    ['listThreads', async (client) => listThreads(client, SLUG, 'bump')],
+    ['getThread', async (client) => getThread(client, THREAD_ID)],
+    ['readPosts', async (client) => readPosts(client, THREAD_ID, { kind: 'tail' }, 1)],
+    ['getPost', async (client) => getPost(client, THREAD_ID, 1 as PostNo)],
+    ['readChunk', async (client) => readChunk(client, THREAD_ID, 1 as PostNo, 0, 1)],
+    ['search', async (client) => search(client, 'q')],
+  ])('%s throws an ApiError on a non-200 answer', async (_name, request) => {
+    const { client } = setup(json({ error: 'STORAGE_UNAVAILABLE' }, 503));
+    await expect(request(client)).rejects.toEqual(new ApiError(503, 'STORAGE_UNAVAILABLE'));
+  });
+
   it('throw an ApiError with the body code', async () => {
     const { client } = setup(json({ error: 'THREAD_NOT_FOUND' }, 404));
     await expect(getThread(client, THREAD_ID)).rejects.toEqual(new ApiError(404, 'THREAD_NOT_FOUND'));

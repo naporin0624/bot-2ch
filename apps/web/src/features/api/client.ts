@@ -49,14 +49,7 @@ const errorCode = async (response: Answer): Promise<string> => {
 };
 
 /** The query boundary: TanStack Query wants a throw, so a failed answer becomes an ApiError. */
-const read = async <T>(response: Answer, parse: () => Promise<T>): Promise<T> => {
-  switch (response.status) {
-    case 200:
-      return parse();
-    default:
-      throw new ApiError(response.status, await errorCode(response));
-  }
-};
+const failure = async (response: Answer): Promise<ApiError> => new ApiError(response.status, await errorCode(response));
 
 const windowQuery = (window: PostsWindow, maxChars: number) => {
   const common = { limit: String(POSTS_PAGE_SIZE), max_chars: String(maxChars) };
@@ -76,40 +69,80 @@ const windowQuery = (window: PostsWindow, maxChars: number) => {
 
 export const listBoards = async (client: ApiClient, cursor?: PageCursor): Promise<Page<Board>> => {
   const response = await client.api.boards.$get({ query: { cursor } });
-  return read(response, async () => response.json() as Promise<Page<Board>>);
+  switch (response.status) {
+    case 200:
+      return response.json();
+    default:
+      throw await failure(response);
+  }
 };
 
 export const getBoard = async (client: ApiClient, slug: BoardSlug): Promise<Board> => {
   const response = await client.api.boards[':slug'].$get({ param: { slug } });
-  return read(response, async () => response.json() as Promise<Board>);
+  switch (response.status) {
+    case 200:
+      return response.json();
+    default:
+      throw await failure(response);
+  }
 };
 
 export const listThreads = async (client: ApiClient, board: BoardSlug, sort: ThreadSort, cursor?: PageCursor): Promise<Page<Thread>> => {
   const response = await client.api.boards[':slug'].threads.$get({ param: { slug: board }, query: { sort, cursor } });
-  return read(response, async () => response.json() as Promise<Page<Thread>>);
+  switch (response.status) {
+    case 200:
+      return response.json();
+    default:
+      throw await failure(response);
+  }
 };
 
 export const getThread = async (client: ApiClient, threadID: ThreadID): Promise<Thread> => {
   const response = await client.api.threads[':id'].$get({ param: { id: threadID } });
-  return read(response, async () => response.json() as Promise<Thread>);
+  switch (response.status) {
+    case 200:
+      return response.json();
+    default:
+      throw await failure(response);
+  }
 };
 
 export const readPosts = async (client: ApiClient, threadID: ThreadID, window: PostsWindow, maxChars: number): Promise<ThreadPosts> => {
   const response = await client.api.threads[':id'].posts.$get({ param: { id: threadID }, query: windowQuery(window, maxChars) });
-  return read(response, async () => response.json() as Promise<ThreadPosts>);
+  switch (response.status) {
+    case 200:
+      return response.json();
+    default:
+      throw await failure(response);
+  }
 };
 
 export const getPost = async (client: ApiClient, threadID: ThreadID, no: PostNo): Promise<Post> => {
   const response = await client.api.threads[':id'].posts[':no'].$get({ param: { id: threadID, no: String(no) } });
-  return read(response, async () => response.json() as Promise<Post>);
+  switch (response.status) {
+    case 200:
+      return response.json();
+    default:
+      throw await failure(response);
+  }
 };
 
 export const readChunk = async (client: ApiClient, threadID: ThreadID, no: PostNo, offset: number, length: number): Promise<PostChunk> => {
   const response = await client.api.threads[':id'].posts[':no'].chunk.$get({ param: { id: threadID, no: String(no) }, query: { offset: String(offset), length: String(length) } });
-  return read(response, async () => response.json() as Promise<PostChunk>);
+  switch (response.status) {
+    case 200:
+      return response.json();
+    default:
+      throw await failure(response);
+  }
 };
 
 export const search = async (client: ApiClient, query: string, board?: BoardSlug): Promise<readonly SearchHit[]> => {
   const response = await client.api.search.$get({ query: { q: query, board } });
-  return read(response, async () => (await (response.json() as Promise<{ readonly hits: readonly SearchHit[] }>)).hits);
+  switch (response.status) {
+    case 200:
+      return (await response.json()).hits;
+    default:
+      throw await failure(response);
+  }
 };

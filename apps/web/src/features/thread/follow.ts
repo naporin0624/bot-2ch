@@ -1,6 +1,6 @@
 // Follow the newest post or show a "新着 N 件" badge (design spec §9). Mirrors specs/thread-follow.qnt.
-// The driver measures the distance to the end on scroll events and dispatches atBottom / leftBottom; user input
-// (wheel / touch / keys) is dispatched as userScrolled first. It runs fx(state), then dispatches `issued`.
+// On each scroll event the driver dispatches userScrolled when the page moved up (only the reader moves it up),
+// then atBottom / leftBottom measured on the end sentinel. It runs fx(state), then dispatches `issued`.
 
 export type FollowScroll = 'idle' | 'requested' | 'started';
 

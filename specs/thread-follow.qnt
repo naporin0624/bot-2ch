@@ -5,10 +5,12 @@
  * One reader of one thread. New posts are appended at the end; when the reader is at the end the view follows
  * them (scrolls to the end), otherwise a badge counts posts after `seenNo`. The driver measures the distance
  * to the end on every `scroll` event (`atBottom` / `leftBottom`); appended content produces no scroll event.
- * A smooth scroll moves in steps: each step is a scroll event short of the end until it lands. User input
- * (wheel / touch / keys) is dispatched as `userScrolled` before the scroll event it causes, in the same frame,
- * so no network-driven render (postsArrived) can fall between them: userScrollUp / userScrollToEnd are atomic.
- * The browser cancels a smooth scroll when the user scrolls.
+ * A smooth scroll moves in steps: each step is a scroll event short of the end until it lands, measured on the
+ * sentinel it aims at, so landing is always `atBottom`. Our scrolls only go down and appended posts fire no scroll
+ * event, so a scroll event that moved the page up is the reader (wheel, keys, scrollbar, a `#res-N` jump): the
+ * driver dispatches `userScrolled` then `leftBottom` from that one event, so nothing falls between them
+ * (userScrollUp is atomic). userScrollToEnd is the reader scrolling back down to the end. The browser cancels a
+ * smooth scroll when the reader scrolls.
  *
  * Mirrors apps/web/src/features/thread/follow.ts 1:1:
  *   Follow variants      <-> FollowState (following{scroll: idle | requested | started} / detached{seenNo})

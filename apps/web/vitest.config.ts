@@ -7,6 +7,7 @@ export default defineConfig({
     name: 'web',
     environment: 'node',
     include: ['src/**/*.test.{ts,tsx}'],
+    globalSetup: ['./scripts/ensure-styled-system.ts'],
     passWithNoTests: true,
   },
 });
