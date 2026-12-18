@@ -63,10 +63,6 @@
     "reason": "equivalent: with the 'owned' label dropped, the never-default returns the event { kind: 'owned' }, structurally the same object as the owned state the case built",
     "where": "apps/web/src/server/services/attachment/file-object.ts:22:10 'owned' -> ''"
   },
-  "15fz02jb7w": {
-    "reason": "equivalent: a string in the box list has no type, so no find / filter on box.type ever picks it",
-    "where": "apps/web/src/server/services/attachment/video-size.ts:27:30 [] -> [\"Stryker was here!\"]"
-  },
   "161duo6nhhg": {
     "reason": "equivalent: checkOne's default also answers AttachmentNotFoundError, so dropping the 'deleted' label gives the same error",
     "where": "packages/domain/src/attachment-lifecycle.ts:109:10 'deleted' -> ''"
@@ -90,6 +86,10 @@
   "177m615dt8s": {
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
     "where": "packages/domain/src/room.ts:58:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
+  },
+  "179d90k91l": {
+    "reason": "unreachable: cleanUp runs fx(rejected | expired), which never yields finish (attachment-upload fx table)",
+    "where": "apps/web/src/server/services/attachment/presigned.ts:78:10 'finish' -> ''"
   },
   "179vrw92tmi": {
     "reason": "equivalent: the regex group (\\d*) always participates in a match, so the destructuring default never applies",
@@ -323,10 +323,6 @@
     "reason": "never-default: ByteRange is built only by parseByteRange (domain); the Range header is parsed there",
     "where": "apps/web/src/server/services/attachment/index.ts:184:14 { const _exhaustive: never = range; return _exhaustive; } -> {}"
   },
-  "1punycq19mx": {
-    "reason": "unreachable: cleanUp runs fx(rejected | expired), which never yields finish (attachment-upload fx table)",
-    "where": "apps/web/src/server/services/attachment/presigned.ts:81:14 'finish' -> ''"
-  },
   "1pz0uc4lp2u": {
     "reason": "never-default: the walk / file-object state, event and effect are built by the sweep drivers (prefix-walk run(), fromListing, fx) and the upload path, never taken raw from public input; unreachable",
     "where": "apps/web/src/server/services/attachment/file-object.ts:28:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
@@ -362,10 +358,6 @@
   "1sl39yojtpi": {
     "reason": "never-default: the board batch state is rebuilt by the RoomDO driver from ctx.storage (written only by that driver) and the runtime alarm, and changes come from the notify RPC on the internal ROOM binding (RealtimeService builds them from typed signals); not reachable from public input",
     "where": "apps/web/src/server/services/realtime/board-batch.ts:38:14 { const _exhaustive: never = change; return _exhaustive; } -> {}"
-  },
-  "1t2wig9ny8m": {
-    "reason": "never-default: UploadEffect comes from fx (domain); not reachable from public input",
-    "where": "apps/web/src/server/services/attachment/presigned.ts:83:18 { const _exhaustive: never = effect; return _exhaustive; } -> {}"
   },
   "1tc59hwm7kn": {
     "reason": "never-default: the frame is built by classifyFrame in the Room DO (only 'ping' | 'other'), never taken raw from the WebSocket; unreachable",
@@ -599,6 +591,10 @@
     "reason": "never-default: RateLimitSubject is built only by rateLimitSubject in the same module from (principal, environment); never taken from public input; unreachable",
     "where": "packages/domain/src/rate-limit-key.ts:29:14 { const _exhaustive: never = subject; return _exhaustive; } -> {}"
   },
+  "2bpgcvhb0nd": {
+    "reason": "never-default: UploadEffect comes from fx (domain); not reachable from public input",
+    "where": "apps/web/src/server/services/attachment/presigned.ts:80:14 { const _exhaustive: never = effect; return _exhaustive; } -> {}"
+  },
   "2bugkblct1n": {
     "reason": "never-default: the stream state, events and effects are built by the stream driver from typed callbacks (WS frames are zod-parsed first), never taken from public input; unreachable",
     "where": "packages/domain/src/thread-stream.ts:393:14 { const _exhaustive: never = phase; return _exhaustive; } -> {}"
@@ -606,6 +602,10 @@
   "2c3hs1dr1dy": {
     "reason": "equivalent: no-op case label in pullOnIssued (idle returns its input); with the label removed the never-default returns the same pull",
     "where": "packages/domain/src/thread-stream.ts:172:10 'idle' -> ''"
+  },
+  "2cg3ob4p6pt": {
+    "reason": "never-default: orientation is computed by orientationOf in the same module and is always one of 'upright' | 'turned' | 'unknown'; unreachable",
+    "where": "apps/web/src/server/services/attachment/video-size.ts:71:14 { const _exhaustive: never = orientation; return _exhaustive; } -> {}"
   },
   "2cgnbp7esm7": {
     "reason": "equivalent: a claim that changed the session always yields completing (transition table); the check only narrows the type",

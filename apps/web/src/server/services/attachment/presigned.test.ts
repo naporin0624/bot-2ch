@@ -12,7 +12,7 @@ import {
   ValidationError,
 } from '@bot-2ch/domain/errors';
 import { ATTACHMENT_TTL_MS } from '@bot-2ch/domain/limits';
-import { err, errAsync, ok, okAsync } from 'neverthrow';
+import { err, errAsync, ok, okAsync, ResultAsync } from 'neverthrow';
 import { describe, expect, it, vi } from 'vitest';
 import type { UploadObjects, UploadRecord, UploadRepository } from '../../repositories/ports';
 import type { WriteGuard } from '../moderation/write-guard';
@@ -393,6 +393,33 @@ describe('complete (complete_attachment_upload)', () => {
     expect(uploads.save).toHaveBeenCalledTimes(2);
     expect(uploads.cleanupFailed.mock.calls).toEqual([[A1, NOW]]);
     expect(log).toHaveBeenCalledWith('[upload] cleanup failed', A1, expect.any(StorageUnavailableError));
+    log.mockRestore();
+  });
+
+  it('notes a failed abort only after the delete has finished', async () => {
+    const { service, uploads, objects, settle } = setup();
+    uploads.require.mockReturnValue(okAsync(record(issuedAt(NOW))));
+    objects.size.mockReturnValue(okAsync(undefined));
+    objects.abort.mockReturnValue(errAsync(new StorageUnavailableError()));
+    let deleted = false;
+    objects.delete.mockReturnValue(
+      new ResultAsync(
+        (async () => {
+          await new Promise((resolve) => setTimeout(resolve, 5));
+          deleted = true;
+          return ok(undefined);
+        })(),
+      ),
+    );
+    let deletedWhenNoted: boolean | undefined;
+    uploads.cleanupFailed.mockImplementation(() => {
+      deletedWhenNoted = deleted;
+      return okAsync(undefined);
+    });
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    await service.complete(ALICE, { attachmentID: A1, parts: PARTS });
+    await settle();
+    expect(deletedWhenNoted).toBe(true);
     log.mockRestore();
   });
 

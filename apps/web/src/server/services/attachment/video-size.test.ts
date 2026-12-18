@@ -102,6 +102,11 @@ describe('videoSize', () => {
     { name: 'a turn missing one side gives no size', transform: matrix(0, 0, ONE, 0), expected: undefined },
     { name: 'a flat matrix missing d gives no size', transform: matrix(ONE, 0, 0, 0), expected: undefined },
     { name: 'a zero matrix gives no size', transform: matrix(0, 0, 0, 0), expected: undefined },
+    { name: 'a flat matrix with c gives no size', transform: matrix(ONE, 0, ONE, ONE), expected: undefined },
+    { name: 'a flat matrix missing a gives no size', transform: matrix(0, 0, 0, ONE), expected: undefined },
+    { name: 'a turn with a gives no size', transform: matrix(ONE, ONE, MINUS_ONE, 0), expected: undefined },
+    { name: 'a turn with d gives no size', transform: matrix(0, ONE, MINUS_ONE, ONE), expected: undefined },
+    { name: 'a turn missing c gives no size', transform: matrix(0, ONE, 0, 0), expected: undefined },
   ])('tkhd matrix: $name', ({ transform, expected }) => {
     expect(videoSize('video/mp4', head(ftyp, box('moov', box('trak', tkhd(0, 1920, 1080, transform)))))).toEqual(expected);
     expect(videoSize('video/mp4', head(ftyp, box('moov', box('trak', tkhd(1, 1920, 1080, transform)))))).toEqual(expected);
