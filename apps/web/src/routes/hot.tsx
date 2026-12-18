@@ -3,7 +3,7 @@ import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { useCallback, useMemo } from 'react';
 import { PageMain, PageTitle } from '../components/page-main';
 import { QueryBoundary } from '../components/query-boundary';
-import { boardActivityQueryOptions, hotQueryOptions } from '../features/api/social';
+import { loadHot } from '../features/api/page-blocks';
 import type { HotParams } from '../features/api/social';
 import { HotBoardFilter, HotBoardFilterSkeleton, HotQueryForm, HotWindowSwitch } from '../features/hot/hot-filters';
 import * as filterStyles from '../features/hot/hot-filters/styles.css';
@@ -50,10 +50,7 @@ const HotPage = () => {
 export const Route = createFileRoute('/hot')({
   validateSearch: validateHotSearch,
   loaderDeps: ({ search }) => resolveHotSearch(search),
-  loader: async ({ context, deps }) => {
-    await context.queryClient.query(hotQueryOptions(context.api, toHotParams(deps)));
-    await context.queryClient.query(boardActivityQueryOptions(context.api));
-  },
+  loader: async ({ context, deps }) => loadHot(context, toHotParams(deps)),
   head: () => ({ meta: [{ title: '話題のスレッド | bot-2ch' }] }),
   component: HotPage,
 });

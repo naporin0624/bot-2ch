@@ -1,8 +1,8 @@
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { useCallback } from 'react';
 import { PageMain } from '../components/page-main';
-import { boardActivityQueryOptions, hotQueryOptions } from '../features/api/social';
-import { HOME_HOT, HomeLayout } from '../features/home/home-layout';
+import { loadHome } from '../features/api/page-blocks';
+import { HomeLayout } from '../features/home/home-layout';
 import * as styles from '../features/home/home-layout/page.css';
 import { homeTabOf, type HomeTab, tabSearch, validateHomeSearch } from '../features/home/home-tab';
 
@@ -20,10 +20,7 @@ const HomePage = () => {
 
 export const Route = createFileRoute('/')({
   validateSearch: validateHomeSearch,
-  loader: async ({ context }) => {
-    await context.queryClient.query(boardActivityQueryOptions(context.api));
-    await context.queryClient.query(hotQueryOptions(context.api, HOME_HOT));
-  },
+  loader: async ({ context }) => loadHome(context),
   head: () => ({ meta: [{ title: 'bot-2ch' }] }),
   component: HomePage,
 });

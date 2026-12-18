@@ -22,12 +22,14 @@ const getHot = async (client: ApiClient, params: HotParams) => {
   }
 };
 
+/** A title query spends the viewer's search budget on every fetch, so it is fetched only when asked for (no timer, focus or remount). */
+const QUERIED_REFRESH = { refetchInterval: false, staleTime: Number.POSITIVE_INFINITY, refetchOnWindowFocus: false, refetchOnMount: false } as const;
+
 export const hotQueryOptions = (client: ApiClient, params: HotParams) =>
   queryOptions({
     queryKey: ['hot', params.window, params.query ?? null, params.board ?? null, params.limit ?? null] as const,
     queryFn: async () => getHot(client, params),
-    // A title query spends the viewer's search budget on every fetch, so it is fetched only when asked for.
-    refetchInterval: params.query === undefined ? HOT_REFRESH_MS : false,
+    ...(params.query === undefined ? { refetchInterval: HOT_REFRESH_MS } : QUERIED_REFRESH),
   });
 
 const getBoardActivity = async (client: ApiClient) => {

@@ -29,10 +29,18 @@ describe('hot threads', () => {
     expect(urls()).toEqual(['/api/hot?window=1h&query=abc&board=news&limit=5', '/api/hot?window=24h']);
   });
 
-  it('does not refresh a title query on a timer: each fetch spends a search', () => {
+  it.each<[string, { readonly window: '24h'; readonly query?: string }, Record<string, unknown>]>([
+    [
+      'a title query: fetched only when asked for, since each fetch spends a search',
+      { window: '24h', query: 'abc' },
+      { refetchInterval: false, staleTime: Number.POSITIVE_INFINITY, refetchOnWindowFocus: false, refetchOnMount: false },
+    ],
+    ['no title query: the timer and the defaults', { window: '24h' }, { refetchInterval: HOT_REFRESH_MS, staleTime: undefined, refetchOnWindowFocus: undefined, refetchOnMount: undefined }],
+  ])('refreshes %s', (_name, params, expected) => {
     const { client } = setup({});
+    const options = hotQueryOptions(client, params);
 
-    expect(hotQueryOptions(client, { window: '24h', query: 'abc' }).refetchInterval).toBe(false);
+    expect({ refetchInterval: options.refetchInterval, staleTime: options.staleTime, refetchOnWindowFocus: options.refetchOnWindowFocus, refetchOnMount: options.refetchOnMount }).toEqual(expected);
   });
 
   it('throws an ApiError on a failed answer', async () => {
