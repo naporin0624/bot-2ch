@@ -17,13 +17,15 @@ pnpm mutate   # = mutator --since origin/main。差分の mutant だけを測る
 ```
 
 - 設定は root の `mutator.config.json`。node のテストから届かないものは mutate しない: `*.tsx`（component は browser テストで確かめる）、`*.d.ts`、`*.config.ts`、テストと補助（`*.{test,spec}.ts` / `*.test-d.ts` / `*.bench.ts` / `*.fixture.ts`）、Panda の生成物 `styled-system/`、`routeTree.gen.ts`、`worker-configuration.d.ts`、root の `tests/`、`specs/`
-- 判定は **差分の mutant を 100% kill**。not detected / not infected / not reached が 1 つでもあれば落とす（`thresholds.break: 100` か `--threshold-break 100`）。`mutator.accepted.json` に載せた mutant は数えない
+- 判定は **差分の mutant を 100% kill**。not detected / not infected / not reached が 1 つでもあれば落とす（`mutator.config.json` の `thresholds.break: 100`。`pnpm mutate`・pre-push・CI で同じ）。`mutator.accepted.json` に載せた mutant は数えない
 - 初回（`.mutator/` が無い worktree）は全テストの dry run が走るので遅い。2 回目からは変更に関わるテストだけ
 
 ## pre-push hook
 
-**現状**: `.husky/pre-push` は `pnpm test` だけで、`pnpm -s mutate` はコメントアウトされている（`origin/main` ができてから有効にする）。`mutator.config.json` にはまだ `include`（`packages/domain/src/**` と `apps/web/src/server/services/**`）と `thresholds` が無い。有効にするときは次の約束を満たす形で入れる。
+`.husky/pre-push` は `pnpm test` の後に `scripts/pre-push-mutate.ts` を回す。判定は `scripts/lib/pre-push.ts` の `decidePrePush` が判別共用体（`run` / `skip` / `block`）で返し、`run` なら `mutator --since <base> --threshold-break 100` を実行する。base は `MUTATOR_BASE`（既定 `origin/main`）。
 
+- base の ref が無い（origin がまだ無い）ときは skip する
+- git が stdin に渡す push 対象を読む。HEAD 以外の commit を push する（checkout していない branch の push）ときと、ref の削除だけのときは、理由を出して skip する（mutator は working tree しか測れない）
 - mutator は working tree を測る。対象の source に未 commit（staged を含む）か untracked の変更があれば、回さずに止める（dirty-tree guard）。commit するか退避してから push し直す
 - push する commit の差分に mutate する source が無ければすぐ通す
 - 止めたときは残った mutant を 1 行ずつ出す。テストを足すか、等価な mutant なら理由を付けて accept する

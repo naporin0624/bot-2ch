@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { decidePrePush, isMutateTarget, undetectedLines, type MutateScope, type PrePushFacts } from './pre-push';
+import { classifyPush, decidePrePush, isMutateTarget, undetectedLines, type MutateScope, type PrePushFacts } from './pre-push';
 
 const scope: MutateScope = { include: ['packages/domain/src/**', 'scripts/lib/**'], exclude: ['**/*.{test,spec}.ts', '**/*.tsx'] };
 
@@ -7,6 +7,7 @@ const facts = (overrides: Partial<PrePushFacts> = {}): PrePushFacts => ({
   skipRequested: false,
   base: 'origin/main',
   baseExists: true,
+  pushed: 'head',
   dirty: [],
   changed: ['packages/domain/src/trip.ts'],
   ...overrides,
@@ -52,6 +53,34 @@ describe('decidePrePush', () => {
   it('skips when the pushed commits change no target', () => {
     expect(decidePrePush(scope, facts({ changed: ['README.md', 'packages/domain/src/trip.test.ts'] }))).toEqual({ kind: 'skip', reason: 'no-targets' });
     expect(decidePrePush(scope, facts({ changed: [] }))).toEqual({ kind: 'skip', reason: 'no-targets' });
+  });
+});
+
+describe('decidePrePush: what is pushed', () => {
+  it('skips a push of another commit than HEAD: mutator measures the working tree, not that commit', () => {
+    expect(decidePrePush(scope, facts({ pushed: 'other', dirty: ['packages/domain/src/trip.ts'] }))).toEqual({ kind: 'skip', reason: 'not-head' });
+  });
+
+  it('skips a push that only deletes refs', () => {
+    expect(decidePrePush(scope, facts({ pushed: 'nothing', dirty: ['packages/domain/src/trip.ts'] }))).toEqual({ kind: 'skip', reason: 'nothing-pushed' });
+  });
+});
+
+describe('classifyPush (the pre-push hook stdin: <local ref> <local sha> <remote ref> <remote sha>)', () => {
+  const head = 'a'.repeat(40);
+  const other = 'b'.repeat(40);
+  const zero = '0'.repeat(40);
+  const line = (sha: string) => `refs/heads/x ${sha} refs/heads/x ${'c'.repeat(40)}`;
+  it.each([
+    ['no input (run by hand)', '', 'head'],
+    ['HEAD', `${line(head)}\n`, 'head'],
+    ['HEAD twice, a blank line', `${line(head)}\n\n${line(head)}`, 'head'],
+    ['another commit', line(other), 'other'],
+    ['HEAD and another commit', `${line(head)}\n${line(other)}`, 'other'],
+    ['a deletion only', `(delete) ${zero} refs/heads/x ${other}`, 'nothing'],
+    ['HEAD and a deletion', `${line(head)}\n(delete) ${zero} refs/heads/y ${other}`, 'head'],
+  ] as const)('%s → %s', (_name, stdin, expected) => {
+    expect(classifyPush(stdin, head)).toBe(expected);
   });
 });
 

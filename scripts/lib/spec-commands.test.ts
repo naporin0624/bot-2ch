@@ -66,6 +66,14 @@ describe('parseSpecCommands', () => {
     expect(parseSpecCommands('specs/m.qnt', 'module m {}')).toEqual({ kind: 'invalid', problems: ['specs/m.qnt: no `quint run` command in the header'] });
   });
 
+  it.each([
+    ['without mise exec', 'quint run specs/m.qnt --invariant=x --max-samples 10 # violated'],
+    ['with two spaces', 'mise exec -- quint  run specs/m.qnt --invariant=x # holds'],
+    ['a verify', 'mise exec -- quint verify specs/m.qnt --invariant=x # holds'],
+  ])('refuses a quint command line it cannot read (%s), so it is never silently skipped', (_name, line) => {
+    expect(parseSpecCommands('specs/m.qnt', header(holds, line))).toEqual({ kind: 'invalid', problems: [`specs/m.qnt: unrecognised quint command: ${line}`] });
+  });
+
   it('lists every problem at once', () => {
     const bare = 'mise exec -- quint run specs/m.qnt --invariant=a';
     const other = 'mise exec -- quint run specs/n.qnt --invariant=b # holds';

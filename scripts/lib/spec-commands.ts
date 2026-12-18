@@ -17,6 +17,8 @@ type ProblemLine = { readonly kind: 'problem'; readonly problem: string };
 type LineResult = CommandLine | ProblemLine | undefined;
 
 const COMMAND_LINE = /^\s*\*\s+(mise exec -- quint (typecheck|run) (\S+)([^#]*)(?:#\s*(.*))?)/;
+/** A comment line that starts like a quint command; one COMMAND_LINE cannot read would never run in CI. */
+const COMMAND_LIKE = /^\s*\*\s+((?:mise\s+exec\s+--\s+)?quint\s+(?:run|typecheck|verify)\b.*?)\s*$/;
 
 const expectationOf = (mode: SpecCommand['mode'], note: string | undefined): Expectation | undefined => {
   if (mode === 'typecheck') return 'holds';
@@ -27,7 +29,10 @@ const expectationOf = (mode: SpecCommand['mode'], note: string | undefined): Exp
 
 const parseLine = (file: string, line: string): LineResult => {
   const match = COMMAND_LINE.exec(line);
-  if (match === null) return undefined;
+  if (match === null) {
+    const unread = COMMAND_LIKE.exec(line)?.[1];
+    return unread === undefined ? undefined : { kind: 'problem', problem: `${file}: unrecognised quint command: ${unread}` };
+  }
   const [, shown, rawMode, target, rest, note] = match;
   const mode = rawMode === 'typecheck' ? 'typecheck' : 'run';
   if (target !== file) return { kind: 'problem', problem: `${file}: the command checks another file: ${shown}` };

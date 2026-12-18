@@ -1,9 +1,10 @@
 // pre-push mutation gate (.claude/rules/mutator.md). Gathers git facts, lets decidePrePush choose, and runs
 //   mutator --since <base> --threshold-break 100
 // MUTATOR_SKIP=1 skips it; MUTATOR_BASE overrides the base ref (default origin/main, skipped while it does not exist).
+// It reads git's stdin: a push of anything but HEAD is skipped with the reason (the gate measures the working tree).
 import { execFileSync, spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import { decidePrePush, undetectedLines, type MutateScope, type PrePushDecision } from './lib/pre-push';
+import { classifyPush, decidePrePush, undetectedLines, type MutateScope, type PrePushDecision } from './lib/pre-push';
 
 const git = (...args: readonly string[]): string => execFileSync('git', args, { encoding: 'utf8' });
 
@@ -22,8 +23,12 @@ const readScope = (): MutateScope => {
 const base = process.env['MUTATOR_BASE'] ?? 'origin/main';
 const baseExists = refExists(base);
 
+/** git passes the pushed refs on stdin; a run by hand has none (a TTY), which reads as HEAD. */
+const pushStdin = (): string => (process.stdin.isTTY ? '' : readFileSync(0, 'utf8'));
+
 const decision: PrePushDecision = decidePrePush(readScope(), {
   skipRequested: process.env['MUTATOR_SKIP'] === '1',
+  pushed: classifyPush(pushStdin(), git('rev-parse', 'HEAD').trim()),
   base,
   baseExists,
   dirty: dirtyPaths(),
@@ -42,7 +47,13 @@ const runMutator = (since: string): number => {
 
 switch (decision.kind) {
   case 'skip': {
-    const why = { requested: 'MUTATOR_SKIP=1', 'no-base': `${base} does not exist (no origin yet)`, 'no-targets': `no mutated source changed since ${base}` }[decision.reason];
+    const why = {
+      requested: 'MUTATOR_SKIP=1',
+      'no-base': `${base} does not exist (no origin yet)`,
+      'nothing-pushed': 'the push only deletes refs',
+      'not-head': 'the push sends a commit other than HEAD, and mutator can only measure the working tree (check it out and push from there)',
+      'no-targets': `no mutated source changed since ${base}`,
+    }[decision.reason];
     console.warn(`mutation gate skipped: ${why}.`);
     break;
   }
