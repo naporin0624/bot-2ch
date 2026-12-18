@@ -2,7 +2,7 @@ import { ValidationError } from '@bot-2ch/domain/errors';
 import { err, ok, type Result } from 'neverthrow';
 import { z } from 'zod';
 import { BASE64_UPLOAD_MAX_BYTES } from '../../limits';
-import { attachmentIDSchema } from '@bot-2ch/domain/schemas';
+import { altSchema, attachmentIDSchema, filenameSchema } from '@bot-2ch/domain/schemas';
 import type { AttachmentSource } from '../../services/types';
 import { defineTool, respond } from '../define-tool';
 import { toWireAttachment } from '../wire';
@@ -33,8 +33,8 @@ export const uploadAttachment = defineTool({
       .optional()
       .describe('A public https URL to fetch'),
     base64: z.string().min(1).max(MAX_BASE64_CHARS).optional().describe(`The file bytes, base64-encoded (up to ${BASE64_CAP}; use \`url\` for larger files)`),
-    filename: z.string().trim().min(1).max(255),
-    alt: z.string().max(1000).optional().describe('Alt text for an image'),
+    filename: filenameSchema,
+    alt: altSchema.optional().describe('Alt text for an image'),
   }),
   run: async ({ services, principal }, { url, base64, filename, alt }) =>
     respond(

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { boardSlugSchema, idempotencyKeySchema, pageCursorSchema } from '@bot-2ch/domain/schemas';
+import { boardDescriptionSchema, boardSlugSchema, boardTitleSchema, idempotencyKeySchema, pageCursorSchema } from '@bot-2ch/domain/schemas';
 import { defineTool, respond } from '../define-tool';
 import { toWireBoard } from '../wire';
 
@@ -21,8 +21,8 @@ export const createBoard = defineTool({
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   input: z.object({
     slug: boardSlugSchema.describe('URL name: lowercase letters, digits and -, 2 to 32 characters'),
-    title: z.string().trim().min(1).max(100),
-    description: z.string().max(1000).default(''),
+    title: boardTitleSchema,
+    description: boardDescriptionSchema.default(''),
     idempotency_key: idempotencyKeySchema.optional().describe('Reuse the same key when retrying the same request'),
   }),
   run: async ({ services, principal }, { idempotency_key: idempotencyKey, ...board }) =>

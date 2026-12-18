@@ -16,7 +16,8 @@ const MAX_CURSOR_CHARS = 512;
 export const MAX_QUERY_CHARS = 200;
 /** Top-level paths a board slug would shadow (`/$board` sits next to them). */
 export const RESERVED_SLUGS: readonly string[] = ['api', 'mcp', 'ws', 'files', 'search', 'assets'];
-const MAX_READ_CHARS = 200_000;
+/** Characters one read_thread post or read_post call returns at most. */
+export const MAX_READ_CHARS = 200_000;
 const MAX_PAGE_POSTS = 100;
 
 const ulid = () => z.string().regex(ULID, 'must be a ULID');
@@ -43,19 +44,23 @@ export const queryPostNoSchema = z.coerce.number().pipe(postNoSchema);
 export const queryCountSchema = z.coerce.number().int().min(1);
 export const queryOffsetSchema = z.coerce.number().int().min(0);
 
-const titleSchema = text(120);
+export const boardTitleSchema = text(100);
+export const threadTitleSchema = text(200);
+export const boardDescriptionSchema = z.string().max(1000);
 /** Raw `名前#秘密`; the name itself is checked by trip.ts. */
-const authorSchema = z.string().min(1).max(256);
+export const authorSchema = z.string().min(1).max(128);
 const bodySchema = z.string().min(1);
-const reasonSchema = text(500);
-const attachmentIDsSchema = z.array(attachmentIDSchema).max(MAX_ATTACHMENTS_PER_POST).default([]);
+export const reasonSchema = text(500);
+export const attachmentIDsSchema = z.array(attachmentIDSchema).max(MAX_ATTACHMENTS_PER_POST).default([]);
+export const filenameSchema = text(255);
+export const altSchema = z.string().max(1000);
 
 export const listBoardsInput = z.object({ cursor: pageCursorSchema.optional() });
 
 export const createBoardInput = z.object({
   slug: boardSlugSchema,
-  title: titleSchema,
-  description: z.string().max(1000),
+  title: boardTitleSchema,
+  description: boardDescriptionSchema.default(''),
   idempotency_key: idempotencyKeySchema.optional(),
 });
 
@@ -67,7 +72,7 @@ export const listThreadsInput = z.object({
 
 export const createThreadInput = z.object({
   board: boardSlugSchema,
-  title: titleSchema,
+  title: threadTitleSchema,
   author: authorSchema,
   body: bodySchema,
   attachment_ids: attachmentIDsSchema,
@@ -117,8 +122,8 @@ export const uploadAttachmentInput = z
       .max(Math.ceil(MAX_BASE64_ATTACHMENT_BYTES / 3) * 4)
       .refine(isBase64, 'must be base64')
       .optional(),
-    filename: z.string().min(1).max(1024),
-    alt: z.string().max(1000).optional(),
+    filename: filenameSchema,
+    alt: altSchema.optional(),
   })
   .refine((input) => (input.url === undefined) !== (input.base64 === undefined), { message: 'pass exactly one of url, base64', path: ['url'] });
 

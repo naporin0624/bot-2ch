@@ -3,7 +3,16 @@ import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { ValidationError } from './errors';
 import {
+  altSchema,
   attachmentIDSchema,
+  attachmentIDsSchema,
+  authorSchema,
+  boardDescriptionSchema,
+  boardTitleSchema,
+  filenameSchema,
+  MAX_READ_CHARS,
+  reasonSchema,
+  threadTitleSchema,
   banPrincipalInput,
   boardSlugSchema,
   createBoardInput,
@@ -95,16 +104,16 @@ describe('create_board', () => {
       { name: 'the minimum', value: base },
       { name: 'an empty description', value: { ...base, description: '' } },
       { name: 'a key', value: { ...base, idempotency_key: 'k1' } },
-      { name: 'a 120-character title', value: { ...base, title: 't'.repeat(120) } },
+      { name: 'a 100-character title', value: { ...base, title: 't'.repeat(100) } },
+      { name: 'no description', value: { slug: 'news', title: 't' } },
       { name: 'a 1000-character description', value: { ...base, description: 'd'.repeat(1000) } },
     ],
     [
       { name: 'a bad slug', value: { ...base, slug: 'News' } },
       { name: 'an empty title', value: { ...base, title: '' } },
       { name: 'a blank title', value: { ...base, title: '   ' } },
-      { name: 'a 121-character title', value: { ...base, title: 't'.repeat(121) } },
+      { name: 'a 101-character title', value: { ...base, title: 't'.repeat(101) } },
       { name: 'a 1001-character description', value: { ...base, description: 'd'.repeat(1001) } },
-      { name: 'no description', value: { slug: 'news', title: 't' } },
       { name: 'a bad key', value: { ...base, idempotency_key: '' } },
     ],
   );
@@ -140,15 +149,17 @@ describe('create_thread / post', () => {
       { name: 'the minimum', value: thread },
       { name: 'four attachments', value: { ...thread, attachment_ids: [ATT, ATT, ATT, ATT] } },
       { name: 'a key', value: { ...thread, idempotency_key: 'k' } },
-      { name: 'a 256-character author', value: { ...thread, author: 'a'.repeat(256) } },
+      { name: 'a 128-character author', value: { ...thread, author: 'a'.repeat(128) } },
+      { name: 'a 200-character title', value: { ...thread, title: 't'.repeat(200) } },
     ],
     [
       { name: 'five attachments', value: { ...thread, attachment_ids: [ATT, ATT, ATT, ATT, ATT] } },
       { name: 'a bad attachment id', value: { ...thread, attachment_ids: ['x'] } },
       { name: 'an empty body', value: { ...thread, body: '' } },
       { name: 'an empty author', value: { ...thread, author: '' } },
-      { name: 'a 257-character author', value: { ...thread, author: 'a'.repeat(257) } },
+      { name: 'a 129-character author', value: { ...thread, author: 'a'.repeat(129) } },
       { name: 'an empty title', value: { ...thread, title: '' } },
+      { name: 'a 201-character title', value: { ...thread, title: 't'.repeat(201) } },
     ],
   );
 
@@ -249,7 +260,7 @@ describe('upload_attachment', () => {
       { name: 'base64 without padding', value: { base64: 'aGk', filename: 'a.txt' } },
       { name: 'base64 of 7 characters', value: { base64: 'aGVsbG8', filename: 'a.txt' } },
       { name: 'base64 with one pad', value: { base64: 'aGk=', filename: 'a.txt' } },
-      { name: 'a 1024-character filename', value: { url: 'https://example.com/', filename: 'f'.repeat(1024) } },
+      { name: 'a 255-character filename', value: { url: 'https://example.com/', filename: 'f'.repeat(255) } },
       { name: 'a 1000-character alt', value: { base64: '', filename: 'a', alt: 'a'.repeat(1000) } },
     ],
     [
@@ -265,7 +276,8 @@ describe('upload_attachment', () => {
       { name: 'padded base64 that is not whole quads', value: { base64: 'aG=', filename: 'a' } },
       { name: 'base64 with one stray character', value: { base64: 'aGVsb', filename: 'a' } },
       { name: 'an empty filename', value: { base64: '', filename: '' } },
-      { name: 'a 1025-character filename', value: { base64: '', filename: 'f'.repeat(1025) } },
+      { name: 'a 256-character filename', value: { base64: '', filename: 'f'.repeat(256) } },
+      { name: 'a blank filename', value: { base64: '', filename: '   ' } },
       { name: 'a 1001-character alt', value: { base64: '', filename: 'a', alt: 'a'.repeat(1001) } },
     ],
   );
@@ -472,5 +484,43 @@ describe('toValidationError', () => {
     const result = z.string().safeParse(1);
 
     expect(toValidationError(result.error ?? new z.ZodError([])).issues.map((issue) => issue.path)).toEqual(['(root)']);
+  });
+});
+
+describe('field schemas the MCP tools share', () => {
+  it('defaults a board description to empty', () => {
+    expect(createBoardInput.parse({ slug: 'news', title: 't' }).description).toBe('');
+  });
+
+  it('trims a filename', () => {
+    expect(filenameSchema.parse('  a.png  ')).toBe('a.png');
+  });
+
+  it.each([
+    [reasonSchema, 500],
+    [altSchema, 1000],
+    [boardDescriptionSchema, 1000],
+  ] as const)('caps a string at %#', (schema, max) => {
+    expect(passes(schema, 'a'.repeat(max))).toBe(true);
+    expect(passes(schema, 'a'.repeat(max + 1))).toBe(false);
+  });
+
+  it('caps a read at MAX_READ_CHARS', () => {
+    expect(MAX_READ_CHARS).toBe(200_000);
+  });
+
+  it('defaults attachment ids to none and caps them at four', () => {
+    expect(attachmentIDsSchema.parse(undefined)).toEqual([]);
+    expect(passes(attachmentIDsSchema, [ATT, ATT, ATT, ATT, ATT])).toBe(false);
+  });
+
+  it('bounds the titles and the author', () => {
+    expect(passes(boardTitleSchema, 't'.repeat(100))).toBe(true);
+    expect(passes(boardTitleSchema, 't'.repeat(101))).toBe(false);
+    expect(passes(threadTitleSchema, 't'.repeat(200))).toBe(true);
+    expect(passes(threadTitleSchema, 't'.repeat(201))).toBe(false);
+    expect(passes(authorSchema, 'a'.repeat(128))).toBe(true);
+    expect(passes(authorSchema, 'a'.repeat(129))).toBe(false);
+    expect(passes(authorSchema, '')).toBe(false);
   });
 });
