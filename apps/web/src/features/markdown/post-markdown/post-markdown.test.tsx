@@ -3,6 +3,7 @@ import { LINK_REL } from '@bot-2ch/domain/markdown-policy';
 import type { Attachment, PostNo } from '@bot-2ch/domain/model';
 import { cleanup, render } from '@testing-library/react';
 import type { ReactNode } from 'react';
+import { renderToString } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { FILE_ID, IMAGE_ID, fileAttachment, imageAttachment } from '../../../server/attachment.fixture';
 import { PostMarkdown } from './index';
@@ -90,8 +91,16 @@ describe('PostMarkdown', () => {
     ['>', '>'.repeat(19_000)],
     ['- ', `${'- '.repeat(9_000)}x`],
     ['> ', `${'> '.repeat(9_000)}x`],
-  ])('renders 19 000 characters of nested %j without blowing the stack', (_name, markdown) => {
+    ['emphasis runs', `${'*'.repeat(6000)}x${'*'.repeat(6000)}`],
+    ['alternating emphasis', `${'*_'.repeat(4000)}x${'_*'.repeat(4000)}`],
+    ['nested links', `${'['.repeat(9000)}x${']()'.repeat(3000)}`],
+    ['interleaved emphasis', '*a'.repeat(9000)],
+  ])('renders 19 000 characters of nested %j without blowing the stack (and without the fallback)', (_name, markdown) => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     expect(() => view(markdown)).not.toThrow();
+    expect(error).not.toHaveBeenCalledWith('[post-markdown]', expect.anything());
+    expect(() => renderToString(<PostMarkdown markdown={markdown} attachments={none} anchor={Anchor} />)).not.toThrow();
+    error.mockRestore();
   });
 
   it('falls back to the source text when one body fails to render', () => {

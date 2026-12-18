@@ -3,13 +3,21 @@ import { MAX_RENDER_DEPTH } from '@bot-2ch/domain/markdown-policy';
 // Source-level fixes that must happen before remark parses the body (design spec §7):
 // - a line-leading `>>N` is the 2ch reply, not two blockquote markers, so it is escaped to `\>\>N`;
 // - container markers past MAX_RENDER_DEPTH are escaped, so a 19 000-deep `>` never reaches the parser's
-//   recursive passes (the mdast depth cap runs only after them).
+//   recursive passes (the mdast depth cap runs only after them);
+// - a run of emphasis delimiters is cut to MAX_DELIMITER_RUN (the rest escaped): 6000 `*` (or `*_*_…`) nest
+//   as deeply, and resolving them is slow.
 
 const FENCE = /^ {0,3}(`{3,}|~{3,})/;
 const THEMATIC_BREAK = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
 const REPLY = /^ {0,3}>>(?=[0-9])/;
 /** One container marker: a blockquote `>` or a list bullet / number followed by a space or the line end. */
 const CONTAINER = /^ {0,3}(?:>|[-*+](?=[ \t]|$)|[0-9]{1,9}[.)](?=[ \t]|$))[ \t]?/;
+
+/** Emphasis delimiters in a row kept as they are; a longer run would only nest emphasis past the cap. */
+export const MAX_DELIMITER_RUN = MAX_RENDER_DEPTH * 2;
+const DELIMITER_RUN = new RegExp(`[*_~]{${MAX_DELIMITER_RUN + 1},}`, 'g');
+
+const capDelimiterRuns = (line: string): string => line.replace(DELIMITER_RUN, (run) => run.slice(0, MAX_DELIMITER_RUN) + run.slice(MAX_DELIMITER_RUN).replace(/./g, '\\$&'));
 
 type Fence = { readonly char: string; readonly length: number };
 
@@ -52,7 +60,7 @@ export const prepareMarkdown = (markdown: string, max: number = MAX_RENDER_DEPTH
     }
     // A fence line itself is never a reply or a container, so it goes through prepareLine unchanged.
     open = fenceOf(line);
-    return prepareLine(line, max);
+    return capDelimiterRuns(prepareLine(line, max));
   });
   return lines.join('\n');
 };

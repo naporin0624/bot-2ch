@@ -1,6 +1,6 @@
 import { MAX_RENDER_DEPTH } from '@bot-2ch/domain/markdown-policy';
 import { describe, expect, it } from 'vitest';
-import { prepareMarkdown } from './pre-parse';
+import { MAX_DELIMITER_RUN, prepareMarkdown } from './pre-parse';
 
 describe('prepareMarkdown: a line-leading >>N stays a reply, not a nested quote', () => {
   it.each([
@@ -93,5 +93,31 @@ describe('prepareMarkdown: containers deeper than the cap become text before par
     expect(prepareMarkdown('')).toBe('');
     expect(prepareMarkdown('a\n\nb')).toBe('a\n\nb');
     expect(prepareMarkdown('-x and 1.5 and >y')).toBe('-x and 1.5 and >y');
+  });
+});
+
+describe('prepareMarkdown: long emphasis delimiter runs are cut before parsing', () => {
+  it.each(['*', '_', '~'])('keeps a run of %s up to MAX_DELIMITER_RUN and escapes the rest', (char) => {
+    expect(prepareMarkdown(char.repeat(MAX_DELIMITER_RUN))).toBe(char.repeat(MAX_DELIMITER_RUN));
+    expect(prepareMarkdown(`a${char.repeat(MAX_DELIMITER_RUN + 2)}b`)).toBe(`a${char.repeat(MAX_DELIMITER_RUN)}\\${char}\\${char}b`);
+  });
+
+  it('cuts every run on a line, and leaves fenced code alone', () => {
+    const run = '*'.repeat(MAX_DELIMITER_RUN + 1);
+    expect(prepareMarkdown(`${run}x${run}`)).toBe(`${'*'.repeat(MAX_DELIMITER_RUN)}\\*x${'*'.repeat(MAX_DELIMITER_RUN)}\\*`);
+    expect(prepareMarkdown(['```', run, '```'].join('\n'))).toBe(['```', run, '```'].join('\n'));
+  });
+
+  it('cuts a mixed run like *_*_ too', () => {
+    const mixed = '*_'.repeat(MAX_DELIMITER_RUN);
+    expect(prepareMarkdown(mixed)).toBe(mixed.slice(0, MAX_DELIMITER_RUN) + mixed.slice(MAX_DELIMITER_RUN).replace(/./g, '\\$&'));
+  });
+
+  it('does not touch short mixed runs', () => {
+    expect(prepareMarkdown('**bold** __b__ ~~del~~ *_x_*')).toBe('**bold** __b__ ~~del~~ *_x_*');
+  });
+
+  it('is twice the render depth', () => {
+    expect(MAX_DELIMITER_RUN).toBe(MAX_RENDER_DEPTH * 2);
   });
 });
