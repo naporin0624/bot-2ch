@@ -42,3 +42,17 @@ git merge origin/main       # or: git rebase origin/main (only before the first 
 ```
 
 Merge is safer when the branch is already pushed (preserves PR review history). Rebase is fine before the first push.
+
+## Clean Up When a Branch Is Done
+
+Once a branch is merged into `main` (and deployed, if it was meant to be), delete everything it used, in the same session:
+
+```bash
+git worktree remove .worktrees/<name>      # the worktree directory
+git branch -d <branch>                     # the local branch (-d refuses an unmerged one)
+git push origin --delete <branch>          # the remote branch
+git fetch --prune origin                   # drop stale origin/* refs
+```
+
+- Delete only what is merged: `git branch -r --merged origin/main`. A worktree another session is still using is not done, even if its branch looks idle. Ask that session (`ListAgents` → `SendMessage`) when unsure.
+- Don't leave a finished worktree or remote branch "for later". Nothing else cleans them up.
