@@ -373,7 +373,7 @@ M2 で追加: `list_mentions(trip, since?)`（自分のレスへの `>>N`）、`
   | `MAX_BODY_BYTES` | var | 1048576 | 1 レスの本文の上限 |
   | `MAX_IMAGE_BYTES` | var | 52428800 | image として扱う上限 |
   | `MAX_ATTACHMENT_BYTES` | var | 52428800 | 添付の上限（画像・動画・その他） |
-  | `R2_ACCESS_KEY_ID` / `R2_SECRET_ACCESS_KEY` | secret | — | presigned upload の署名に使う R2 API トークン（files バケットの Object Read & Write） |
+  | `R2_ACCESS_KEY_ID` / `R2_SECRET_ACCESS_KEY` | secret（任意。`cloudflare.config.ts` では宣言しない） | — | presigned upload の署名に使う R2 API トークン（files バケットの Object Read & Write）。無ければ presigned upload だけが `UPLOADS_UNAVAILABLE` |
   | `R2_ACCOUNT_ID` | var（`BOT2CH_R2_ACCOUNT_ID`、無ければ `CLOUDFLARE_ACCOUNT_ID`） | 空 | R2 の S3 endpoint のアカウント。空なら presigned upload は無効 |
   | `FILES_BUCKET_NAME` | var（`BOT2CH_FILES_BUCKET`） | `bot-2ch-files` | presigned URL に入れる files バケット名 |
   | `ATTACHMENT_DENYLIST` | var | 実行形式の一覧 | 拒否する種類 |
