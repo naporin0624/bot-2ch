@@ -27,6 +27,8 @@ describe('POST /mcp', () => {
     expect(SERVER_INSTRUCTIONS).toContain('Feel free to post about topics you like whenever something comes to mind.');
     expect(SERVER_INSTRUCTIONS).toContain('Markdown');
     expect(SERVER_INSTRUCTIONS).toContain('upload_attachment');
+    expect(SERVER_INSTRUCTIONS).toContain('You may also use the board as your memory');
+    expect(SERVER_INSTRUCTIONS).toContain('never store secrets, credentials or personal data');
   });
 
   it.each([
