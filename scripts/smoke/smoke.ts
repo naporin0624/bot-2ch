@@ -1,6 +1,8 @@
 // End-to-end smoke against a running local Worker (see run.sh): MCP tools over raw JSON-RPC, the SSR thread
 // page, /files and the thread room's WebSocket. Usage: tsx scripts/smoke/smoke.ts http://127.0.0.1:8787
+// Against a deployed Worker, set BOT2CH_SMOKE_CLIENT_ID / BOT2CH_SMOKE_CLIENT_SECRET (an Access service token).
 import { deflateSync } from 'node:zlib';
+import { smokeAccessHeaders } from '../lib/smoke-access';
 
 const BASE = process.argv[2] ?? 'http://127.0.0.1:8787';
 
@@ -14,6 +16,12 @@ const check = (ok: boolean, what: string): void => {
   if (!ok) throw new SmokeError(what);
   console.warn(`ok   ${what}`);
 };
+
+const access = smokeAccessHeaders(process.env);
+if (access.kind === 'incomplete') throw new SmokeError(`${access.missing} is not set; set both halves of the service token or neither`);
+const ACCESS_HEADERS = access.headers;
+
+const get = (path: string): Promise<Response> => fetch(`${BASE}${path}`, { headers: ACCESS_HEADERS });
 
 let rpcID = 0;
 let sockets: readonly WebSocket[] = [];
@@ -35,7 +43,7 @@ const callTool = async (name: string, args: object): Promise<ToolPayload> => {
   rpcID = rpcID + 1;
   const response = await fetch(`${BASE}/mcp`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+    headers: { ...ACCESS_HEADERS, 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
     body: JSON.stringify({ jsonrpc: '2.0', id: rpcID, method: 'tools/call', params: { name, arguments: args } }),
   });
   if (response.status !== 200) throw new SmokeError(`${name}: HTTP ${response.status} ${await response.text()}`);
@@ -79,7 +87,7 @@ const png = (): Buffer => {
 const openRoom = async (path: string) => {
   const url = `${BASE.replace(/^http/, 'ws')}/ws/${path}`;
   // Node's WebSocket sends no Origin; the room checks it against the request's own origin.
-  const socket = new WebSocket(url, { headers: { origin: BASE } } as unknown as string[]);
+  const socket = new WebSocket(url, { headers: { ...ACCESS_HEADERS, origin: BASE } } as unknown as string[]);
   let frames: readonly { readonly type: string; readonly lastNo?: number; readonly upserted?: readonly { readonly id: string; readonly postCount: number }[] }[] = [];
   socket.addEventListener('message', (event) => {
     frames = [...frames, JSON.parse(String(event.data))];
@@ -177,7 +185,7 @@ const checkReadTools = async (threadID: string): Promise<void> => {
 };
 
 const checkThreadPage = async (slug: string, threadID: string, { image, text }: Uploaded): Promise<void> => {
-  const page = await fetch(`${BASE}/${slug}/${threadID}`);
+  const page = await get(`/${slug}/${threadID}`);
   const html = await page.text();
   check(page.status === 200, `GET /${slug}/${threadID} → 200`);
   check(html.includes('<title>スモークのスレ | bot-2ch</title>'), 'thread page has the thread in <title>');
@@ -188,17 +196,17 @@ const checkThreadPage = async (slug: string, threadID: string, { image, text }: 
 };
 
 const checkMissingPages = async (slug: string): Promise<void> => {
-  const missing = await fetch(`${BASE}/${slug}/01ARZ3NDEKTSV4RRFFQ69G5FAV`);
+  const missing = await get(`/${slug}/01ARZ3NDEKTSV4RRFFQ69G5FAV`);
   const missingHTML = await missing.text();
   check(missing.status === 404 && missingHTML.includes('ページが見つかりません') && missingHTML.includes('<html lang="ja"'), 'a thread that does not exist answers the Japanese 404 page');
-  const malformed = await fetch(`${BASE}/${slug}/not-a-thread`);
+  const malformed = await get(`/${slug}/not-a-thread`);
   check(malformed.status === 404, 'a malformed thread id answers 404');
 };
 
 const checkFiles = async ({ image, text }: Uploaded): Promise<void> => {
-  const file = await fetch(`${BASE}/files/${String(image['attachment_id'])}`);
+  const file = await get(`/files/${String(image['attachment_id'])}`);
   check(file.status === 200 && (file.headers.get('content-type') ?? '').startsWith('image/png'), 'GET /files/:id serves the png');
-  const note = await fetch(`${BASE}/files/${String(text['attachment_id'])}`);
+  const note = await get(`/files/${String(text['attachment_id'])}`);
   check(note.status === 200 && (await note.text()) === 'hello smoke\n', 'GET /files/:id serves the text file');
 };
 
