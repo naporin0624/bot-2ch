@@ -3,7 +3,7 @@ import { Hono } from 'hono';
 import type { ResultAsync } from 'neverthrow';
 import { z } from 'zod';
 import { errorBody, errorHeaders } from '../http-error';
-import { boardSlugSchema, threadIDSchema } from '../schemas';
+import { boardSlugSchema, threadIDSchema } from '@bot-2ch/domain/schemas';
 import type { HonoEnv, RoomRef, Services } from '../services/types';
 import { validate } from './validate';
 

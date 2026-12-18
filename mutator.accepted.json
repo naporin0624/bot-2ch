@@ -31,6 +31,10 @@
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
     "where": "packages/domain/src/thread-lifecycle.ts:73:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
+  "14rydlrtvot": {
+    "reason": "equivalent: with the 'owned' label dropped, the never-default returns the event { kind: 'owned' }, structurally the same object as the owned state the case built",
+    "where": "apps/web/src/server/services/attachment/file-object.ts:22:10 'owned' -> ''"
+  },
   "161duo6nhhg": {
     "reason": "equivalent: checkOne's default also answers AttachmentNotFoundError, so dropping the 'deleted' label gives the same error",
     "where": "packages/domain/src/attachment-lifecycle.ts:109:10 'deleted' -> ''"
@@ -99,9 +103,17 @@
     "reason": "never-default: state and events are built by the useThreadStream driver from typed callbacks (WS messages are zod-parsed into signaled{lastNo} there), not taken from public input; unreachable",
     "where": "packages/domain/src/thread-stream.ts:286:14 { const _exhaustive: never = pull; return _exhaustive; } -> {}"
   },
+  "1f8zy9gf6fl": {
+    "reason": "never-default: the walk / file-object state, event and effect are built by the sweep drivers (prefix-walk run(), fromListing, fx) and the upload path, never taken raw from public input; unreachable",
+    "where": "apps/web/src/server/services/attachment/file-object.ts:57:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
+  },
   "1gpxidxjs5t": {
     "reason": "equivalent: undefined > maxBytes is false, so an unknown length is never refused here either way",
     "where": "apps/web/src/server/services/attachment/url-fetch.ts:31:14 response.length !== undefined -> true"
+  },
+  "1gxtq4mxdgu": {
+    "reason": "never-default: the walk / file-object state, event and effect are built by the sweep drivers (prefix-walk run(), fromListing, fx) and the upload path, never taken raw from public input; unreachable",
+    "where": "apps/web/src/server/services/sweep/prefix-walk.ts:117:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
   "1gxz0u2wy7i": {
     "reason": "equivalent: an undefined var becomes the fallback either way, since any non-digit string fails the digits-only check just like the empty string",
@@ -122,6 +134,10 @@
   "1hh7sebekwy": {
     "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
     "where": "apps/web/src/server/services/attachment/fetcher.ts:79:14 { const _exhaustive: never = effect; return _exhaustive; } -> {}"
+  },
+  "1hwq11lt51e": {
+    "reason": "equivalent: the dropped case label falls to the never-default, which returns its switched value, i.e. the same state the case returned",
+    "where": "apps/web/src/server/services/sweep/prefix-walk.ts:134:10 'finished' -> ''"
   },
   "1i47fu4hh2n": {
     "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
@@ -167,6 +183,10 @@
     "reason": "equivalent: the 'fetched' case returns its input unchanged; without the label the never-default returns the same state",
     "where": "apps/web/src/server/services/attachment/url-fetch.ts:81:10 'fetched' -> ''"
   },
+  "1nr6w2l3ove": {
+    "reason": "never-default: the walk / file-object state, event and effect are built by the sweep drivers (prefix-walk run(), fromListing, fx) and the upload path, never taken raw from public input; unreachable",
+    "where": "apps/web/src/server/services/attachment/file-object.ts:42:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
+  },
   "1nxem2bw23x": {
     "reason": "never-default: the state and event are built by the UI driver (and PostBody by our own REST API); never taken from public input",
     "where": "apps/web/src/features/thread/follow.ts:42:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
@@ -179,6 +199,10 @@
     "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
     "where": "apps/web/src/server/services/post/body-object.ts:70:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
   },
+  "1pz0uc4lp2u": {
+    "reason": "never-default: the walk / file-object state, event and effect are built by the sweep drivers (prefix-walk run(), fromListing, fx) and the upload path, never taken raw from public input; unreachable",
+    "where": "apps/web/src/server/services/attachment/file-object.ts:28:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
+  },
   "1q4igcek4f6": {
     "reason": "never-default: resolveAuthor switches on parseAuthor's own result (plain | tripped), never on public input; unreachable",
     "where": "packages/domain/src/trip.ts:59:16 { const _exhaustive: never = parsed; return _exhaustive; } -> {}"
@@ -186,6 +210,14 @@
   "1qb4v0w0buz": {
     "reason": "equivalent: Hono registers a sub-app route path of empty string the same as slash, so the mounted path is unchanged",
     "where": "apps/web/src/server/routes/search.ts:12:53 '/' -> ''"
+  },
+  "1qbl8ds3h58": {
+    "reason": "never-default: the walk / file-object state, event and effect are built by the sweep drivers (prefix-walk run(), fromListing, fx) and the upload path, never taken raw from public input; unreachable",
+    "where": "apps/web/src/server/services/sweep/prefix-walk.ts:100:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
+  },
+  "1qre1ads9yt": {
+    "reason": "never-default: the walk / file-object state, event and effect are built by the sweep drivers (prefix-walk run(), fromListing, fx) and the upload path, never taken raw from public input; unreachable",
+    "where": "apps/web/src/server/services/sweep/prefix-walk.ts:137:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
   },
   "1rb9m0gaiu2": {
     "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
@@ -198,6 +230,10 @@
   "1sl39yojtpi": {
     "reason": "never-default: the board batch state is rebuilt by the RoomDO driver from ctx.storage (written only by that driver) and the runtime alarm, and changes come from the notify RPC on the internal ROOM binding (RealtimeService builds them from typed signals); not reachable from public input",
     "where": "apps/web/src/server/services/realtime/board-batch.ts:38:14 { const _exhaustive: never = change; return _exhaustive; } -> {}"
+  },
+  "1tc59hwm7kn": {
+    "reason": "never-default: the frame is built by classifyFrame in the Room DO (only 'ping' | 'other'), never taken raw from the WebSocket; unreachable",
+    "where": "packages/domain/src/room.ts:46:14 { const _exhaustive: never = event.frame; return _exhaustiv… -> {}"
   },
   "1telmmtaq8t": {
     "reason": "never-default: attachments, post bodies and post states are domain values returned by services (repositories parse D1 rows), not public input",
@@ -255,6 +291,10 @@
     "reason": "equivalent: () => undefined is as falsy as () => false for fetched.failed()",
     "where": "apps/web/src/server/services/attachment/index.ts:50:135 false -> undefined"
   },
+  "21zfae6zdz0": {
+    "reason": "never-default: the walk / file-object state, event and effect are built by the sweep drivers (prefix-walk run(), fromListing, fx) and the upload path, never taken raw from public input; unreachable",
+    "where": "apps/web/src/server/services/sweep/prefix-walk.ts:206:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
+  },
   "22lny6iogi3": {
     "reason": "equivalent: Hono registers a sub-app route path of empty string the same as slash, so the mounted path is unchanged",
     "where": "apps/web/src/server/routes/boards.ts:11:8 '/' -> ''"
@@ -275,9 +315,17 @@
     "reason": "never-default: state and events are built by the useThreadStream driver from typed callbacks (WS messages are zod-parsed into signaled{lastNo} there), not taken from public input; unreachable",
     "where": "packages/domain/src/thread-stream.ts:228:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
+  "254oiwhzibh": {
+    "reason": "never-default: the walk / file-object state, event and effect are built by the sweep drivers (prefix-walk run(), fromListing, fx) and the upload path, never taken raw from public input; unreachable",
+    "where": "apps/web/src/server/services/attachment/file-object.ts:71:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
+  },
   "25wrkczl9uj": {
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
     "where": "packages/domain/src/thread-lifecycle.ts:138:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
+  },
+  "2656ue1mqyp": {
+    "reason": "never-default: the walk / file-object state, event and effect are built by the sweep drivers (prefix-walk run(), fromListing, fx) and the upload path, never taken raw from public input; unreachable",
+    "where": "apps/web/src/server/services/attachment/index.ts:97:16 { const _exhaustive: never = effect.kind; return _exhaustiv… -> {}"
   },
   "26j4025noxk": {
     "reason": "equivalent: Hono registers a sub-app route path of empty string the same as slash, so the mounted path is unchanged",
@@ -298,6 +346,10 @@
   "28bc0bct9qe": {
     "reason": "equivalent: fromThread 'full' returns {kind:'full'}; without the label the never-default returns thread.state, the same {kind:'full'} value",
     "where": "packages/domain/src/thread-lifecycle.ts:132:10 'full' -> ''"
+  },
+  "28hdinx1xk9": {
+    "reason": "never-default: the walk / file-object state, event and effect are built by the sweep drivers (prefix-walk run(), fromListing, fx) and the upload path, never taken raw from public input; unreachable",
+    "where": "apps/web/src/server/services/sweep/prefix-walk.ts:157:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
   },
   "28lvvyi1gwj": {
     "reason": "never-default: attachments, post bodies and post states are domain values returned by services (repositories parse D1 rows), not public input",
@@ -370,6 +422,10 @@
   "4di9v3702j": {
     "reason": "never-default: PostBody comes from our own REST API's JSON without client-side parsing; an unknown kind would mean the server broke the frozen model.ts contract, which the server's tests guard. Not a public input",
     "where": "apps/web/src/features/markdown/read-more.ts:47:14 { const _exhaustive: never = body; return _exhaustive; } -> {}"
+  },
+  "4t95r7uvvz": {
+    "reason": "never-default: the walk / file-object state, event and effect are built by the sweep drivers (prefix-walk run(), fromListing, fx) and the upload path, never taken raw from public input; unreachable",
+    "where": "apps/web/src/server/services/attachment/file-sweep.ts:18:16 { const _exhaustive: never = effect.kind; return _exhaustiv… -> {}"
   },
   "56ztcu9q8q": {
     "reason": "never-default: the board batch state is rebuilt by the RoomDO driver from ctx.storage (written only by that driver) and the runtime alarm, and changes come from the notify RPC on the internal ROOM binding (RealtimeService builds them from typed signals); not reachable from public input",
@@ -487,6 +543,10 @@
     "reason": "never-default: ThreadState reaches compareThreadVersion from Thread rows parsed with zod (rows.ts) via the notify RPC, and in the browser from board frames that wire.ts decodes with zod (threadStateSchema); unreachable",
     "where": "apps/web/src/server/services/realtime/board-batch.ts:64:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
   },
+  "kux32lljrv": {
+    "reason": "never-default: the walk / file-object state, event and effect are built by the sweep drivers (prefix-walk run(), fromListing, fx) and the upload path, never taken raw from public input; unreachable",
+    "where": "apps/web/src/server/services/sweep/prefix-walk.ts:58:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
+  },
   "l5sho7nxyg": {
     "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
     "where": "apps/web/src/server/services/attachment/image-size.ts:95:14 { const _exhaustive: never = mime; return _exhaustive; } -> {}"
@@ -518,6 +578,10 @@
   "nrb5rq961h": {
     "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
     "where": "apps/web/src/server/services/attachment/url-fetch.ts:84:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
+  },
+  "o2r5krpefr": {
+    "reason": "equivalent: the dropped case label falls to the never-default, which returns its switched value, i.e. the same state the case returned",
+    "where": "apps/web/src/server/services/sweep/prefix-walk.ts:135:10 'failed' -> ''"
   },
   "o5qlxhja71": {
     "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
@@ -555,9 +619,17 @@
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
     "where": "packages/domain/src/attachment-lifecycle.ts:117:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
   },
+  "sl6bul0t8v": {
+    "reason": "never-default: the walk / file-object state, event and effect are built by the sweep drivers (prefix-walk run(), fromListing, fx) and the upload path, never taken raw from public input; unreachable",
+    "where": "apps/web/src/server/services/sweep/prefix-walk.ts:75:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
+  },
   "tpavwv4kj4": {
     "reason": "never-default: BoardChange is built by roomDeliveries and stored by the RoomDO driver; not reachable from public input",
     "where": "apps/web/src/server/services/realtime/wire.ts:22:14 { const _exhaustive: never = change; return _exhaustive; } -> {}"
+  },
+  "tr6dyxue30": {
+    "reason": "equivalent: the dropped case label falls to the never-default, which returns its switched value, i.e. the same state the case returned",
+    "where": "apps/web/src/server/services/attachment/file-object.ts:53:10 'owned' -> ''"
   },
   "trtrhcc9mq": {
     "reason": "never-default: the state and event are built by the UI driver (and PostBody by our own REST API); never taken from public input",
@@ -578,6 +650,14 @@
   "vvc2lms0h9": {
     "reason": "equivalent: formatToParts of the fixed ja-JP formatter always yields every requested part; the ?. / ?? '' fallback is unreachable",
     "where": "apps/web/src/features/format.ts:41:150 '' -> 'Stryker was here!'"
+  },
+  "w0s5gwukoc": {
+    "reason": "never-default: the walk / file-object state, event and effect are built by the sweep drivers (prefix-walk run(), fromListing, fx) and the upload path, never taken raw from public input; unreachable",
+    "where": "apps/web/src/server/services/sweep/prefix-walk.ts:187:14 { const _exhaustive: never = effect; return _exhaustive; } -> {}"
+  },
+  "w1ie3cbaez": {
+    "reason": "never-default: the verdict is built by judgeURL in the fetch driver (only safe | unsafe | unresolved), never taken raw from public input; unreachable",
+    "where": "apps/web/src/server/services/attachment/url-fetch.ts:64:14 { const _exhaustive: never = verdict; return _exhaustive; } -> {}"
   },
   "waxtydvi17": {
     "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",

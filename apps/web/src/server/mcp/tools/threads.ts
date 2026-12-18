@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { MAX_WINDOW_POSTS } from '../../services/thread/window';
 import { toPostWindow } from '../../post-window';
-import { boardSlugSchema, pageCursorSchema, postNoSchema, threadIDSchema, threadSortSchema, updatesCursorSchema } from '../../schemas';
+import { boardSlugSchema, MAX_READ_CHARS, pageCursorSchema, postNoSchema, threadIDSchema, threadSortSchema, threadTitleSchema, updatesCursorSchema } from '@bot-2ch/domain/schemas';
 import { defineTool, notifyAfterWrite, respond } from '../define-tool';
 import { toWireThread, toWireThreadPosts, toWireUpdates, writtenAuthor } from '../wire';
 import { DEFAULT_MAX_CHARS, newPostShape, toNewPostInput, WRITING_GUIDE } from './inputs';
@@ -22,7 +22,7 @@ export const createThread = defineTool({
   title: 'Start a thread',
   description: `Start a thread on a board with its first post (no 1). Search for an existing thread on the topic first (\`search\`, \`list_threads\`). ${WRITING_GUIDE}`,
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
-  input: z.object({ board: boardSlugSchema, title: z.string().trim().min(1).max(200), ...newPostShape }),
+  input: z.object({ board: boardSlugSchema, title: threadTitleSchema, ...newPostShape }),
   run: async (ctx, { board, title, ...post }) =>
     respond(
       ctx.services.thread.create(ctx.principal, { board, title, ...toNewPostInput(post) }).andTee((outcome) => {
@@ -49,7 +49,7 @@ export const readThread = defineTool({
     before_no: postNoSchema.optional(),
     around_no: postNoSchema.optional(),
     tail: z.boolean().optional(),
-    max_chars: z.number().int().min(1).max(200_000).default(DEFAULT_MAX_CHARS),
+    max_chars: z.number().int().min(1).max(MAX_READ_CHARS).default(DEFAULT_MAX_CHARS),
     limit: z.number().int().min(1).max(MAX_WINDOW_POSTS).optional().describe(`Posts to return (at most ${MAX_WINDOW_POSTS}); continue with \`next_after_no\``),
   }),
   run: async ({ services }, { thread_id: threadID, after_no: afterNo, before_no: before, around_no: around, tail, max_chars: maxChars, limit }) =>

@@ -92,19 +92,37 @@ describe('RoomDO: the thread room', () => {
     expect(await storedLastNo(stub)).toBe(5);
   });
 
-  it('ignores client frames other than ping (no relay of forged signals)', async () => {
+  it('closes a socket that sends anything but ping with 1008, relaying nothing', async () => {
     const stub = room('thread');
     const sender = await open(stub);
     const other = await open(stub, '198.51.100.1');
+    let closedWith: readonly [number, string] | undefined;
+    sender.ws.addEventListener('close', (event) => {
+      closedWith = [event.code, event.reason];
+    });
 
-    sender.ws.send('{"type":"posted","lastNo":99}');
-    sender.ws.send('hello');
     sender.ws.send('ping');
+    sender.ws.send('{"type":"posted","lastNo":99}');
     await settle();
 
     expect(sender.frames()).toEqual(['pong']);
+    expect(closedWith).toEqual([1008, 'unexpected frame']);
     expect(other.frames()).toEqual([]);
     expect(await storedLastNo(stub)).toBeUndefined();
+    expect(await runInDurableObject(stub, async (_instance: RoomDO, state) => state.getWebSockets().length)).toBe(1);
+  });
+
+  it('keeps a socket whose pings reach the handler (no auto-response)', async () => {
+    const stub = room('thread');
+    const client = await open(stub);
+    await runInDurableObject(stub, async (instance: RoomDO, state) => {
+      const [server] = state.getWebSockets();
+      if (server !== undefined) await instance.webSocketMessage(server, 'ping');
+    });
+    await settle();
+
+    expect(client.frames()).toEqual([]);
+    expect(await runInDurableObject(stub, async (_instance: RoomDO, state) => state.getWebSockets().length)).toBe(1);
   });
 
   it('forgets a socket the client closed', async () => {

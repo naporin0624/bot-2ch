@@ -1,9 +1,13 @@
 // Thread Room DO automaton (design spec §2.3; the room side of specs/realtime-catchup.qnt).
 // The DO hibernates, so it keeps no state field: each handler rebuilds the state with restoreRoom(lastNo from
 // ctx.storage), runs one transition, runs fx once, and drops the state. Pings are answered by
-// setWebSocketAutoResponse and never reach the DO; every other client message is ignored.
+// setWebSocketAutoResponse; one that still reaches the DO is ignored. Clients only listen, so any other frame
+// closes its socket with 1008 (specs/room.qnt).
 
 export type RoomSignal = { readonly type: 'posted'; readonly lastNo: number };
+
+/** A client frame as the room reads it: the heartbeat text, or anything else. */
+export type RoomFrame = 'ping' | 'other';
 
 /** S is the socket handle (WebSocket in the DO). */
 export type RoomState<S> =
@@ -14,7 +18,7 @@ export type RoomState<S> =
 
 export type RoomEvent<S> =
   | { readonly kind: 'accept'; readonly socket: S }
-  | { readonly kind: 'message'; readonly socket: S }
+  | { readonly kind: 'message'; readonly socket: S; readonly frame: RoomFrame }
   | { readonly kind: 'closed'; readonly socket: S; readonly code: number; readonly reason: string }
   | { readonly kind: 'errored'; readonly socket: S }
   /** RPC from RealtimeService.notify (internal binding only). */
@@ -27,7 +31,24 @@ export type RoomEffect<S> =
   | { readonly kind: 'closeSocket'; readonly socket: S; readonly code: number; readonly reason: string };
 
 const INTERNAL_ERROR = 1011;
+const POLICY_VIOLATION = 1008;
 const NORMAL_CLOSURE = 1000;
+
+/** Only the text `ping` is the heartbeat (the same text the auto-response matches). */
+export const classifyFrame = (data: string | ArrayBuffer): RoomFrame => (data === 'ping' ? 'ping' : 'other');
+
+const onMessage = <S>(state: Extract<RoomState<S>, { kind: 'idle' }>, event: Extract<RoomEvent<S>, { kind: 'message' }>): RoomState<S> => {
+  switch (event.frame) {
+    case 'ping':
+      return state;
+    case 'other':
+      return { kind: 'closing', lastNo: state.lastNo, socket: event.socket, code: POLICY_VIOLATION, reason: 'unexpected frame' };
+    default: {
+      const _exhaustive: never = event.frame;
+      return _exhaustive;
+    }
+  }
+};
 
 export const restoreRoom = (storedLastNo?: number): RoomState<never> => ({ kind: 'idle', lastNo: storedLastNo ?? 0 });
 
@@ -42,7 +63,7 @@ const onIdle = <S>(state: Extract<RoomState<S>, { kind: 'idle' }>, event: RoomEv
     case 'accept':
       return { kind: 'greeting', lastNo: state.lastNo, socket: event.socket };
     case 'message':
-      return state;
+      return onMessage(state, event);
     case 'closed':
       return { kind: 'closing', lastNo: state.lastNo, socket: event.socket, code: sendableCloseCode(event.code), reason: event.reason };
     case 'errored':

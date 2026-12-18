@@ -13,7 +13,9 @@
  *   actions accept / message / close / deliverNotify               <-> fetch (upgrade) / webSocketMessage / webSocketClose / notify RPC
  * Notifies are sent through waitUntil and retried by the runtime: in flight they are delivered in any order,
  * duplicated (a retry after the DO already ran it) or dropped (final failure; the client's periodic pull recovers).
- * A client can send any frame; only ping is answered by the auto-response, which never reaches the handler.
+ * A client can send any frame. Ping is answered by the auto-response and normally never reaches the handler; if it
+ * does, it is ignored. Any other frame breaks the protocol (clients only listen), so the room closes that socket
+ * with 1008 (policy violation).
  *
  * module boardBatch is the board room's batching (apps/web/src/server/services/realtime/board-batch.ts):
  *   BState variants BIdle / BQueued / BFlushing  <-> BoardBatchState kinds idle / queued / flushing
@@ -35,6 +37,7 @@
  *   mise exec -- quint run specs/room.qnt --main=threadCorrect --invariant=neverBroadcast --max-samples 10000                 # violated by design (witness)
  *   mise exec -- quint run specs/room.qnt --main=threadCorrect --invariant=neverHello --max-samples 10000                     # violated by design (witness)
  *   mise exec -- quint run specs/room.qnt --main=threadCorrect --invariant=neverStaleNotify --max-samples 10000               # violated by design (witness)
+ *   mise exec -- quint run specs/room.qnt --main=threadCorrect --invariant=neverPolicyClose --max-samples 10000               # violated by design (witness)
  *   mise exec -- quint run specs/room.qnt --main=boardCorrect --invariant=safety --max-samples 10000 --max-steps 30           # holds
  *   mise exec -- quint run specs/room.qnt --main=boardBugPendingInMemory --invariant=caughtUpWhenQuiet --max-samples 10000    # violated (bug instance)
  *   mise exec -- quint run specs/room.qnt --main=boardBugClientReplaces --invariant=viewMonotone --max-samples 10000          # violated (bug instance)
@@ -54,21 +57,29 @@ module threadRoom {
   pure val MAX_COMMITS = 4
   pure val MAX_SOCKETS = 4
   pure val INTERNAL_ERROR = 1011
+  pure val POLICY_VIOLATION = 1008
 
   type RoomState =
     | Idle(int)
     | Greeting({ lastNo: int, socket: int })
     | Broadcasting(int)
     | Closing({ lastNo: int, socket: int, code: int })
-  type RoomEvent = Accept(int) | Message({ socket: int, lastNo: int }) | Closed({ socket: int, code: int }) | Errored(int) | Notify(int)
-  type RoomEffect = Send({ socket: int, lastNo: int }) | Broadcast(int) | StoreLastNo(int) | CloseSocket(int)
+  /** A client frame as the DO sees it: the ping text, or anything else. */
+  type Frame = Ping | Other
+  type RoomEvent = Accept(int) | Message({ socket: int, lastNo: int, frame: Frame }) | Closed({ socket: int, code: int }) | Errored(int) | Notify(int)
+  type RoomEffect = Send({ socket: int, lastNo: int }) | Broadcast(int) | StoreLastNo(int) | CloseSocket({ socket: int, code: int })
 
   pure def max(a: int, b: int): int = if (a > b) a else b
 
   // --- transition() ---
   pure def onIdle(lastNo: int, e: RoomEvent): RoomState = match e {
     | Accept(s) => Greeting({ lastNo: lastNo, socket: s })
-    | Message(m) => if (RELAY) Broadcasting(m.lastNo) else Idle(lastNo)
+    | Message(m) =>
+      if (RELAY) Broadcasting(m.lastNo)
+      else match m.frame {
+        | Ping => Idle(lastNo)
+        | Other => Closing({ lastNo: lastNo, socket: m.socket, code: POLICY_VIOLATION })
+      }
     | Closed(c) => Closing({ lastNo: lastNo, socket: c.socket, code: c.code })
     | Errored(s) => Closing({ lastNo: lastNo, socket: s, code: INTERNAL_ERROR })
     | Notify(n) =>
@@ -87,7 +98,7 @@ module threadRoom {
     | Idle(_) => []
     | Greeting(g) => if (HELLO and g.lastNo > 0) [Send({ socket: g.socket, lastNo: g.lastNo })] else []
     | Broadcasting(n) => [StoreLastNo(n), Broadcast(n)]
-    | Closing(c) => [CloseSocket(c.socket)]
+    | Closing(c) => [CloseSocket({ socket: c.socket, code: c.code })]
   }
 
   /** Signals already received by each socket's client (it keeps the max: targetNo in thread-stream.ts). */
@@ -101,6 +112,7 @@ module threadRoom {
   var maxDelivered: int
   var sawBroadcast: bool
   var sawHello: bool
+  var sawPolicyClose: bool
   var sawStaleNotify: bool
 
   pure def receive(seen: int -> int, s: int, n: int): int -> int = seen.set(s, max(seen.get(s), n))
@@ -113,7 +125,7 @@ module threadRoom {
       | Send(x) => { ...acc, seen: if (acc.sockets.contains(x.socket)) receive(acc.seen, x.socket, x.lastNo) else acc.seen }
       | Broadcast(n) => { ...acc, seen: acc.sockets.fold(acc.seen, (m, s) => receive(m, s, n)) }
       | StoreLastNo(n) => { ...acc, stored: n }
-      | CloseSocket(s) => { ...acc, sockets: acc.sockets.exclude(Set(s)) }
+      | CloseSocket(c) => { ...acc, sockets: acc.sockets.exclude(Set(c.socket)) }
     })
 
   /** The DO driver: rebuild from storage, one transition, fx when the state changed. */
@@ -128,6 +140,7 @@ module threadRoom {
       seen' = env.seen,
       sawBroadcast' = (sawBroadcast or effects.select(x => match x { | Broadcast(_) => true | _ => false }).length() > 0),
       sawHello' = (sawHello or effects.select(x => match x { | Send(_) => true | _ => false }).length() > 0),
+      sawPolicyClose' = (sawPolicyClose or effects.select(x => match x { | CloseSocket(c) => c.code == POLICY_VIOLATION | _ => false }).length() > 0),
     }
   }
 
@@ -141,6 +154,7 @@ module threadRoom {
     maxDelivered' = 0,
     sawBroadcast' = false,
     sawHello' = false,
+    sawPolicyClose' = false,
     sawStaleNotify' = false,
   }
 
@@ -149,7 +163,7 @@ module threadRoom {
     committed' = committed + 1,
     inflight' = inflight.union(Set(committed + 1)),
     stored' = stored, sockets' = sockets, seen' = seen, nextSock' = nextSock, maxDelivered' = maxDelivered,
-    sawBroadcast' = sawBroadcast, sawHello' = sawHello, sawStaleNotify' = sawStaleNotify,
+    sawBroadcast' = sawBroadcast, sawHello' = sawHello, sawPolicyClose' = sawPolicyClose, sawStaleNotify' = sawStaleNotify,
   }
 
   /** A notify reaches the DO; a duplicate (runtime retry after it already ran) stays in flight. */
@@ -171,7 +185,7 @@ module threadRoom {
     all {
       inflight' = inflight.exclude(Set(n)),
       committed' = committed, stored' = stored, sockets' = sockets, seen' = seen, nextSock' = nextSock, maxDelivered' = maxDelivered,
-      sawBroadcast' = sawBroadcast, sawHello' = sawHello, sawStaleNotify' = sawStaleNotify,
+      sawBroadcast' = sawBroadcast, sawHello' = sawHello, sawPolicyClose' = sawPolicyClose, sawStaleNotify' = sawStaleNotify,
     }
   }
 
@@ -183,13 +197,14 @@ module threadRoom {
     committed' = committed, inflight' = inflight, maxDelivered' = maxDelivered, sawStaleNotify' = sawStaleNotify,
   }
 
-  /** A client frame other than ping, carrying a forged lastNo. */
+  /** A client frame reaching the handler: a stray ping, or anything else (e.g. a forged lastNo). */
   action message = {
     nondet s = sockets.oneOf()
     nondet forged = 1.to(MAX_COMMITS + 2).oneOf()
+    nondet frame = Set(Ping, Other).oneOf()
     all {
       sockets.size() > 0,
-      handle(Message({ socket: s, lastNo: forged }), sockets, seen),
+      handle(Message({ socket: s, lastNo: forged, frame: frame }), sockets, seen),
       committed' = committed, inflight' = inflight, nextSock' = nextSock, maxDelivered' = maxDelivered, sawStaleNotify' = sawStaleNotify,
     }
   }
@@ -228,6 +243,7 @@ module threadRoom {
   // --- reachability witnesses (violated by design) ---
   val neverBroadcast = not(sawBroadcast)
   val neverHello = not(sawHello)
+  val neverPolicyClose = not(sawPolicyClose)
   val neverStaleNotify = not(sawStaleNotify)
 }
 

@@ -1,7 +1,9 @@
 import { StorageUnavailableError } from '@bot-2ch/domain/errors';
 import { errAsync, okAsync } from 'neverthrow';
+import type { DB } from './d1';
 import { fromStorage } from './d1';
-import type { FileStore, StoredObject } from './ports';
+import type { FileListing, FileStore, StoredObject } from './ports';
+import { createSweepMark } from './sweep-marks';
 
 /** Bytes kept from the start of an upload: enough for magic bytes and for image sizes (JPEG SOF can sit late). */
 export const HEAD_BYTES = 64 * 1024;
@@ -64,3 +66,31 @@ export const createFileStore = (bucket: R2Bucket): FileStore => ({
     fromStorage(bucket.get(key)).andThen((object) => (object === null ? errAsync(new StorageUnavailableError({ cause: new Error(`file object ${key} is missing`) })) : okAsync(object.body))),
   delete: (key) => fromStorage(bucket.delete(key)),
 });
+
+const PREFIX = 'files/';
+/** The sweep_marks row of the Cron's walk over files/. */
+const FILE_MARK = 'files';
+
+/** files/ in FILES for the Cron, with the attachments rows that hold each key (looked up by the id in the key). */
+export const createFileListing = (bucket: R2Bucket, db: DB): FileListing => {
+  const mark = createSweepMark(db, FILE_MARK);
+  return {
+    list: (startAfter, limit) =>
+      fromStorage(bucket.list({ prefix: PREFIX, limit, ...(startAfter === undefined ? {} : { startAfter }) })).map((listed) => ({
+        objects: listed.objects.map((object) => ({ key: object.key, uploadedAt: object.uploaded.getTime() })),
+        more: listed.truncated,
+      })),
+    owned: (keys) => {
+      if (keys.length === 0) return okAsync(new Set<string>());
+      const ids = keys.map((key) => key.slice(PREFIX.length));
+      return fromStorage(
+        db.$client
+          .prepare('SELECT r2_key FROM attachments WHERE id IN (SELECT value FROM json_each(?1)) AND r2_key IN (SELECT value FROM json_each(?2))')
+          .bind(JSON.stringify(ids), JSON.stringify(keys))
+          .all<{ r2_key: string }>(),
+      ).map(({ results }) => new Set(results.map((row) => row.r2_key)));
+    },
+    readMark: () => mark.read(),
+    writeMark: (lastKey) => mark.write(lastKey),
+  };
+};

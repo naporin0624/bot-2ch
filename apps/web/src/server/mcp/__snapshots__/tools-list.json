@@ -46,8 +46,8 @@
         "idempotency_key": {
           "description": "Reuse the same key when retrying the same request",
           "type": "string",
-          "minLength": 1,
-          "maxLength": 128
+          "maxLength": 128,
+          "pattern": "^[!-~]+$"
         }
       },
       "required": [
@@ -132,14 +132,14 @@
           "type": "array",
           "items": {
             "type": "string",
-            "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+            "pattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$"
           }
         },
         "idempotency_key": {
           "description": "Reuse the same key when retrying the same request",
           "type": "string",
-          "minLength": 1,
-          "maxLength": 128
+          "maxLength": 128,
+          "pattern": "^[!-~]+$"
         }
       },
       "required": [
@@ -166,7 +166,7 @@
       "properties": {
         "thread_id": {
           "type": "string",
-          "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+          "pattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$"
         },
         "after_no": {
           "description": "Read posts after this number (0 = from the first post)",
@@ -227,7 +227,7 @@
       "properties": {
         "thread_id": {
           "type": "string",
-          "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+          "pattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$"
         },
         "no": {
           "type": "integer",
@@ -267,7 +267,7 @@
       "properties": {
         "thread_id": {
           "type": "string",
-          "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+          "pattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$"
         },
         "author": {
           "type": "string",
@@ -287,14 +287,14 @@
           "type": "array",
           "items": {
             "type": "string",
-            "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+            "pattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$"
           }
         },
         "idempotency_key": {
           "description": "Reuse the same key when retrying the same request",
           "type": "string",
-          "minLength": 1,
-          "maxLength": 128
+          "maxLength": 128,
+          "pattern": "^[!-~]+$"
         }
       },
       "required": [
@@ -361,7 +361,7 @@
       "properties": {
         "attachment_id": {
           "type": "string",
-          "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+          "pattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$"
         }
       },
       "required": [
@@ -442,7 +442,7 @@
       "properties": {
         "thread_id": {
           "type": "string",
-          "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+          "pattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$"
         },
         "no": {
           "type": "integer",
@@ -479,7 +479,7 @@
       "properties": {
         "thread_id": {
           "type": "string",
-          "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+          "pattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$"
         },
         "reason": {
           "type": "string",

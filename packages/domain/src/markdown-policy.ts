@@ -8,7 +8,9 @@ export const LINK_REL = 'nofollow ugc noopener noreferrer';
 export const MAX_RENDER_DEPTH = 8;
 export const MAX_RENDER_CHARS = 20_000;
 
-const LINK_PROTOCOLS: readonly string[] = ['http:', 'https:', 'mailto:'];
+/** Link schemes a post may use (rehype-sanitize takes them without the colon). */
+export const LINK_SCHEMES = ['http', 'https', 'mailto'] as const;
+const LINK_PROTOCOLS: readonly string[] = LINK_SCHEMES.map((scheme) => `${scheme}:`);
 const FILES_PREFIX = '/files/';
 /** Design spec §7: a ULID-shaped id under /files/, nothing more. */
 const ATTACHMENT_PATH = /^\/files\/[0-9A-Z]{26}$/;
@@ -43,11 +45,12 @@ export const transformURL = (url: string, key: string, context: URLPolicyContext
   return '';
 };
 
-const REPLY_REF = /(?:>>|＞＞)([0-9]+)/g;
+/** `>>N` (or full-width `＞＞N`), the number in group 1. A new global regex per call, so no lastIndex is shared. */
+export const replyRefPattern = (): RegExp => /(?:>>|＞＞)([0-9]+)/g;
 
 /** `>>N` anchors in a body, unique and ascending, limited to 1..1000. */
 export const parseReplyRefs = (markdown: string): readonly PostNo[] => {
-  const numbers = Array.from(markdown.matchAll(REPLY_REF), (match) => Number(match[1]));
+  const numbers = Array.from(markdown.matchAll(replyRefPattern()), (match) => Number(match[1]));
   const valid = numbers.filter((no) => no >= 1 && no <= MAX_POSTS_PER_THREAD);
   return [...new Set(valid)].toSorted((a, b) => a - b).map((no) => no as PostNo);
 };

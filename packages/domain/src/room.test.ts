@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fx, restoreRoom, sendableCloseCode, transition } from './room';
+import { classifyFrame, fx, restoreRoom, sendableCloseCode, transition } from './room';
 import type { RoomEffect, RoomEvent, RoomState } from './room';
 
 type Sock = { readonly id: number };
@@ -11,10 +11,24 @@ const broadcasting = (lastNo = 6): RoomState<Sock> => ({ kind: 'broadcasting', l
 const closing = (code = 1000, reason = 'bye'): RoomState<Sock> => ({ kind: 'closing', lastNo: 5, socket: sock, code, reason });
 
 const accept: RoomEvent<Sock> = { kind: 'accept', socket: sock };
-const message: RoomEvent<Sock> = { kind: 'message', socket: sock };
+const message: RoomEvent<Sock> = { kind: 'message', socket: sock, frame: 'other' };
+const ping: RoomEvent<Sock> = { kind: 'message', socket: sock, frame: 'ping' };
 const closed = (code: number, reason = 'bye'): RoomEvent<Sock> => ({ kind: 'closed', socket: sock, code, reason });
 const errored: RoomEvent<Sock> = { kind: 'errored', socket: sock };
 const notify = (lastNo: number): RoomEvent<Sock> => ({ kind: 'notify', lastNo });
+
+describe('classifyFrame (webSocketMessage data)', () => {
+  it.each<{ data: string | ArrayBuffer; expected: 'ping' | 'other' }>([
+    { data: 'ping', expected: 'ping' },
+    { data: 'ping ', expected: 'other' },
+    { data: 'PING', expected: 'other' },
+    { data: '{"type":"posted","lastNo":99}', expected: 'other' },
+    { data: '', expected: 'other' },
+    { data: new TextEncoder().encode('ping').buffer, expected: 'other' },
+  ])('$data is $expected', ({ data, expected }) => {
+    expect(classifyFrame(data)).toBe(expected);
+  });
+});
 
 describe('restoreRoom (rebuilt from ctx.storage after hibernation)', () => {
   it('starts from the stored lastNo', () => {
@@ -53,16 +67,17 @@ describe('transition', () => {
     { name: 'closed echoes the close', state: idle(5), event: closed(4001, 'gone'), expected: closing(4001, 'gone') },
     { name: 'closed with a reserved code closes normally', state: idle(5), event: closed(1006, ''), expected: closing(1000, '') },
     { name: 'errored closes with 1011', state: idle(5), event: errored, expected: closing(1011, 'error') },
+    { name: 'a client frame other than ping closes with 1008', state: idle(5), event: message, expected: closing(1008, 'unexpected frame') },
     { name: 'notify with a newer lastNo broadcasts it', state: idle(5), event: notify(6), expected: broadcasting(6) },
   ])('$name', ({ state, event, expected }) => {
     expect(transition(state, event)).toEqual(expected);
   });
 
   it.each<{ name: string; state: RoomState<Sock>; event: RoomEvent<Sock> }>([
-    { name: 'idle ignores client messages (anything but ping)', state: idle(), event: message },
+    { name: 'idle ignores a ping that reached the handler', state: idle(), event: ping },
     { name: 'idle ignores a duplicate notify', state: idle(5), event: notify(5) },
     { name: 'idle ignores an older (reordered) notify', state: idle(5), event: notify(4) },
-    ...[accept, message, closed(1000), errored, notify(9)].flatMap((event) => [
+    ...[accept, message, ping, closed(1000), errored, notify(9)].flatMap((event) => [
       { name: `greeting ignores ${event.kind}`, state: greeting(), event },
       { name: `broadcasting ignores ${event.kind}`, state: broadcasting(), event },
       { name: `closing ignores ${event.kind}`, state: closing(), event },

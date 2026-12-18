@@ -2,7 +2,18 @@ import { AttachmentNotFoundError, BoardNotFoundError, PostNotFoundError, ThreadN
 import type { AttachmentID, BoardSlug, PostNo, Principal, Thread, ThreadID } from '@bot-2ch/domain/model';
 import { errAsync, okAsync } from 'neverthrow';
 import { vi } from 'vitest';
-import type { AttachmentRecord, AttachmentRepository, BodyStore, BoardRepository, ModerationRepository, PostRecord, PostRepository, ThreadRecord, ThreadRepository } from '../repositories/ports';
+import type {
+  AttachmentRecord,
+  AttachmentRepository,
+  BodyStore,
+  BoardRepository,
+  FileListing,
+  ModerationRepository,
+  PostRecord,
+  PostRepository,
+  ThreadRecord,
+  ThreadRepository,
+} from '../repositories/ports';
 import type { WriteDeps } from './post/writer';
 
 // Repository doubles for the service tests: every method is a typed vi.fn with a harmless default.
@@ -82,6 +93,13 @@ export const fakeBodies = () => ({
   referenced: vi.fn<BodyStore['referenced']>(() => okAsync(new Set<string>())),
   readMark: vi.fn<BodyStore['readMark']>(() => okAsync(undefined)),
   writeMark: vi.fn<BodyStore['writeMark']>(() => okAsync(undefined)),
+});
+
+export const fakeFileListing = () => ({
+  list: vi.fn<FileListing['list']>(() => okAsync({ objects: [], more: false })),
+  owned: vi.fn<FileListing['owned']>(() => okAsync(new Set<string>())),
+  readMark: vi.fn<FileListing['readMark']>(() => okAsync(undefined)),
+  writeMark: vi.fn<FileListing['writeMark']>(() => okAsync(undefined)),
 });
 
 export const fakeModeration = () => ({

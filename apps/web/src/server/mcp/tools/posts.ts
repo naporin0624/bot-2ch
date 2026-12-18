@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { postNoSchema, threadIDSchema } from '../../schemas';
+import { MAX_READ_CHARS, postNoSchema, threadIDSchema } from '@bot-2ch/domain/schemas';
 import { defineTool, notifyAfterWrite, notifyBumped, respond } from '../define-tool';
 import { toWireChunk, writtenAuthor } from '../wire';
 import { newPostShape, toNewPostInput, WRITING_GUIDE } from './inputs';
@@ -30,7 +30,7 @@ export const readPost = defineTool({
     thread_id: threadIDSchema,
     no: postNoSchema,
     offset: z.number().int().min(0).optional().describe('Character offset to start from (default 0)'),
-    length: z.number().int().min(1).max(200_000).optional().describe('Characters to return'),
+    length: z.number().int().min(1).max(MAX_READ_CHARS).optional().describe('Characters to return'),
   }),
   run: async ({ services }, { thread_id: threadID, no, offset, length }) =>
     respond(services.post.readChunk({ threadID, no, ...(offset === undefined ? {} : { offset }), ...(length === undefined ? {} : { length }) }), toWireChunk),

@@ -7,12 +7,14 @@
  * Location goes back through the guard, and the chain stops after MAX_HOPS redirects. A response is kept only when
  * its declared length fits the cap (a longer body is cut while streaming; that is not modelled here).
  * MAX_HOPS stands for MAX_REDIRECTS (3 in url-fetch.ts; 2 here keeps random runs short).
- * URLs are abstract ids; `safe` stands for the guard's verdict on the URL and its DNS answers at check time.
+ * URLs are abstract ids; the guard's verdict at check time is Safe (public answers only), Unsafe (the URL rules or a
+ * private address) or Unresolved (no DNS answer). Only Safe goes on to a request; the other two fail apart, so the
+ * caller can tell a refused URL from a name that did not resolve.
  * Not modelled: DNS rebinding between the check and the fetch (Workers egress does not reach private networks).
  *
  * Mirrors url-fetch.ts 1:1:
  *   Fetch variants                     <-> UrlFetch (checking / fetching / fetched / failed)
- *   checked / responded                <-> transition() cases checked / responded (ok, redirect, error)
+ *   checked(verdict) / responded       <-> transition() cases checked (safe / unsafe / unresolved) / responded (ok, redirect, error)
  *   check / request                    <-> the driver running fx(checking) = check and fx(fetching) = request
  *
  * Commands (from the repo root, MISE_EXEC_AUTO_INSTALL=0):
@@ -22,17 +24,21 @@
  *   mise exec -- quint run specs/url-fetch.qnt --main=correct --invariant=neverRedirected --max-samples 10000                   # violated by design (witness)
  *   mise exec -- quint run specs/url-fetch.qnt --main=correct --invariant=neverFetched --max-samples 10000                      # violated by design (witness)
  *   mise exec -- quint run specs/url-fetch.qnt --main=correct --invariant=neverTooManyHops --max-samples 10000                  # violated by design (witness)
+ *   mise exec -- quint run specs/url-fetch.qnt --main=correct --invariant=neverUnresolved --max-samples 10000                   # violated by design (witness)
  */
 module urlFetch {
   /** false models following a Location straight to the next request, without the guard. */
   const RECHECK_REDIRECTS: bool
 
-  type Failure = Unsafe | TooManyHops | TooLarge | FetchError
+  type Failure = Unsafe | Unresolved | TooManyHops | TooLarge | FetchError
+  type Verdict = Safe | Refused | NoAnswer
   type Fetch = Idle | Checking({ url: int, hops: int }) | Fetching({ url: int, hops: int }) | Fetched(int) | Failed(Failure)
   type Response = Ok({ fits: bool }) | Redirect(int) | Error
 
   pure val URLS = Set(1, 2, 3, 4)
   pure val SAFE = Set(1, 2)
+  /** Names with no DNS answer; the rest of URLS is refused by the guard. */
+  pure val UNRESOLVED = Set(4)
   pure val MAX_HOPS = 2
 
   var st: Fetch
@@ -44,10 +50,16 @@ module urlFetch {
   var hitLimit: bool
 
   // --- transition() ---
-  pure def transitionChecked(s: Fetch, safe: bool): Fetch = match s {
-    | Checking(c) => if (safe) Fetching(c) else Failed(Unsafe)
+  pure def transitionChecked(s: Fetch, v: Verdict): Fetch = match s {
+    | Checking(c) => match v {
+      | Safe => Fetching(c)
+      | Refused => Failed(Unsafe)
+      | NoAnswer => Failed(Unresolved)
+    }
     | _ => s
   }
+
+  pure def verdictOf(u: int): Verdict = if (SAFE.contains(u)) Safe else if (UNRESOLVED.contains(u)) NoAnswer else Refused
 
   pure def transitionResponded(s: Fetch, r: Response): Fetch = match s {
     | Fetching(f) => match r {
@@ -75,7 +87,7 @@ module urlFetch {
   action check = all {
     match st { | Checking(_) => true | _ => false },
     val c = match st { | Checking(x) => x | _ => { url: 0, hops: 0 } }
-    st' = transitionChecked(st, SAFE.contains(c.url)),
+    st' = transitionChecked(st, verdictOf(c.url)),
     requested' = requested, hopsSeen' = hopsSeen, hitLimit' = hitLimit,
   }
 
@@ -114,6 +126,7 @@ module urlFetch {
   val neverRedirected = hopsSeen == 0
   val neverFetched = match st { | Fetched(_) => false | _ => true }
   val neverTooManyHops = not(hitLimit)
+  val neverUnresolved = st != Failed(Unresolved)
 }
 
 module correct {

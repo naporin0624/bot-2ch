@@ -2,7 +2,7 @@ import { AttachmentDeniedError, AttachmentTooLargeError } from '@bot-2ch/domain/
 import { ResultAsync, errAsync, okAsync } from 'neverthrow';
 import { checkURL, isPublicAddress } from './ip-guard';
 import { fx, start, transition } from './url-fetch';
-import type { FetchFailure, FetchResponse, UrlFetch, UrlFetchEffect, UrlFetchEvent } from './url-fetch';
+import type { CheckVerdict, FetchFailure, FetchResponse, UrlFetch, UrlFetchEffect, UrlFetchEvent } from './url-fetch';
 
 export const FETCH_TIMEOUT_MS = 10_000;
 
@@ -19,25 +19,29 @@ export type FetchedBody = { readonly body: ReadableStream<Uint8Array>; readonly 
 
 type FetchError = AttachmentDeniedError | AttachmentTooLargeError;
 
-const resolvesPublic = async (hostname: string, resolve: FetchPorts['resolve']): Promise<boolean> => {
+const answersOf = async (hostname: string, resolve: FetchPorts['resolve']): Promise<readonly string[]> => {
   try {
-    const addresses = await resolve(hostname);
-    return addresses.length > 0 && addresses.every(isPublicAddress);
+    return await resolve(hostname);
   } catch {
-    return false;
+    return [];
   }
 };
 
-/** fx check: the URL rules, then the addresses of an IP literal or of every DNS answer. */
-export const isSafeURL = async (url: URL, resolve: FetchPorts['resolve']): Promise<boolean> => {
+const judgeAddresses = (addresses: readonly string[]): CheckVerdict => {
+  if (addresses.length === 0) return 'unresolved';
+  return addresses.every(isPublicAddress) ? 'safe' : 'unsafe';
+};
+
+/** fx check: the URL rules, then the addresses of an IP literal or of every DNS answer (none fails closed). */
+export const judgeURL = async (url: URL, resolve: FetchPorts['resolve']): Promise<CheckVerdict> => {
   const host = checkURL(url);
   switch (host.kind) {
     case 'unsafe':
-      return false;
+      return 'unsafe';
     case 'address':
-      return isPublicAddress(host.address);
+      return isPublicAddress(host.address) ? 'safe' : 'unsafe';
     case 'name':
-      return resolvesPublic(host.hostname, resolve);
+      return judgeAddresses(await answersOf(host.hostname, resolve));
     default: {
       const _exhaustive: never = host;
       return _exhaustive;
@@ -80,7 +84,7 @@ const request = async (url: URL, ports: FetchPorts, signal: AbortSignal): Promis
 const run = async (effect: UrlFetchEffect, ports: FetchPorts, signal: AbortSignal): Promise<UrlFetchEvent> => {
   switch (effect.kind) {
     case 'check':
-      return { kind: 'checked', safe: await isSafeURL(effect.url, ports.resolve) };
+      return { kind: 'checked', verdict: await judgeURL(effect.url, ports.resolve) };
     case 'request':
       return { kind: 'responded', response: await request(effect.url, ports, signal) };
     default: {
@@ -105,6 +109,8 @@ export const drive = async (url: URL, ports: FetchPorts, maxBytes: number): Prom
 const toError = (failure: FetchFailure, maxBytes: number): FetchError => {
   switch (failure.kind) {
     case 'unsafe':
+    // AttachmentDenialReason has no dns-failed yet (frozen model.ts); the integrator splits this case when it lands.
+    case 'unresolved':
       return new AttachmentDeniedError('unsafe-url');
     case 'tooManyRedirects':
     case 'error':

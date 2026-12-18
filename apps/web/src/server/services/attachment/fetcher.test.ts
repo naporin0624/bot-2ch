@@ -1,7 +1,7 @@
 import { AttachmentDeniedError, AttachmentTooLargeError } from '@bot-2ch/domain/errors';
 import { err, ok as okResult } from 'neverthrow';
 import { describe, expect, it, vi } from 'vitest';
-import { drive, FETCH_TIMEOUT_MS, fetchAttachment, isSafeURL, readCapped, streamOf, toFetchResponse, watchSource } from './fetcher';
+import { drive, FETCH_TIMEOUT_MS, fetchAttachment, judgeURL, readCapped, streamOf, toFetchResponse, watchSource } from './fetcher';
 import type { FetchPorts } from './fetcher';
 
 const PUBLIC = ['93.184.216.34'];
@@ -9,24 +9,25 @@ const resolve = vi.fn<FetchPorts['resolve']>(async () => PUBLIC);
 const ports = (request: FetchPorts['request'], overrides: Partial<FetchPorts> = {}): FetchPorts => ({ resolve, request, timeoutMs: 1000, ...overrides });
 const text = async (body: ReadableStream<Uint8Array>) => new Response(body).text();
 
-describe('isSafeURL', () => {
+describe('judgeURL', () => {
   it.each([
-    ['https://example.com/x', PUBLIC, true],
-    ['https://example.com/x', ['93.184.216.34', '10.0.0.1'], false],
-    ['https://example.com/x', [], false],
-    ['http://example.com/x', PUBLIC, false],
-    ['https://1.1.1.1/x', [], true],
-    ['https://169.254.169.254/latest', PUBLIC, false],
-  ])('%s resolving to %j → %s', async (raw, addresses, safe) => {
-    expect(await isSafeURL(new URL(raw), async () => addresses)).toBe(safe);
+    ['https://example.com/x', PUBLIC, 'safe'],
+    ['https://example.com/x', ['93.184.216.34', '10.0.0.1'], 'unsafe'],
+    ['https://example.com/x', [], 'unresolved'],
+    ['http://example.com/x', PUBLIC, 'unsafe'],
+    ['https://1.1.1.1/x', [], 'safe'],
+    ['https://10.0.0.1/x', PUBLIC, 'unsafe'],
+    ['https://169.254.169.254/latest', PUBLIC, 'unsafe'],
+  ])('%s resolving to %j → %s', async (raw, addresses, verdict) => {
+    expect(await judgeURL(new URL(raw), async () => addresses)).toBe(verdict);
   });
 
-  it('fails closed when DNS fails', async () => {
+  it('fails closed, as unresolved, when DNS fails', async () => {
     expect(
-      await isSafeURL(new URL('https://example.com/x'), async () => {
+      await judgeURL(new URL('https://example.com/x'), async () => {
         throw new Error('NXDOMAIN');
       }),
-    ).toBe(false);
+    ).toBe('unresolved');
   });
 });
 
@@ -91,6 +92,13 @@ describe('drive', () => {
     expect(resolveSpy).toHaveBeenCalledTimes(2);
     expect(request.mock.calls[0]?.[1]).toBe(request.mock.calls[1]?.[1]);
     expect(request.mock.calls[0]?.[1]).toBeInstanceOf(AbortSignal);
+  });
+
+  it('never requests a name that does not resolve, and says so apart from unsafe', async () => {
+    const request = vi.fn<FetchPorts['request']>(async () => new Response('x'));
+
+    expect(await drive(new URL('https://nowhere.example/a'), ports(request, { resolve: async () => [] }), 10)).toEqual({ kind: 'failed', failure: { kind: 'unresolved' } });
+    expect(request).not.toHaveBeenCalled();
   });
 
   it('never requests a redirect target that fails the guard', async () => {
@@ -181,6 +189,10 @@ describe('fetchAttachment', () => {
     ['a redirect loop', 'https://example.com/a', vi.fn<FetchPorts['request']>(async () => new Response(null, { status: 302, headers: { location: '/a' } })), new AttachmentDeniedError('fetch-failed')],
   ])('refuses %s', async (_name, raw, request, error) => {
     expect(await fetchAttachment(new URL(raw), ports(request), 10)).toEqual(err(error));
+  });
+
+  it('refuses a name that does not resolve as unsafe-url (the wire has no dns-failed reason yet)', async () => {
+    expect(await fetchAttachment(new URL('https://nowhere.example/a'), ports(ok('x'), { resolve: async () => [] }), 10)).toEqual(err(new AttachmentDeniedError('unsafe-url')));
   });
 
   it('reports a body that fails while being measured', async () => {

@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { errorBody, errorHeaders } from '../http-error';
-import { boardSlugSchema, pageCursorSchema, threadSortSchema } from '../schemas';
+import { boardSlugSchema, pageCursorSchema, threadSortSchema } from '@bot-2ch/domain/schemas';
 import type { HonoEnv } from '../services/types';
 import { validate } from './validate';
 
