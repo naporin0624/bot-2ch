@@ -10,6 +10,8 @@ export const MAX_RENDER_CHARS = 20_000;
 
 const LINK_PROTOCOLS: readonly string[] = ['http:', 'https:', 'mailto:'];
 const FILES_PREFIX = '/files/';
+/** Design spec §7: a ULID-shaped id under /files/, nothing more. */
+const ATTACHMENT_PATH = /^\/files\/[0-9A-Z]{26}$/;
 
 export type UrlPolicyContext = {
   /** The site's origin, e.g. `https://bbs.example`. */
@@ -25,7 +27,7 @@ export const imageUrl = (url: string, context: UrlPolicyContext): string => {
   const resolved = resolve(url, context.origin);
   if (resolved === undefined || resolved.origin !== context.origin) return '';
   const { pathname } = resolved;
-  return pathname.startsWith(FILES_PREFIX) && context.imageIDs.has(pathname.slice(FILES_PREFIX.length)) ? pathname : '';
+  return ATTACHMENT_PATH.test(pathname) && context.imageIDs.has(pathname.slice(FILES_PREFIX.length)) ? pathname : '';
 };
 
 /** Links: http, https and mailto, plus references resolved against the site (paths, fragments). */
