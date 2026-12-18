@@ -99,24 +99,15 @@ export const encodeSearchCursor = (sort: SearchSort, last: { readonly score: num
   return `${searchPrefix(sort)}${sort === 'relevance' ? `${last.score.toString(36)}_${seq}` : seq}` as SearchCursor;
 };
 
-const isNumber = (value: number | undefined): value is number => value !== undefined;
-
-const parseNumbers = (text: string): readonly number[] | undefined => {
-  const parsed = text.split('_').map(parseBase36);
-  const numbers = parsed.filter(isNumber);
-  return numbers.length === parsed.length ? numbers : undefined;
-};
-
-const toSearchAfter = (sort: SearchSort, numbers: readonly number[]): SearchAfter | undefined => {
+const toSearchAfter = (sort: SearchSort, numbers: readonly (number | undefined)[]): SearchAfter | undefined => {
   const [first, second, ...rest] = numbers;
   if (first === undefined || rest.length > 0) return undefined;
   if (sort === 'relevance') return second === undefined ? undefined : { kind: 'score', score: first, seq: second };
-  return second === undefined ? { kind: 'seq', seq: first } : undefined;
+  return numbers.length === 1 ? { kind: 'seq', seq: first } : undefined;
 };
 
 export const decodeSearchCursor = (raw: string, sort: SearchSort): Result<SearchAfter, ValidationError> => {
   const prefix = searchPrefix(sort);
-  const numbers = raw.startsWith(prefix) ? parseNumbers(raw.slice(prefix.length)) : undefined;
-  const after = numbers === undefined ? undefined : toSearchAfter(sort, numbers);
+  const after = raw.startsWith(prefix) ? toSearchAfter(sort, raw.slice(prefix.length).split('_').map(parseBase36)) : undefined;
   return after === undefined ? err(invalid('cursor')) : ok(after);
 };

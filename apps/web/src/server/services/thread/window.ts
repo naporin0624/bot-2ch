@@ -68,18 +68,17 @@ export const planRead = (window: PostWindow, order: SortOrder, requested: number
 export const planBodies = (records: readonly PostRecord[], maxChars: number): ReadonlySet<PostNo> =>
   new Set(records.flatMap((record) => (record.state.kind === 'visible' && record.state.bodyChars <= maxChars ? [record.no] : [])));
 
-const highestNo = (records: readonly PostRecord[]): PostNo | undefined => records.reduce<PostNo | undefined>((best, record) => (best === undefined || record.no > best ? record.no : best), undefined);
-const lowestNo = (records: readonly PostRecord[]): PostNo | undefined => records.reduce<PostNo | undefined>((best, record) => (best === undefined || record.no < best ? record.no : best), undefined);
+const ascendingNos = (records: readonly PostRecord[]): readonly PostNo[] => records.map((record) => record.no).toSorted((a, b) => a - b);
 
 /** Continue after the highest post read while the thread has more. */
 export const nextAfterOf = (records: readonly PostRecord[], postCount: number): PostNo | null => {
-  const highest = highestNo(records);
+  const highest = ascendingNos(records).at(-1);
   return highest !== undefined && highest < postCount ? highest : null;
 };
 
 /** Continue before the lowest post read while there are earlier ones. */
 export const nextBeforeOf = (records: readonly PostRecord[]): PostNo | null => {
-  const lowest = lowestNo(records);
+  const [lowest] = ascendingNos(records);
   return lowest !== undefined && lowest > 1 ? lowest : null;
 };
 

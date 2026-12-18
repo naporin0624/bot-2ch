@@ -92,9 +92,19 @@ describe('search.search', () => {
     ['old', encodeSearchCursor('old', { score: 5, seq: 2 })],
   ] as const)('gives a %s cursor at the last hit of a full page', async (sort, cursor) => {
     const { service, search } = setup();
-    search.fullText.mockReturnValue(okAsync([row(1, 9), row(2, 5), row(3, 1)]));
+    search.fullText.mockReturnValue(okAsync([row(4, 20), row(1, 9), row(2, 5), row(3, 1)]));
 
-    expect(await service.search({ query: 'abc', sort, limit: 2 })).toEqual(ok({ hits: [hitOf(row(1, 9)), hitOf(row(2, 5))], nextCursor: cursor }));
+    expect(await service.search({ query: 'abc', sort, limit: 3 })).toEqual(ok({ hits: [hitOf(row(4, 20)), hitOf(row(1, 9)), hitOf(row(2, 5))], nextCursor: cursor }));
+  });
+
+  it.each([
+    [2, [row(1), row(2)]],
+    [0, [row(1)]],
+  ])('gives no cursor when nothing follows a page of %i', async (limit, rows) => {
+    const { service, search } = setup();
+    search.fullText.mockReturnValue(okAsync(rows));
+
+    expect((await service.search({ query: 'abc', sort: 'new', limit })).map((page) => page.nextCursor)).toEqual(ok(null));
   });
 
   it('refuses an unknown board, a bad query and a cursor of another sort before searching', async () => {

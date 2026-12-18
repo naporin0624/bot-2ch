@@ -9,7 +9,7 @@ import type { SearchAfter } from '@bot-2ch/domain/cursor';
 import type { SearchCursor } from '@bot-2ch/domain/model';
 import { SEARCH_PAGE } from '@bot-2ch/domain/read-params';
 import type { SearchSort } from '@bot-2ch/domain/read-params';
-import type { SearchHit, SearchInput, SearchPage, SearchService } from '../types';
+import type { SearchHit, SearchPage, SearchService } from '../types';
 import type { StorageUnavailableError } from '@bot-2ch/domain/errors';
 
 /** The trigram index needs 3 characters; shorter queries scan excerpts instead. */
@@ -46,14 +46,7 @@ export const textMatchOf = (query: string): TextMatch =>
 
 const requireBoardIfGiven = (deps: SearchServiceDeps, board: BoardSlug | undefined) => (board === undefined ? okAsync(undefined) : deps.boards.require(board).map(() => undefined));
 
-const filterOf = ({ board, threadID, trip }: SearchInput): SearchFilter => ({
-  ...(board === undefined ? {} : { board }),
-  ...(threadID === undefined ? {} : { threadID }),
-  ...(trip === undefined ? {} : { trip }),
-});
-
-const readAfter = (cursor: SearchCursor | undefined, sort: SearchSort): Result<{ readonly after?: SearchAfter }, ValidationError> =>
-  cursor === undefined ? ok({}) : decodeSearchCursor(cursor, sort).map((after) => ({ after }));
+const readAfter = (cursor: SearchCursor | undefined, sort: SearchSort): Result<SearchAfter | undefined, ValidationError> => (cursor === undefined ? ok(undefined) : decodeSearchCursor(cursor, sort));
 
 const run = (deps: SearchServiceDeps, query: string, filter: SearchFilter, page: SearchPageQuery): ResultAsync<readonly SearchRow[], StorageUnavailableError> => {
   const match = textMatchOf(query);
@@ -84,7 +77,7 @@ export const createSearchService = (deps: SearchServiceDeps): SearchService => (
     const { sort, limit = SEARCH_PAGE.default } = input;
     return Result.combine([checkQuery(input.query), readAfter(input.cursor, sort)])
       .asyncAndThen(([checked, after]) => requireBoardIfGiven(deps, input.board).map(() => ({ checked, after })))
-      .andThen(({ checked, after }) => run(deps, checked, filterOf(input), { sort, ...after, limit: limit + 1 }))
+      .andThen(({ checked, after }) => run(deps, checked, { board: input.board, threadID: input.threadID, trip: input.trip }, { sort, after, limit: limit + 1 }))
       .map((rows) => searchPageOf(rows, limit, sort));
   },
 });

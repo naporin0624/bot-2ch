@@ -81,6 +81,10 @@ describe('enums', () => {
   ] as const)('trip %j: %s', (value, ok) => {
     expect(passes(tripSchema, value)).toBe(ok);
   });
+
+  it('says what a trip looks like', () => {
+    expect(tripSchema.safeParse('x').error?.issues.map((issue) => issue.message)).toEqual(['must be the 10 characters after ◆']);
+  });
 });
 
 describe('list_boards', () => {

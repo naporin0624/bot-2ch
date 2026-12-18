@@ -45,7 +45,7 @@ export const createBoardService = (deps: BoardServiceDeps): BoardService => ({
   list: ({ sort, direction, limit = BOARDS_PAGE.default, cursor }) => {
     const order = { sort, direction };
     return readCursor(cursor, order)
-      .asyncAndThen((after) => deps.boards.list({ order, ...(after === undefined ? {} : { after }), limit: limit + 1 }))
+      .asyncAndThen((after) => deps.boards.list({ order, after, limit: limit + 1 }))
       .map((rows): Page<Board> => pageOf(rows, limit, boardKey(sort), order));
   },
   get: (slug) => deps.boards.require(slug),
