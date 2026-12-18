@@ -49,6 +49,37 @@ describe('createSweeper', () => {
     expect(deps.bodies.list).toHaveBeenCalledOnce();
   });
 
+  it('names the step and the row kind in what it logs', async () => {
+    const { deps, sweep } = setup();
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const requested: AttachmentRecord = { ...pendingAttachment(), lifecycle: { kind: 'deleted', deletedAt: 1, object: 'requested' }, attachment: undefined };
+    deps.attachments.listExpired.mockReturnValue(okAsync([pendingAttachment(A1, undefined, NOW)]));
+    deps.attachments.listObjectRequested.mockReturnValue(okAsync([requested]));
+    deps.moderation.listUnpurged.mockReturnValue(okAsync([threadRecord({ state: { kind: 'deleted', deletedAt: 1 } })]));
+    deps.attachments.save.mockReturnValue(errAsync(outage));
+    deps.files.delete.mockReturnValue(errAsync(outage));
+    deps.attachments.ofThread.mockReturnValue(errAsync(outage));
+    deps.bodies.list.mockReturnValue(errAsync(outage));
+
+    await sweep(NOW);
+    deps.attachments.listExpired.mockReturnValue(errAsync(outage));
+    deps.attachments.listObjectRequested.mockReturnValue(errAsync(outage));
+    deps.moderation.listUnpurged.mockReturnValue(errAsync(outage));
+    await sweep(NOW);
+
+    expect(logged.mock.calls.map(([message]) => message)).toEqual([
+      '[sweeper] sweep failed',
+      '[sweeper] deleteObject failed',
+      '[sweeper] purge failed',
+      '[sweeper] orphaned bodies failed',
+      '[sweeper] expired uploads failed',
+      '[sweeper] attachment objects failed',
+      '[sweeper] thread purges failed',
+      '[sweeper] orphaned bodies failed',
+    ]);
+    logged.mockRestore();
+  });
+
   it('counts a failed body sweep', async () => {
     const { deps, sweep } = setup();
     deps.bodies.list.mockReturnValue(errAsync(outage));

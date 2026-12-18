@@ -119,6 +119,10 @@
     "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
     "where": "apps/web/src/server/services/post/writer.ts:81:16 { const _exhaustive: never = effect.kind; return _exhaustiv… -> {}"
   },
+  "1j0nbxnzhsq": {
+    "reason": "equivalent: a deleted record has no bodyChars, so undefined <= maxChars is false and it is left out either way; the guard is kept for type narrowing",
+    "where": "apps/web/src/server/services/thread/window.ts:31:40 record.state.kind === 'visible' -> true"
+  },
   "1k6jncj9c5e": {
     "reason": "unreachable: drive() returns only when fx(state) is empty, i.e. fetched or failed; checking / fetching never come back",
     "where": "apps/web/src/server/services/attachment/fetcher.ts:153:12 'checking' -> ''"

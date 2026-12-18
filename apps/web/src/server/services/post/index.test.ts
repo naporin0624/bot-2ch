@@ -229,11 +229,14 @@ describe('post.create', () => {
       expect(deps.bodies.delete).toHaveBeenCalledWith('bodies/ID1');
     });
 
-    it('never stages an inline body', async () => {
+    it('never stages or deletes an inline body', async () => {
       const { service, deps, deferred } = setup();
-      deps.posts.append.mockReturnValue(errAsync(new StorageUnavailableError()));
+      deps.posts.append.mockReturnValue(okAsync({ kind: 'notBumped' }));
+      deps.threads.require.mockReturnValueOnce(okAsync(threadRecord())).mockReturnValueOnce(okAsync(threadRecord({ state: { kind: 'archived' } })));
 
       await service.create(ALICE, input());
+
+      expect(deps.bodies.delete).not.toHaveBeenCalled();
 
       expect(deps.bodies.put).not.toHaveBeenCalled();
       expect(deferred()).toEqual([]);
