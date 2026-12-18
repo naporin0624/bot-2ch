@@ -15,7 +15,13 @@ export interface StreamSocket {
   addEventListener(type: 'open' | 'close' | 'message', listener: SocketListener): void;
   removeEventListener(type: 'open' | 'close' | 'message', listener: SocketListener): void;
   close(): void;
+  send(data: string): void;
 }
+
+/** Quiet time on an open socket before the driver pings; the room answers `pong` without waking (auto-response). */
+export const HEARTBEAT_IDLE_MS = 30_000;
+/** How long a ping may go unanswered before the socket counts as half-open and is redialled. */
+export const HEARTBEAT_TIMEOUT_MS = 10_000;
 
 /** What one pull tells the automaton: the highest no it got (none when empty) and whether the page was cut. */
 export type PullOutcome = { readonly lastNo?: number; readonly hasMore: boolean };
@@ -86,15 +92,32 @@ export const createStreamDriver = <S extends StreamSocket>(deps: StreamDeps<S>) 
     }
   };
 
+  const drop = (socket: S): void => {
+    held.stopWatch();
+    held.forget(socket);
+    dispatch({ kind: 'dropped', socket, jitter: deps.jitter() });
+  };
+
+  /** Any frame proves the socket alive: wait HEARTBEAT_IDLE_MS, ping, and drop it if nothing answers in time. */
+  const alive = (socket: S): void =>
+    held.watch(deps.setTimer, HEARTBEAT_IDLE_MS, () => {
+      socket.send('ping');
+      held.watch(deps.setTimer, HEARTBEAT_TIMEOUT_MS, () => {
+        socket.close();
+        drop(socket);
+      });
+    });
+
   const connect = (): void => {
     const socket = deps.openSocket(deps.url);
     const release = listen(socket, {
-      open: () => dispatch({ kind: 'opened', socket }),
-      close: () => {
-        held.forget(socket);
-        dispatch({ kind: 'dropped', socket, jitter: deps.jitter() });
+      open: () => {
+        alive(socket);
+        dispatch({ kind: 'opened', socket });
       },
+      close: () => drop(socket),
       message: (event) => {
+        alive(socket);
         const message = decodeRoomMessage(event.data);
         if (message !== undefined) onMessage(message);
       },
@@ -114,6 +137,7 @@ export const createStreamDriver = <S extends StreamSocket>(deps: StreamDeps<S>) 
   const run = (effect: StreamEffect<S>): void => {
     switch (effect.kind) {
       case 'closeSocket':
+        held.stopWatch();
         held.forget(effect.socket);
         effect.socket.close();
         return;

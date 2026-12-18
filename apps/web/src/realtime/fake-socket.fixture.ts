@@ -17,8 +17,14 @@ export class FakeSocket implements StreamSocket {
     this.#listeners = this.#listeners.filter((l) => l.type !== type || l.listener !== listener);
   }
 
+  sent: readonly string[] = [];
+
   close(): void {
     this.closed = true;
+  }
+
+  send(data: string): void {
+    this.sent = [...this.sent, data];
   }
 
   fire(type: 'open' | 'close' | 'message', data?: unknown): void {

@@ -8,10 +8,17 @@ export const createReleasables = <S extends { close(): void }>() => {
   let timers: readonly (() => void)[] = [];
   let tick: readonly (() => void)[] = [];
   let pulls: readonly AbortController[] = [];
+  let watch: readonly (() => void)[] = [];
 
   const stopTick = (): void => {
     const stopping = tick;
     tick = [];
+    for (const stop of stopping) stop();
+  };
+
+  const stopWatch = (): void => {
+    const stopping = watch;
+    watch = [];
     for (const stop of stopping) stop();
   };
 
@@ -37,6 +44,12 @@ export const createReleasables = <S extends { close(): void }>() => {
       stopTick();
       tick = [setTimer(ms, run)];
     },
+    /** One liveness timer at a time (the heartbeat's idle or pong deadline): setting it cancels the previous one. */
+    watch: (setTimer: SetTimer, ms: number, run: () => void): void => {
+      stopWatch();
+      watch = [setTimer(ms, run)];
+    },
+    stopWatch,
     pull: (): AbortController => {
       const controller = new AbortController();
       pulls = [...pulls, controller];
@@ -53,6 +66,7 @@ export const createReleasables = <S extends { close(): void }>() => {
       timers = [];
       pulls = [];
       stopTick();
+      stopWatch();
       for (const cancel of cancelling) cancel();
       for (const controller of aborting) controller.abort();
       for (const { socket, release } of closing) {

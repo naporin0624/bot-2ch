@@ -1,6 +1,6 @@
 import { PERIODIC_PULL_MS, RECONNECT_BASE_MS } from '@bot-2ch/domain/thread-stream';
 import { describe, expect, it, vi } from 'vitest';
-import { createStreamDriver } from './stream-driver';
+import { createStreamDriver, HEARTBEAT_IDLE_MS, HEARTBEAT_TIMEOUT_MS } from './stream-driver';
 import type { PullOutcome } from './stream-driver';
 import { FakeSocket } from './fake-socket.fixture';
 import type { RoomMessage } from '../server/services/realtime/wire';
@@ -154,7 +154,9 @@ describe('createStreamDriver', () => {
     pulls()[0]?.resolve({ hasMore: false });
     await flush();
 
-    clock.advance(PERIODIC_PULL_MS - 1000);
+    clock.advance(HEARTBEAT_IDLE_MS);
+    sockets()[0]?.fire('message', 'pong');
+    clock.advance(PERIODIC_PULL_MS - 1000 - HEARTBEAT_IDLE_MS);
     sockets()[0]?.fire('message', '{"type":"posted","lastNo":3}');
     clock.advance(1000);
     expect(pulls()).toHaveLength(1);
@@ -260,5 +262,70 @@ describe('createStreamDriver', () => {
 
     expect(listener).not.toHaveBeenCalled();
     expect(staying).toHaveBeenCalledOnce();
+  });
+
+  describe('heartbeat (half-open sockets)', () => {
+    it('pings after a quiet interval and keeps the socket when the pong comes back', () => {
+      const { driver, clock, sockets } = setup();
+      driver.start();
+      sockets()[0]?.fire('open');
+
+      clock.advance(HEARTBEAT_IDLE_MS - 1);
+      expect(sockets()[0]?.sent).toEqual([]);
+      clock.advance(1);
+      expect(sockets()[0]?.sent).toEqual(['ping']);
+
+      sockets()[0]?.fire('message', 'pong');
+      clock.advance(HEARTBEAT_TIMEOUT_MS);
+      expect(sockets()[0]?.closed).toBe(false);
+      expect(driver.getState().phase.kind).toBe('open');
+      clock.advance(HEARTBEAT_IDLE_MS - HEARTBEAT_TIMEOUT_MS);
+      expect(sockets()[0]?.sent).toEqual(['ping', 'ping']);
+    });
+
+    it('treats any frame as a sign of life and pushes the next ping back', () => {
+      const { driver, clock, sockets } = setup();
+      driver.start();
+      sockets()[0]?.fire('open');
+
+      clock.advance(HEARTBEAT_IDLE_MS - 1);
+      sockets()[0]?.fire('message', JSON.stringify({ type: 'posted', lastNo: 10 }));
+      clock.advance(HEARTBEAT_IDLE_MS - 1);
+      expect(sockets()[0]?.sent).toEqual([]);
+    });
+
+    it('closes and redials when no frame answers the ping in time', () => {
+      const { driver, clock, sockets } = setup();
+      driver.start();
+      sockets()[0]?.fire('open');
+
+      clock.advance(HEARTBEAT_IDLE_MS);
+      clock.advance(HEARTBEAT_TIMEOUT_MS - 1);
+      expect(sockets()[0]?.closed).toBe(false);
+      clock.advance(1);
+
+      expect(sockets()[0]?.closed).toBe(true);
+      expect(sockets()[0]?.listening()).toBe(0);
+      expect(driver.getState().phase.kind).toBe('backoff');
+      clock.advance(RECONNECT_BASE_MS);
+      expect(sockets()).toHaveLength(2);
+    });
+
+    it('does not ping before the socket opens, nor after it dropped or the driver was disposed', () => {
+      const { driver, clock, sockets } = setup();
+      driver.start();
+      clock.advance(HEARTBEAT_IDLE_MS + HEARTBEAT_TIMEOUT_MS);
+      expect(sockets()[0]?.sent).toEqual([]);
+
+      sockets()[0]?.fire('open');
+      sockets()[0]?.fire('close');
+      clock.advance(HEARTBEAT_IDLE_MS + HEARTBEAT_TIMEOUT_MS);
+      expect(sockets()[0]?.sent).toEqual([]);
+
+      sockets().at(-1)?.fire('open');
+      driver.dispose();
+      clock.advance(HEARTBEAT_IDLE_MS + HEARTBEAT_TIMEOUT_MS);
+      expect(sockets().at(-1)?.sent).toEqual([]);
+    });
   });
 });
