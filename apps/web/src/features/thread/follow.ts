@@ -14,12 +14,14 @@ export type FollowHold = { readonly kind: 'none' } | { readonly kind: 'requested
 
 /**
  * awaitingLatest: 最新へ is reading the tail; awaitingPost: a jump is reading the window from post `no` (load:
- * requested until fx ran it); requested / started: our scroll to a post.
+ * requested until fx ran it); requested / started: our smooth scroll to a post (the badge); moveRequested: a jump's
+ * instant move to a post (a smooth scroll up would read as the reader dragging, and a hold would stop it).
  */
 export type ReadingJump =
   | { readonly kind: 'idle' }
   | { readonly kind: 'awaitingLatest'; readonly load: 'requested' | 'issued' }
   | { readonly kind: 'awaitingPost'; readonly no: number; readonly load: 'requested' | 'issued' }
+  | { readonly kind: 'moveRequested'; readonly no: number }
   | { readonly kind: 'requested'; readonly no: number }
   | { readonly kind: 'started' };
 
@@ -80,7 +82,8 @@ export type FollowEvent =
 
 export type FollowEffect =
   | { readonly kind: 'scrollToEnd' }
-  | { readonly kind: 'scrollToPost'; readonly no: number }
+  /** smooth: our scroll runs on (the badge, followed by scrollSettled); instant: a jump's move, done at once. */
+  | { readonly kind: 'scrollToPost'; readonly no: number; readonly motion: 'smooth' | 'instant' }
   | { readonly kind: 'loadLatest' }
   | { readonly kind: 'loadPost'; readonly no: number }
   | { readonly kind: 'readForward'; readonly to: number }
@@ -247,6 +250,8 @@ const issuedJump = (jump: ReadingJump): ReadingJump => {
   switch (jump.kind) {
     case 'requested':
       return { kind: 'started' };
+    case 'moveRequested':
+      return IDLE;
     case 'awaitingLatest':
     case 'awaitingPost':
       return jump.load === 'requested' ? { ...jump, load: 'issued' } : jump;
@@ -332,7 +337,7 @@ const readingFrom = (state: FollowState, seenNo: number): Reading =>
 const onJumpPost = (state: FollowState, event: PostJump): FollowState => {
   switch (event.where) {
     case 'loaded':
-      return { ...readingFrom(state, event.lastNo), jump: { kind: 'requested', no: event.no }, focus: { kind: 'requested', no: event.no } };
+      return { ...readingFrom(state, event.lastNo), jump: { kind: 'moveRequested', no: event.no }, focus: { kind: 'requested', no: event.no } };
     case 'gap':
       return { ...readingFrom(state, event.lastNo), jump: { kind: 'awaitingPost', no: event.no, load: 'requested' } };
     case 'absent':
@@ -348,7 +353,7 @@ const onJumpPost = (state: FollowState, event: PostJump): FollowState => {
 const onPostsShown = (state: FollowState, nos: readonly number[]): FollowState => {
   if (state.kind !== 'reading' || state.jump.kind !== 'awaitingPost' || !nos.includes(state.jump.no)) return state;
   const { no } = state.jump;
-  return { ...state, jump: { kind: 'requested', no }, focus: { kind: 'requested', no } };
+  return { ...state, jump: { kind: 'moveRequested', no }, focus: { kind: 'requested', no } };
 };
 
 const onPostFailed = (state: FollowState): FollowState => (state.kind === 'reading' && state.jump.kind === 'awaitingPost' ? withJump(state, IDLE) : state);
@@ -407,7 +412,9 @@ export const transition = (state: FollowState, event: FollowEvent): FollowState 
 const jumpFx = (jump: ReadingJump): readonly FollowEffect[] => {
   switch (jump.kind) {
     case 'requested':
-      return [{ kind: 'scrollToPost', no: jump.no }];
+      return [{ kind: 'scrollToPost', no: jump.no, motion: 'smooth' }];
+    case 'moveRequested':
+      return [{ kind: 'scrollToPost', no: jump.no, motion: 'instant' }];
     case 'awaitingLatest':
       return jump.load === 'requested' ? [{ kind: 'loadLatest' }] : [];
     case 'awaitingPost':

@@ -16,8 +16,9 @@
  * long thread is not "new"). Pressing it scrolls to the first unread post and clears it.
  * 「最新へ ↓」: with the newest post loaded, follow at once; otherwise read the tail first and scroll only once the
  * newest post is shown (a scroll before that lands on the gap marker).
- * A jump to post N (>>N's 移動, a #res-N link on open): N loaded → scroll to it and focus it at once; N in a gap → ask
- * paging for the window starting at N (thread-ranges.qnt `At`) and scroll + focus only once N is shown. The wait ends
+ * A jump to post N (>>N's 移動, a #res-N link on open): N loaded → move to it and focus it at once; N in a gap → ask
+ * paging for the window starting at N (thread-ranges.qnt `At`) and move + focus only once N is shown. The move is
+ * instant (JMove): a smooth scroll up would read as the reader dragging, end our jump, and the next hold would stop it. The wait ends
  * when N is shown, when its read fails, when the reader scrolls, or when the reader presses a gap button (that press
  * may replace the queued read, so a wait left behind would never end). Both waits (最新へ and the jump) end that way.
  *
@@ -39,6 +40,7 @@
  *   fx()              <-> fx() (following requested -> scrollToEnd; reading requested -> scrollToPost; awaitingLatest
  *                         requested -> loadLatest; awaitingPost requested -> loadPost; hold -> holdPosition; focus -> focusPost)
  *   JAwaitPost / JumpPost / PostShown / PostFailed <-> awaitingPost / jumpPost{where} / postsShown{nos} / postFailed
+ *   JMove             <-> moveRequested (fx scrollToPost{motion: instant}, then focusPost)
  *                         (the target post is abstract; a jump to a post outside 1..end changes nothing and is not modelled)
  *
  * Commands (from the repo root, MISE_EXEC_AUTO_INSTALL=0):
@@ -61,6 +63,7 @@
  *   mise exec -- quint run specs/thread-follow.qnt --main=bugJumpIntoGap --invariant=jumpLandsOnPost --max-samples 10000 --max-steps 30           # violated (bug instance)
  *   mise exec -- quint run specs/thread-follow.qnt --main=bugKeepWaitOnGap --invariant=waitHasRead --max-samples 10000 --max-steps 30             # violated (bug instance)
  *   mise exec -- quint run specs/thread-follow.qnt --main=bugSeesEndDropsWait --invariant=jumpWaitKept --max-samples 10000 --max-steps 30         # violated (bug instance)
+ *   mise exec -- quint run specs/thread-follow.qnt --main=bugGlideJump --invariant=jumpNotInterrupted --max-samples 10000 --max-steps 30           # violated (bug instance)
  *   mise exec -- quint run specs/thread-follow.qnt --main=correct --invariant=neverReadingUnread --max-samples 10000 --max-steps 30                # violated by design (witness)
  *   mise exec -- quint run specs/thread-follow.qnt --main=correct --invariant=neverHeld --max-samples 10000 --max-steps 30                         # violated by design (witness)
  *   mise exec -- quint run specs/thread-follow.qnt --main=correct --invariant=neverFollowed --max-samples 10000 --max-steps 30                     # violated by design (witness)
@@ -105,10 +108,12 @@ module threadFollow {
   const KEEP_WAIT_ON_GAP: bool
   /** true models a view that takes the end sentinel in view (a resize measured at the end) as following, dropping a jump's wait. */
   const SEES_END_DROPS_WAIT: bool
+  /** true models a jump to a post that scrolls smoothly (like the badge) instead of moving at once. */
+  const GLIDE_JUMP: bool
 
   type Scroll = Idle | Requested | Started
   type Hold = HNone | HRequested
-  type Jump = JIdle | JAwaitLatest(bool) | JAwaitPost(bool) | JRequested(int) | JStarted
+  type Jump = JIdle | JAwaitLatest(bool) | JAwaitPost(bool) | JRequested(int) | JStarted | JMove
   type Follow = Following({ scroll: Scroll, hold: Hold }) | Reading({ seen: int, jump: Jump, hold: Hold, auto: bool })
   type Input = ScrollInput | PressInput
   type Focus = FNone | FAwaitingGap(int) | FRequested(int)
@@ -190,14 +195,18 @@ module threadFollow {
   var jumpedToGapPost: bool
   /** Ghost: a measurement at the end dropped a jump's wait. */
   var waitLost: bool
+  /** Environment: our smooth scroll was started by a post jump (it may go up). Ghost: a hold ran during it. */
+  var glideUp: bool
+  var glideHeld: bool
 
   // --- transition() ---
   pure def cancels(i: Input): bool = USER_INPUT_CANCELS and (i != PressInput or PRESS_CANCELS)
   pure def leaves(s: Scroll, up: bool): bool = s == Idle or not(IGNORE_LEFT_WHILE_SCROLLING) or up
   pure def holdsOn(e: Event): bool = HOLD_WHILE_READING and (e == PostsArrived or RESIZE_HOLDS)
-  pure def canHold(j: Jump): bool = match j { | JIdle => true | JAwaitLatest(_) => true | JAwaitPost(_) => true | _ => false }
+  pure def canHold(j: Jump): bool = match j { | JIdle => true | JAwaitLatest(_) => true | JAwaitPost(_) => true | JMove => true | _ => false }
   pure def isWaiting(j: Jump): bool = match j { | JAwaitLatest(_) => true | JAwaitPost(_) => true | _ => false }
-  pure def jumpTo(loaded: bool): Jump = if (loaded or JUMP_INTO_GAP) JRequested(TARGET) else JAwaitPost(false)
+  pure def moveJump: Jump = if (GLIDE_JUMP) JRequested(TARGET) else JMove
+  pure def jumpTo(loaded: bool): Jump = if (loaded or JUMP_INTO_GAP) moveJump else JAwaitPost(false)
   pure def isScrolling(j: Jump): bool = match j { | JRequested(_) => true | JStarted => true | _ => false }
   pure def following(s: Scroll): Follow = Following({ scroll: s, hold: HNone })
   pure def reading(seen: int, j: Jump): Follow = Reading({ seen: seen, jump: j, hold: HNone, auto: false })
@@ -244,9 +253,9 @@ module threadFollow {
     // Only the reader scrolling down onto a marker reads on by itself: not our scroll, not a marker already on screen.
     | GapApproached(fromBelow) => if (AUTO_ANYTIME or (fromBelow and r.jump == JIdle)) Reading({ ...r, auto: true }) else Reading(r)
     | JumpPost(j) => Reading({ ...r, jump: jumpTo(j.loaded) })
-    | PostShown => match r.jump { | JAwaitPost(_) => Reading({ ...r, jump: JRequested(TARGET) }) | _ => Reading(r) }
+    | PostShown => match r.jump { | JAwaitPost(_) => Reading({ ...r, jump: moveJump }) | _ => Reading(r) }
     | PostFailed => match r.jump { | JAwaitPost(_) => Reading({ ...r, jump: JIdle }) | _ => Reading(r) }
-    | Issued => Reading({ ...r, hold: HNone, auto: false, jump: match r.jump { | JRequested(_) => JStarted | JAwaitLatest(_) => JAwaitLatest(true) | JAwaitPost(_) => JAwaitPost(true) | _ => r.jump } })
+    | Issued => Reading({ ...r, hold: HNone, auto: false, jump: match r.jump { | JRequested(_) => JStarted | JAwaitLatest(_) => JAwaitLatest(true) | JAwaitPost(_) => JAwaitPost(true) | JMove => JIdle | _ => r.jump } })
   }
 
   pure def transition(f: Follow, e: Event): Follow = match f {
@@ -273,11 +282,12 @@ module threadFollow {
   pure def wantsScrollToEnd(f: Follow): bool = match f { | Following(s) => s.scroll == Requested | Reading(_) => false }
   pure def wantsScrollToPost(f: Follow): bool = match f { | Reading(r) => match r.jump { | JRequested(_) => true | _ => false } | Following(_) => false }
   pure def wantsLatest(f: Follow): bool = match f { | Reading(r) => r.jump == JAwaitLatest(false) | Following(_) => false }
+  pure def wantsMove(f: Follow): bool = match f { | Reading(r) => r.jump == JMove | Following(_) => false }
   pure def wantsPost(f: Follow): bool = match f { | Reading(r) => r.jump == JAwaitPost(false) | Following(_) => false }
   pure def wantsAutoRead(f: Follow): bool = match f { | Following(_) => false | Reading(r) => r.auto }
   pure def wantsHold(f: Follow): bool = match f { | Following(s) => s.hold == HRequested | Reading(r) => r.hold == HRequested }
   pure def wantsFocus(f: Focus): bool = match f { | FRequested(_) => true | _ => false }
-  pure def wantsAny(f: Follow, fo: Focus): bool = wantsScrollToEnd(f) or wantsScrollToPost(f) or wantsLatest(f) or wantsPost(f) or wantsHold(f) or wantsAutoRead(f) or wantsFocus(fo)
+  pure def wantsAny(f: Follow, fo: Focus): bool = wantsScrollToEnd(f) or wantsScrollToPost(f) or wantsMove(f) or wantsLatest(f) or wantsPost(f) or wantsHold(f) or wantsAutoRead(f) or wantsFocus(fo)
 
   pure def unread(f: Follow, last: int): int = match f { | Following(_) => 0 | Reading(r) => last - r.seen }
   pure def isReading(f: Follow): bool = match f { | Following(_) => false | Reading(_) => true }
@@ -303,7 +313,7 @@ module threadFollow {
     shifted' = shifted, missed' = missed, yanked' = yanked, jumpedEarly' = jumpedEarly, pressCancelled' = pressCancelled, followLost' = followLost, landedShort' = landedShort, autoBad' = autoBad, autoRead' = autoRead,
     focusUnasked' = focusUnasked, focusWithButton' = focusWithButton,
     held' = held, followed' = followed, jumpedUnread' = jumpedUnread, latestAfterTail' = latestAfterTail, focusedGap' = focusedGap,
-    jumpedIntoGap' = jumpedIntoGap, jumpedToGapPost' = jumpedToGapPost, waitLost' = waitLost,
+    jumpedIntoGap' = jumpedIntoGap, jumpedToGapPost' = jumpedToGapPost, waitLost' = waitLost, glideHeld' = glideHeld,
   }
   action keepTarget = all { targetLoaded' = targetLoaded, postPending' = postPending }
   action keepEnv = all { tailPending' = tailPending, gapPages' = gapPages, gapPending' = gapPending, keepTarget }
@@ -313,7 +323,7 @@ module threadFollow {
     shifted' = false, missed' = false, yanked' = false, jumpedEarly' = false, pressCancelled' = false, followLost' = false, landedShort' = false, autoBad' = false, autoRead' = false,
     focusUnasked' = false, focusWithButton' = false,
     held' = false, followed' = false, jumpedUnread' = false, latestAfterTail' = false, focusedGap' = false,
-    jumpedIntoGap' = false, jumpedToGapPost' = false, waitLost' = false, postPending' = false,
+    jumpedIntoGap' = false, jumpedToGapPost' = false, waitLost' = false, glideUp' = false, glideHeld' = false, postPending' = false,
   }
 
   /** The page opens at >>1: the newest post is loaded only when the thread fits the head page. */
@@ -331,8 +341,11 @@ module threadFollow {
     val nf = r._1
     val endScroll = wantsScrollToEnd(transition(follow, e))
     val p = pendingOf(nf)
-    val postScroll = wantsScrollToPost(transition(follow, e))
+    val postScroll = wantsScrollToPost(transition(follow, e)) or wantsMove(transition(follow, e))
+    val postJump = match e { | JumpPost(_) => true | PostShown => true | _ => false }
     all {
+      glideUp' = (p == PPost and (glideUp or postJump)),
+      glideHeld' = (glideHeld or (e == LayoutChanged and pending == PPost and wantsHold(transition(follow, e)))),
       jumpedIntoGap' = (jumpedIntoGap or (postScroll and not(targetLoaded) and match e { | JumpPost(_) => true | _ => false })),
       jumpedToGapPost' = (jumpedToGapPost or (postScroll and e == PostShown)),
       waitLost' = (waitLost or (e == SeesEnd and isAwaitingPost(follow) and not(isAwaitingPost(nf)))),
@@ -428,7 +441,7 @@ module threadFollow {
     val f = transition(follow, UserScrolled(ScrollInput))
     val r = drive(f, onFocus(follow, focus, UserScrolled(ScrollInput)), LeftEnd({ no: lastNo, up: up }))
     all {
-      follow' = r._1, focus' = r._2, pending' = PNone,
+      follow' = r._1, focus' = r._2, pending' = PNone, glideUp' = false,
       arrived' = arrivedAfter(r._1, 0),
       lastNo' = lastNo, newestLoaded' = newestLoaded, view' = Above,
     },
@@ -440,7 +453,7 @@ module threadFollow {
     val f = transition(follow, UserScrolled(ScrollInput))
     val r = drive(f, focus, SeesEnd)
     all {
-      follow' = r._1, focus' = r._2, pending' = pendingOf(r._1), arrived' = arrivedAfter(r._1, 0),
+      follow' = r._1, focus' = r._2, pending' = pendingOf(r._1), arrived' = arrivedAfter(r._1, 0), glideUp' = (glideUp and pendingOf(r._1) == PPost),
       lastNo' = lastNo, newestLoaded' = newestLoaded, view' = End,
     },
     keepGhosts, keepEnv,
@@ -458,7 +471,7 @@ module threadFollow {
     val f = transition(follow, UserScrolled(PressInput))
     val r = drive(f, focus, LeftEnd({ no: lastNo, up: true }))
     all {
-      follow' = r._1, focus' = r._2, pending' = PNone, arrived' = arrivedAfter(r._1, 0),
+      follow' = r._1, focus' = r._2, pending' = PNone, glideUp' = false, arrived' = arrivedAfter(r._1, 0),
       lastNo' = lastNo, newestLoaded' = newestLoaded, view' = Above,
     },
     keepGhosts, keepEnv,
@@ -524,7 +537,8 @@ module threadFollow {
     val r = drive(mid._1, mid._2, GapsShown(left == 0))
     all {
       follow' = r._1, focus' = r._2,
-      pending' = pending, lastNo' = lastNo, newestLoaded' = newestLoaded, view' = view,
+      pending' = pending, glideUp' = glideUp, glideHeld' = (glideHeld or (pending == PPost and holds)),
+      lastNo' = lastNo, newestLoaded' = newestLoaded, view' = view,
       arrived' = arrivedAfter(r._1, 0),
       shifted' = (shifted or (view == End and not(holds) and pending == PNone)),
       held' = (held or holds),
@@ -573,12 +587,13 @@ module threadFollow {
     val mid = drive(follow, focus, LayoutChanged)
     val r = drive(mid._1, mid._2, PostShown)
     all {
-      follow' = r._1, focus' = r._2, pending' = pendingOf(r._1),
+      follow' = r._1, focus' = r._2, pending' = pendingOf(r._1), glideUp' = (pendingOf(r._1) == PPost),
+      glideHeld' = (glideHeld or (pending == PPost and holds)),
       lastNo' = lastNo, newestLoaded' = newestLoaded, view' = view,
       arrived' = arrivedAfter(r._1, 0),
       shifted' = (shifted or (view == End and not(holds) and pending == PNone)),
       held' = (held or holds),
-      jumpedToGapPost' = (jumpedToGapPost or wantsScrollToPost(transition(mid._1, PostShown))),
+      jumpedToGapPost' = (jumpedToGapPost or wantsScrollToPost(transition(mid._1, PostShown)) or wantsMove(transition(mid._1, PostShown))),
       targetLoaded' = true, postPending' = false,
       missed' = missed, yanked' = yanked, jumpedEarly' = jumpedEarly, pressCancelled' = pressCancelled, followLost' = followLost, landedShort' = landedShort, autoBad' = autoBad, autoRead' = autoRead,
       focusUnasked' = focusUnasked, followed' = followed, jumpedUnread' = jumpedUnread, latestAfterTail' = latestAfterTail,
@@ -604,12 +619,27 @@ module threadFollow {
     keepEnv,
   }
 
+  /**
+   * A step of our smooth scroll to a post above (a post jump's glide) fires a scroll event moving up: the view takes it
+   * for the reader dragging and ends the jump, but the browser's scroll goes on.
+   */
+  action scrollStepUp = all {
+    pending == PPost,
+    glideUp,
+    val r = drive(follow, focus, LeftEnd({ no: lastNo, up: true }))
+    all {
+      follow' = r._1, focus' = r._2, pending' = pending, glideUp' = glideUp, arrived' = arrivedAfter(r._1, 0),
+      lastNo' = lastNo, newestLoaded' = newestLoaded, view' = Above,
+    },
+    keepGhosts, keepEnv,
+  }
+
   action step = any {
     markerApproaches(true), markerApproaches(false),
     postsArrive, postsArriveAfterGap, postAboveResized, scrollStep, scrollLandsAtEnd, scrollLandsOnPost,
     userScrollsAbove(true), userScrollsAbove(false), userScrollsToEnd, userPresses, userDragsUp,
     pressBadge, pressLatest, tailLoads, tailFails, pressGap(true), pressGap(false), gapLoads, gapFails,
-    pressJumpPost, postLoads, postFails, endMeasured,
+    pressJumpPost, postLoads, postFails, endMeasured, scrollStepUp,
   }
 
   // --- invariants ---
@@ -640,6 +670,8 @@ module threadFollow {
   val postRunsOnce = not(wantsPost(follow))
   /** A jump's wait ends only when its post is shown, its read fails, or the reader acts (never by a measurement). */
   val jumpWaitKept = not(waitLost)
+  /** No hold runs while our smooth scroll to a post is still moving (a hold's instant scroll would stop it short). */
+  val jumpNotInterrupted = not(glideHeld)
   /** A jump scrolls to its post only once the post is loaded (never onto the gap marker where it would be). */
   val jumpLandsOnPost = not(jumpedIntoGap)
   /** A waiting jump (or 最新へ) always has its read pending: a wait never outlives the read it waits for. */
@@ -651,7 +683,7 @@ module threadFollow {
   val focusOnlyWhenAsked = not(focusUnasked)
   /** Focus leaves a gap button only when the button is gone (the gap closed). */
   val focusOnlyWhenButtonGone = not(focusWithButton)
-  val safety = noShift and followsAtEnd and followNotLost and landsAtEnd and autoReadsOnlyFromReader and staysAbove and unreadCountsArrivals and jumpLandsAfterTail and jumpNotCancelledByPress and followingHasNewest and holdRunsOnce and focusRunsOnce and latestRunsOnce and focusOnlyWhenAsked and focusOnlyWhenButtonGone and autoRunsOnce and postRunsOnce and jumpLandsOnPost and waitHasRead and jumpWaitKept
+  val safety = noShift and followsAtEnd and followNotLost and landsAtEnd and autoReadsOnlyFromReader and staysAbove and unreadCountsArrivals and jumpLandsAfterTail and jumpNotCancelledByPress and followingHasNewest and holdRunsOnce and focusRunsOnce and latestRunsOnce and focusOnlyWhenAsked and focusOnlyWhenButtonGone and autoRunsOnce and postRunsOnce and jumpLandsOnPost and waitHasRead and jumpWaitKept and jumpNotInterrupted
 
   // --- reachability witnesses (violated by design) ---
   val neverReadingUnread = not(isReading(follow) and unread(follow, lastNo) > 0)
@@ -666,73 +698,77 @@ module threadFollow {
 }
 
 module correct {
-  import threadFollow(HOLD_WHILE_READING = true, RESIZE_HOLDS = true, FOLLOW_ON_ARRIVAL = true, REAIM_ON_LAYOUT = true, FOLLOW_ABOVE = false, SEEN_FROM_LOADED = false, JUMP_BEFORE_TAIL = false, IGNORE_LEFT_WHILE_SCROLLING = true, USER_INPUT_CANCELS = true, PRESS_CANCELS = false, FOCUS_ON_ARRIVAL = false, FOCUS_ANY_LATEST = false, AUTO_ANYTIME = false, FOCUS_WHILE_GAP_LEFT = false, JUMP_INTO_GAP = false, KEEP_WAIT_ON_GAP = false, SEES_END_DROPS_WAIT = false).*
+  import threadFollow(HOLD_WHILE_READING = true, RESIZE_HOLDS = true, FOLLOW_ON_ARRIVAL = true, REAIM_ON_LAYOUT = true, FOLLOW_ABOVE = false, SEEN_FROM_LOADED = false, JUMP_BEFORE_TAIL = false, IGNORE_LEFT_WHILE_SCROLLING = true, USER_INPUT_CANCELS = true, PRESS_CANCELS = false, FOCUS_ON_ARRIVAL = false, FOCUS_ANY_LATEST = false, AUTO_ANYTIME = false, FOCUS_WHILE_GAP_LEFT = false, JUMP_INTO_GAP = false, KEEP_WAIT_ON_GAP = false, SEES_END_DROPS_WAIT = false, GLIDE_JUMP = false).*
 }
 
 module bugNoHold {
-  import threadFollow(HOLD_WHILE_READING = false, RESIZE_HOLDS = true, FOLLOW_ON_ARRIVAL = true, REAIM_ON_LAYOUT = true, FOLLOW_ABOVE = false, SEEN_FROM_LOADED = false, JUMP_BEFORE_TAIL = false, IGNORE_LEFT_WHILE_SCROLLING = true, USER_INPUT_CANCELS = true, PRESS_CANCELS = false, FOCUS_ON_ARRIVAL = false, FOCUS_ANY_LATEST = false, AUTO_ANYTIME = false, FOCUS_WHILE_GAP_LEFT = false, JUMP_INTO_GAP = false, KEEP_WAIT_ON_GAP = false, SEES_END_DROPS_WAIT = false).*
+  import threadFollow(HOLD_WHILE_READING = false, RESIZE_HOLDS = true, FOLLOW_ON_ARRIVAL = true, REAIM_ON_LAYOUT = true, FOLLOW_ABOVE = false, SEEN_FROM_LOADED = false, JUMP_BEFORE_TAIL = false, IGNORE_LEFT_WHILE_SCROLLING = true, USER_INPUT_CANCELS = true, PRESS_CANCELS = false, FOCUS_ON_ARRIVAL = false, FOCUS_ANY_LATEST = false, AUTO_ANYTIME = false, FOCUS_WHILE_GAP_LEFT = false, JUMP_INTO_GAP = false, KEEP_WAIT_ON_GAP = false, SEES_END_DROPS_WAIT = false, GLIDE_JUMP = false).*
 }
 
 module bugHoldArrivalsOnly {
-  import threadFollow(HOLD_WHILE_READING = true, RESIZE_HOLDS = false, FOLLOW_ON_ARRIVAL = true, REAIM_ON_LAYOUT = true, FOLLOW_ABOVE = false, SEEN_FROM_LOADED = false, JUMP_BEFORE_TAIL = false, IGNORE_LEFT_WHILE_SCROLLING = true, USER_INPUT_CANCELS = true, PRESS_CANCELS = false, FOCUS_ON_ARRIVAL = false, FOCUS_ANY_LATEST = false, AUTO_ANYTIME = false, FOCUS_WHILE_GAP_LEFT = false, JUMP_INTO_GAP = false, KEEP_WAIT_ON_GAP = false, SEES_END_DROPS_WAIT = false).*
+  import threadFollow(HOLD_WHILE_READING = true, RESIZE_HOLDS = false, FOLLOW_ON_ARRIVAL = true, REAIM_ON_LAYOUT = true, FOLLOW_ABOVE = false, SEEN_FROM_LOADED = false, JUMP_BEFORE_TAIL = false, IGNORE_LEFT_WHILE_SCROLLING = true, USER_INPUT_CANCELS = true, PRESS_CANCELS = false, FOCUS_ON_ARRIVAL = false, FOCUS_ANY_LATEST = false, AUTO_ANYTIME = false, FOCUS_WHILE_GAP_LEFT = false, JUMP_INTO_GAP = false, KEEP_WAIT_ON_GAP = false, SEES_END_DROPS_WAIT = false, GLIDE_JUMP = false).*
 }
 
 module bugNoFollow {
-  import threadFollow(HOLD_WHILE_READING = true, RESIZE_HOLDS = true, FOLLOW_ON_ARRIVAL = false, REAIM_ON_LAYOUT = true, FOLLOW_ABOVE = false, SEEN_FROM_LOADED = false, JUMP_BEFORE_TAIL = false, IGNORE_LEFT_WHILE_SCROLLING = true, USER_INPUT_CANCELS = true, PRESS_CANCELS = false, FOCUS_ON_ARRIVAL = false, FOCUS_ANY_LATEST = false, AUTO_ANYTIME = false, FOCUS_WHILE_GAP_LEFT = false, JUMP_INTO_GAP = false, KEEP_WAIT_ON_GAP = false, SEES_END_DROPS_WAIT = false).*
+  import threadFollow(HOLD_WHILE_READING = true, RESIZE_HOLDS = true, FOLLOW_ON_ARRIVAL = false, REAIM_ON_LAYOUT = true, FOLLOW_ABOVE = false, SEEN_FROM_LOADED = false, JUMP_BEFORE_TAIL = false, IGNORE_LEFT_WHILE_SCROLLING = true, USER_INPUT_CANCELS = true, PRESS_CANCELS = false, FOCUS_ON_ARRIVAL = false, FOCUS_ANY_LATEST = false, AUTO_ANYTIME = false, FOCUS_WHILE_GAP_LEFT = false, JUMP_INTO_GAP = false, KEEP_WAIT_ON_GAP = false, SEES_END_DROPS_WAIT = false, GLIDE_JUMP = false).*
 }
 
 module bugFollowAbove {
-  import threadFollow(HOLD_WHILE_READING = true, RESIZE_HOLDS = true, FOLLOW_ON_ARRIVAL = true, REAIM_ON_LAYOUT = true, FOLLOW_ABOVE = true, SEEN_FROM_LOADED = false, JUMP_BEFORE_TAIL = false, IGNORE_LEFT_WHILE_SCROLLING = true, USER_INPUT_CANCELS = true, PRESS_CANCELS = false, FOCUS_ON_ARRIVAL = false, FOCUS_ANY_LATEST = false, AUTO_ANYTIME = false, FOCUS_WHILE_GAP_LEFT = false, JUMP_INTO_GAP = false, KEEP_WAIT_ON_GAP = false, SEES_END_DROPS_WAIT = false).*
+  import threadFollow(HOLD_WHILE_READING = true, RESIZE_HOLDS = true, FOLLOW_ON_ARRIVAL = true, REAIM_ON_LAYOUT = true, FOLLOW_ABOVE = true, SEEN_FROM_LOADED = false, JUMP_BEFORE_TAIL = false, IGNORE_LEFT_WHILE_SCROLLING = true, USER_INPUT_CANCELS = true, PRESS_CANCELS = false, FOCUS_ON_ARRIVAL = false, FOCUS_ANY_LATEST = false, AUTO_ANYTIME = false, FOCUS_WHILE_GAP_LEFT = false, JUMP_INTO_GAP = false, KEEP_WAIT_ON_GAP = false, SEES_END_DROPS_WAIT = false, GLIDE_JUMP = false).*
 }
 
 module bugSeenFromLoaded {
-  import threadFollow(HOLD_WHILE_READING = true, RESIZE_HOLDS = true, FOLLOW_ON_ARRIVAL = true, REAIM_ON_LAYOUT = true, FOLLOW_ABOVE = false, SEEN_FROM_LOADED = true, JUMP_BEFORE_TAIL = false, IGNORE_LEFT_WHILE_SCROLLING = true, USER_INPUT_CANCELS = true, PRESS_CANCELS = false, FOCUS_ON_ARRIVAL = false, FOCUS_ANY_LATEST = false, AUTO_ANYTIME = false, FOCUS_WHILE_GAP_LEFT = false, JUMP_INTO_GAP = false, KEEP_WAIT_ON_GAP = false, SEES_END_DROPS_WAIT = false).*
+  import threadFollow(HOLD_WHILE_READING = true, RESIZE_HOLDS = true, FOLLOW_ON_ARRIVAL = true, REAIM_ON_LAYOUT = true, FOLLOW_ABOVE = false, SEEN_FROM_LOADED = true, JUMP_BEFORE_TAIL = false, IGNORE_LEFT_WHILE_SCROLLING = true, USER_INPUT_CANCELS = true, PRESS_CANCELS = false, FOCUS_ON_ARRIVAL = false, FOCUS_ANY_LATEST = false, AUTO_ANYTIME = false, FOCUS_WHILE_GAP_LEFT = false, JUMP_INTO_GAP = false, KEEP_WAIT_ON_GAP = false, SEES_END_DROPS_WAIT = false, GLIDE_JUMP = false).*
 }
 
 module bugJumpBeforeTail {
-  import threadFollow(HOLD_WHILE_READING = true, RESIZE_HOLDS = true, FOLLOW_ON_ARRIVAL = true, REAIM_ON_LAYOUT = true, FOLLOW_ABOVE = false, SEEN_FROM_LOADED = false, JUMP_BEFORE_TAIL = true, IGNORE_LEFT_WHILE_SCROLLING = true, USER_INPUT_CANCELS = true, PRESS_CANCELS = false, FOCUS_ON_ARRIVAL = false, FOCUS_ANY_LATEST = false, AUTO_ANYTIME = false, FOCUS_WHILE_GAP_LEFT = false, JUMP_INTO_GAP = false, KEEP_WAIT_ON_GAP = false, SEES_END_DROPS_WAIT = false).*
+  import threadFollow(HOLD_WHILE_READING = true, RESIZE_HOLDS = true, FOLLOW_ON_ARRIVAL = true, REAIM_ON_LAYOUT = true, FOLLOW_ABOVE = false, SEEN_FROM_LOADED = false, JUMP_BEFORE_TAIL = true, IGNORE_LEFT_WHILE_SCROLLING = true, USER_INPUT_CANCELS = true, PRESS_CANCELS = false, FOCUS_ON_ARRIVAL = false, FOCUS_ANY_LATEST = false, AUTO_ANYTIME = false, FOCUS_WHILE_GAP_LEFT = false, JUMP_INTO_GAP = false, KEEP_WAIT_ON_GAP = false, SEES_END_DROPS_WAIT = false, GLIDE_JUMP = false).*
 }
 
 module bugLeaveWhileScrolling {
-  import threadFollow(HOLD_WHILE_READING = true, RESIZE_HOLDS = true, FOLLOW_ON_ARRIVAL = true, REAIM_ON_LAYOUT = true, FOLLOW_ABOVE = false, SEEN_FROM_LOADED = false, JUMP_BEFORE_TAIL = false, IGNORE_LEFT_WHILE_SCROLLING = false, USER_INPUT_CANCELS = true, PRESS_CANCELS = false, FOCUS_ON_ARRIVAL = false, FOCUS_ANY_LATEST = false, AUTO_ANYTIME = false, FOCUS_WHILE_GAP_LEFT = false, JUMP_INTO_GAP = false, KEEP_WAIT_ON_GAP = false, SEES_END_DROPS_WAIT = false).*
+  import threadFollow(HOLD_WHILE_READING = true, RESIZE_HOLDS = true, FOLLOW_ON_ARRIVAL = true, REAIM_ON_LAYOUT = true, FOLLOW_ABOVE = false, SEEN_FROM_LOADED = false, JUMP_BEFORE_TAIL = false, IGNORE_LEFT_WHILE_SCROLLING = false, USER_INPUT_CANCELS = true, PRESS_CANCELS = false, FOCUS_ON_ARRIVAL = false, FOCUS_ANY_LATEST = false, AUTO_ANYTIME = false, FOCUS_WHILE_GAP_LEFT = false, JUMP_INTO_GAP = false, KEEP_WAIT_ON_GAP = false, SEES_END_DROPS_WAIT = false, GLIDE_JUMP = false).*
 }
 
 module bugIgnoreUserInput {
-  import threadFollow(HOLD_WHILE_READING = true, RESIZE_HOLDS = true, FOLLOW_ON_ARRIVAL = true, REAIM_ON_LAYOUT = true, FOLLOW_ABOVE = false, SEEN_FROM_LOADED = false, JUMP_BEFORE_TAIL = false, IGNORE_LEFT_WHILE_SCROLLING = true, USER_INPUT_CANCELS = false, PRESS_CANCELS = false, FOCUS_ON_ARRIVAL = false, FOCUS_ANY_LATEST = false, AUTO_ANYTIME = false, FOCUS_WHILE_GAP_LEFT = false, JUMP_INTO_GAP = false, KEEP_WAIT_ON_GAP = false, SEES_END_DROPS_WAIT = false).*
+  import threadFollow(HOLD_WHILE_READING = true, RESIZE_HOLDS = true, FOLLOW_ON_ARRIVAL = true, REAIM_ON_LAYOUT = true, FOLLOW_ABOVE = false, SEEN_FROM_LOADED = false, JUMP_BEFORE_TAIL = false, IGNORE_LEFT_WHILE_SCROLLING = true, USER_INPUT_CANCELS = false, PRESS_CANCELS = false, FOCUS_ON_ARRIVAL = false, FOCUS_ANY_LATEST = false, AUTO_ANYTIME = false, FOCUS_WHILE_GAP_LEFT = false, JUMP_INTO_GAP = false, KEEP_WAIT_ON_GAP = false, SEES_END_DROPS_WAIT = false, GLIDE_JUMP = false).*
 }
 
 module bugPressCancelsJump {
-  import threadFollow(HOLD_WHILE_READING = true, RESIZE_HOLDS = true, FOLLOW_ON_ARRIVAL = true, REAIM_ON_LAYOUT = true, FOLLOW_ABOVE = false, SEEN_FROM_LOADED = false, JUMP_BEFORE_TAIL = false, IGNORE_LEFT_WHILE_SCROLLING = true, USER_INPUT_CANCELS = true, PRESS_CANCELS = true, FOCUS_ON_ARRIVAL = false, FOCUS_ANY_LATEST = false, AUTO_ANYTIME = false, FOCUS_WHILE_GAP_LEFT = false, JUMP_INTO_GAP = false, KEEP_WAIT_ON_GAP = false, SEES_END_DROPS_WAIT = false).*
+  import threadFollow(HOLD_WHILE_READING = true, RESIZE_HOLDS = true, FOLLOW_ON_ARRIVAL = true, REAIM_ON_LAYOUT = true, FOLLOW_ABOVE = false, SEEN_FROM_LOADED = false, JUMP_BEFORE_TAIL = false, IGNORE_LEFT_WHILE_SCROLLING = true, USER_INPUT_CANCELS = true, PRESS_CANCELS = true, FOCUS_ON_ARRIVAL = false, FOCUS_ANY_LATEST = false, AUTO_ANYTIME = false, FOCUS_WHILE_GAP_LEFT = false, JUMP_INTO_GAP = false, KEEP_WAIT_ON_GAP = false, SEES_END_DROPS_WAIT = false, GLIDE_JUMP = false).*
 }
 
 module bugFocusOnArrival {
-  import threadFollow(HOLD_WHILE_READING = true, RESIZE_HOLDS = true, FOLLOW_ON_ARRIVAL = true, REAIM_ON_LAYOUT = true, FOLLOW_ABOVE = false, SEEN_FROM_LOADED = false, JUMP_BEFORE_TAIL = false, IGNORE_LEFT_WHILE_SCROLLING = true, USER_INPUT_CANCELS = true, PRESS_CANCELS = false, FOCUS_ON_ARRIVAL = true, FOCUS_ANY_LATEST = false, AUTO_ANYTIME = false, FOCUS_WHILE_GAP_LEFT = false, JUMP_INTO_GAP = false, KEEP_WAIT_ON_GAP = false, SEES_END_DROPS_WAIT = false).*
+  import threadFollow(HOLD_WHILE_READING = true, RESIZE_HOLDS = true, FOLLOW_ON_ARRIVAL = true, REAIM_ON_LAYOUT = true, FOLLOW_ABOVE = false, SEEN_FROM_LOADED = false, JUMP_BEFORE_TAIL = false, IGNORE_LEFT_WHILE_SCROLLING = true, USER_INPUT_CANCELS = true, PRESS_CANCELS = false, FOCUS_ON_ARRIVAL = true, FOCUS_ANY_LATEST = false, AUTO_ANYTIME = false, FOCUS_WHILE_GAP_LEFT = false, JUMP_INTO_GAP = false, KEEP_WAIT_ON_GAP = false, SEES_END_DROPS_WAIT = false, GLIDE_JUMP = false).*
 }
 
 module bugFocusWhileGapLeft {
-  import threadFollow(HOLD_WHILE_READING = true, RESIZE_HOLDS = true, FOLLOW_ON_ARRIVAL = true, REAIM_ON_LAYOUT = true, FOLLOW_ABOVE = false, SEEN_FROM_LOADED = false, JUMP_BEFORE_TAIL = false, IGNORE_LEFT_WHILE_SCROLLING = true, USER_INPUT_CANCELS = true, PRESS_CANCELS = false, FOCUS_ON_ARRIVAL = false, FOCUS_ANY_LATEST = false, AUTO_ANYTIME = false, FOCUS_WHILE_GAP_LEFT = true, JUMP_INTO_GAP = false, KEEP_WAIT_ON_GAP = false, SEES_END_DROPS_WAIT = false).*
+  import threadFollow(HOLD_WHILE_READING = true, RESIZE_HOLDS = true, FOLLOW_ON_ARRIVAL = true, REAIM_ON_LAYOUT = true, FOLLOW_ABOVE = false, SEEN_FROM_LOADED = false, JUMP_BEFORE_TAIL = false, IGNORE_LEFT_WHILE_SCROLLING = true, USER_INPUT_CANCELS = true, PRESS_CANCELS = false, FOCUS_ON_ARRIVAL = false, FOCUS_ANY_LATEST = false, AUTO_ANYTIME = false, FOCUS_WHILE_GAP_LEFT = true, JUMP_INTO_GAP = false, KEEP_WAIT_ON_GAP = false, SEES_END_DROPS_WAIT = false, GLIDE_JUMP = false).*
 }
 
 module bugFocusAnyLatest {
-  import threadFollow(HOLD_WHILE_READING = true, RESIZE_HOLDS = true, FOLLOW_ON_ARRIVAL = true, REAIM_ON_LAYOUT = true, FOLLOW_ABOVE = false, SEEN_FROM_LOADED = false, JUMP_BEFORE_TAIL = false, IGNORE_LEFT_WHILE_SCROLLING = true, USER_INPUT_CANCELS = true, PRESS_CANCELS = false, FOCUS_ON_ARRIVAL = false, FOCUS_ANY_LATEST = true, AUTO_ANYTIME = false, FOCUS_WHILE_GAP_LEFT = false, JUMP_INTO_GAP = false, KEEP_WAIT_ON_GAP = false, SEES_END_DROPS_WAIT = false).*
+  import threadFollow(HOLD_WHILE_READING = true, RESIZE_HOLDS = true, FOLLOW_ON_ARRIVAL = true, REAIM_ON_LAYOUT = true, FOLLOW_ABOVE = false, SEEN_FROM_LOADED = false, JUMP_BEFORE_TAIL = false, IGNORE_LEFT_WHILE_SCROLLING = true, USER_INPUT_CANCELS = true, PRESS_CANCELS = false, FOCUS_ON_ARRIVAL = false, FOCUS_ANY_LATEST = true, AUTO_ANYTIME = false, FOCUS_WHILE_GAP_LEFT = false, JUMP_INTO_GAP = false, KEEP_WAIT_ON_GAP = false, SEES_END_DROPS_WAIT = false, GLIDE_JUMP = false).*
 }
 
 module bugNoReaim {
-  import threadFollow(HOLD_WHILE_READING = true, RESIZE_HOLDS = true, FOLLOW_ON_ARRIVAL = true, REAIM_ON_LAYOUT = false, FOLLOW_ABOVE = false, SEEN_FROM_LOADED = false, JUMP_BEFORE_TAIL = false, IGNORE_LEFT_WHILE_SCROLLING = true, USER_INPUT_CANCELS = true, PRESS_CANCELS = false, FOCUS_ON_ARRIVAL = false, FOCUS_ANY_LATEST = false, AUTO_ANYTIME = false, FOCUS_WHILE_GAP_LEFT = false, JUMP_INTO_GAP = false, KEEP_WAIT_ON_GAP = false, SEES_END_DROPS_WAIT = false).*
+  import threadFollow(HOLD_WHILE_READING = true, RESIZE_HOLDS = true, FOLLOW_ON_ARRIVAL = true, REAIM_ON_LAYOUT = false, FOLLOW_ABOVE = false, SEEN_FROM_LOADED = false, JUMP_BEFORE_TAIL = false, IGNORE_LEFT_WHILE_SCROLLING = true, USER_INPUT_CANCELS = true, PRESS_CANCELS = false, FOCUS_ON_ARRIVAL = false, FOCUS_ANY_LATEST = false, AUTO_ANYTIME = false, FOCUS_WHILE_GAP_LEFT = false, JUMP_INTO_GAP = false, KEEP_WAIT_ON_GAP = false, SEES_END_DROPS_WAIT = false, GLIDE_JUMP = false).*
 }
 
 module bugAutoAnytime {
-  import threadFollow(HOLD_WHILE_READING = true, RESIZE_HOLDS = true, FOLLOW_ON_ARRIVAL = true, REAIM_ON_LAYOUT = true, FOLLOW_ABOVE = false, SEEN_FROM_LOADED = false, JUMP_BEFORE_TAIL = false, IGNORE_LEFT_WHILE_SCROLLING = true, USER_INPUT_CANCELS = true, PRESS_CANCELS = false, FOCUS_ON_ARRIVAL = false, FOCUS_ANY_LATEST = false, AUTO_ANYTIME = true, FOCUS_WHILE_GAP_LEFT = false, JUMP_INTO_GAP = false, KEEP_WAIT_ON_GAP = false, SEES_END_DROPS_WAIT = false).*
+  import threadFollow(HOLD_WHILE_READING = true, RESIZE_HOLDS = true, FOLLOW_ON_ARRIVAL = true, REAIM_ON_LAYOUT = true, FOLLOW_ABOVE = false, SEEN_FROM_LOADED = false, JUMP_BEFORE_TAIL = false, IGNORE_LEFT_WHILE_SCROLLING = true, USER_INPUT_CANCELS = true, PRESS_CANCELS = false, FOCUS_ON_ARRIVAL = false, FOCUS_ANY_LATEST = false, AUTO_ANYTIME = true, FOCUS_WHILE_GAP_LEFT = false, JUMP_INTO_GAP = false, KEEP_WAIT_ON_GAP = false, SEES_END_DROPS_WAIT = false, GLIDE_JUMP = false).*
 }
 
 module bugJumpIntoGap {
-  import threadFollow(HOLD_WHILE_READING = true, RESIZE_HOLDS = true, FOLLOW_ON_ARRIVAL = true, REAIM_ON_LAYOUT = true, FOLLOW_ABOVE = false, SEEN_FROM_LOADED = false, JUMP_BEFORE_TAIL = false, IGNORE_LEFT_WHILE_SCROLLING = true, USER_INPUT_CANCELS = true, PRESS_CANCELS = false, FOCUS_ON_ARRIVAL = false, FOCUS_ANY_LATEST = false, AUTO_ANYTIME = false, FOCUS_WHILE_GAP_LEFT = false, JUMP_INTO_GAP = true, KEEP_WAIT_ON_GAP = false, SEES_END_DROPS_WAIT = false).*
+  import threadFollow(HOLD_WHILE_READING = true, RESIZE_HOLDS = true, FOLLOW_ON_ARRIVAL = true, REAIM_ON_LAYOUT = true, FOLLOW_ABOVE = false, SEEN_FROM_LOADED = false, JUMP_BEFORE_TAIL = false, IGNORE_LEFT_WHILE_SCROLLING = true, USER_INPUT_CANCELS = true, PRESS_CANCELS = false, FOCUS_ON_ARRIVAL = false, FOCUS_ANY_LATEST = false, AUTO_ANYTIME = false, FOCUS_WHILE_GAP_LEFT = false, JUMP_INTO_GAP = true, KEEP_WAIT_ON_GAP = false, SEES_END_DROPS_WAIT = false, GLIDE_JUMP = false).*
 }
 
 module bugKeepWaitOnGap {
-  import threadFollow(HOLD_WHILE_READING = true, RESIZE_HOLDS = true, FOLLOW_ON_ARRIVAL = true, REAIM_ON_LAYOUT = true, FOLLOW_ABOVE = false, SEEN_FROM_LOADED = false, JUMP_BEFORE_TAIL = false, IGNORE_LEFT_WHILE_SCROLLING = true, USER_INPUT_CANCELS = true, PRESS_CANCELS = false, FOCUS_ON_ARRIVAL = false, FOCUS_ANY_LATEST = false, AUTO_ANYTIME = false, FOCUS_WHILE_GAP_LEFT = false, JUMP_INTO_GAP = false, KEEP_WAIT_ON_GAP = true, SEES_END_DROPS_WAIT = false).*
+  import threadFollow(HOLD_WHILE_READING = true, RESIZE_HOLDS = true, FOLLOW_ON_ARRIVAL = true, REAIM_ON_LAYOUT = true, FOLLOW_ABOVE = false, SEEN_FROM_LOADED = false, JUMP_BEFORE_TAIL = false, IGNORE_LEFT_WHILE_SCROLLING = true, USER_INPUT_CANCELS = true, PRESS_CANCELS = false, FOCUS_ON_ARRIVAL = false, FOCUS_ANY_LATEST = false, AUTO_ANYTIME = false, FOCUS_WHILE_GAP_LEFT = false, JUMP_INTO_GAP = false, KEEP_WAIT_ON_GAP = true, SEES_END_DROPS_WAIT = false, GLIDE_JUMP = false).*
 }
 
 module bugSeesEndDropsWait {
-  import threadFollow(HOLD_WHILE_READING = true, RESIZE_HOLDS = true, FOLLOW_ON_ARRIVAL = true, REAIM_ON_LAYOUT = true, FOLLOW_ABOVE = false, SEEN_FROM_LOADED = false, JUMP_BEFORE_TAIL = false, IGNORE_LEFT_WHILE_SCROLLING = true, USER_INPUT_CANCELS = true, PRESS_CANCELS = false, FOCUS_ON_ARRIVAL = false, FOCUS_ANY_LATEST = false, AUTO_ANYTIME = false, FOCUS_WHILE_GAP_LEFT = false, JUMP_INTO_GAP = false, KEEP_WAIT_ON_GAP = false, SEES_END_DROPS_WAIT = true).*
+  import threadFollow(HOLD_WHILE_READING = true, RESIZE_HOLDS = true, FOLLOW_ON_ARRIVAL = true, REAIM_ON_LAYOUT = true, FOLLOW_ABOVE = false, SEEN_FROM_LOADED = false, JUMP_BEFORE_TAIL = false, IGNORE_LEFT_WHILE_SCROLLING = true, USER_INPUT_CANCELS = true, PRESS_CANCELS = false, FOCUS_ON_ARRIVAL = false, FOCUS_ANY_LATEST = false, AUTO_ANYTIME = false, FOCUS_WHILE_GAP_LEFT = false, JUMP_INTO_GAP = false, KEEP_WAIT_ON_GAP = false, SEES_END_DROPS_WAIT = true, GLIDE_JUMP = false).*
+}
+
+module bugGlideJump {
+  import threadFollow(HOLD_WHILE_READING = true, RESIZE_HOLDS = true, FOLLOW_ON_ARRIVAL = true, REAIM_ON_LAYOUT = true, FOLLOW_ABOVE = false, SEEN_FROM_LOADED = false, JUMP_BEFORE_TAIL = false, IGNORE_LEFT_WHILE_SCROLLING = true, USER_INPUT_CANCELS = true, PRESS_CANCELS = false, FOCUS_ON_ARRIVAL = false, FOCUS_ANY_LATEST = false, AUTO_ANYTIME = false, FOCUS_WHILE_GAP_LEFT = false, JUMP_INTO_GAP = false, KEEP_WAIT_ON_GAP = false, SEES_END_DROPS_WAIT = false, GLIDE_JUMP = true).*
 }

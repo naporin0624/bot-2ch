@@ -123,7 +123,7 @@ const runFollow = (effect: FollowEffect, place: Place, end: RefObject<HTMLElemen
       end.current?.scrollIntoView({ block: 'end', behavior: scrollBehavior() });
       return;
     case 'scrollToPost':
-      document.getElementById(postElementID(effect.no))?.scrollIntoView({ block: 'start', behavior: scrollBehavior() });
+      document.getElementById(postElementID(effect.no))?.scrollIntoView({ block: 'start', behavior: effect.motion === 'smooth' ? scrollBehavior() : 'instant' });
       return;
     case 'holdPosition':
       drivers.follow.dispatch({ kind: 'held', residual: place.hold(effect.residual) });

@@ -6,6 +6,7 @@ const IDLE: ReadingJump = { kind: 'idle' };
 const AWAITING: ReadingJump = { kind: 'awaitingLatest', load: 'requested' };
 const LOADING: ReadingJump = { kind: 'awaitingLatest', load: 'issued' };
 const toPost = (no: number): ReadingJump => ({ kind: 'requested', no });
+const moveTo = (no: number): ReadingJump => ({ kind: 'moveRequested', no });
 const STARTED: ReadingJump = { kind: 'started' };
 
 type Following = Extract<FollowState, { kind: 'following' }>;
@@ -205,17 +206,20 @@ describe('transition: reading on by itself (a gap marker near the viewport)', ()
 
 describe('transition: a jump to a post (>>N 移動, #res-N on open)', () => {
   it.each<[string, FollowState, FollowEvent, FollowState]>([
-    ['from the end to a loaded post: read from there, scroll to it and focus it', following('idle'), jumpPost(4, 'loaded', 9), reading(9, toPost(4), focusOn(4))],
+    ['from the end to a loaded post: read from there, move to it and focus it', following('idle'), jumpPost(4, 'loaded', 9), reading(9, moveTo(4), focusOn(4))],
     ['from the end to a post in a gap: wait for its read, keep counting from the end', following('idle', awaitingGap), jumpPost(500, 'gap', 990), reading(990, AWAIT_POST, awaitingGap)],
-    ['reading, to a loaded post: the count stays', reading(5), jumpPost(4, 'loaded'), reading(5, toPost(4), focusOn(4))],
+    ['reading, to a loaded post: the count stays', reading(5), jumpPost(4, 'loaded'), reading(5, moveTo(4), focusOn(4))],
     ['reading, to a post in a gap: the count stays', reading(5, STARTED), jumpPost(500, 'gap'), reading(5, AWAIT_POST)],
-    ['a new jump replaces a waiting one', reading(5, LOADING_POST), jumpPost(4, 'loaded'), reading(5, toPost(4), focusOn(4))],
+    ['a new jump replaces a waiting one', reading(5, LOADING_POST), jumpPost(4, 'loaded'), reading(5, moveTo(4), focusOn(4))],
     ['a jump replaces 最新へ waiting for the tail', reading(5, LOADING), jumpPost(500, 'gap'), reading(5, AWAIT_POST)],
     ['a post outside the thread changes nothing (following)', following('idle'), jumpPost(9999, 'absent'), following('idle')],
     ['a post outside the thread changes nothing (reading)', reading(5, LOADING_POST), jumpPost(9999, 'absent'), reading(5, LOADING_POST)],
     ['issued marks the jump read as issued', reading(5, AWAIT_POST), ISSUED, reading(5, LOADING_POST)],
     ['issued while the jump read runs stays', reading(5, LOADING_POST), ISSUED, reading(5, LOADING_POST)],
-    ['the post shown: scroll to it and focus it', reading(5, LOADING_POST), postsShown(1, 500, 501), reading(5, toPost(500), focusOn(500))],
+    ['the post shown: move to it and focus it', reading(5, LOADING_POST), postsShown(1, 500, 501), reading(5, moveTo(500), focusOn(500))],
+    ['issued: the move ran at once (nothing keeps running)', reading(5, moveTo(500), focusOn(500)), ISSUED, reading(5)],
+    ['a layout change right after the move holds the place', reading(5, moveTo(500)), LAYOUT, reading(5, moveTo(500), HOLD)],
+    ['moving up keeps a move not yet issued', reading(5, moveTo(500)), leftEnd(9, true), reading(5, moveTo(500))],
     ['other posts shown: keep waiting', reading(5, LOADING_POST), postsShown(1, 2, 499), reading(5, LOADING_POST)],
     ['posts shown with no jump waiting change nothing', reading(5), postsShown(500), reading(5)],
     ['posts shown while our scroll to that post is requested change nothing', reading(5, toPost(500)), postsShown(500), reading(5, toPost(500))],
@@ -256,7 +260,7 @@ describe('fx', () => {
     ['following holding', following('idle', { ...HOLD, residual: 0.5 }), [{ kind: 'holdPosition', residual: 0.5 }]],
     ['reading idle', reading(5), []],
     ['reading holding', reading(5, IDLE, { ...HOLD, residual: -0.25 }), [{ kind: 'holdPosition', residual: -0.25 }]],
-    ['reading requested scrolls to the post', reading(9, toPost(6)), [{ kind: 'scrollToPost', no: 6 }]],
+    ['reading requested scrolls to the post', reading(9, toPost(6)), [{ kind: 'scrollToPost', no: 6, motion: 'smooth' }]],
     ['reading awaiting the tail asks for it', reading(5, AWAITING), [{ kind: 'loadLatest' }]],
     ['reading with the tail read issued', reading(5, LOADING), []],
     ['reading started', reading(5, STARTED), []],
@@ -264,7 +268,7 @@ describe('fx', () => {
       'scroll before focus',
       reading(9, toPost(6), focusOn(6)),
       [
-        { kind: 'scrollToPost', no: 6 },
+        { kind: 'scrollToPost', no: 6, motion: 'smooth' },
         { kind: 'focusPost', no: 6 },
       ],
     ],
@@ -273,6 +277,14 @@ describe('fx', () => {
     ['reading on by itself', reading(5, IDLE, AUTO), [{ kind: 'readForward', to: 850 }]],
     ['a jump to a post in a gap asks for its read', reading(5, AWAIT_POST), [{ kind: 'loadPost', no: 500 }]],
     ['a jump read already issued asks for nothing', reading(5, LOADING_POST), []],
+    [
+      'a move to a post moves at once, then focuses it',
+      reading(5, moveTo(500), focusOn(500)),
+      [
+        { kind: 'scrollToPost', no: 500, motion: 'instant' },
+        { kind: 'focusPost', no: 500 },
+      ],
+    ],
   ])('%s', (_, state, effects) => {
     expect(fx(state)).toEqual(effects);
   });

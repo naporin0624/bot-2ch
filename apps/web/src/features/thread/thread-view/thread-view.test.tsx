@@ -391,7 +391,7 @@ describe('ThreadView', () => {
     fireEvent.click(within(dialog).getByRole('link', { name: 'レス 150 へ移動' }));
     await waitFor(() => expect(document.activeElement?.id).toBe('res-150'));
     expect(urls().at(-1)).toBe(`/api/threads/${THREAD_ID}/posts?limit=50&max_chars=20000&after=149&until=200`);
-    expect(scrolledInto).toHaveBeenLastCalledWith('res-150', { block: 'start', behavior: 'auto' });
+    expect(scrolledInto).toHaveBeenLastCalledWith('res-150', { block: 'start', behavior: 'instant' });
     expect(window.location.hash).toBe('#res-150');
     expect(gapTexts()).toEqual(['3〜149 の 147 件は読み込んでいません', '200〜200 の 1 件は読み込んでいません']);
   });
@@ -402,7 +402,7 @@ describe('ThreadView', () => {
     const dialog = await screen.findByRole('dialog', { name: 'レス 1' });
     fireEvent.click(within(dialog).getByRole('link', { name: 'レス 1 へ移動' }));
     await waitFor(() => expect(document.activeElement?.id).toBe('res-1'));
-    expect(scrolledInto).toHaveBeenLastCalledWith('res-1', { block: 'start', behavior: 'auto' });
+    expect(scrolledInto).toHaveBeenLastCalledWith('res-1', { block: 'start', behavior: 'instant' });
     expect(urls()).toEqual([]);
   });
 
@@ -411,7 +411,7 @@ describe('ThreadView', () => {
     const { urls } = setup(page([post(1), post(2)], ofThread(200)), page(range(120, 169), ofThread(200)));
     await waitFor(() => expect(document.activeElement?.id).toBe('res-120'));
     expect(urls()).toEqual([`/api/threads/${THREAD_ID}/posts?limit=50&max_chars=20000&after=119&until=200`]);
-    expect(scrolledInto).toHaveBeenLastCalledWith('res-120', { block: 'start', behavior: 'auto' });
+    expect(scrolledInto).toHaveBeenLastCalledWith('res-120', { block: 'start', behavior: 'instant' });
   });
 
   it('opens at a #res-N link to a loaded post without a read', async () => {
