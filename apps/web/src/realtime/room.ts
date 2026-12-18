@@ -8,7 +8,7 @@ import { fx as batchFx, restoreBoardBatch, transition as batchTransition } from 
 import type { BoardBatch, BoardBatchEffect, BoardBatchEvent } from '../server/services/realtime/board-batch';
 import { isWebSocketUpgrade } from '../server/services/realtime/origin';
 import type { RoomCall } from '../server/services/realtime/route-signal';
-import { encodeBoardBatch, encodeRoomSignal } from '../server/services/realtime/wire';
+import { encodeBoardBatch, encodeBoardDeleted, encodeRoomSignal } from '../server/services/realtime/wire';
 
 // Signal room for one thread ("thread:{id}") or board ("board:{slug}") (design spec §2.3). A thin driver over
 // two automata: the thread room (packages/domain/src/room.ts) for sockets and `posted`, and the board batch
@@ -71,6 +71,9 @@ export class RoomDO extends DurableObject<Env> {
         return;
       case 'board':
         await this.#board({ kind: 'notify', change: call.change });
+        return;
+      case 'boardDeleted':
+        await this.#board({ kind: 'boardDeleted' });
         return;
     }
   }
@@ -146,6 +149,9 @@ export class RoomDO extends DurableObject<Env> {
         return;
       case 'broadcast':
         this.#broadcast(encodeBoardBatch(effect.batch));
+        return;
+      case 'broadcastBoardDeleted':
+        this.#broadcast(encodeBoardDeleted());
         return;
     }
   }

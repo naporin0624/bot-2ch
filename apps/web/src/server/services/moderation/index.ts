@@ -1,6 +1,6 @@
 import { PostNotFoundError, ThreadNotFoundError, ValidationError } from '@bot-2ch/domain/errors';
 import type { StorageUnavailableError } from '@bot-2ch/domain/errors';
-import type { EpochMillis, PostNo, ThreadID } from '@bot-2ch/domain/model';
+import type { BoardSlug, EpochMillis, PostNo, ThreadID } from '@bot-2ch/domain/model';
 import { transition as threadTransition } from '@bot-2ch/domain/thread-lifecycle';
 import { errAsync, okAsync } from 'neverthrow';
 import type { ResultAsync } from 'neverthrow';
@@ -46,8 +46,19 @@ const afterThreadDeleted = (deps: ModerationServiceDeps, record: ThreadRecord, n
   later(deps, `purge of thread ${record.thread.id}`, runThreadFx(deps, record, state, now));
 };
 
+/** The board room's open pages pull the board again; a lost signal is recovered by their periodic pull. */
+const notifyBoardDeleted = (deps: ModerationServiceDeps, board: BoardSlug): void => {
+  deps.defer(
+    deps.realtime.notify({ kind: 'boardDeleted', board }).match(
+      () => undefined,
+      (error) => console.error('[moderation] boardDeleted signal failed', board, error),
+    ),
+  );
+};
+
 /** Threads of a deleted board: each one's row is read again and purged after the response. */
-const afterBoardDeleted = (deps: ModerationServiceDeps, threadIDs: readonly ThreadID[], now: EpochMillis): void => {
+const afterBoardDeleted = (deps: ModerationServiceDeps, board: BoardSlug, threadIDs: readonly ThreadID[], now: EpochMillis): void => {
+  notifyBoardDeleted(deps, board);
   for (const threadID of threadIDs) {
     later(
       deps,
@@ -86,11 +97,12 @@ export const createModerationService = (deps: ModerationServiceDeps): Moderation
       .asyncAndThen(() => deps.boards.require(board))
       .andThen(() => {
         const now = deps.now();
-        return deps.moderation.deleteBoard(board, reason, now).map((threadIDs) => afterBoardDeleted(deps, threadIDs, now));
+        return deps.moderation.deleteBoard(board, reason, now).map((threadIDs) => afterBoardDeleted(deps, board, threadIDs, now));
       }),
   banPrincipal: (admin, { principal, reason }) =>
     deps
       .admin(admin, 'ban_principal')
       .asyncAndThen(() => (deps.admins.has(principal) ? errAsync(new ValidationError([{ path: 'principal', message: 'an admin cannot be banned' }])) : okAsync(undefined)))
       .andThen(() => deps.moderation.ban(principal, reason, admin, deps.now())),
+  isAdmin: (principal) => deps.admins.has(principal),
 });

@@ -15,6 +15,8 @@ const queued = (pending: BoardBatch, alarm: 'unset' | 'set', gone: readonly Thre
 const flushing = (batch: BoardBatch): BoardBatchState => ({ kind: 'flushing', batch });
 const notify = (change: BoardChange): BoardBatchEvent => ({ kind: 'notify', change });
 const alarm: BoardBatchEvent = { kind: 'alarm' };
+const boardDeleted: BoardBatchEvent = { kind: 'boardDeleted' };
+const announcing: BoardBatchState = { kind: 'announcing' };
 
 describe('changedThreadID', () => {
   it.each<{ change: BoardChange; expected: ThreadID }>([
@@ -69,6 +71,10 @@ describe('transition', () => {
     { name: 'flushing ignores notify', state: flushing([upsert(2)]), event: notify(upsert(3)), expected: flushing([upsert(2)]) },
     { name: 'flushing ignores alarm', state: flushing([upsert(2)]), event: alarm, expected: flushing([upsert(2)]) },
     { name: 'a deletion queues and records a tombstone', state: idle([upsert(2)], 'set'), event: notify(deleted()), expected: queued([deleted()], 'set', [THREAD_ID]) },
+    { name: 'boardDeleted announces at once, leaving the pending batch and its alarm alone', state: idle([upsert(2)], 'set', [OTHER_ID]), event: boardDeleted, expected: announcing },
+    { name: 'boardDeleted with nothing pending still announces', state: idle([], 'unset'), event: boardDeleted, expected: announcing },
+    { name: 'queued ignores boardDeleted', state: queued([upsert(2)], 'set'), event: boardDeleted, expected: queued([upsert(2)], 'set') },
+    { name: 'flushing ignores boardDeleted', state: flushing([upsert(2)]), event: boardDeleted, expected: flushing([upsert(2)]) },
     { name: 'a deletion of a thread already in the batch replaces it', state: idle([], 'unset', [OTHER_ID]), event: notify(deleted()), expected: queued([deleted()], 'unset', [OTHER_ID, THREAD_ID]) },
   ])('$name', ({ state, event, expected }) => {
     expect(transition(state, event)).toEqual(expected);
@@ -82,8 +88,17 @@ describe('transition', () => {
     { name: 'flushing, any event', state: flushing([upsert(2)]), event: notify(upsert(9)) },
     { name: 'a late upsert of a deleted thread, after the flush', state: idle([], 'unset', [THREAD_ID]), event: notify(upsert(9)) },
     { name: 'the deletion again, after the flush', state: idle([], 'unset', [THREAD_ID]), event: notify(deleted()) },
+    { name: 'announcing, a notify', state: announcing, event: notify(upsert(2)) },
+    { name: 'announcing, an alarm', state: announcing, event: alarm },
+    { name: 'announcing, boardDeleted again', state: announcing, event: boardDeleted },
   ])('returns the same state for $name (the driver runs no effects)', ({ state, event }) => {
     expect(transition(state, event)).toBe(state);
+  });
+
+  it('announces a retried boardDeleted again: the pages only pull the board once more (retryable)', () => {
+    const rebuilt = restoreBoardBatch(undefined, 'unset', undefined);
+
+    expect(fx(transition(rebuilt, boardDeleted))).toEqual(fx(transition(transition(rebuilt, boardDeleted), boardDeleted)));
   });
 
   it('is idempotent: the same notify on the state rebuilt after it changes nothing (retryable)', () => {
@@ -157,6 +172,7 @@ describe('fx', () => {
       state: flushing([upsert(2)]),
       expected: [{ kind: 'clearPending' }, { kind: 'broadcast', batch: [upsert(2)] }],
     },
+    { name: 'announcing broadcasts boardDeleted and stores nothing', state: announcing, expected: [{ kind: 'broadcastBoardDeleted' }] },
   ])('$name', ({ state, expected }) => {
     expect(fx(state)).toEqual(expected);
   });

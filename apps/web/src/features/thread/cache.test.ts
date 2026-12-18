@@ -1,4 +1,4 @@
-import type { Post, PostNo } from '@bot-2ch/domain/model';
+import type { Post, PostNo, Thread } from '@bot-2ch/domain/model';
 import { describe, expect, it } from 'vitest';
 import { THREAD_ID, deletedPost, thread, visiblePost } from '../../server/domain.fixture';
 import type { ThreadPosts } from '../../server/services/types';
@@ -16,6 +16,7 @@ import {
   insertPage,
   lastLoadedNo,
   latestThread,
+  markThreadDeleted,
   rangeWindow,
   replacePost,
   threadItems,
@@ -165,6 +166,38 @@ describe('appendPosts', () => {
   it('leaves an empty cache alone', () => {
     const empty = data();
     expect(appendPosts(empty, page(1))).toBe(empty);
+  });
+});
+
+describe('markThreadDeleted', () => {
+  const stated = (state: Thread['state'], ...nos: number[]): ThreadPosts => ({ thread: { ...thread, state }, posts: nos.map(post), nextAfterNo: null, nextBeforeNo: null });
+
+  it('marks every page deleted, so the freshest metadata shows the notice wherever it is', () => {
+    const marked = markThreadDeleted(data(stated({ kind: 'open' }, 1), stated({ kind: 'full' }, 9), stated({ kind: 'open' }, 5)), 9);
+
+    expect(marked.pages.map((p) => p.thread.state)).toEqual([
+      { kind: 'deleted', deletedAt: 9 },
+      { kind: 'deleted', deletedAt: 9 },
+      { kind: 'deleted', deletedAt: 9 },
+    ]);
+    expect(latestThread(marked)?.state).toEqual({ kind: 'deleted', deletedAt: 9 });
+  });
+
+  it('marks the pages still open when one is already deleted', () => {
+    const marked = markThreadDeleted(data(stated({ kind: 'deleted', deletedAt: 3 }, 1), stated({ kind: 'open' }, 2)), 9);
+    expect(marked.pages.map((p) => p.thread.state.kind)).toEqual(['deleted', 'deleted']);
+  });
+
+  it('keeps a thread that is already deleted as it is', () => {
+    const before = data(stated({ kind: 'deleted', deletedAt: 3 }));
+
+    expect(markThreadDeleted(before, 9)).toBe(before);
+  });
+
+  it('leaves an empty cache alone', () => {
+    const empty = data();
+
+    expect(markThreadDeleted(empty, 9)).toBe(empty);
   });
 });
 

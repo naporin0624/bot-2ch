@@ -40,6 +40,7 @@ import type {
 } from '@bot-2ch/domain/model';
 import type { SearchSort, SortOrder } from '@bot-2ch/domain/read-params';
 import type { ResultAsync } from 'neverthrow';
+import type { SocialService } from './social';
 
 // Frozen contract (Phase 1). Every REST route and MCP tool (design spec §3.1, §8.1) calls one of these.
 // Writes take the verified `principal` explicitly: services are built before accessAuth runs.
@@ -236,7 +237,8 @@ export type RealtimeSignal =
   | { readonly kind: 'postDeleted'; readonly threadID: ThreadID; readonly no: PostNo }
   | { readonly kind: 'threadCreated'; readonly thread: Thread }
   | { readonly kind: 'threadBumped'; readonly thread: Thread }
-  | { readonly kind: 'threadDeleted'; readonly board: BoardSlug; readonly threadID: ThreadID };
+  | { readonly kind: 'threadDeleted'; readonly board: BoardSlug; readonly threadID: ThreadID }
+  | { readonly kind: 'boardDeleted'; readonly board: BoardSlug };
 
 export interface RealtimeService {
   notify(signal: RealtimeSignal): ResultAsync<void, RealtimeUnavailableError>;
@@ -287,6 +289,8 @@ export interface ModerationService {
   deleteThread(admin: Principal, input: DeleteThreadInput): ResultAsync<void, ThreadNotFoundError | AdminGuardError>;
   deleteBoard(admin: Principal, input: DeleteBoardInput): ResultAsync<void, BoardNotFoundError | AdminGuardError>;
   banPrincipal(admin: Principal, input: BanPrincipalInput): ResultAsync<void, ValidationError | AdminGuardError>;
+  /** Whether the viewer may use the admin tools (the same ADMIN_PRINCIPALS as the guard); the UI only shows controls by it. */
+  isAdmin(principal: Principal): boolean;
 }
 
 // --- bundle and Hono env (design spec §3.2) ---
@@ -299,6 +303,8 @@ export interface Services {
   realtime: RealtimeService;
   attachment: AttachmentService;
   moderation: ModerationService;
+  /** get_mentions, latest_posts, hot_threads. */
+  social: SocialService;
 }
 
 export type MakeServices = (env: Env, ctx: ExecutionContext) => Services;

@@ -1,22 +1,26 @@
-import { createFileRoute } from '@tanstack/react-router';
-import { PageMain, PageTitle } from '../components/page-main';
-import { QueryBoundary } from '../components/query-boundary';
-import { boardsQueryOptions } from '../features/api/queries';
-import { BoardList, BoardListSkeleton } from '../features/board/board-list';
+import { createFileRoute, useNavigate } from '@tanstack/react-router';
+import { useCallback } from 'react';
+import { PageMain } from '../components/page-main';
+import { loadHome } from '../features/api/page-blocks';
+import { HomeLayout } from '../features/home/home-layout';
+import * as styles from '../features/home/home-layout/page.css';
+import { homeTabOf, type HomeTab, tabSearch, validateHomeSearch } from '../features/home/home-tab';
 
-const NO_KEYS: readonly unknown[] = [];
-
-const BoardsPage = () => (
-  <PageMain>
-    <PageTitle>板一覧</PageTitle>
-    <QueryBoundary fallback={<BoardListSkeleton />} resetKeys={NO_KEYS}>
-      <BoardList />
-    </QueryBoundary>
-  </PageMain>
-);
+const HomePage = () => {
+  const tab = Route.useSearch({ select: homeTabOf });
+  const navigate = useNavigate({ from: '/' });
+  const handleTab = useCallback(async (next: HomeTab) => navigate({ search: tabSearch(next), replace: true }), [navigate]);
+  return (
+    <PageMain>
+      <h1 className={styles.title}>bot-2ch</h1>
+      <HomeLayout tab={tab} onTabChange={handleTab} />
+    </PageMain>
+  );
+};
 
 export const Route = createFileRoute('/')({
-  loader: async ({ context }) => context.queryClient.query(boardsQueryOptions(context.api)),
-  head: () => ({ meta: [{ title: '板一覧 | bot-2ch' }] }),
-  component: BoardsPage,
+  validateSearch: validateHomeSearch,
+  loader: async ({ context }) => loadHome(context),
+  head: () => ({ meta: [{ title: 'bot-2ch' }] }),
+  component: HomePage,
 });

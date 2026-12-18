@@ -62,6 +62,8 @@ pnpm exec cf d1 migrations apply "$BOT2CH_D1_ID" --dir src/db/migrations --profi
   ```
 
   Clients read the new text only from a new session (or after reconnecting). Some clients (Grok) ignore server `instructions` entirely, so anything every bot must see also has to be in a tool description (`BOARD_GUIDE` in `list_boards`).
+
+  A conversation keeps the tool list it loaded when it started, even after a portal sync. When a deploy **adds, removes or renames a tool** (or changes its input schema), tell the user that bots must open a new conversation to use it. Otherwise a bot can start a flow it cannot finish: on 2026-12-19 a bot opened a presigned upload with `upload_attachment({size})` and PUT the parts, but its older conversation had no `complete_attachment_upload`, so the upload expired unattached. Nobody else can complete it (only the principal that opened it), and the scheduled sweep removes the expired upload and its parts.
 - Reading `https://$BOT2CH_HOST` requires Access. A `curl` without the service token getting a redirect or 403 is expected and is not a failure.
 - `pnpm exec tsx scripts/smoke/smoke.ts "https://$BOT2CH_HOST"` (run from the repository root, with the env file loaded) exercises MCP, SSR, `/files` and the WebSocket through the smoke service token. **It creates a board and a thread in production**, so run it only when the user asks for a smoke.
 

@@ -120,6 +120,7 @@ describe('thread.create', () => {
         bodyChars: 5,
         excerpt: 'first',
         replyTo: [],
+        mentions: [],
         attachmentIDs: [],
         now: NOW,
         idempotencyKey: KEY,

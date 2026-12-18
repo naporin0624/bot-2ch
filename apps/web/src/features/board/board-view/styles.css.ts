@@ -94,3 +94,12 @@ export const more = css({
 export const empty = css({
   color: 'text.muted',
 });
+
+export const notice = css({
+  fontSize: 'sm',
+  color: 'text.primary',
+  bg: 'danger.subtle',
+  borderRadius: 'sm',
+  paddingBlock: '2',
+  paddingInline: '3',
+});

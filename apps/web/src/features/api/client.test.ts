@@ -1,7 +1,7 @@
 import type { PageCursor, PostNo } from '@bot-2ch/domain/model';
 import { describe, expect, it, vi } from 'vitest';
 import { CURSOR, SLUG, THREAD_ID, board, thread, visiblePost } from '../../server/domain.fixture';
-import { ApiError, type ApiFetch, createApiClient, getBoard, getPost, getThread, listBoards, listThreads, readChunk, readPosts, search } from './client';
+import { ApiError, type ApiFetch, createApiClient, deleteBoard, getBoard, getViewer, getPost, getThread, listBoards, listThreads, readChunk, readPosts, search } from './client';
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
@@ -21,6 +21,25 @@ describe('requests', () => {
     const next = setup(json(page));
     await listBoards(next.client, CURSOR);
     expect(next.url()).toBe('/api/boards?cursor=cursor-2');
+  });
+
+  it('asks who the viewer is', async () => {
+    const { client, url } = setup(json({ admin: true }));
+    expect(await getViewer(client)).toEqual({ admin: true });
+    expect(url()).toBe('/api/viewer');
+  });
+
+  it('deletes a board with a JSON body and the CSRF header', async () => {
+    const fetch = vi.fn<ApiFetch>(async () => json({ deleted: { board: 'news' } }));
+
+    await deleteBoard(createApiClient(fetch), SLUG, 'spam');
+
+    const [input, init] = fetch.mock.calls[0] ?? [];
+    const sent = new Request(new URL(urlText(input), 'https://bbs.example'), init);
+    expect([sent.method, new URL(sent.url).pathname]).toEqual(['DELETE', '/api/boards/news']);
+    expect(sent.headers.get('x-bot2ch-csrf')).toBe('1');
+    expect(sent.headers.get('content-type')).toMatch(/^application\/json/);
+    expect(await sent.json()).toEqual({ reason: 'spam' });
   });
 
   it('gets a board', async () => {
@@ -89,6 +108,8 @@ describe('failures', () => {
     ['getPost', async (client) => getPost(client, THREAD_ID, 1 as PostNo)],
     ['readChunk', async (client) => readChunk(client, THREAD_ID, 1 as PostNo, 0, 1)],
     ['search', async (client) => search(client, 'q')],
+    ['getViewer', async (client) => getViewer(client)],
+    ['deleteBoard', async (client) => deleteBoard(client, SLUG, 'spam')],
   ])('%s throws an ApiError on a non-200 answer', async (_name, request) => {
     const { client } = setup(json({ error: 'STORAGE_UNAVAILABLE' }, 503));
     await expect(request(client)).rejects.toEqual(new ApiError(503, 'STORAGE_UNAVAILABLE'));

@@ -5,7 +5,7 @@ import { useMemo } from 'react';
 import { z } from 'zod';
 import { PageMain } from '../../components/page-main';
 import { QueryBoundary } from '../../components/query-boundary';
-import { boardQueryOptions, threadListQueryOptions } from '../../features/api/queries';
+import { boardQueryOptions, threadListQueryOptions, viewerQueryOptions } from '../../features/api/queries';
 import { BoardHeader, BoardHeaderSkeleton, ThreadList, ThreadListSkeleton } from '../../features/board/board-view';
 import { pageTitle, parseOrNotFound, rethrowNotFound } from '../../features/route/page';
 import type { RouterContext } from '../../router';
@@ -20,6 +20,8 @@ const validateSearch = (raw: Record<string, unknown>): BoardSearch => ({ sort: s
 const loadBoard = async (context: RouterContext, board: BoardSlug, sort: ThreadSort): Promise<{ readonly title: string }> => {
   try {
     const loaded = await context.queryClient.query(boardQueryOptions(context.api, board));
+    // Only decides whether "板を削除" shows; a failure leaves the page readable without it.
+    await context.queryClient.prefetchQuery(viewerQueryOptions(context.api));
     await context.queryClient.infiniteQuery(threadListQueryOptions(context.api, board, sort));
     return { title: loaded.title };
   } catch (error) {

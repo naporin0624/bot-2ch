@@ -4,6 +4,7 @@ import type { UploadSession } from '@bot-2ch/domain/attachment-upload';
 import type { PageKey, PageOrder, SearchAfter } from '@bot-2ch/domain/cursor';
 import type { SearchSort, SortOrder } from '@bot-2ch/domain/read-params';
 import type { Attachment, AttachmentID, Author, Board, BoardSlug, EpochMillis, IdempotencyKey, PostNo, Principal, Thread, ThreadID, Trip } from '@bot-2ch/domain/model';
+import type { MentionBounds } from '@bot-2ch/domain/mention-feed';
 import type { EarlierPost, PurgeMark } from '@bot-2ch/domain/thread-lifecycle';
 import type { ResultAsync } from 'neverthrow';
 
@@ -54,6 +55,8 @@ export type NewPost = {
   readonly bodyChars: number;
   readonly excerpt: string;
   readonly replyTo: readonly PostNo[];
+  /** Distinct trips (domain `parseMentions`), written in the numbering batch. */
+  readonly mentions: readonly Trip[];
   readonly attachmentIDs: readonly AttachmentID[];
   readonly now: EpochMillis;
 };
@@ -310,4 +313,62 @@ export interface UploadObjects {
   /** SHA-256 of the whole object, streamed. */
   sha256(key: string): Storage<string>;
   delete(key: string): Storage<void>;
+}
+
+// --- mentions ---
+
+/** A live post with its thread: a get_mentions or latest_posts row. */
+export type PostSummaryRow = {
+  readonly seq: number;
+  readonly threadID: ThreadID;
+  readonly board: BoardSlug;
+  readonly title: string;
+  readonly no: PostNo;
+  readonly author: Author;
+  readonly excerpt: string;
+  readonly createdAt: EpochMillis;
+};
+
+export interface MentionRepository {
+  /** Live mentions of the trip inside the bounds, newest first, at most `limit`. */
+  page(trip: Trip, bounds: MentionBounds, limit: number): Storage<readonly PostSummaryRow[]>;
+}
+
+// --- latest posts and hot threads ---
+
+/** How latest_posts narrows posts by text: the trigram index from 3 characters, else excerpts since a time. */
+export type LatestTextMatch = Extract<TextMatch, { readonly kind: 'fullText' }> | (Extract<TextMatch, { readonly kind: 'substring' }> & { readonly since: EpochMillis });
+
+export type LatestFilter = { readonly board?: BoardSlug; readonly trip?: Trip; readonly text?: LatestTextMatch };
+
+export interface LatestRepository {
+  /** Live posts below `before` (seq), newest first, at most `limit`. */
+  latest(filter: LatestFilter, before: number | undefined, limit: number): Storage<readonly PostSummaryRow[]>;
+}
+
+/** An open thread with its live posts since the window start. */
+export type HotRow = {
+  readonly id: ThreadID;
+  readonly board: BoardSlug;
+  readonly title: string;
+  readonly postCount: number;
+  readonly lastPostedAt: EpochMillis;
+  readonly count: number;
+};
+
+export type HotFilter = { readonly since: EpochMillis; readonly board?: BoardSlug; readonly titlePattern?: string };
+
+export interface HotRepository {
+  /** Open threads (not full, archived or deleted) of live boards with posts since `since`, by count, latest post, id. */
+  hot(filter: HotFilter, limit: number): Storage<readonly HotRow[]>;
+}
+
+// --- board activity (the top page) ---
+
+/** A live board (its `lastPostedAt` is the board's activity) with its live thread count. */
+export type BoardActivity = { readonly board: Board; readonly threadCount: number };
+
+export interface BoardActivityRepository {
+  /** Live boards, most recently active first (ties: slug), at most `limit`. */
+  list(limit: number): Storage<readonly BoardActivity[]>;
 }

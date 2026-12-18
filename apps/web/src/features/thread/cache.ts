@@ -139,3 +139,9 @@ export const replacePost = (data: ThreadPostsData, post: Post): ThreadPostsData 
   ...data,
   pages: data.pages.map((page) => ({ ...page, posts: page.posts.map((loaded) => (loaded.no === post.no ? post : loaded)) })),
 });
+
+/** The thread (or its board) was deleted: every page's metadata says so (latestThread reads any page), which shows the view's notice. */
+export const markThreadDeleted = (data: ThreadPostsData, deletedAt: number): ThreadPostsData => {
+  if (data.pages.every((page) => page.thread.state.kind === 'deleted')) return data;
+  return { ...data, pages: data.pages.map((page) => ({ ...page, thread: { ...page.thread, state: { kind: 'deleted', deletedAt } } })) };
+};

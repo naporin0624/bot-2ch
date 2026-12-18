@@ -22,6 +22,7 @@ const newPost = (fields: Partial<NewPost> = {}): NewPost => ({
   bodyChars: 5,
   excerpt: 'hello',
   replyTo: [],
+  mentions: [],
   attachmentIDs: [],
   now: NOW,
   ...fields,

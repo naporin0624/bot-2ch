@@ -24,6 +24,7 @@ const post = (text: string, now = NOW): NewPost => ({
   bodyChars: text.length,
   excerpt: text,
   replyTo: [],
+  mentions: [],
   attachmentIDs: [],
   now,
 });

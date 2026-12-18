@@ -1,7 +1,7 @@
 import { fx, initialStream, transition } from '@bot-2ch/domain/thread-stream';
 import type { StreamEffect, StreamEvent, StreamState } from '@bot-2ch/domain/thread-stream';
 import { decodeRoomMessage } from '../server/services/realtime/wire';
-import type { BoardFrame, RoomMessage } from '../server/services/realtime/wire';
+import type { BoardRoomFrame, RoomMessage } from '../server/services/realtime/wire';
 import { createReleasables } from './releasables';
 import type { Releasables } from './releasables';
 
@@ -37,14 +37,14 @@ export type StreamDeps<S extends StreamSocket> = {
   readonly jitter: () => number;
   readonly pull: (afterNo: number, signal: AbortSignal) => Promise<PullOutcome>;
   /** Writes a board frame (row metadata) into the cache. */
-  readonly applyFrame: (frame: BoardFrame) => void;
+  readonly applyFrame: (frame: BoardRoomFrame) => void;
   /** Reads post `no` again (a moderator deleted it) and writes it into the cache; `gone` when it 404s. */
   readonly reread: (no: number, signal: AbortSignal) => Promise<void>;
 };
 
-type State<S> = StreamState<S, BoardFrame>;
-type Event<S> = StreamEvent<S, BoardFrame>;
-type Effect<S> = StreamEffect<S, BoardFrame>;
+type State<S> = StreamState<S, BoardRoomFrame>;
+type Event<S> = StreamEvent<S, BoardRoomFrame>;
+type Effect<S> = StreamEffect<S, BoardRoomFrame>;
 
 /** What the effect runners share: the injected I/O, the held resources and the way back into the automaton. */
 type Driving<S extends StreamSocket> = {
@@ -82,6 +82,7 @@ const eventOf = <S>(message: RoomMessage): Event<S> => {
     case 'deleted':
       return { kind: 'postDeleted', no: message.no };
     case 'threads':
+    case 'boardDeleted':
       return { kind: 'framed', frame: message };
     default: {
       const _exhaustive: never = message;
@@ -191,7 +192,7 @@ const run = <S extends StreamSocket>(driving: Driving<S>, effect: Effect<S>): vo
 };
 
 export const createStreamDriver = <S extends StreamSocket>(deps: StreamDeps<S>) => {
-  let state: State<S> = initialStream<S, BoardFrame>(deps.initialLastNo);
+  let state: State<S> = initialStream<S, BoardRoomFrame>(deps.initialLastNo);
 
   /** fx of the current state, acknowledged with `issued` before any of them runs. */
   const issue = (): void => {

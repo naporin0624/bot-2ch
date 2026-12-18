@@ -2,6 +2,7 @@ import type { Board, BoardSlug, Page, PageCursor, Post, PostNo, Thread, ThreadID
 import { hc } from 'hono/client';
 import { z } from 'zod';
 import type { AppType } from '../../server/app';
+import { CSRF_HEADER } from '../../server/csrf-header';
 import type { PostChunk, SearchHit, ThreadPosts } from '../../server/services/types';
 
 // Typed REST client for the read-only UI (design spec §3.1 /api/*). The fetch is injected: the browser's
@@ -56,7 +57,7 @@ const errorCode = async (response: Answer): Promise<string> => {
 };
 
 /** The query boundary: TanStack Query wants a throw, so a failed answer becomes an ApiError. */
-const failure = async (response: Answer): Promise<ApiError> => new ApiError(response.status, await errorCode(response));
+export const failure = async (response: Answer): Promise<ApiError> => new ApiError(response.status, await errorCode(response));
 
 const windowQuery = (window: PostsWindow, maxChars: number) => {
   const common = { limit: String(POSTS_PAGE_SIZE), max_chars: String(maxChars) };
@@ -91,6 +92,30 @@ export const getBoard = async (client: ApiClient, slug: BoardSlug): Promise<Boar
   switch (response.status) {
     case 200:
       return response.json();
+    default:
+      throw await failure(response);
+  }
+};
+
+/** What the page may show this viewer: only whether the admin controls appear (the server still checks). */
+export type Viewer = { readonly admin: boolean };
+
+export const getViewer = async (client: ApiClient): Promise<Viewer> => {
+  const response = await client.api.viewer.$get();
+  switch (response.status) {
+    case 200:
+      return response.json();
+    default:
+      throw await failure(response);
+  }
+};
+
+/** The browser adds the Origin; the header and the JSON body make it a request a cross-site form cannot send. */
+export const deleteBoard = async (client: ApiClient, slug: BoardSlug, reason: string): Promise<void> => {
+  const response = await client.api.boards[':slug'].$delete({ param: { slug }, json: { reason } }, { headers: { [CSRF_HEADER]: '1' } });
+  switch (response.status) {
+    case 200:
+      return;
     default:
       throw await failure(response);
   }

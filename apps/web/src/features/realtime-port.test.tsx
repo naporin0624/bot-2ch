@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import type { ThreadID } from '@bot-2ch/domain/model';
+import type { BoardSlug, ThreadID } from '@bot-2ch/domain/model';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, renderHook } from '@testing-library/react';
 import type { ReactNode } from 'react';
@@ -12,7 +12,9 @@ import { createApiClient } from './api/client';
 import type { ApiClient } from './api/client';
 import { postQueryKey, threadPostsQueryOptions } from './api/queries';
 import { flattenPosts } from './thread/cache';
-import { useBoardStream, useThreadStream } from './realtime-port';
+import { hotQueryOptions } from './api/social';
+import type { HotParams } from './api/social';
+import { useBoardRefresh, useBoardStream, useThreadStream } from './realtime-port';
 
 const page = (ns: readonly number[]): ThreadPosts => ({ thread, posts: ns.map((n) => ({ ...visiblePost, no: no(n) })), nextAfterNo: null, nextBeforeNo: null });
 
@@ -150,7 +152,21 @@ describe('useThreadStream (the view seam over the real hook)', () => {
     expect(loaded(THREAD_ID)).toEqual([1]);
   });
 
-  it('dials the board room of the list it shows and refetches that list on open', async () => {
+  it('pulls the board it now shows after the board changes', async () => {
+    const queryClient = new QueryClient();
+    const invalidate = vi.spyOn(queryClient, 'invalidateQueries').mockResolvedValue(undefined);
+    const wrapper = ({ children }: { readonly children: ReactNode }) => <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>;
+    const other = 'misc' as BoardSlug;
+
+    const { rerender } = renderHook(({ board }: { readonly board: BoardSlug }) => useBoardStream(board, 'bump'), { wrapper, initialProps: { board: SLUG } });
+    rerender({ board: other });
+    act(() => sockets.at(-1)?.fire('open'));
+    await flush();
+
+    expect(invalidate.mock.calls.at(-2)).toEqual([{ queryKey: ['board', other], exact: true }]);
+  });
+
+  it('dials the board room of the list it shows and refetches that list and the board on open', async () => {
     const queryClient = new QueryClient();
     const invalidate = vi.spyOn(queryClient, 'invalidateQueries').mockResolvedValue(undefined);
     const wrapper = ({ children }: { readonly children: ReactNode }) => <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>;
@@ -163,6 +179,30 @@ describe('useThreadStream (the view seam over the real hook)', () => {
     await flush();
 
     expect(sockets[0]?.url).toBe(`ws://localhost:3000/ws/boards/${SLUG}`);
-    expect(invalidate.mock.calls).toEqual([[{ queryKey: ['board', SLUG, 'threads', 'new'] }], [{ queryKey: ['board', SLUG, 'threads', 'bump'] }]]);
+    expect(invalidate.mock.calls).toEqual([
+      [{ queryKey: ['board', SLUG], exact: true }],
+      [{ queryKey: ['board', SLUG, 'threads', 'new'] }],
+      [{ queryKey: ['board', SLUG], exact: true }],
+      [{ queryKey: ['board', SLUG, 'threads', 'bump'] }],
+    ]);
+  });
+
+  it('marks the board ranking it shows stale on each board frame', () => {
+    const queryClient = new QueryClient();
+    const invalidate = vi.spyOn(queryClient, 'invalidateQueries').mockResolvedValue(undefined);
+    const api = createApiClient(async () => new Response('{}'));
+    const params = { window: '1h', board: SLUG, limit: 50 } as const;
+
+    const weekly = { ...params, window: '7d' } as const;
+    const { rerender } = renderHook(({ shown }: { readonly shown: HotParams }) => useBoardRefresh(SLUG, shown), {
+      wrapper: providers(queryClient, () => api),
+      initialProps: { shown: params as HotParams },
+    });
+    act(() => sockets[0]?.fire('message', JSON.stringify({ type: 'threads', upserted: [thread], deleted: [] })));
+    rerender({ shown: weekly });
+    act(() => sockets.at(-1)?.fire('message', JSON.stringify({ type: 'threads', upserted: [thread], deleted: [] })));
+
+    expect(sockets[0]?.url).toBe(`ws://localhost:3000/ws/boards/${SLUG}`);
+    expect(invalidate.mock.calls).toEqual([[{ queryKey: hotQueryOptions(api, params).queryKey }], [{ queryKey: hotQueryOptions(api, { ...params, window: '7d' }).queryKey }]]);
   });
 });

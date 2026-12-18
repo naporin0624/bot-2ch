@@ -1,11 +1,14 @@
 import { MAX_RENDER_CHARS } from '@bot-2ch/domain/markdown-policy';
 import type { BoardSlug, PostNo, ThreadID, ThreadSort } from '@bot-2ch/domain/model';
 import { useCallback, useMemo, useState } from 'react';
+import { useBoardRefresh as useBoardRoomRefresh } from '../realtime/use-board-refresh';
 import { useBoardStream as useBoardRoom } from '../realtime/use-board-stream';
 import { useThreadStream as useThreadRoom } from '../realtime/use-thread-stream';
 import { useApiClient } from './api/api-context';
 import { getPost, readPosts } from './api/client';
-import { postQueryKey } from './api/queries';
+import { boardQueryKey, postQueryKey } from './api/queries';
+import { hotQueryOptions } from './api/social';
+import type { HotParams } from './api/social';
 import { threadListKey } from './board/cache';
 import { threadPostsKey } from './thread/cache';
 
@@ -32,5 +35,13 @@ export const useThreadStream = (threadID: ThreadID, endNo: number): void => {
 
 export const useBoardStream = (board: BoardSlug, sort: ThreadSort): void => {
   const queryKey = useMemo(() => threadListKey(board, sort), [board, sort]);
-  useBoardRoom({ board, sort, queryKey });
+  const boardKey = useMemo(() => boardQueryKey(board), [board]);
+  useBoardRoom({ board, sort, queryKey, boardKey });
+};
+
+/** A 勢い ranking of one board: the board room's frames mark it stale. Keep `params` stable (useMemo). */
+export const useBoardRefresh = (board: BoardSlug, params: HotParams): void => {
+  const client = useApiClient();
+  const queryKey = useMemo(() => hotQueryOptions(client, params).queryKey, [client, params]);
+  useBoardRoomRefresh({ board, queryKey });
 };

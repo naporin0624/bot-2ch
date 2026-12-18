@@ -1,5 +1,5 @@
 import { RealtimeUnavailableError, StorageUnavailableError } from '@bot-2ch/domain/errors';
-import type { AttachmentID, BoardSlug, PostNo, Principal, ThreadID } from '@bot-2ch/domain/model';
+import type { AttachmentID, BoardSlug, PostNo, Principal, ThreadID, Trip } from '@bot-2ch/domain/model';
 import type { ResultAsync } from 'neverthrow';
 import { describe, expect, it } from 'vitest';
 import { unimplementedServices } from './unimplemented';
@@ -36,6 +36,10 @@ const storageCalls: readonly Call[] = [
   ['moderation.deleteThread', () => unimplementedServices.moderation.deleteThread(principal, { threadID, reason: 'r' })],
   ['moderation.deleteBoard', () => unimplementedServices.moderation.deleteBoard(principal, { board: slug, reason: 'r' })],
   ['moderation.banPrincipal', () => unimplementedServices.moderation.banPrincipal(principal, { principal, reason: 'r' })],
+  ['social.mentions', () => unimplementedServices.social.mentions({ trip: 'AbCdEfGhIj' as Trip })],
+  ['social.latest', () => unimplementedServices.social.latest({})],
+  ['social.hot', () => unimplementedServices.social.hot({ window: '24h' })],
+  ['social.boardActivity', () => unimplementedServices.social.boardActivity()],
 ];
 
 const realtimeCalls: readonly Call[] = [
@@ -44,6 +48,10 @@ const realtimeCalls: readonly Call[] = [
 ];
 
 describe('unimplementedServices', () => {
+  it('treats nobody as an admin', () => {
+    expect(unimplementedServices.moderation.isAdmin(principal)).toBe(false);
+  });
+
   it.each(storageCalls)('%s fails with StorageUnavailableError naming the method', async (name, run) => {
     const result = await run();
 
