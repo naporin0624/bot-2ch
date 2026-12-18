@@ -1,7 +1,7 @@
 import { err, ok } from 'neverthrow';
 import type { Result } from 'neverthrow';
 import { AttachmentDeniedError, AttachmentTooLargeError } from './errors';
-import { extensionOf } from './filename';
+import { TRAILING_DOTS_AND_SPACES, extensionOf } from './filename';
 
 // The kind comes from magic bytes, never from the declared type or name (design spec §5).
 // SVG is a file: it can carry script.
@@ -59,7 +59,7 @@ const OCTET_STREAM = 'application/octet-stream';
 const sniffImage = (head: Uint8Array): ImageMime | undefined => IMAGE_SIGNATURES.find((entry) => matches(head, entry.signatures))?.mime;
 
 const isDenylisted = (filename: string, denylist: readonly string[]): boolean => {
-  const extension = extensionOf(filename);
+  const extension = extensionOf(filename.replace(TRAILING_DOTS_AND_SPACES, ''));
   return denylist.some((entry) => entry === extension);
 };
 

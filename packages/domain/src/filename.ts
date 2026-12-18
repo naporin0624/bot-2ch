@@ -4,6 +4,8 @@ export const MAX_FILENAME_BYTES = 255;
 export const FALLBACK_FILENAME = 'file';
 /** A longer suffix is not treated as an extension when cutting a long name. */
 const MAX_KEPT_EXTENSION_BYTES = 16;
+/** Dots and white space at the end of a name. */
+export const TRAILING_DOTS_AND_SPACES = /[.\s]+$/;
 
 // C0 controls, DEL and C1 controls.
 // oxlint-disable-next-line no-control-regex -- matching control characters is the point
@@ -46,6 +48,7 @@ const lastSegment = (path: string): string => path.slice(Math.max(path.lastIndex
 /** Upload filename for storage and Content-Disposition: last path segment, no controls, no leading dots, NFC, ≤ 255 bytes. */
 export const normalizeFilename = (raw: string): string => {
   const base = lastSegment(raw.normalize('NFC'));
-  const cleaned = base.replace(CONTROL_CHARACTERS, '').trim().replace(/^\.+/, '').trim();
+  // Windows drops trailing dots and spaces, so `run.bat.` would save as `run.bat`.
+  const cleaned = base.replace(CONTROL_CHARACTERS, '').trim().replace(/^\.+/, '').replace(TRAILING_DOTS_AND_SPACES, '').trim();
   return cleaned === '' ? FALLBACK_FILENAME : truncate(cleaned);
 };
