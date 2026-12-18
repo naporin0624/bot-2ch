@@ -10,7 +10,7 @@ import { searchRoutes, updatesRoutes } from './routes/search';
 import { threadRoutes } from './routes/threads';
 import type { HonoEnv, MakeServices } from './services/types';
 
-/** Sends a request through the whole app in process (accessAuth included): how SSR loaders reach the API. */
+/** Sends an API request through the app in process (accessAuth included): how SSR loaders reach the API. A page path is a JSON 404. */
 export type DispatchAPI = (request: Request) => Promise<Response>;
 
 /** Renders a TanStack Start page; it reaches the API only through `dispatchAPI`. */
@@ -42,10 +42,17 @@ const apiRoutes = new Hono<HonoEnv>()
 
 export type AppType = typeof apiRoutes;
 
-/** `/api/*` also matches `/api` itself. */
-const API_PATHS = ['/api/*', '/mcp/*', '/ws/*', '/files/*'];
+const API_PREFIXES = ['/api', '/mcp', '/ws', '/files'];
 
-const notFound = (c: Context<HonoEnv>) => c.json({ error: 'NOT_FOUND' }, 404);
+/** `/api/*` also matches `/api` itself. */
+const API_PATHS = API_PREFIXES.map((prefix) => `${prefix}/*`);
+
+/** The paths API_PATHS matches: the prefix itself or anything under it. */
+const isAPIPath = (pathname: string): boolean => API_PREFIXES.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`));
+
+const NOT_FOUND = { error: 'NOT_FOUND' } as const;
+
+const notFound = (c: Context<HonoEnv>) => c.json(NOT_FOUND, 404);
 
 /** Every other path is a page. accessAuth already ran in the parent app (design spec §8.4, Q6). */
 const pagesRoutes = (renderPage: RenderPage, dispatchAPIOf: (c: Context<HonoEnv>) => DispatchAPI) => new Hono<HonoEnv>().all('*', async (c) => renderPage(c.req.raw, dispatchAPIOf(c)));
@@ -62,11 +69,11 @@ export const createApp = (makeServices: MakeServices, deps: AppDeps) => {
     },
   });
 
-  // Hono types its own ExecutionContext; on Workers it is the runtime's ctx.
+  // A page path would render a page inside the page (and a loader asking for its own page, forever).
   const dispatchAPIOf =
     (c: Context<HonoEnv>): DispatchAPI =>
     async (request) =>
-      app.fetch(request, c.env, c.executionCtx as ExecutionContext);
+      isAPIPath(new URL(request.url).pathname) ? app.fetch(request, c.env, c.executionCtx as ExecutionContext) : Response.json(NOT_FOUND, { status: 404 });
 
   const app = factory
     .createApp()

@@ -120,6 +120,53 @@ describe('createApp routing', () => {
     expect({ status: res.status, body: await res.text(), renders: renderPage.mock.calls.length }).toEqual(answerOf(expected, path));
   });
 
+  it.each([
+    ['GET', '/api/boards/news', '"slug":"news"'],
+    ['POST', '/mcp', '"tools":['],
+  ] as const)('a matching API route answers %s %s before the JSON 404 and the pages', async (method, path, answer) => {
+    const renderPage = vi.fn<RenderPage>(() => new Response('page'));
+    const app = createApp(() => fakeServices({ board: { get: () => okAsync(board) } }), pageDeps(renderPage));
+    const init: RequestInit =
+      method === 'POST'
+        ? { method, headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }) }
+        : { method };
+
+    const res = await app.request(path, init, fakeEnv({ ENVIRONMENT: 'development' }), fakeExecutionContext());
+
+    expect({ status: res.status, answered: (await res.text()).includes(answer), renders: renderPage.mock.calls.length }).toEqual({ status: 200, answered: true, renders: 0 });
+  });
+
+  it.each(['/', '/news', '/news/01J0', '/search', '/apix', '/api', '/api/nope', '/ws/nope', '/files', '/mcp/nope'])(
+    'the dispatcher answers %s with the JSON 404 and never renders a page',
+    async (path) => {
+      let dispatched: Response | undefined;
+      const renderPage = vi.fn<RenderPage>(async (request, dispatchAPI) => {
+        dispatched = await dispatchAPI(new Request(new URL(path, request.url)));
+        return new Response('page');
+      });
+      const app = createApp(() => fakeServices(), pageDeps(renderPage));
+
+      await devRequest(app, '/news');
+
+      expect({ status: dispatched?.status, body: await dispatched?.text(), renders: renderPage.mock.calls.length }).toEqual({ status: 404, body: JSON.stringify({ error: 'NOT_FOUND' }), renders: 1 });
+    },
+  );
+
+  it('answers a page whose render throws with the logged JSON 500', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const app = createApp(
+      () => fakeServices(),
+      pageDeps(() => {
+        throw new Error('render failed');
+      }),
+    );
+
+    const res = await devRequest(app, '/news');
+
+    expect({ status: res.status, body: await res.json() }).toEqual({ status: 500, body: { error: 'INTERNAL' } });
+    expect(logged).toHaveBeenCalledExactlyOnceWith('[app] unhandled error', new Error('render failed'));
+  });
+
   it('lets a page reach the API in process through the dispatcher', async () => {
     const renderPage: RenderPage = async (request, dispatchAPI) => {
       const api = await dispatchAPI(new Request(new URL('/api/boards/news', request.url)));

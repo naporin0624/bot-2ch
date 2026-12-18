@@ -4,6 +4,7 @@
     "packages/domain/src/**",
     "apps/web/src/server/services/**",
     "apps/web/src/server/middleware/**",
+    "apps/web/src/server/app.ts",
     "apps/web/src/features/**",
     "apps/web/src/realtime/**",
     "apps/web/src/server/jobs/**",
