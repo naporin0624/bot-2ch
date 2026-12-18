@@ -2,11 +2,13 @@ import { err, ok } from 'neverthrow';
 import type { Result } from 'neverthrow';
 import type { z } from 'zod';
 import { ValidationError } from './errors';
+import { windowMs } from './hot';
 import type { HotCandidate, HotSort, HotWindow } from './hot';
 import type { EpochMillis } from './model';
 
 // hot_threads paging (specs/hot-paging.qnt): the first page fixes the window's end and the cursor carries it, so
 // later pages rank the same posts. The sort and the window are in the prefix: a cursor only continues its own order.
+// A cursor whose window has not ended yet, or whose key lies outside its window, was not made by a page: reject it.
 
 export type HotCursor = string & z.$brand<'HotCursor'>;
 
@@ -77,12 +79,16 @@ const toPosition = (order: HotOrder, body: string): HotPosition | undefined => {
   const id = body.slice(cut + 1);
   const [until, ...numbers] = body.slice(0, cut).split('_').map(parseBase36);
   const after = KEY_ID.test(id) ? toAfter(order.sort, numbers, id) : undefined;
-  return until === undefined || after === undefined || after.lastPostedAt > until ? undefined : { until, after };
+  return until === undefined || after === undefined ? undefined : { until, after };
 };
 
-export const decodeHotCursor = (raw: string, order: HotOrder): Result<HotPosition, ValidationError> => {
+const isPageOf = (position: HotPosition, window: HotWindow, now: EpochMillis): boolean =>
+  position.until <= now && position.after.lastPostedAt <= position.until && position.after.lastPostedAt >= position.until - windowMs(window);
+
+export const decodeHotCursor = (raw: string, order: HotOrder, now: EpochMillis): Result<HotPosition, ValidationError> => {
   const prefix = prefixOf(order);
-  const position = raw.startsWith(prefix) ? toPosition(order, raw.slice(prefix.length)) : undefined;
+  const parsed = raw.startsWith(prefix) ? toPosition(order, raw.slice(prefix.length)) : undefined;
+  const position = parsed !== undefined && isPageOf(parsed, order.window, now) ? parsed : undefined;
   return position === undefined ? err(new ValidationError([{ path: 'cursor', message: 'invalid cursor' }])) : ok(position);
 };
 

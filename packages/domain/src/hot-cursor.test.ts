@@ -8,6 +8,9 @@ const badCursor = err(new ValidationError([{ path: 'cursor', message: 'invalid c
 const ID = '01JF0000000000000000000000';
 const momentum24h: HotOrder = { sort: 'momentum', window: '24h' };
 const latest24h: HotOrder = { sort: 'latest', window: '24h' };
+const NOW = 10_000;
+const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
 
 describe('hot cursor', () => {
   it.each([
@@ -26,7 +29,7 @@ describe('hot cursor', () => {
     { order: latest24h, raw: `h1_ld_rs_ri_${ID}`, position: { until: 1000, after: { kind: 'latest', lastPostedAt: 990, id: ID } } },
     { order: { sort: 'latest', window: '7d' }, raw: 'h1_lw_0_0_a', position: { until: 0, after: { kind: 'latest', lastPostedAt: 0, id: 'a' } } },
   ] as const)('decodes $raw', ({ order, raw, position }) => {
-    expect(decodeHotCursor(raw, order)).toEqual(ok(position));
+    expect(decodeHotCursor(raw, order, NOW)).toEqual(ok(position));
   });
 
   it.each([
@@ -50,11 +53,37 @@ describe('hot cursor', () => {
     { name: 'a key after the window end', order: latest24h, raw: 'h1_ld_1_2_a' },
     { name: 'a momentum key after the window end', order: momentum24h, raw: 'h1_md_1_1_2_a' },
   ] as const)('rejects $name', ({ order, raw }) => {
-    expect(decodeHotCursor(raw, order)).toEqual(badCursor);
+    expect(decodeHotCursor(raw, order, NOW)).toEqual(badCursor);
   });
 
   it('accepts a key at the window end', () => {
-    expect(decodeHotCursor('h1_md_2_1_2_a', momentum24h)).toEqual(ok({ until: 2, after: { kind: 'momentum', count: 1, lastPostedAt: 2, id: 'a' } }));
+    expect(decodeHotCursor('h1_md_2_1_2_a', momentum24h, NOW)).toEqual(ok({ until: 2, after: { kind: 'momentum', count: 1, lastPostedAt: 2, id: 'a' } }));
+  });
+});
+
+describe('hot cursor bounds: the window has ended and the key is inside it', () => {
+  const at = (order: HotOrder, until: number, lastPostedAt: number) => encodeHotCursor(order, until, { count: 1, lastPostedAt, id: 'a' });
+  const position = (order: HotOrder, until: number, lastPostedAt: number) =>
+    order.sort === 'momentum' ? { until, after: { kind: 'momentum', count: 1, lastPostedAt, id: 'a' } } : { until, after: { kind: 'latest', lastPostedAt, id: 'a' } };
+
+  it.each([
+    { name: 'momentum, ending now, a key at the window start', order: momentum24h, until: 5 * DAY, lastPostedAt: 4 * DAY, now: 5 * DAY },
+    { name: 'latest, ending before now, a key at the window start', order: latest24h, until: 5 * DAY, lastPostedAt: 4 * DAY, now: 6 * DAY },
+    { name: 'latest 1h, a key at its start', order: { sort: 'latest', window: '1h' }, until: 5 * DAY, lastPostedAt: 5 * DAY - HOUR, now: 5 * DAY },
+    { name: 'momentum 7d, a key at its start', order: { sort: 'momentum', window: '7d' }, until: 9 * DAY, lastPostedAt: 2 * DAY, now: 9 * DAY },
+  ] as const)('accepts $name', ({ order, until, lastPostedAt, now }) => {
+    expect(decodeHotCursor(at(order, until, lastPostedAt), order, now)).toEqual(ok(position(order, until, lastPostedAt)));
+  });
+
+  it.each([
+    { name: 'momentum ending after now', order: momentum24h, until: 5 * DAY + 1, lastPostedAt: 5 * DAY, now: 5 * DAY },
+    { name: 'latest ending after now', order: latest24h, until: 5 * DAY + 1, lastPostedAt: 5 * DAY, now: 5 * DAY },
+    { name: 'momentum, a key before the window', order: momentum24h, until: 5 * DAY, lastPostedAt: 4 * DAY - 1, now: 5 * DAY },
+    { name: 'latest, a key before the window', order: latest24h, until: 5 * DAY, lastPostedAt: 4 * DAY - 1, now: 5 * DAY },
+    { name: 'latest 1h, a key before its window', order: { sort: 'latest', window: '1h' }, until: 5 * DAY, lastPostedAt: 5 * DAY - HOUR - 1, now: 5 * DAY },
+    { name: 'momentum 7d, a key before its window', order: { sort: 'momentum', window: '7d' }, until: 9 * DAY, lastPostedAt: 2 * DAY - 1, now: 9 * DAY },
+  ] as const)('rejects $name', ({ order, until, lastPostedAt, now }) => {
+    expect(decodeHotCursor(at(order, until, lastPostedAt), order, now)).toEqual(badCursor);
   });
 });
 

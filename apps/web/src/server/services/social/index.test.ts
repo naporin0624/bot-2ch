@@ -168,6 +168,11 @@ describe('social.hot', () => {
     { name: 'a latest cursor for momentum', input: { window: '24h', sort: 'momentum', cursor: 'h1_ld_rs_ri_A' }, error: new ValidationError([{ path: 'cursor', message: 'invalid cursor' }]) },
     { name: 'a momentum cursor for latest', input: { window: '24h', sort: 'latest', cursor: 'h1_md_rs_3_ri_A' }, error: new ValidationError([{ path: 'cursor', message: 'invalid cursor' }]) },
     { name: 'a cursor of another window', input: { window: '1h', sort: 'latest', cursor: 'h1_ld_rs_ri_A' }, error: new ValidationError([{ path: 'cursor', message: 'invalid cursor' }]) },
+    {
+      name: 'a cursor whose window ends after now',
+      input: { window: '24h', sort: 'latest', cursor: `h1_ld_${(NOW + 1).toString(36)}_${NOW.toString(36)}_A` },
+      error: new ValidationError([{ path: 'cursor', message: 'invalid cursor' }]),
+    },
   ])('rejects $name before reading', async ({ input, error }) => {
     const { service, hot } = setup();
 

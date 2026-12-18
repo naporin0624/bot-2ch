@@ -55,9 +55,9 @@ const optional = <T, R>(value: T | undefined, check: (value: T) => Result<R, Val
 const textMatch = (query: string, now: EpochMillis): LatestTextMatch =>
   Array.from(query).length >= MIN_FULL_TEXT_CHARS ? { kind: 'fullText', phrase: toPhrase(query) } : { kind: 'substring', pattern: toLikePattern(query), since: now - SHORT_QUERY_WINDOW_MS };
 
-/** The first page ends the window now; a later page keeps the end its cursor carries. */
+/** The first page ends the window now; a later page keeps the end its cursor carries, which must not be ahead of now. */
 const hotPosition = (input: HotInput, order: HotOrder, now: EpochMillis): Result<{ readonly until: EpochMillis; readonly after?: HotPosition['after'] }, ValidationError> =>
-  input.cursor === undefined ? ok({ until: now }) : decodeHotCursor(input.cursor, order);
+  input.cursor === undefined ? ok({ until: now }) : decodeHotCursor(input.cursor, order, now);
 
 const checkHot = (input: HotInput, order: HotOrder, now: EpochMillis) => hotPosition(input, order, now).andThen((position) => optional(input.query, checkQuery).map((query) => ({ position, query })));
 
