@@ -65,9 +65,9 @@ const HOT_KEY = ['hot'] as const;
 const useDetachOnUnmount = (dispatch: (event: BoardDeleteEvent) => void): void => {
   const mounts = useRef(0);
   useEffect(() => {
-    mounts.current += 1;
+    mounts.current = mounts.current + 1;
     return () => {
-      mounts.current -= 1;
+      mounts.current = mounts.current - 1;
       queueMicrotask(() => {
         if (mounts.current === 0) dispatch({ kind: 'detached' });
       });

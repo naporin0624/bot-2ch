@@ -34,6 +34,9 @@ export type BoardDeleteEffect =
   | { readonly kind: 'forgetBoard'; readonly board: BoardSlug }
   | { readonly kind: 'navigateHome' };
 
+/** Every event but `detached`, which transition handles for every state at once. */
+type LiveEvent = Exclude<BoardDeleteEvent, { readonly kind: 'detached' }>;
+
 const EMPTY: BoardDeleteInput = { reason: '', typed: '' };
 
 export const initialBoardDelete = (board: BoardSlug): BoardDeleteState => ({ kind: 'idle', board });
@@ -59,7 +62,7 @@ export const canSubmit = (state: BoardDeleteState): boolean => {
 };
 
 /** Confirming and failed take the same input events; failed forgets its failure on any edit. */
-const onInput = (state: Extract<BoardDeleteState, { kind: 'confirming' | 'failed' }>, event: BoardDeleteEvent): BoardDeleteState => {
+const onInput = (state: Extract<BoardDeleteState, { kind: 'confirming' | 'failed' }>, event: LiveEvent): BoardDeleteState => {
   switch (event.kind) {
     case 'cancel':
       return { kind: 'idle', board: state.board };
@@ -69,8 +72,6 @@ const onInput = (state: Extract<BoardDeleteState, { kind: 'confirming' | 'failed
       return { kind: 'confirming', board: state.board, input: { ...state.input, typed: event.value } };
     case 'submit':
       return canSubmit(state) ? { kind: 'submitting', board: state.board, input: state.input, request: 'requested' } : state;
-    case 'detached':
-      return settledOf(state);
     case 'open':
     case 'succeeded':
     case 'rejected':
@@ -88,7 +89,7 @@ const settledOf = (state: BoardDeleteState): BoardDeleteState => ({ kind: 'detac
 const onAnswer = (state: Extract<BoardDeleteState, { kind: 'submitting' }>, failure: DeleteFailure | 'notFound'): BoardDeleteState =>
   failure === 'notFound' ? { kind: 'done', board: state.board, nav: 'requested' } : { kind: 'failed', board: state.board, input: state.input, failure };
 
-const onSubmitting = (state: Extract<BoardDeleteState, { kind: 'submitting' }>, event: BoardDeleteEvent): BoardDeleteState => {
+const onSubmitting = (state: Extract<BoardDeleteState, { kind: 'submitting' }>, event: LiveEvent): BoardDeleteState => {
   switch (event.kind) {
     case 'issued':
       return state.request === 'requested' ? { ...state, request: 'sent' } : state;
@@ -96,8 +97,6 @@ const onSubmitting = (state: Extract<BoardDeleteState, { kind: 'submitting' }>, 
       return { kind: 'done', board: state.board, nav: 'requested' };
     case 'rejected':
       return onAnswer(state, event.failure);
-    case 'detached':
-      return { kind: 'detached', board: state.board, answer: 'waiting' };
     case 'open':
     case 'cancel':
     case 'reasonChanged':
@@ -111,12 +110,10 @@ const onSubmitting = (state: Extract<BoardDeleteState, { kind: 'submitting' }>, 
   }
 };
 
-const onIdle = (state: Extract<BoardDeleteState, { kind: 'idle' }>, event: BoardDeleteEvent): BoardDeleteState => {
+const onIdle = (state: Extract<BoardDeleteState, { kind: 'idle' }>, event: LiveEvent): BoardDeleteState => {
   switch (event.kind) {
     case 'open':
       return { kind: 'confirming', board: state.board, input: EMPTY };
-    case 'detached':
-      return settledOf(state);
     case 'cancel':
     case 'reasonChanged':
     case 'typedChanged':
@@ -132,12 +129,10 @@ const onIdle = (state: Extract<BoardDeleteState, { kind: 'idle' }>, event: Board
   }
 };
 
-const onDone = (state: Extract<BoardDeleteState, { kind: 'done' }>, event: BoardDeleteEvent): BoardDeleteState => {
+const onDone = (state: Extract<BoardDeleteState, { kind: 'done' }>, event: LiveEvent): BoardDeleteState => {
   switch (event.kind) {
     case 'issued':
       return state.nav === 'requested' ? { ...state, nav: 'issued' } : state;
-    case 'detached':
-      return settledOf(state);
     case 'open':
     case 'cancel':
     case 'reasonChanged':
@@ -153,22 +148,42 @@ const onDone = (state: Extract<BoardDeleteState, { kind: 'done' }>, event: Board
   }
 };
 
+/** The control unmounted: a request still on the wire is waited for, anything else is over. */
+const detach = (state: BoardDeleteState): BoardDeleteState => {
+  switch (state.kind) {
+    case 'submitting':
+      return { kind: 'detached', board: state.board, answer: 'waiting' };
+    case 'detached':
+      return state;
+    case 'idle':
+    case 'confirming':
+    case 'failed':
+    case 'done':
+      return settledOf(state);
+    default: {
+      const _exhaustive: never = state;
+      return _exhaustive;
+    }
+  }
+};
+
+const detachedAnswer = (state: Extract<BoardDeleteState, { kind: 'detached' }>, deleted: boolean): BoardDeleteState =>
+  state.answer === 'waiting' ? { ...state, answer: deleted ? 'deleted' : 'settled' } : state;
+
 /** After unmount: only the request's answer and the forget's `issued` move on. */
-const onDetached = (state: Extract<BoardDeleteState, { kind: 'detached' }>, event: BoardDeleteEvent): BoardDeleteState => {
+const onDetached = (state: Extract<BoardDeleteState, { kind: 'detached' }>, event: LiveEvent): BoardDeleteState => {
   switch (event.kind) {
     case 'succeeded':
-      return state.answer === 'waiting' ? { ...state, answer: 'deleted' } : state;
+      return detachedAnswer(state, true);
     case 'rejected':
-      if (state.answer !== 'waiting') return state;
-      return event.failure === 'notFound' ? { ...state, answer: 'deleted' } : { ...state, answer: 'settled' };
+      return detachedAnswer(state, event.failure === 'notFound');
     case 'issued':
-      return state.answer === 'deleted' ? { ...state, answer: 'settled' } : state;
+      return state.answer === 'deleted' ? settledOf(state) : state;
     case 'open':
     case 'cancel':
     case 'reasonChanged':
     case 'typedChanged':
     case 'submit':
-    case 'detached':
       return state;
     default: {
       const _exhaustive: never = event;
@@ -178,6 +193,7 @@ const onDetached = (state: Extract<BoardDeleteState, { kind: 'detached' }>, even
 };
 
 export const transition = (state: BoardDeleteState, event: BoardDeleteEvent): BoardDeleteState => {
+  if (event.kind === 'detached') return detach(state);
   switch (state.kind) {
     case 'idle':
       return onIdle(state, event);
