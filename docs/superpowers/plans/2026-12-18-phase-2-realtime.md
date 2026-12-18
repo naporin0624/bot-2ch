@@ -106,4 +106,8 @@ stub 名と retry の値、`waitUntil` と `console.error`、Origin、426、429 
 
 ## 結果
 
-（実行後に追記）
+- quint（`--max-samples 10000 --max-steps 30`、`threadCorrect` / `boardCorrect` の `safety` は 50000 / 40 でも）: `safety` は両方とも反例なし。bug instance 5 つ（`threadBugStoreLatest` / `threadBugRelay` / `threadBugNoHello` / `boardBugPendingInMemory` / `boardBugClientReplaces`）と witness 5 つはすべて破れる（設計どおり）。
+- mutator（`mise exec -- pnpm exec mutator --since main`）: 差分の 349 mutant で score 100%（Killed 323、RuntimeError 8、Ignored 18）。accept は 16 件（never-default 9、何もしない case ラベル 2、等価 5）。
+- `src/realtime/**`（ドライバ・hook）は `mutator.config.json` の include の外。一時的な vitest 設定で同じ mutator を回し、生き残りは等価 2 件（`settle` の catch、`hasMore` 省略）と never-default 2 件だけ。
+- Workers テスト（`pnpm test:workers`）: RoomDO 12 件、RealtimeService を本物の `env.ROOM` で 2 件。workers-sdk#16850 の回避策は要らなかった（0.2）。
+- ずれ: durabcast は継承しない（DO の alarm は 1 つで、durabcast の autoClose alarm が板のまとめ送りとぶつかるため。設計書 §2.4 と違う）。
