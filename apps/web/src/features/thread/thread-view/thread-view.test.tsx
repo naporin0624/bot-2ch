@@ -31,6 +31,26 @@ const scrollTo = (scrollY: number, bottom: number) => {
 
 const scrollIntoView = vi.fn<(options?: ScrollIntoViewOptions) => void>();
 
+let resized: readonly (() => void)[] = [];
+/** jsdom has no ResizeObserver: this one calls back when a test says the list grew. */
+class FakeResizeObserver {
+  constructor(private readonly callback: () => void) {}
+  observe(): void {
+    resized = [...resized, this.callback];
+  }
+  unobserve(): void {
+    this.disconnect();
+  }
+  disconnect(): void {
+    resized = resized.filter((callback) => callback !== this.callback);
+  }
+}
+/** The page grew under the reader (read more, a resize) without a scroll event. */
+const grow = (bottom: number) => {
+  sentinelBottom = bottom;
+  for (const callback of resized) callback();
+};
+
 beforeEach(() => {
   Element.prototype.scrollIntoView = scrollIntoView;
   // jsdom has no CSS.escape; react-aria's overlays use it.
@@ -40,9 +60,12 @@ beforeEach(() => {
   sentinelBottom = 5000;
   vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(() => ({ bottom: sentinelBottom }) as DOMRect);
   Object.defineProperty(window, 'scrollY', { configurable: true, value: 1000 });
+  resized = [];
+  vi.stubGlobal('ResizeObserver', FakeResizeObserver);
 });
 
 afterEach(() => {
+  vi.unstubAllGlobals();
   cleanup();
   scrollIntoView.mockClear();
   vi.restoreAllMocks();
@@ -116,6 +139,32 @@ describe('ThreadView', () => {
     await waitFor(() => expect(ids()).toEqual(['res-1', 'res-2']));
     expect(scrollIntoView).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('button', { name: /新着/ })).toBeNull();
+  });
+
+  it('stops following when the page grows under the reader without a scroll (read more, resize)', async () => {
+    const { queryClient } = setup(page([post(1)]));
+    scrollTo(4000, 700); // at the end: following
+    act(() => grow(1600)); // "続きを読む" pushed the end below the viewport
+    await act(async () => {
+      queryClient.setQueryData<ThreadPostsData>(threadPostsKey(THREAD_ID), (data) => (data === undefined ? data : appendPosts(data, page([post(2)]))));
+    });
+    expect(await screen.findByRole('button', { name: '新着 1 件' })).toBeTruthy();
+    expect(scrollIntoView).not.toHaveBeenCalled();
+  });
+
+  it('keeps following when the list grows while our own scroll runs', async () => {
+    const { queryClient } = setup(page([post(1)]));
+    scrollTo(4000, 700);
+    await act(async () => {
+      queryClient.setQueryData<ThreadPostsData>(threadPostsKey(THREAD_ID), (data) => (data === undefined ? data : appendPosts(data, page([post(2)]))));
+    });
+    await waitFor(() => expect(scrollIntoView).toHaveBeenCalledTimes(1));
+    act(() => grow(900)); // the appended post grew the list before the smooth scroll landed
+    scrollTo(4200, 700);
+    await act(async () => {
+      queryClient.setQueryData<ThreadPostsData>(threadPostsKey(THREAD_ID), (data) => (data === undefined ? data : appendPosts(data, page([post(3)]))));
+    });
+    await waitFor(() => expect(scrollIntoView).toHaveBeenCalledTimes(2));
   });
 
   it('stops following after the reader moves up, even mid-scroll, and counts instead', async () => {

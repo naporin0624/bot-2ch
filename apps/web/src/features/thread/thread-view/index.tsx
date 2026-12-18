@@ -50,8 +50,15 @@ const useFollow = (lastNo: number) => {
       driver.dispatch(isAtEnd(end.current) ? { kind: 'atBottom' } : { kind: 'leftBottom', lastNo: lastNoRef.current });
     };
     window.addEventListener('scroll', measure, { passive: true });
+    // The page can grow under the reader with no scroll event ("続きを読む", a resize): measure again then.
+    const list = end.current?.parentElement;
+    const resize = typeof ResizeObserver === 'undefined' || list == null ? undefined : new ResizeObserver(measure);
+    resize?.observe(list as HTMLElement);
     measure();
-    return () => window.removeEventListener('scroll', measure);
+    return () => {
+      window.removeEventListener('scroll', measure);
+      resize?.disconnect();
+    };
   }, [driver]);
 
   useLayoutEffect(() => {

@@ -10,7 +10,9 @@
  * event, so a scroll event that moved the page up is the reader (wheel, keys, scrollbar, a `#res-N` jump): the
  * driver dispatches `userScrolled` then `leftBottom` from that one event, so nothing falls between them
  * (userScrollUp is atomic). userScrollToEnd is the reader scrolling back down to the end. The browser cancels a
- * smooth scroll when the reader scrolls.
+ * smooth scroll when the reader scrolls. The page can also grow under a reader at the end without any scroll
+ * event ("続きを読む", a resize): the driver measures again on every size change of the list (ResizeObserver),
+ * which is a `leftBottom` while no scroll of ours runs (contentGrows).
  *
  * Mirrors apps/web/src/features/thread/follow.ts 1:1:
  *   Follow variants      <-> FollowState (following{scroll: idle | requested | started} / detached{seenNo})
@@ -23,6 +25,7 @@
  *   mise exec -- quint run specs/thread-follow.qnt --main=correct --invariant=safety --max-samples 10000 --max-steps 30                       # holds
  *   mise exec -- quint run specs/thread-follow.qnt --main=bugLeaveWhileScrolling --invariant=followsWhileNeverUp --max-samples 10000 --max-steps 30 # violated (bug instance)
  *   mise exec -- quint run specs/thread-follow.qnt --main=bugIgnoreUserInput --invariant=noYank --max-samples 10000 --max-steps 30                # violated (bug instance)
+ *   mise exec -- quint run specs/thread-follow.qnt --main=bugNoMeasureOnGrow --invariant=noYank --max-samples 10000 --max-steps 30               # violated (bug instance)
  *   mise exec -- quint run specs/thread-follow.qnt --main=correct --invariant=neverDetached --max-samples 10000 --max-steps 30                    # violated by design (witness)
  *   mise exec -- quint run specs/thread-follow.qnt --main=correct --invariant=neverLanded --max-samples 10000 --max-steps 30                      # violated by design (witness)
  *   mise exec -- quint run specs/thread-follow.qnt --main=correct --invariant=neverJumpedBack --max-samples 10000 --max-steps 30                  # violated by design (witness)
@@ -32,6 +35,8 @@ module threadFollow {
   const IGNORE_LEFT_WHILE_SCROLLING: bool
   /** false models a view that keeps its pending scroll when the user scrolls. */
   const USER_INPUT_CANCELS: bool
+  /** false models a view that measures only on scroll events, so growth under the reader goes unnoticed. */
+  const MEASURE_ON_GROW: bool
 
   type Scroll = Idle | Requested | Started
   type Follow = Following(Scroll) | Detached(int)
@@ -163,7 +168,21 @@ module threadFollow {
     neverUp' = neverUp, yanked' = yanked, landed' = landed,
   }
 
-  action step = any { postsArrive, driverRun, scrollStep, scrollLands, userScrollUp, userScrollToEnd, pressBadge }
+  /**
+   * The reader's own action grows the page while no scroll of ours runs ("続きを読む", a resize): the end moves
+   * below the viewport, so the reader now reads above it, without a scroll event.
+   */
+  action contentGrows = all {
+    not(scrollPending),
+    follow != Following(Requested),
+    follow' = if (MEASURE_ON_GROW) transition(follow, LeftBottom(lastNo)) else follow,
+    view' = Up,
+    userUp' = true,
+    neverUp' = false,
+    scrollPending' = scrollPending, lastNo' = lastNo, yanked' = yanked, landed' = landed, jumped' = jumped,
+  }
+
+  action step = any { postsArrive, driverRun, scrollStep, scrollLands, userScrollUp, userScrollToEnd, pressBadge, contentGrows }
 
   // --- invariants ---
   /** A reader who scrolled up is never pulled down by an automatic scroll. */
@@ -183,13 +202,17 @@ module threadFollow {
 }
 
 module correct {
-  import threadFollow(IGNORE_LEFT_WHILE_SCROLLING = true, USER_INPUT_CANCELS = true).*
+  import threadFollow(IGNORE_LEFT_WHILE_SCROLLING = true, USER_INPUT_CANCELS = true, MEASURE_ON_GROW = true).*
 }
 
 module bugLeaveWhileScrolling {
-  import threadFollow(IGNORE_LEFT_WHILE_SCROLLING = false, USER_INPUT_CANCELS = true).*
+  import threadFollow(IGNORE_LEFT_WHILE_SCROLLING = false, USER_INPUT_CANCELS = true, MEASURE_ON_GROW = true).*
 }
 
 module bugIgnoreUserInput {
-  import threadFollow(IGNORE_LEFT_WHILE_SCROLLING = true, USER_INPUT_CANCELS = false).*
+  import threadFollow(IGNORE_LEFT_WHILE_SCROLLING = true, USER_INPUT_CANCELS = false, MEASURE_ON_GROW = true).*
+}
+
+module bugNoMeasureOnGrow {
+  import threadFollow(IGNORE_LEFT_WHILE_SCROLLING = true, USER_INPUT_CANCELS = true, MEASURE_ON_GROW = false).*
 }
