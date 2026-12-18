@@ -55,3 +55,6 @@ TRIP_PEPPER=<random-secret-for-trip-hmac>
 - **base64 アップロードの上限は 5 MiB**（`@bot-2ch/domain/limits` の `MAX_BASE64_ATTACHMENT_BYTES`）。`apps/web` はこれを import する。
 - **トリップは 10 文字**（設計書 §8.3）。`packages-domain.md` を合わせた。
 - **未決のまま**: `is_archived` を立てる操作（`archive` イベントはあるが呼ぶものがない）、`ban_principal` の対象の知り方、`boards` の `create_board` 用 `idempotency_key` 列。
+- **`types.ts` の要望は Phase 2 に送る。** moderation の method が `void` を返す件（板の部屋への合図）と、`post` が `Thread` を返さない件（`threadBumped`）は、板の部屋（alarm でまとめて送る）を作るときに `types.ts` を直す。
+- **wire の zod schema は仮のまま。** `apps/web/src/server/schemas.ts` とツール入力の長さ（タイトル・理由・検索・冪等キー）と slug の regex は、Phase 2 で `@bot-2ch/domain/schemas` に差し替える。上限値もそのとき domain に揃える。
+- **Workers テスト** は `pnpm test:workers`（root）で走る。husky からはまだ呼ばない。

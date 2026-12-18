@@ -51,6 +51,7 @@ describe('detectKind', () => {
     { name: 'a denylisted extension split by a zero-width space', head: TEXT, filename: 'run.b\u200bat', expected: err(new AttachmentDeniedError('denylisted-extension')) },
     { name: 'a denylisted extension bared by the cut (dot)', head: TEXT, filename: `${'A'.repeat(250)}.bat.${'z'.repeat(20)}`, expected: err(new AttachmentDeniedError('denylisted-extension')) },
     { name: 'a denylisted extension bared by the cut (space)', head: TEXT, filename: `${'A'.repeat(250)}.bat ${'z'.repeat(20)}`, expected: err(new AttachmentDeniedError('denylisted-extension')) },
+    { name: 'a denylisted extension behind leading dots and spaces', head: TEXT, filename: 'x/. .bat.exe', expected: err(new AttachmentDeniedError('denylisted-extension')) },
     { name: 'a denylisted extension behind a path', head: TEXT, filename: 'dir/run.sh', expected: err(new AttachmentDeniedError('denylisted-extension')) },
     { name: 'a PE executable (MZ)', head: bytesOf('MZ', [0x90, 0]), filename: 'a.bin', expected: err(new AttachmentDeniedError('denylisted-content')) },
     { name: 'an ELF executable', head: bytesOf([0x7f], 'ELF', [2]), filename: 'a.bin', expected: err(new AttachmentDeniedError('denylisted-content')) },

@@ -18,6 +18,8 @@ describe('normalizeFilename (design spec §5)', () => {
     { name: 'trims surrounding spaces', raw: '  memo.md  ', expected: 'memo.md' },
     { name: 'removes dots after leading spaces', raw: '  .hidden', expected: 'hidden' },
     { name: 'trims spaces after leading dots', raw: '.. secret', expected: 'secret' },
+    { name: 'removes dots after a space after a dot', raw: '. .bat', expected: 'bat' },
+    { name: 'removes alternating leading dots and spaces', raw: 'x/ . . .hidden.txt', expected: 'hidden.txt' },
     { name: 'mixed separators keep the last segment', raw: 'a\\b/c\\d.txt', expected: 'd.txt' },
     { name: 'a backslash after a slash', raw: 'a/b\\c.txt', expected: 'c.txt' },
     { name: 'removes trailing dots', raw: 'run.bat.', expected: 'run.bat' },

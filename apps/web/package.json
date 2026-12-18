@@ -15,6 +15,7 @@
     "panda:codegen": "pnpm ui:ensure && panda codegen",
     "dev": "pnpm panda:codegen && vite dev",
     "build": "pnpm panda:codegen && vite build",
+    "test:workers": "vitest run --config vitest.workers.config.ts",
     "test": "vitest run",
     "typecheck": "wrangler types --strict-vars=false && pnpm panda:codegen && tsgo --noEmit -p tsconfig.json"
   },

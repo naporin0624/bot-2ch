@@ -12,6 +12,7 @@
     "typecheck": "tsgo --noEmit -p tsconfig.json && pnpm -r --if-present typecheck",
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:workers": "pnpm -F @bot-2ch/web test:workers",
     "test:coverage": "vitest run --coverage",
     "mutate": "mutator --since origin/main",
     "spec:typecheck": "for f in specs/*.qnt; do [ -e \"$f\" ] || continue; quint typecheck \"$f\" || exit 1; done",

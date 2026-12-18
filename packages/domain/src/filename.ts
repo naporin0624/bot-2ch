@@ -5,6 +5,8 @@ export const MAX_FILENAME_BYTES = 255;
 export const FALLBACK_FILENAME = 'file';
 /** A longer suffix is not treated as an extension when cutting a long name. */
 const MAX_KEPT_EXTENSION_BYTES = 16;
+/** Dots and white space at the start of a name (`. .bat` must not become `.bat`). */
+const LEADING_DOTS_AND_SPACES = /^[.\s]+/;
 /** Dots and white space at the end of a name. */
 const TRAILING_DOTS_AND_SPACES = /[.\s]+$/;
 
@@ -46,7 +48,7 @@ const lastSegment = (path: string): string => path.slice(Math.max(path.lastIndex
 export const normalizeFilename = (raw: string): string => {
   const base = lastSegment(raw.normalize('NFC'));
   // Windows drops trailing dots and spaces, so `run.bat.` would save as `run.bat`.
-  const cleaned = removeInvisibleCharacters(base).trim().replace(/^\.+/, '').replace(TRAILING_DOTS_AND_SPACES, '').trim();
+  const cleaned = removeInvisibleCharacters(base).replace(LEADING_DOTS_AND_SPACES, '').replace(TRAILING_DOTS_AND_SPACES, '');
   // The cut can end on `.bat.` again, so the tail is stripped once more.
   return cleaned === '' ? FALLBACK_FILENAME : truncate(cleaned).replace(TRAILING_DOTS_AND_SPACES, '');
 };
