@@ -81,6 +81,10 @@ export const stepCommand = (step: GateStep, base: string, toolchain: Toolchain):
   return step === 'spec' ? throughToolchain(fixedCommand(step), toolchain) : fixedCommand(step);
 };
 
+/** A hint printed after a failed step: `mise exec` fails on an untrusted mise.toml (a fresh worktree) even when quint is there. */
+export const failureHint = (step: GateStep, toolchain: Toolchain): string | undefined =>
+  step === 'spec' && toolchain === 'mise' ? 'If mise refused an untrusted config, run `mise trust` in this checkout and push again.' : undefined;
+
 export type GatePlan = 'run' | 'skip' | 'refuse';
 
 /** The gate checks the working tree, so a push of any commit other than HEAD is refused, not waved through. */

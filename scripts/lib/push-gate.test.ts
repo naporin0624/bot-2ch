@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Pushed } from './pre-push';
-import { GATE_STEPS, gatePlan, gateSteps, stepCommand, toolchainOf, type GatePlan, type GateStep, type Toolchain } from './push-gate';
+import { GATE_STEPS, failureHint, gatePlan, gateSteps, stepCommand, toolchainOf, type GatePlan, type GateStep, type Toolchain } from './push-gate';
 
 describe('gateSteps: what the push gate runs for the changed paths', () => {
   it.each<{ name: string; changed: readonly string[]; expected: readonly GateStep[] }>([
@@ -113,6 +113,16 @@ describe('toolchainOf: whether quint comes through mise', () => {
     { miseOnPath: false, expected: 'path' },
   ])('mise on PATH: $miseOnPath', ({ miseOnPath, expected }) => {
     expect(toolchainOf(miseOnPath)).toBe(expected);
+  });
+});
+
+describe('failureHint: what to try when a step fails', () => {
+  it.each<{ step: GateStep; toolchain: Toolchain; expected: string | undefined }>([
+    { step: 'spec', toolchain: 'mise', expected: 'If mise refused an untrusted config, run `mise trust` in this checkout and push again.' },
+    { step: 'spec', toolchain: 'path', expected: undefined },
+    { step: 'lint', toolchain: 'mise', expected: undefined },
+  ])('$step with the $toolchain toolchain', ({ step, toolchain, expected }) => {
+    expect(failureHint(step, toolchain)).toBe(expected);
   });
 });
 

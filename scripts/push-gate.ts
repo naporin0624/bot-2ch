@@ -4,7 +4,7 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { classifyPush } from './lib/pre-push';
-import { GATE_STEPS, gatePlan, gateSteps, stepCommand, toolchainOf, type GateStep } from './lib/push-gate';
+import { GATE_STEPS, failureHint, gatePlan, gateSteps, stepCommand, toolchainOf, type GateStep } from './lib/push-gate';
 
 const base = process.env['GATE_BASE'] ?? 'origin/main';
 const baseExists = spawnSync('git', ['rev-parse', '--verify', '--quiet', `${base}^{commit}`]).status === 0;
@@ -31,6 +31,8 @@ const runSteps = (): void => {
   const failed = steps.find((step) => !run(step));
   if (failed === undefined) return;
   console.error(`\npush gate: ${failed} failed. Fix it and push again (GATE_SKIP=1 skips the gate).`);
+  const hint = failureHint(failed, toolchain);
+  if (hint !== undefined) console.error(hint);
   process.exit(1);
 };
 
