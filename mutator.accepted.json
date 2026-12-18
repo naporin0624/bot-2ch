@@ -7,6 +7,10 @@
     "reason": "equivalent: checkOne's default also answers AttachmentNotFoundError (an unknown stored state is not attachable), so dropping the 'swept' label gives the same error",
     "where": "packages/domain/src/attachment-lifecycle.ts:135:10 'swept' -> ''"
   },
+  "117dyup7cmc": {
+    "reason": "equivalent: rehype-sanitize's defaultSchema always defines tagNames and attributes.a; the ?? / ?. fallbacks only satisfy its optional types",
+    "where": "apps/web/src/features/markdown/sanitize-schema.ts:17:37 ?. -> "
+  },
   "11c16xvh4vn": {
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
     "where": "packages/domain/src/attachment-lifecycle.ts:72:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
@@ -175,6 +179,10 @@
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
     "where": "packages/domain/src/thread-lifecycle.ts:103:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
+  "2b59wvx231y": {
+    "reason": "equivalent: rehype-sanitize's defaultSchema always defines tagNames and attributes.a; the ?? / ?. fallbacks only satisfy its optional types",
+    "where": "apps/web/src/features/markdown/sanitize-schema.ts:14:40 [] -> [\"Stryker was here!\"]"
+  },
   "2c3hs1dr1dy": {
     "reason": "equivalent: no-op case label in pullOnIssued (idle returns its input); with the label removed the never-default returns the same pull",
     "where": "packages/domain/src/thread-stream.ts:172:10 'idle' -> ''"
@@ -202,6 +210,10 @@
   "btja9hzi12": {
     "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
     "where": "packages/domain/src/thread-stream.ts:81:10 'requested' -> ''"
+  },
+  "bxzj51re0c": {
+    "reason": "equivalent: rehype-sanitize's defaultSchema always defines tagNames and attributes.a; the ?? / ?. fallbacks only satisfy its optional types",
+    "where": "apps/web/src/features/markdown/sanitize-schema.ts:17:48 [] -> [\"Stryker was here!\"]"
   },
   "c2k3dvsc1e": {
     "reason": "equivalent: a requested dial has no socket field, so reading phase.dial.socket yields undefined, the same as the else branch",
@@ -246,6 +258,10 @@
   "pvn4r9ekdh": {
     "reason": "never-default: attachments, post bodies and post states are domain values returned by services (repositories parse D1 rows), not public input",
     "where": "apps/web/src/server/mcp/wire.ts:55:14 { const _exhaustive: never = attachment; return _exhaustive… -> {}"
+  },
+  "px01n94r06": {
+    "reason": "never-default: segments come from splitReplyRefs in the same module; not reachable from input",
+    "where": "apps/web/src/features/markdown/reply-anchor.ts:47:16 { const _exhaustive: never = segment; return _exhaustive; } -> {}"
   },
   "sax8jy3q26": {
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
