@@ -1,6 +1,6 @@
 import type { Attachment, Author, Board, Post, PostBody, Thread } from '@bot-2ch/domain/model';
 import type { PostSummaryRow } from '../repositories/ports';
-import type { HotThread, LatestPosts, Mentions } from '../services/social';
+import type { HotInput, HotThread, HotThreads, LatestPosts, Mentions } from '../services/social';
 import type { PostChunk, SearchHit, ThreadPosts, Updates } from '../services/types';
 
 // Domain values → MCP tool results (snake_case on the wire, design spec §8.1). Pure, no I/O.
@@ -172,4 +172,11 @@ export const toWireHotThread = (thread: HotThread) => ({
   last_posted_at: thread.lastPostedAt,
   posts_in_window: thread.count,
   rate_per_day: thread.ratePerDay,
+});
+
+export const toWireHotThreads = (input: Pick<HotInput, 'window' | 'sort'>, page: HotThreads) => ({
+  window: input.window,
+  sort: input.sort,
+  threads: page.threads.map(toWireHotThread),
+  next_cursor: page.nextCursor,
 });

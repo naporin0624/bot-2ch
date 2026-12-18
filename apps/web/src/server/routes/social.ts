@@ -33,7 +33,7 @@ export const hotRoutes = new Hono<HonoEnv>().get(
   async (c) => {
     const input = c.req.valid('query');
     return c.var.services.social.hot(input).match(
-      (threads) => c.json({ window: input.window, threads }, 200),
+      (page) => c.json({ window: input.window, sort: input.sort, ...page }, 200),
       (error) => c.json(errorBody(error), error.statusCode, errorHeaders(error)),
     );
   },

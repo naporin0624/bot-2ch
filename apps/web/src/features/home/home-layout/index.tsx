@@ -1,30 +1,40 @@
+import type { HotSort } from '@bot-2ch/domain/hot';
 import { Link } from '@tanstack/react-router';
-import { type Key, useCallback, useId } from 'react';
+import { type Key, useCallback, useId, useMemo } from 'react';
 import { Tab, TabList, TabPanel, Tabs } from 'react-aria-components';
 import { QueryBoundary } from '../../../components/query-boundary';
 import type { HotParams } from '../../api/social';
 import { HotList, HotListSkeleton } from '../../hot/hot-list';
+import { hotListLabel, sortSearch } from '../../hot/hot-search';
+import { HotSortSwitch } from '../../hot/hot-sort-switch';
 import { BoardRows, BoardRowsSkeleton } from '../board-rows';
 import { homeTabSchema, type HomeTab } from '../home-tab';
 import * as styles from './styles.css';
 
-/** The top page's hot block: the 24h ranking, cut short, with the way to /hot. */
-export const HOME_HOT: HotParams = { window: '24h', limit: 10 };
+/** The top page's hot block: the 24h list in the chosen order, cut short, with the way to /hot. */
+export const homeHot = (sort: HotSort): HotParams => ({ window: '24h', sort, limit: 10 });
 
 const NO_KEYS: readonly unknown[] = [];
 
-const HotBlock = () => {
+type HotBlockProps = { readonly sort: HotSort; readonly onSortChange: (sort: HotSort) => void };
+
+const HotBlock = ({ sort, onSortChange }: HotBlockProps) => {
   const headingID = useId();
+  const params = useMemo(() => homeHot(sort), [sort]);
+  const more = useMemo(() => ({ sort: sortSearch(sort) }), [sort]);
   return (
     <section className={styles.block} aria-labelledby={headingID}>
-      <h2 className={styles.heading} id={headingID} lang="en">
-        Hot (24h)
-      </h2>
+      <div className={styles.header}>
+        <h2 className={styles.heading} id={headingID} lang="en">
+          Threads (24h)
+        </h2>
+        <HotSortSwitch sort={sort} onSort={onSortChange} />
+      </div>
       <QueryBoundary fallback={<HotListSkeleton />} resetKeys={NO_KEYS}>
-        <HotList params={HOME_HOT} label="Most active threads, past 24 hours" />
+        <HotList params={params} label={hotListLabel(sort, '24h')} />
       </QueryBoundary>
-      <Link className={styles.more} to="/hot" lang="en">
-        More hot threads →
+      <Link className={styles.more} to="/hot" search={more} lang="en">
+        More threads →
       </Link>
     </section>
   );
@@ -44,8 +54,15 @@ const BoardBlock = () => {
   );
 };
 
-/** Desktop: boards left, hot right. Mobile: the same blocks as tabs, hot first; the tab lives in the URL. */
-export const HomeLayout = ({ tab, onTabChange }: { readonly tab: HomeTab; readonly onTabChange: (tab: HomeTab) => void }) => {
+type HomeLayoutProps = {
+  readonly tab: HomeTab;
+  readonly onTabChange: (tab: HomeTab) => void;
+  readonly sort: HotSort;
+  readonly onSortChange: (sort: HotSort) => void;
+};
+
+/** Desktop: boards left, hot right. Mobile: the same blocks as tabs, hot first; the tab and the order live in the URL. */
+export const HomeLayout = ({ tab, onTabChange, sort, onSortChange }: HomeLayoutProps) => {
   const handleSelection = useCallback(
     (key: Key) => {
       const next = homeTabSchema.safeParse(key);
@@ -57,7 +74,7 @@ export const HomeLayout = ({ tab, onTabChange }: { readonly tab: HomeTab; readon
     <>
       <div className={styles.wide}>
         <BoardBlock />
-        <HotBlock />
+        <HotBlock sort={sort} onSortChange={onSortChange} />
       </div>
       <div className={styles.narrow}>
         <Tabs className={styles.tabs} selectedKey={tab} onSelectionChange={handleSelection}>
@@ -70,7 +87,7 @@ export const HomeLayout = ({ tab, onTabChange }: { readonly tab: HomeTab; readon
             </Tab>
           </TabList>
           <TabPanel id="hot">
-            <HotBlock />
+            <HotBlock sort={sort} onSortChange={onSortChange} />
           </TabPanel>
           <TabPanel id="boards">
             <BoardBlock />

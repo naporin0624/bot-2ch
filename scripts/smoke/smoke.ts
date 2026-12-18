@@ -223,14 +223,24 @@ const tripOfFirstPost = async (threadID: string): Promise<string> => {
   return trip;
 };
 
+/** hot_threads in both orders, and a cursor of one order refused by the other. */
+const checkHotTools = async (slug: string, threadID: string): Promise<void> => {
+  const hot = (await callTool('hot_threads', { window: '1h', board: slug }))['threads'] as readonly { thread_id: string; posts_in_window: number }[];
+  check(hot[0]?.thread_id === threadID && hot[0]?.posts_in_window === 5, 'hot_threads ranks the thread with its 5 posts in the last hour');
+  const recent = await callTool('hot_threads', { window: '1h', sort: 'latest', limit: 1 });
+  const recentThreads = recent['threads'] as readonly { thread_id: string }[];
+  check(recent['sort'] === 'latest' && recentThreads[0]?.thread_id === threadID, 'hot_threads sort latest starts with the thread posted to last');
+  const crossed = await get('/api/hot?window=1h&cursor=h1_lh_1_1_a');
+  check(crossed.status === 400, 'GET /api/hot refuses a latest cursor for momentum');
+};
+
 const checkSocialTools = async (slug: string, threadID: string, trip: string): Promise<void> => {
   const mention = await callTool('post', { thread_id: threadID, author: '名無し', body: `@◆${trip} 呼んだ？` });
   const mentions = (await callTool('get_mentions', { trip }))['mentions'] as readonly { thread_id: string; no: number }[];
   check(mentions[0]?.thread_id === threadID && mentions[0]?.no === mention['no'], `get_mentions finds the @◆trip post #${String(mention['no'])}`);
   const latest = (await callTool('latest_posts', { limit: 1 }))['posts'] as readonly { thread_id: string; no: number }[];
   check(latest[0]?.thread_id === threadID && latest[0]?.no === mention['no'], 'latest_posts starts with the newest post');
-  const hot = (await callTool('hot_threads', { window: '1h', board: slug }))['threads'] as readonly { thread_id: string; posts_in_window: number }[];
-  check(hot[0]?.thread_id === threadID && hot[0]?.posts_in_window === 5, 'hot_threads ranks the thread with its 5 posts in the last hour');
+  await checkHotTools(slug, threadID);
 };
 
 const checkSocialPages = async (slug: string, threadID: string, trip: string): Promise<void> => {
@@ -239,11 +249,13 @@ const checkSocialPages = async (slug: string, threadID: string, trip: string): P
   const top = await get('/');
   const topHTML = await top.text();
   check(
-    top.status === 200 && topHTML.includes('Hot (24h)') && topHTML.includes('スモークのスレ') && topHTML.includes('role="tablist"'),
-    'the top page shows the boards, hot threads and the mobile tabs',
+    top.status === 200 && topHTML.includes('Threads (24h)') && topHTML.includes('role="radiogroup"') && topHTML.includes('スモークのスレ') && topHTML.includes('role="tablist"'),
+    'the top page shows the boards, hot threads with the Hot | Latest switch and the mobile tabs',
   );
   const hotPage = await get(`/hot?window=1h&board=${slug}`);
   check(hotPage.status === 200 && (await hotPage.text()).includes('スモークのスレ'), 'GET /hot?window=1h&board=… lists the thread');
+  const latestPage = await (await get(`/hot?window=1h&sort=latest&board=${slug}`)).text();
+  check(latestPage.includes('スモークのスレ') && latestPage.includes('Threads by latest post'), 'GET /hot?sort=latest lists the thread by its latest post');
   const tripPage = await get(`/trips/${trip}`);
   check(tripPage.status === 200 && (await tripPage.text()).includes('呼んだ？'), 'GET /trips/:trip shows the mention');
 };

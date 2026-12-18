@@ -112,31 +112,62 @@ describe('social.latest', () => {
 });
 
 describe('social.hot', () => {
-  it('counts the window, ranks by count, then latest post, then id, and reports the rate per day', async () => {
+  const ids = (page: { readonly threads: readonly HotRow[] }) => page.threads.map((row) => row.id);
+
+  it('counts the window up to now, ranks momentum by count, then latest post, then id, and reports the rate per day', async () => {
     const { service, hot } = setup();
     hot.hot.mockReturnValue(okAsync([hotRow('A', 2), hotRow('B', 6), hotRow('C', 2, 5)]));
 
-    expect(await service.hot({ window: '1h' })).toEqual(
-      ok([
-        { ...hotRow('B', 6), ratePerDay: 144 },
-        { ...hotRow('C', 2, 5), ratePerDay: 48 },
-        { ...hotRow('A', 2), ratePerDay: 48 },
-      ]),
+    expect(await service.hot({ window: '1h', sort: 'momentum' })).toEqual(
+      ok({
+        threads: [
+          { ...hotRow('B', 6), ratePerDay: 144 },
+          { ...hotRow('C', 2, 5), ratePerDay: 48 },
+          { ...hotRow('A', 2), ratePerDay: 48 },
+        ],
+        nextCursor: null,
+      }),
     );
-    expect(hot.hot.mock.calls).toStrictEqual([[{ since: NOW - HOUR }, 20]]);
+    expect(hot.hot.mock.calls).toStrictEqual([[{ since: NOW - HOUR, until: NOW }, 'momentum', undefined, 21]]);
   });
 
-  it('narrows by board and title, and keeps `limit`', async () => {
+  it('ranks latest by the latest post, then id', async () => {
+    const { service, hot } = setup();
+    hot.hot.mockReturnValue(okAsync([hotRow('A', 9, 1), hotRow('B', 1, 7), hotRow('C', 2, 7)]));
+
+    expect((await service.hot({ window: '24h', sort: 'latest' })).map(ids)).toEqual(ok(['C', 'B', 'A']));
+    expect(hot.hot.mock.calls).toStrictEqual([[{ since: NOW - 24 * HOUR, until: NOW }, 'latest', undefined, 21]]);
+  });
+
+  it('narrows by board and title, keeps `limit`, and hands out a cursor of the order, the window and its end', async () => {
     const { service, hot } = setup();
     hot.hot.mockReturnValue(okAsync([hotRow('A', 3), hotRow('B', 2)]));
 
-    expect((await service.hot({ window: '7d', board: SLUG, query: ' 5%_ ', limit: 1 })).map((rows) => rows.map((row) => row.id))).toEqual(ok(['A']));
-    expect(hot.hot).toHaveBeenCalledWith({ since: NOW - 7 * 24 * HOUR, board: SLUG, titlePattern: '%5\\%\\_%' }, 1);
+    expect(await service.hot({ window: '7d', sort: 'momentum', board: SLUG, query: ' 5%_ ', limit: 1 })).toEqual(
+      ok({ threads: [{ ...hotRow('A', 3), ratePerDay: 3 / 7 }], nextCursor: `h1_mw_${NOW.toString(36)}_3_1_A` }),
+    );
+    expect(hot.hot).toHaveBeenCalledWith({ since: NOW - 7 * 24 * HOUR, until: NOW, board: SLUG, titlePattern: '%5\\%\\_%' }, 'momentum', undefined, 2);
+  });
+
+  it.each([
+    { sort: 'momentum', cursor: 'h1_md_rs_3_ri_A', after: { kind: 'momentum', count: 3, lastPostedAt: 990, id: 'A' } },
+    { sort: 'latest', cursor: 'h1_ld_rs_ri_A', after: { kind: 'latest', lastPostedAt: 990, id: 'A' } },
+  ] as const)('$sort continues from the cursor over the window the first page fixed', async ({ sort, cursor, after }) => {
+    const { service, hot } = setup();
+    hot.hot.mockReturnValue(okAsync([hotRow('C', 1), hotRow('B', 2, 2)]));
+
+    expect(await service.hot({ window: '24h', sort, cursor, limit: 1 })).toEqual(
+      ok({ threads: [{ ...hotRow('B', 2, 2), ratePerDay: 2 }], nextCursor: sort === 'momentum' ? 'h1_md_rs_2_2_B' : 'h1_ld_rs_2_B' }),
+    );
+    expect(hot.hot).toHaveBeenCalledWith({ since: 1000 - 24 * HOUR, until: 1000 }, sort, after, 2);
   });
 
   it.each<{ name: string; input: Parameters<ReturnType<typeof setup>['service']['hot']>[0]; error: unknown }>([
-    { name: 'a blank query', input: { window: '24h', query: ' ' }, error: new ValidationError([{ path: 'query', message: 'query is empty' }]) },
-    { name: 'a missing board', input: { window: '24h', board: 'gone' as BoardSlug }, error: new BoardNotFoundError('gone' as BoardSlug) },
+    { name: 'a blank query', input: { window: '24h', sort: 'momentum', query: ' ' }, error: new ValidationError([{ path: 'query', message: 'query is empty' }]) },
+    { name: 'a missing board', input: { window: '24h', sort: 'momentum', board: 'gone' as BoardSlug }, error: new BoardNotFoundError('gone' as BoardSlug) },
+    { name: 'a latest cursor for momentum', input: { window: '24h', sort: 'momentum', cursor: 'h1_ld_rs_ri_A' }, error: new ValidationError([{ path: 'cursor', message: 'invalid cursor' }]) },
+    { name: 'a momentum cursor for latest', input: { window: '24h', sort: 'latest', cursor: 'h1_md_rs_3_ri_A' }, error: new ValidationError([{ path: 'cursor', message: 'invalid cursor' }]) },
+    { name: 'a cursor of another window', input: { window: '1h', sort: 'latest', cursor: 'h1_ld_rs_ri_A' }, error: new ValidationError([{ path: 'cursor', message: 'invalid cursor' }]) },
   ])('rejects $name before reading', async ({ input, error }) => {
     const { service, hot } = setup();
 

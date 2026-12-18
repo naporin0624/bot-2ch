@@ -1,3 +1,4 @@
+import type { HotCursor } from '@bot-2ch/domain/hot-cursor';
 import { BoardNotFoundError } from '@bot-2ch/domain/errors';
 import type { LatestCursor } from '@bot-2ch/domain/latest-cursor';
 import type { MentionCursor, MentionSince } from '@bot-2ch/domain/mention-feed';
@@ -51,24 +52,25 @@ describe('GET /api/hot', () => {
   const row: HotRow = { id: THREAD_ID, board: SLUG, title: 't', postCount: 3, lastPostedAt: 1, count: 2 };
 
   it('ranks the threads of the 24h window by default', async () => {
-    const hot = vi.fn<SocialService['hot']>(() => okAsync([{ ...row, ratePerDay: 2 }]));
+    const hot = vi.fn<SocialService['hot']>(() => okAsync({ threads: [{ ...row, ratePerDay: 2 }], nextCursor: 'h1_md_1_1_1_a' as HotCursor }));
 
     const res = await requestApp('/api/hot', { social: { hot } });
 
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ window: '24h', threads: [{ ...row, ratePerDay: 2 }] });
-    expect(hot).toHaveBeenCalledWith({ window: '24h' });
+    expect(await res.json()).toEqual({ window: '24h', sort: 'momentum', threads: [{ ...row, ratePerDay: 2 }], nextCursor: 'h1_md_1_1_1_a' });
+    expect(hot).toHaveBeenCalledWith({ window: '24h', sort: 'momentum' });
   });
 
-  it('passes window, query, board and limit', async () => {
-    const hot = vi.fn<SocialService['hot']>(() => okAsync([]));
+  it('passes window, sort, query, board, limit and cursor', async () => {
+    const hot = vi.fn<SocialService['hot']>(() => okAsync({ threads: [], nextCursor: null }));
 
-    await requestApp('/api/hot?window=7d&query=abc&board=news&limit=4', { social: { hot } });
+    const res = await requestApp('/api/hot?window=7d&sort=latest&query=abc&board=news&limit=4&cursor=h1_lw_1_1_a', { social: { hot } });
 
-    expect(hot).toHaveBeenCalledWith({ window: '7d', query: 'abc', board: SLUG, limit: 4 });
+    expect(await res.json()).toEqual({ window: '7d', sort: 'latest', threads: [], nextCursor: null });
+    expect(hot).toHaveBeenCalledWith({ window: '7d', sort: 'latest', query: 'abc', board: SLUG, limit: 4, cursor: 'h1_lw_1_1_a' });
   });
 
-  it.each(['?window=2h', '?limit=101', '?query='])('rejects %j', async (query) => {
+  it.each(['?window=2h', '?limit=101', '?query=', '?sort=new', '?cursor='])('rejects %j', async (query) => {
     expect((await requestApp(`/api/hot${query}`)).status).toBe(400);
   });
 });
@@ -76,7 +78,7 @@ describe('GET /api/hot', () => {
 describe('the search budget on REST', () => {
   const requestWith = async (success: boolean, path: string) => {
     const limit = vi.fn<RateLimit['limit']>(async () => ({ success }));
-    const social = { latest: vi.fn<SocialService['latest']>(() => okAsync({ posts: [], nextCursor: null })), hot: vi.fn<SocialService['hot']>(() => okAsync([])) };
+    const social = { latest: vi.fn<SocialService['latest']>(() => okAsync({ posts: [], nextCursor: null })), hot: vi.fn<SocialService['hot']>(() => okAsync({ threads: [], nextCursor: null })) };
     const env = fakeEnv({ ENVIRONMENT: 'development', SEARCH_RATE_LIMITER: { limit } });
     const res = await createApp(() => fakeServices({ social }), quietDeps).request(path, {}, env, fakeExecutionContext());
     return { res, limit };

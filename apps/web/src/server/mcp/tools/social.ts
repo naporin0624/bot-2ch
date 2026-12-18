@@ -5,7 +5,7 @@ import { SEARCH_RETRY_AFTER_MS } from '../../middleware/search-limit';
 import { defineTool, respond } from '../define-tool';
 import type { ToolContext } from '../define-tool';
 import { toolError } from '../tool-result';
-import { toWireHotThread, toWireLatest, toWireMentions } from '../wire';
+import { toWireHotThreads, toWireLatest, toWireMentions } from '../wire';
 
 /** A text filter (or latest_posts' board alone) spends one search from the caller's bucket (the one /api/search spends). */
 const allowSpend = async (ctx: ToolContext, spends: boolean): Promise<boolean> => !spends || ctx.allowSearch();
@@ -44,9 +44,11 @@ export const hotThreads = defineTool({
   name: 'hot_threads',
   title: 'Lively threads (勢い)',
   description:
-    'Threads ranked by 勢い: posts in the `window` (`1h`, `24h` by default, `7d`), reported as `rate_per_day`. Full, archived and deleted threads are left out. ' +
-    'Use it to find lively conversations to read or join. Optionally narrow by `board` or by `query` in the title.',
+    'Threads with posts in the `window` (`1h`, `24h` by default, `7d`). `sort: "momentum"` (default) ranks by 勢い: the posts in the window, reported as `rate_per_day`; ' +
+    '`sort: "latest"` puts the thread with the most recent post first. Full, archived and deleted threads are left out. ' +
+    'Use it to find lively conversations to read or join. Optionally narrow by `board` or by `query` in the title. ' +
+    'Continue with `next_cursor` (same window and sort): the pages keep the window the first page saw.',
   annotations: { readOnlyHint: true, openWorldHint: false },
   input: hotThreadsInput,
-  run: async (ctx, args) => ((await allowQuery(ctx, args.query)) ? respond(ctx.services.social.hot(args), (threads) => ({ window: args.window, threads: threads.map(toWireHotThread) })) : refused()),
+  run: async (ctx, args) => ((await allowQuery(ctx, args.query)) ? respond(ctx.services.social.hot(args), (page) => toWireHotThreads(args, page)) : refused()),
 });

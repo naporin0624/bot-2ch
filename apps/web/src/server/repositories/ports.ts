@@ -2,6 +2,8 @@ import type { AttachmentNotFoundError, BoardNotFoundError, PostNotFoundError, St
 import type { AttachmentLifecycle } from '@bot-2ch/domain/attachment-lifecycle';
 import type { UploadSession } from '@bot-2ch/domain/attachment-upload';
 import type { PageKey, PageOrder, SearchAfter } from '@bot-2ch/domain/cursor';
+import type { HotSort } from '@bot-2ch/domain/hot';
+import type { HotAfter } from '@bot-2ch/domain/hot-cursor';
 import type { SearchSort, SortOrder } from '@bot-2ch/domain/read-params';
 import type { Attachment, AttachmentID, Author, Board, BoardSlug, EpochMillis, IdempotencyKey, PostNo, Principal, Thread, ThreadID, Trip } from '@bot-2ch/domain/model';
 import type { MentionBounds } from '@bot-2ch/domain/mention-feed';
@@ -346,7 +348,7 @@ export interface LatestRepository {
   latest(filter: LatestFilter, before: number | undefined, limit: number): Storage<readonly PostSummaryRow[]>;
 }
 
-/** An open thread with its live posts since the window start. */
+/** An open thread with its live posts in the window (`count`) and the latest of them (`lastPostedAt`). */
 export type HotRow = {
   readonly id: ThreadID;
   readonly board: BoardSlug;
@@ -356,11 +358,12 @@ export type HotRow = {
   readonly count: number;
 };
 
-export type HotFilter = { readonly since: EpochMillis; readonly board?: BoardSlug; readonly titlePattern?: string };
+/** The window is `[since, until]` (both inclusive). */
+export type HotFilter = { readonly since: EpochMillis; readonly until: EpochMillis; readonly board?: BoardSlug; readonly titlePattern?: string };
 
 export interface HotRepository {
-  /** Open threads (not full, archived or deleted) of live boards with posts since `since`, by count, latest post, id. */
-  hot(filter: HotFilter, limit: number): Storage<readonly HotRow[]>;
+  /** Open threads (not full, archived or deleted) of live boards with posts in the window, in `sort` order strictly after `after`. */
+  hot(filter: HotFilter, sort: HotSort, after: HotAfter | undefined, limit: number): Storage<readonly HotRow[]>;
 }
 
 // --- board activity (the top page) ---

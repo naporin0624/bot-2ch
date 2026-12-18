@@ -1,6 +1,8 @@
 import type { BoardNotFoundError, StorageUnavailableError, ValidationError } from '@bot-2ch/domain/errors';
 import { rankHot, ratePerDay, windowMs } from '@bot-2ch/domain/hot';
-import type { HotWindow } from '@bot-2ch/domain/hot';
+import type { HotSort, HotWindow } from '@bot-2ch/domain/hot';
+import { decodeHotCursor, hotPage } from '@bot-2ch/domain/hot-cursor';
+import type { HotCursor, HotOrder, HotPosition } from '@bot-2ch/domain/hot-cursor';
 import { decodeLatestCursor, latestPage } from '@bot-2ch/domain/latest-cursor';
 import type { LatestCursor } from '@bot-2ch/domain/latest-cursor';
 import { mentionBounds, mentionPage } from '@bot-2ch/domain/mention-feed';
@@ -20,15 +22,16 @@ export type Mentions = { readonly mentions: readonly PostSummaryRow[]; readonly 
 export type LatestInput = { readonly query?: string; readonly board?: BoardSlug; readonly trip?: Trip; readonly limit?: number; readonly cursor?: string };
 export type LatestPosts = { readonly posts: readonly PostSummaryRow[]; readonly nextCursor: LatestCursor | null };
 
-export type HotInput = { readonly window: HotWindow; readonly query?: string; readonly board?: BoardSlug; readonly limit?: number };
+export type HotInput = { readonly window: HotWindow; readonly sort: HotSort; readonly query?: string; readonly board?: BoardSlug; readonly limit?: number; readonly cursor?: string };
 export type HotThread = HotRow & { readonly ratePerDay: number };
+export type HotThreads = { readonly threads: readonly HotThread[]; readonly nextCursor: HotCursor | null };
 
 type ReadError = ValidationError | StorageUnavailableError;
 
 export interface SocialService {
   mentions(input: MentionsInput): ResultAsync<Mentions, ReadError>;
   latest(input: LatestInput): ResultAsync<LatestPosts, BoardNotFoundError | ReadError>;
-  hot(input: HotInput): ResultAsync<readonly HotThread[], BoardNotFoundError | ReadError>;
+  hot(input: HotInput): ResultAsync<HotThreads, BoardNotFoundError | ReadError>;
   /** The top page's board rows. */
   boardActivity(): ResultAsync<readonly BoardActivity[], StorageUnavailableError>;
 }
@@ -52,7 +55,36 @@ const optional = <T, R>(value: T | undefined, check: (value: T) => Result<R, Val
 const textMatch = (query: string, now: EpochMillis): LatestTextMatch =>
   Array.from(query).length >= MIN_FULL_TEXT_CHARS ? { kind: 'fullText', phrase: toPhrase(query) } : { kind: 'substring', pattern: toLikePattern(query), since: now - SHORT_QUERY_WINDOW_MS };
 
+/** The first page ends the window now; a later page keeps the end its cursor carries. */
+const hotPosition = (input: HotInput, order: HotOrder, now: EpochMillis): Result<{ readonly until: EpochMillis; readonly after?: HotPosition['after'] }, ValidationError> =>
+  input.cursor === undefined ? ok({ until: now }) : decodeHotCursor(input.cursor, order);
+
+const checkHot = (input: HotInput, order: HotOrder, now: EpochMillis) => hotPosition(input, order, now).andThen((position) => optional(input.query, checkQuery).map((query) => ({ position, query })));
+
 const checkLatest = (input: LatestInput) => optional(input.cursor, decodeLatestCursor).andThen((before) => optional(input.query, checkQuery).map((query) => ({ before, query })));
+
+const readHot = (deps: SocialServiceDeps, input: HotInput): ResultAsync<HotThreads, BoardNotFoundError | ReadError> => {
+  const limit = input.limit ?? HOT_PAGE.default;
+  const order: HotOrder = { sort: input.sort, window: input.window };
+  return checkHot(input, order, deps.now())
+    .asyncAndThen((checked) => requireBoardIfGiven(deps.boards, input.board).map(() => checked))
+    .andThen(({ position, query }) =>
+      deps.hot
+        .hot(
+          {
+            since: position.until - windowMs(input.window),
+            until: position.until,
+            ...(input.board === undefined ? {} : { board: input.board }),
+            ...(query === undefined ? {} : { titlePattern: toLikePattern(query) }),
+          },
+          input.sort,
+          position.after,
+          limit + 1,
+        )
+        .map((rows) => hotPage(rankHot(rows, limit + 1, input.sort), limit, order, position.until)),
+    )
+    .map(({ items, nextCursor }) => ({ threads: items.map((row) => ({ ...row, ratePerDay: ratePerDay(row.count, input.window) })), nextCursor }));
+};
 
 export const createSocialService = (deps: SocialServiceDeps): SocialService => ({
   mentions: (input) => {
@@ -83,22 +115,7 @@ export const createSocialService = (deps: SocialServiceDeps): SocialService => (
       });
   },
 
-  hot: (input) => {
-    const limit = input.limit ?? HOT_PAGE.default;
-    return optional(input.query, checkQuery)
-      .asyncAndThen((query) => requireBoardIfGiven(deps.boards, input.board).map(() => query))
-      .andThen((query) =>
-        deps.hot.hot(
-          {
-            since: deps.now() - windowMs(input.window),
-            ...(input.board === undefined ? {} : { board: input.board }),
-            ...(query === undefined ? {} : { titlePattern: toLikePattern(query) }),
-          },
-          limit,
-        ),
-      )
-      .map((rows) => rankHot(rows, limit).map((row) => ({ ...row, ratePerDay: ratePerDay(row.count, input.window) })));
-  },
+  hot: (input) => readHot(deps, input),
 
   boardActivity: () => deps.activity.list(BOARD_ACTIVITY_LIMIT),
 });

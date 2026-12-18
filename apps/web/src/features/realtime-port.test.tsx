@@ -191,7 +191,7 @@ describe('useThreadStream (the view seam over the real hook)', () => {
     const queryClient = new QueryClient();
     const invalidate = vi.spyOn(queryClient, 'invalidateQueries').mockResolvedValue(undefined);
     const api = createApiClient(async () => new Response('{}'));
-    const params = { window: '1h', board: SLUG, limit: 50 } as const;
+    const params = { window: '1h', sort: 'latest', board: SLUG, limit: 50 } as const;
 
     const weekly = { ...params, window: '7d' } as const;
     const { rerender } = renderHook(({ shown }: { readonly shown: HotParams }) => useBoardRefresh(SLUG, shown), {

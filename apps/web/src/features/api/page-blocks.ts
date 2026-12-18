@@ -1,5 +1,6 @@
 import type { QueryClient } from '@tanstack/react-query';
-import { HOME_HOT } from '../home/home-layout';
+import type { HotSort } from '@bot-2ch/domain/hot';
+import { homeHot } from '../home/home-layout';
 import type { ApiClient } from './client';
 import { boardActivityQueryOptions, hotQueryOptions } from './social';
 import type { HotParams } from './social';
@@ -9,9 +10,9 @@ import type { HotParams } from './social';
 
 type LoaderContext = { readonly queryClient: QueryClient; readonly api: ApiClient };
 
-export const loadHome = async ({ queryClient, api }: LoaderContext): Promise<void> => {
+export const loadHome = async ({ queryClient, api }: LoaderContext, sort: HotSort): Promise<void> => {
   await queryClient.prefetchQuery(boardActivityQueryOptions(api));
-  await queryClient.prefetchQuery(hotQueryOptions(api, HOME_HOT));
+  await queryClient.prefetchQuery(hotQueryOptions(api, homeHot(sort)));
 };
 
 export const loadHot = async ({ queryClient, api }: LoaderContext, params: HotParams): Promise<void> => {

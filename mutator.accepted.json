@@ -303,6 +303,10 @@
     "reason": "never-default: the walk / file-object state, event and effect are built by the sweep drivers (prefix-walk run(), fromListing, fx) and the upload path, never taken raw from public input; unreachable",
     "where": "apps/web/src/server/services/attachment/file-object.ts:42:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
+  "1nwrisgd3t6": {
+    "reason": "never-default: window comes from MCP hot_threads / REST GET /api/hot args, validated by z.enum (hotWindowSchema) in social-params before it reaches windowTag; unreachable",
+    "where": "packages/domain/src/hot-cursor.ts:47:14 { const _exhaustive: never = window; return _exhaustive; } -> {}"
+  },
   "1nzn3s7ebgh": {
     "reason": "never-default: the switched value (sort, direction, cursor kind, title match) is built by the service from zod-validated input or a decoded cursor before it reaches the SQL builder; unreachable",
     "where": "apps/web/src/server/repositories/boards-sql.ts:12:14 { const _exhaustive: never = sort; return _exhaustive; } -> {}"
@@ -430,6 +434,10 @@
   "1zwf30u1qvg": {
     "reason": "never-default: the board-delete state and events are built only by its own driver and the dialog's typed callbacks, never taken from public input; unreachable",
     "where": "apps/web/src/features/board/board-delete/machine.ts:57:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
+  },
+  "1zx8t38avvy": {
+    "reason": "never-default: sort comes from MCP hot_threads / REST GET /api/hot args, validated by z.enum (hotSortSchema) in social-params (the /hot and / URL params by hotSortSchema.safeParse) before it reaches here; unreachable",
+    "where": "packages/domain/src/hot.ts:53:14 { const _exhaustive: never = sort; return _exhaustive; } -> {}"
   },
   "1zxvpwlzhfi": {
     "reason": "never-default: GateStep comes only from GATE_STEPS via gateSteps in scripts/push-gate.ts; no public input reaches fixedCommand",
@@ -1126,6 +1134,10 @@
   "zmq43626xq": {
     "reason": "equivalent: ORDER BY with an empty direction keyword is ascending in SQLite, the same as ASC",
     "where": "apps/web/src/server/repositories/search-sql.ts:82:35 'ASC' -> ''"
+  },
+  "zpn7ry07wc": {
+    "reason": "never-default: sort comes from MCP hot_threads / REST GET /api/hot args, validated by z.enum (hotSortSchema) in social-params (the /hot and / URL params by hotSortSchema.safeParse) before it reaches here; unreachable",
+    "where": "packages/domain/src/hot-cursor.ts:32:14 { const _exhaustive: never = sort; return _exhaustive; } -> {}"
   },
   "zw79rr94ye": {
     "reason": "never-default: attachments, post bodies and post states are domain values returned by services (repositories parse D1 rows), not public input",

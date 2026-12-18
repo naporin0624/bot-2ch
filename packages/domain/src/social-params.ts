@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { DEFAULT_HOT_WINDOW, hotWindowSchema } from './hot';
+import { DEFAULT_HOT_SORT, DEFAULT_HOT_WINDOW, hotSortSchema, hotWindowSchema } from './hot';
 import { limitSchema as limitOf, queryLimitSchema as queryLimitOf, tripSchema } from './read-params';
 import type { PageBounds } from './read-params';
 import { boardSlugSchema, searchQuerySchema } from './schemas';
@@ -34,9 +34,11 @@ export const latestPostsQuery = z.object(latestFields(queryLimitOf(LATEST_PAGE))
 
 const hotFields = <L extends z.ZodType<number>>(limit: L) => ({
   window: hotWindowSchema.default(DEFAULT_HOT_WINDOW).describe('Posts counted over the last `1h`, `24h` (default) or `7d`'),
+  sort: hotSortSchema.default(DEFAULT_HOT_SORT).describe('`momentum` (default): the most posts in the window first; `latest`: the most recent post in the window first'),
   query: searchQuerySchema.optional().describe('Only threads whose title contains this text (counts against the search rate limit)'),
   board: boardSlugSchema.optional(),
   limit: limit.optional().describe(`Threads (default ${HOT_PAGE.default}, at most ${HOT_PAGE.max})`),
+  cursor: cursorText().optional().describe('`next_cursor` from the previous page (same window, sort, query and board)'),
 });
 export const hotThreadsInput = z.object(hotFields(limitOf(HOT_PAGE)));
 export const hotThreadsQuery = z.object(hotFields(queryLimitOf(HOT_PAGE)));

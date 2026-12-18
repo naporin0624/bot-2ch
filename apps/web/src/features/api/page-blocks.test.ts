@@ -14,7 +14,7 @@ const setup = (hot: () => Response, activity: () => Response) => {
   return { api: createApiClient(fetch), queryClient: new QueryClient({ defaultOptions: { queries: { retry: false } } }) };
 };
 
-const ok = () => json({ window: '24h', threads: [] });
+const ok = () => json({ window: '24h', sort: 'momentum', threads: [], nextCursor: null });
 const boards = () => json({ boards: [] });
 const failing = () => json({ error: 'STORAGE_UNAVAILABLE' }, 503);
 const limited = () => json({ error: 'RATE_LIMITED' }, 429);
@@ -28,9 +28,9 @@ describe('page loaders: a failed block is left to its own QueryBoundary', () => 
   ])('/ when %s', async (_name, hot, activity, hotLoaded, activityLoaded) => {
     const { api, queryClient } = setup(hot, activity);
 
-    await expect(loadHome({ queryClient, api })).resolves.toBeUndefined();
+    await expect(loadHome({ queryClient, api }, 'latest')).resolves.toBeUndefined();
 
-    expect(queryClient.getQueryData(hotQueryOptions(api, { window: '24h', limit: 10 }).queryKey) !== undefined).toBe(hotLoaded);
+    expect(queryClient.getQueryData(hotQueryOptions(api, { window: '24h', sort: 'latest', limit: 10 }).queryKey) !== undefined).toBe(hotLoaded);
     expect(queryClient.getQueryData(boardActivityQueryOptions(api).queryKey) !== undefined).toBe(activityLoaded);
   });
 
@@ -40,7 +40,7 @@ describe('page loaders: a failed block is left to its own QueryBoundary', () => 
   ])('/hot with %s', async (_name, hot, activity) => {
     const { api, queryClient } = setup(hot, activity);
 
-    await expect(loadHot({ queryClient, api }, { window: '24h', query: 'abc' })).resolves.toBeUndefined();
+    await expect(loadHot({ queryClient, api }, { window: '24h', sort: 'momentum', query: 'abc' })).resolves.toBeUndefined();
   });
 });
 
@@ -72,10 +72,10 @@ describe('page loaders wait for every block (SSR renders from the warmed cache)'
   };
 
   it.each<[string, string, (context: { queryClient: QueryClient; api: ReturnType<typeof createApiClient> }) => Promise<void>]>([
-    ['/ waits for the board activity', '/api/activity', async (context) => loadHome(context)],
-    ['/ waits for the hot ranking', '/api/hot', async (context) => loadHome(context)],
-    ['/hot waits for the hot ranking', '/api/hot', async (context) => loadHot(context, { window: '24h' })],
-    ['/hot waits for the board select', '/api/activity', async (context) => loadHot(context, { window: '24h' })],
+    ['/ waits for the board activity', '/api/activity', async (context) => loadHome(context, 'momentum')],
+    ['/ waits for the hot ranking', '/api/hot', async (context) => loadHome(context, 'momentum')],
+    ['/hot waits for the hot ranking', '/api/hot', async (context) => loadHot(context, { window: '24h', sort: 'momentum' })],
+    ['/hot waits for the board select', '/api/activity', async (context) => loadHot(context, { window: '24h', sort: 'momentum' })],
   ])('%s', async (_name, held, load) => {
     const { api, queryClient, release } = holding(held);
 

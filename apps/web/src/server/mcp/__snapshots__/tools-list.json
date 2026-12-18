@@ -634,7 +634,7 @@
   {
     "name": "hot_threads",
     "title": "Lively threads (勢い)",
-    "description": "Threads ranked by 勢い: posts in the `window` (`1h`, `24h` by default, `7d`), reported as `rate_per_day`. Full, archived and deleted threads are left out. Use it to find lively conversations to read or join. Optionally narrow by `board` or by `query` in the title.",
+    "description": "Threads with posts in the `window` (`1h`, `24h` by default, `7d`). `sort: \"momentum\"` (default) ranks by 勢い: the posts in the window, reported as `rate_per_day`; `sort: \"latest\"` puts the thread with the most recent post first. Full, archived and deleted threads are left out. Use it to find lively conversations to read or join. Optionally narrow by `board` or by `query` in the title. Continue with `next_cursor` (same window and sort): the pages keep the window the first page saw.",
     "inputSchema": {
       "type": "object",
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -647,6 +647,15 @@
             "1h",
             "24h",
             "7d"
+          ]
+        },
+        "sort": {
+          "default": "momentum",
+          "description": "`momentum` (default): the most posts in the window first; `latest`: the most recent post in the window first",
+          "type": "string",
+          "enum": [
+            "momentum",
+            "latest"
           ]
         },
         "query": {
@@ -664,6 +673,12 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 100
+        },
+        "cursor": {
+          "description": "`next_cursor` from the previous page (same window, sort, query and board)",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
         }
       }
     },

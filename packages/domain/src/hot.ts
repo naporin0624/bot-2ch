@@ -1,11 +1,16 @@
 import { z } from 'zod';
 
 // hot_threads (勢い): posts in the window / the window's length, reported per day. Within one window the length is
-// fixed, so the post count orders the threads; ties go to the latest post, then the higher id (the SQL uses the same).
+// fixed, so the post count orders momentum; ties go to the latest post, then the higher id. latest orders by the
+// latest post, then the higher id. The SQL of each order uses the same keys.
 
 export const hotWindowSchema = z.enum(['1h', '24h', '7d']);
 export type HotWindow = z.output<typeof hotWindowSchema>;
 export const DEFAULT_HOT_WINDOW: HotWindow = '24h';
+
+export const hotSortSchema = z.enum(['momentum', 'latest']);
+export type HotSort = z.output<typeof hotSortSchema>;
+export const DEFAULT_HOT_SORT: HotSort = 'momentum';
 
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
@@ -35,6 +40,21 @@ const compareIDDescending = (a: string, b: string): number => {
   return 0;
 };
 
-export const compareHot = (a: HotCandidate, b: HotCandidate): number => b.count - a.count || b.lastPostedAt - a.lastPostedAt || compareIDDescending(a.id, b.id);
+const compareLatest = (a: HotCandidate, b: HotCandidate): number => b.lastPostedAt - a.lastPostedAt || compareIDDescending(a.id, b.id);
 
-export const rankHot = <T extends HotCandidate>(rows: readonly T[], limit: number): readonly T[] => rows.toSorted(compareHot).slice(0, limit);
+const compareMomentum = (a: HotCandidate, b: HotCandidate): number => b.count - a.count || compareLatest(a, b);
+
+export const compareHot = (sort: HotSort): ((a: HotCandidate, b: HotCandidate) => number) => {
+  switch (sort) {
+    case 'momentum':
+      return compareMomentum;
+    case 'latest':
+      return compareLatest;
+    default: {
+      const _exhaustive: never = sort;
+      return _exhaustive;
+    }
+  }
+};
+
+export const rankHot = <T extends HotCandidate>(rows: readonly T[], limit: number, sort: HotSort): readonly T[] => rows.toSorted(compareHot(sort)).slice(0, limit);

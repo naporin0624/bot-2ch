@@ -7,7 +7,7 @@ import { SLUG, THREAD_ID } from '../../../server/domain.fixture';
 import { ApiClientProvider } from '../../api/api-context';
 import { createApiClient } from '../../api/client';
 import { boardActivityQueryOptions, hotQueryOptions } from '../../api/social';
-import { HOME_HOT, HomeLayout } from './index';
+import { homeHot, HomeLayout } from './index';
 
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children, className, to }: { readonly children: ReactNode; readonly className?: string; readonly to: string }) => (
@@ -23,25 +23,38 @@ const api = createApiClient(async () => {
   throw new Error('no fetch in this test');
 });
 
-const seeded = () => {
+const FETCHED_AT = Date.UTC(2026, 11, 19, 3, 0, 0);
+
+const seeded = (sort: 'momentum' | 'latest') => {
   const queryClient = new QueryClient();
   queryClient.setQueryData(boardActivityQueryOptions(api).queryKey, [{ board: { slug: SLUG, title: 'ニュース', description: '', createdAt: 0, lastPostedAt: 0 }, threadCount: 3 }]);
-  queryClient.setQueryData(hotQueryOptions(api, HOME_HOT).queryKey, {
-    window: '24h',
-    threads: [{ id: THREAD_ID, board: SLUG, title: '盛り上がりスレ', postCount: 9, lastPostedAt: 0, count: 6, ratePerDay: 6 }],
-  });
+  queryClient.setQueryData(
+    hotQueryOptions(api, homeHot(sort)).queryKey,
+    {
+      window: '24h',
+      sort,
+      threads: [{ id: THREAD_ID, board: SLUG, title: '盛り上がりスレ', postCount: 9, lastPostedAt: FETCHED_AT - 5 * 60_000, count: 6, ratePerDay: 6 }],
+      nextCursor: null,
+    },
+    { updatedAt: FETCHED_AT },
+  );
   return queryClient;
 };
 
-const renderHome = (tab: 'hot' | 'boards', onTabChange = vi.fn<(tab: 'hot' | 'boards') => void>()) => {
+const renderHome = (
+  tab: 'hot' | 'boards',
+  onTabChange = vi.fn<(tab: 'hot' | 'boards') => void>(),
+  sort: 'momentum' | 'latest' = 'momentum',
+  onSortChange = vi.fn<(sort: 'momentum' | 'latest') => void>(),
+) => {
   render(
-    <QueryClientProvider client={seeded()}>
+    <QueryClientProvider client={seeded(sort)}>
       <ApiClientProvider client={api}>
-        <HomeLayout tab={tab} onTabChange={onTabChange} />
+        <HomeLayout tab={tab} onTabChange={onTabChange} sort={sort} onSortChange={onSortChange} />
       </ApiClientProvider>
     </QueryClientProvider>,
   );
-  return onTabChange;
+  return { onTabChange, onSortChange };
 };
 
 describe('HomeLayout', () => {
@@ -56,14 +69,48 @@ describe('HomeLayout', () => {
         .getAttribute('href'),
     ).toBe('/$board');
     expect(within(wideBoards ?? document.body).getByText('3 threads')).toBeTruthy();
-    expect(within(wideHot ?? document.body).getByRole('heading', { name: 'Hot (24h)' })).toBeTruthy();
+    expect(within(wideHot ?? document.body).getByRole('heading', { name: 'Threads (24h)' })).toBeTruthy();
     expect(within(wideHot ?? document.body).getByRole('link', { name: '盛り上がりスレ' })).toBeTruthy();
     expect(within(wideHot ?? document.body).getByText('6.0 posts/day')).toBeTruthy();
+    expect(within(wideHot ?? document.body).getByRole('list', { name: 'Most active threads, past 24 hours' })).toBeTruthy();
     expect(
       within(wideHot ?? document.body)
-        .getByRole('link', { name: 'More hot threads →' })
+        .getByRole('link', { name: 'More threads →' })
         .getAttribute('href'),
     ).toBe('/hot');
+  });
+
+  it('offers Hot | Latest in the hot block header, Hot selected by default, and reports a change', () => {
+    const { onSortChange } = renderHome('hot');
+
+    const [wideOrder] = screen.getAllByRole('radiogroup', { name: 'Order' });
+    expect(
+      within(wideOrder ?? document.body)
+        .getByRole('radio', { name: 'Hot' })
+        .getAttribute('aria-checked'),
+    ).toBe('true');
+    expect(
+      within(wideOrder ?? document.body)
+        .getByRole('radio', { name: 'Latest' })
+        .getAttribute('aria-checked'),
+    ).toBe('false');
+    fireEvent.click(within(wideOrder ?? document.body).getByRole('radio', { name: 'Latest' }));
+
+    expect(onSortChange).toHaveBeenCalledWith('latest');
+  });
+
+  it('in Latest, shows when each thread was last posted to instead of its rate', () => {
+    renderHome('hot', undefined, 'latest');
+
+    const [wideHot] = screen.getAllByRole('region').slice(1, 2);
+    const list = within(wideHot ?? document.body).getByRole('list', { name: 'Threads by latest post, past 24 hours' });
+    expect(within(list).getByText('5 min ago').closest('time')?.getAttribute('dateTime')).toBe(new Date(FETCHED_AT - 5 * 60_000).toISOString());
+    expect(within(list).queryByText(/posts\/day/)).toBeNull();
+    expect(
+      within(wideHot ?? document.body)
+        .getByRole('radio', { name: 'Latest' })
+        .getAttribute('aria-checked'),
+    ).toBe('true');
   });
 
   it('selects 話題 in the narrow tabs by default and shows only its panel', () => {
@@ -71,11 +118,11 @@ describe('HomeLayout', () => {
 
     expect(screen.getByRole('tab', { name: 'Hot' }).getAttribute('aria-selected')).toBe('true');
     expect(screen.getByRole('tab', { name: 'Boards' }).getAttribute('aria-selected')).toBe('false');
-    expect(within(screen.getByRole('tabpanel')).getByRole('heading', { name: 'Hot (24h)' })).toBeTruthy();
+    expect(within(screen.getByRole('tabpanel')).getByRole('heading', { name: 'Threads (24h)' })).toBeTruthy();
   });
 
   it('shows the 板 panel when the URL asks for it, and reports a tab change', () => {
-    const onTabChange = renderHome('boards');
+    const { onTabChange } = renderHome('boards');
 
     expect(within(screen.getByRole('tabpanel')).getByRole('heading', { name: 'Boards' })).toBeTruthy();
     fireEvent.click(screen.getByRole('tab', { name: 'Hot' }));

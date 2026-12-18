@@ -56,12 +56,16 @@ describe('latest_posts', () => {
 
 describe('hot_threads', () => {
   it('defaults the window to 24h', () => {
-    expect(hotThreadsInput.parse({})).toEqual({ window: '24h' });
-    expect(hotThreadsQuery.parse({ limit: '5', window: '1h' })).toEqual({ window: '1h', limit: 5 });
+    expect(hotThreadsInput.parse({})).toEqual({ window: '24h', sort: 'momentum' });
+    expect(hotThreadsQuery.parse({ limit: '5', window: '1h', sort: 'latest', cursor: 'h1_lh_1_1_a' })).toEqual({ window: '1h', sort: 'latest', limit: 5, cursor: 'h1_lh_1_1_a' });
   });
 
   it.each([
-    { name: 'all fields', input: { window: '7d', query: 'abc', board: 'news', limit: 100 }, ok: true },
+    { name: 'all fields', input: { window: '7d', sort: 'latest', query: 'abc', board: 'news', limit: 100, cursor: 'h1_lw_1_1_a' }, ok: true },
+    { name: 'momentum', input: { sort: 'momentum' }, ok: true },
+    { name: 'an unknown sort', input: { sort: 'new' }, ok: false },
+    { name: 'an empty cursor', input: { cursor: '' }, ok: false },
+    { name: 'a long cursor', input: { cursor: 'x'.repeat(513) }, ok: false },
     { name: 'an unknown window', input: { window: '2h' }, ok: false },
     { name: 'limit 101', input: { limit: 101 }, ok: false },
     { name: 'a blank query', input: { query: '' }, ok: false },

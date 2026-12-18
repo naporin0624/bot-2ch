@@ -18,6 +18,14 @@ export const block = css({
   gap: '2',
 });
 
+export const header = css({
+  display: 'flex',
+  flexWrap: 'wrap',
+  alignItems: 'center',
+  justifyContent: 'space-between',
+  gap: '2',
+});
+
 export const heading = css({
   fontSize: 'lg',
   fontWeight: 'semibold',

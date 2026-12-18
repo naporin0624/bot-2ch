@@ -16,26 +16,30 @@ const setup = (body: unknown, status = 200) => {
 
 describe('hot threads', () => {
   it('keys on every filter, asks the API once per key and refreshes an unqueried ranking every minute', async () => {
-    const body = { window: '24h', threads: [] };
+    const body = { window: '24h', sort: 'latest', threads: [], nextCursor: null };
     const { client, urls, queryClient } = setup(body);
-    const options = hotQueryOptions(client, { window: '1h', query: 'abc', board: SLUG, limit: 5 });
+    const options = hotQueryOptions(client, { window: '1h', sort: 'latest', query: 'abc', board: SLUG, limit: 5 });
 
-    expect(options.queryKey).toEqual(['hot', '1h', 'abc', SLUG, 5]);
-    expect(hotQueryOptions(client, { window: '1h' }).refetchInterval).toBe(HOT_REFRESH_MS);
+    expect(options.queryKey).toEqual(['hot', '1h', 'latest', 'abc', SLUG, 5]);
+    expect(hotQueryOptions(client, { window: '1h', sort: 'momentum' }).refetchInterval).toBe(HOT_REFRESH_MS);
     expect(HOT_REFRESH_MS).toBe(60_000);
     expect(await queryClient.fetchQuery(options)).toEqual(body);
-    expect(hotQueryOptions(client, { window: '24h' }).queryKey).toEqual(['hot', '24h', null, null, null]);
-    await queryClient.fetchQuery(hotQueryOptions(client, { window: '24h' }));
-    expect(urls()).toEqual(['/api/hot?window=1h&query=abc&board=news&limit=5', '/api/hot?window=24h']);
+    expect(hotQueryOptions(client, { window: '24h', sort: 'momentum' }).queryKey).toEqual(['hot', '24h', 'momentum', null, null, null]);
+    await queryClient.fetchQuery(hotQueryOptions(client, { window: '24h', sort: 'momentum' }));
+    expect(urls()).toEqual(['/api/hot?window=1h&sort=latest&query=abc&board=news&limit=5', '/api/hot?window=24h&sort=momentum']);
   });
 
-  it.each<[string, { readonly window: '24h'; readonly query?: string }, Record<string, unknown>]>([
+  it.each<[string, { readonly window: '24h'; readonly sort: 'momentum'; readonly query?: string }, Record<string, unknown>]>([
     [
       'a title query: fetched only when asked for, since each fetch spends a search',
-      { window: '24h', query: 'abc' },
+      { window: '24h', sort: 'momentum', query: 'abc' },
       { refetchInterval: false, staleTime: Number.POSITIVE_INFINITY, refetchOnWindowFocus: false, refetchOnMount: false },
     ],
-    ['no title query: the timer and the defaults', { window: '24h' }, { refetchInterval: HOT_REFRESH_MS, staleTime: undefined, refetchOnWindowFocus: undefined, refetchOnMount: undefined }],
+    [
+      'no title query: the timer and the defaults',
+      { window: '24h', sort: 'momentum' },
+      { refetchInterval: HOT_REFRESH_MS, staleTime: undefined, refetchOnWindowFocus: undefined, refetchOnMount: undefined },
+    ],
   ])('refreshes %s', (_name, params, expected) => {
     const { client } = setup({});
     const options = hotQueryOptions(client, params);
@@ -46,7 +50,7 @@ describe('hot threads', () => {
   it('throws an ApiError on a failed answer', async () => {
     const { client, queryClient } = setup({ error: 'RATE_LIMITED' }, 429);
 
-    await expect(queryClient.fetchQuery(hotQueryOptions(client, { window: '24h' }))).rejects.toEqual(new ApiError(429, 'RATE_LIMITED'));
+    await expect(queryClient.fetchQuery(hotQueryOptions(client, { window: '24h', sort: 'momentum' }))).rejects.toEqual(new ApiError(429, 'RATE_LIMITED'));
   });
 });
 

@@ -38,7 +38,7 @@ const storageCalls: readonly Call[] = [
   ['moderation.banPrincipal', () => unimplementedServices.moderation.banPrincipal(principal, { principal, reason: 'r' })],
   ['social.mentions', () => unimplementedServices.social.mentions({ trip: 'AbCdEfGhIj' as Trip })],
   ['social.latest', () => unimplementedServices.social.latest({})],
-  ['social.hot', () => unimplementedServices.social.hot({ window: '24h' })],
+  ['social.hot', () => unimplementedServices.social.hot({ window: '24h', sort: 'momentum' })],
   ['social.boardActivity', () => unimplementedServices.social.boardActivity()],
 ];
 

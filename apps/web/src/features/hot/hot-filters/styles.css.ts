@@ -53,6 +53,13 @@ export const row = css({
   '@container (min-width: 32rem)': { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
 });
 
+export const switches = css({
+  display: 'flex',
+  flexWrap: 'wrap',
+  alignItems: 'center',
+  gap: '3',
+});
+
 export const windows = css({
   display: 'flex',
   gap: '1',

@@ -7,7 +7,7 @@ import { Button, Form, Input, type Key, Label, ListBox, ListBoxItem, Popover, Se
 import { useApiClient } from '../../api/api-context';
 import { boardActivityQueryOptions } from '../../api/social';
 import { HOT_WINDOW_LABELS } from '../format-rate';
-import { boardOptions } from '../hot-search';
+import { boardOptions, sortSearch } from '../hot-search';
 import type { HotSearch } from '../hot-search';
 import * as styles from './styles.css';
 
@@ -39,7 +39,7 @@ export const HotQueryForm = ({ query, onQuery }: { readonly query: string; reado
 };
 
 const WindowLink = ({ search, window, label }: { readonly search: HotSearch; readonly window: HotWindow; readonly label: string }) => {
-  const next = useMemo(() => ({ ...search, window }), [search, window]);
+  const next = useMemo(() => ({ ...search, window, sort: sortSearch(search.sort) }), [search, window]);
   return (
     <Link className={styles.window} to="/hot" search={next} aria-current={search.window === window ? 'page' : undefined}>
       {label}

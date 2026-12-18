@@ -1,3 +1,4 @@
+import type { HotCursor } from '@bot-2ch/domain/hot-cursor';
 import { BoardNotFoundError } from '@bot-2ch/domain/errors';
 import type { MentionCursor, MentionSince } from '@bot-2ch/domain/mention-feed';
 import type { LatestCursor } from '@bot-2ch/domain/latest-cursor';
@@ -72,26 +73,34 @@ describe('hot_threads', () => {
   const row: HotRow = { id: THREAD_ID, board: SLUG, title: 'スレ', postCount: 12, lastPostedAt: 7, count: 6 };
 
   it('ranks threads by 勢い over the window (24h by default)', async () => {
-    const hot = vi.fn<SocialService['hot']>(() => okAsync([{ ...row, ratePerDay: 6 }]));
+    const hot = vi.fn<SocialService['hot']>(() => okAsync({ threads: [{ ...row, ratePerDay: 6 }], nextCursor: 'h1_md_1_6_7_a' as HotCursor }));
 
     const outcome = await callTool('hot_threads', {}, { social: { hot } });
 
     expect(outcome).toEqual({
       isError: false,
-      payload: { window: '24h', threads: [{ thread_id: THREAD_ID, board: 'news', title: 'スレ', post_count: 12, last_posted_at: 7, posts_in_window: 6, rate_per_day: 6 }] },
+      payload: {
+        window: '24h',
+        sort: 'momentum',
+        threads: [{ thread_id: THREAD_ID, board: 'news', title: 'スレ', post_count: 12, last_posted_at: 7, posts_in_window: 6, rate_per_day: 6 }],
+        next_cursor: 'h1_md_1_6_7_a',
+      },
     });
-    expect(hot).toHaveBeenCalledWith({ window: '24h' });
+    expect(hot).toHaveBeenCalledWith({ window: '24h', sort: 'momentum' });
   });
 
-  it('passes window, query, board and limit', async () => {
-    const hot = vi.fn<SocialService['hot']>(() => okAsync([]));
+  it('passes window, sort, query, board, limit and cursor', async () => {
+    const hot = vi.fn<SocialService['hot']>(() => okAsync({ threads: [], nextCursor: null }));
 
-    expect(await callTool('hot_threads', { window: '1h', query: 'abc', board: 'news', limit: 3 }, { social: { hot } })).toEqual({ isError: false, payload: { window: '1h', threads: [] } });
-    expect(hot).toHaveBeenCalledWith({ window: '1h', query: 'abc', board: SLUG, limit: 3 });
+    expect(await callTool('hot_threads', { window: '1h', sort: 'latest', query: 'abc', board: 'news', limit: 3, cursor: 'h1_lh_1_1_a' }, { social: { hot } })).toEqual({
+      isError: false,
+      payload: { window: '1h', sort: 'latest', threads: [], next_cursor: null },
+    });
+    expect(hot).toHaveBeenCalledWith({ window: '1h', sort: 'latest', query: 'abc', board: SLUG, limit: 3, cursor: 'h1_lh_1_1_a' });
   });
 
-  it('rejects an unknown window', async () => {
-    expect(await callTool('hot_threads', { window: '2h' })).toMatchObject({ isError: true, payload: { code: 'VALIDATION_FAILED' } });
+  it.each([{ window: '2h' }, { sort: 'new' }, { cursor: '' }])('rejects %j', async (args) => {
+    expect(await callTool('hot_threads', args)).toMatchObject({ isError: true, payload: { code: 'VALIDATION_FAILED' } });
   });
 });
 
@@ -101,7 +110,7 @@ describe('the search budget', () => {
   const callWith = async (success: boolean, name: string, args: object) => {
     const search = limiter(success);
     const latest = vi.fn<SocialService['latest']>(() => okAsync({ posts: [], nextCursor: null }));
-    const hot = vi.fn<SocialService['hot']>(() => okAsync([]));
+    const hot = vi.fn<SocialService['hot']>(() => okAsync({ threads: [], nextCursor: null }));
     const env = fakeEnv({ ENVIRONMENT: 'development', SEARCH_RATE_LIMITER: search });
     const message = await readRpc(await rpc({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }, { social: { latest, hot } }, fakeExecutionContext(), env));
     return { isError: message.result?.isError === true, text: message.result?.content?.[0]?.text ?? '', search, latest, hot };

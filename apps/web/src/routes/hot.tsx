@@ -8,7 +8,9 @@ import type { HotParams } from '../features/api/social';
 import { HotBoardFilter, HotBoardFilterSkeleton, HotQueryForm, HotWindowSwitch } from '../features/hot/hot-filters';
 import * as filterStyles from '../features/hot/hot-filters/styles.css';
 import { HotList, HotListSkeleton } from '../features/hot/hot-list';
-import { followedBoard, hotWindowLabel, resolveHotSearch, toHotParams, validateHotSearch } from '../features/hot/hot-search';
+import type { HotSort } from '@bot-2ch/domain/hot';
+import { followedBoard, hotListLabel, resolveHotSearch, sortSearch, toHotParams, validateHotSearch } from '../features/hot/hot-search';
+import { HotSortSwitch } from '../features/hot/hot-sort-switch';
 import { useBoardRefresh } from '../features/realtime-port';
 
 const BoardFollower = ({ board, params }: { readonly board: BoardSlug; readonly params: HotParams }) => {
@@ -26,21 +28,25 @@ const HotPage = () => {
   const navigate = useNavigate({ from: '/hot' });
   const handleQuery = useCallback(async (q: string) => navigate({ search: (prev) => ({ ...prev, q: q === '' ? undefined : q }) }), [navigate]);
   const handleBoard = useCallback(async (board: BoardSlug | undefined) => navigate({ search: (prev) => ({ ...prev, board }) }), [navigate]);
-  const listKeys = useMemo(() => [search.window, search.q, search.board], [search]);
+  const handleSort = useCallback(async (sort: HotSort) => navigate({ search: (prev) => ({ ...prev, sort: sortSearch(sort) }) }), [navigate]);
+  const listKeys = useMemo(() => [search.window, search.sort, search.q, search.board], [search]);
   return (
     <PageMain>
       <PageTitle>Hot threads</PageTitle>
       <section className={filterStyles.root} aria-label="Filters">
         <HotQueryForm key={search.q ?? ''} query={search.q ?? ''} onQuery={handleQuery} />
         <div className={filterStyles.row}>
-          <HotWindowSwitch search={search} />
+          <div className={filterStyles.switches}>
+            <HotSortSwitch sort={search.sort} onSort={handleSort} />
+            <HotWindowSwitch search={search} />
+          </div>
           <QueryBoundary fallback={<HotBoardFilterSkeleton />} resetKeys={NO_KEYS}>
             <HotBoardFilter board={search.board} onBoard={handleBoard} />
           </QueryBoundary>
         </div>
       </section>
       <QueryBoundary fallback={<HotListSkeleton />} resetKeys={listKeys}>
-        <HotList params={params} label={`Most active threads, ${hotWindowLabel(search.window).toLowerCase()}`} />
+        <HotList params={params} label={hotListLabel(search.sort, search.window)} />
       </QueryBoundary>
       {followed === undefined ? null : <BoardFollower board={followed} params={params} />}
     </PageMain>
