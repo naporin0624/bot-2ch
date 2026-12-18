@@ -75,6 +75,10 @@
     "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
     "where": "packages/domain/src/room.ts:79:10 'greeting' -> ''"
   },
+  "1nxem2bw23x": {
+    "reason": "never-default: the state and event are built by the UI driver (and PostBody by our own REST API); never taken from public input",
+    "where": "apps/web/src/features/thread/follow.ts:42:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
+  },
   "1o7rf5rn74y": {
     "reason": "equivalent: the id after /files/ must also be in imageIDs (26-character ULIDs from D1), so a pathname with anything after the id never matches; the $ anchor is defence in depth for design spec §7",
     "where": "packages/domain/src/markdown-policy.ts:14:25 /^\\/files\\/[0-9A-Z]{26}$/ -> /^\\/files\\/[0-9A-Z]{26}/"
@@ -143,6 +147,10 @@
     "reason": "equivalent: Hono registers a sub-app route path of empty string the same as slash, so the mounted path is unchanged",
     "where": "apps/web/src/server/routes/search.ts:20:54 '/' -> ''"
   },
+  "27v4izjha8": {
+    "reason": "never-default: the state and event are built by the UI driver (and PostBody by our own REST API); never taken from public input",
+    "where": "apps/web/src/features/thread/follow.ts:86:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
+  },
   "2897c5zz4z8": {
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
     "where": "packages/domain/src/thread-lifecycle.ts:30:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
@@ -175,6 +183,18 @@
     "reason": "equivalent: toThreadState 'full' returns {kind:'full'}; without the label the never-default returns the lifecycle {kind:'full'}, structurally the same ThreadState",
     "where": "packages/domain/src/thread-lifecycle.ts:148:10 'full' -> ''"
   },
+  "4di9v3702j": {
+    "reason": "never-default: the state and event are built by the UI driver (and PostBody by our own REST API); never taken from public input",
+    "where": "apps/web/src/features/markdown/read-more.ts:47:14 { const _exhaustive: never = body; return _exhaustive; } -> {}"
+  },
+  "79ll7i6mr2": {
+    "reason": "never-default: the state and event are built by the UI driver (and PostBody by our own REST API); never taken from public input",
+    "where": "apps/web/src/features/thread/follow.ts:100:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
+  },
+  "916n8tehag": {
+    "reason": "never-default: the state and event are built by the UI driver (and PostBody by our own REST API); never taken from public input",
+    "where": "apps/web/src/features/markdown/read-more.ts:86:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
+  },
   "b4i7sjqein": {
     "reason": "never-default: state and events are built by the useThreadStream driver from typed callbacks (WS messages are zod-parsed into signaled{lastNo} there), not taken from public input; unreachable",
     "where": "packages/domain/src/thread-stream.ts:85:14 { const _exhaustive: never = pull; return _exhaustive; } -> {}"
@@ -195,13 +215,33 @@
     "reason": "never-default: state and events are built by the useThreadStream driver from typed callbacks (WS messages are zod-parsed into signaled{lastNo} there), not taken from public input; unreachable",
     "where": "packages/domain/src/thread-stream.ts:269:14 { const _exhaustive: never = phase; return _exhaustive; } -> {}"
   },
+  "gsafplbn22": {
+    "reason": "never-default: the state and event are built by the UI driver (and PostBody by our own REST API); never taken from public input",
+    "where": "apps/web/src/features/markdown/read-more.ts:139:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
+  },
   "j3zkq95gk3": {
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
     "where": "packages/domain/src/thread-lifecycle.ts:57:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
+  "m8d3c0bxyo": {
+    "reason": "never-default: the state and event are built by the UI driver (and PostBody by our own REST API); never taken from public input",
+    "where": "apps/web/src/features/markdown/read-more.ts:62:14 { const _exhaustive: never = rest; return _exhaustive; } -> {}"
+  },
   "n1oc1lvyi8": {
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
     "where": "packages/domain/src/thread-lifecycle.ts:104:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
+  },
+  "n6l9fpcaqx": {
+    "reason": "equivalent: without the 'complete' label the state falls to the never-default, which also returns the state unchanged",
+    "where": "apps/web/src/features/markdown/read-more.ts:95:10 'complete' -> ''"
+  },
+  "oenrb8wi8h": {
+    "reason": "never-default: the state and event are built by the UI driver (and PostBody by our own REST API); never taken from public input",
+    "where": "apps/web/src/features/markdown/read-more.ts:105:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
+  },
+  "opga5i5nez": {
+    "reason": "never-default: the state and event are built by the UI driver (and PostBody by our own REST API); never taken from public input",
+    "where": "apps/web/src/features/thread/follow.ts:60:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
   "pvn4r9ekdh": {
     "reason": "never-default: attachments, post bodies and post states are domain values returned by services (repositories parse D1 rows), not public input",
@@ -211,9 +251,21 @@
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
     "where": "packages/domain/src/attachment-lifecycle.ts:117:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
   },
+  "trtrhcc9mq": {
+    "reason": "never-default: the state and event are built by the UI driver (and PostBody by our own REST API); never taken from public input",
+    "where": "apps/web/src/features/thread/follow.ts:73:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
+  },
+  "tz4y9ctbda": {
+    "reason": "never-default: the state and event are built by the UI driver (and PostBody by our own REST API); never taken from public input",
+    "where": "apps/web/src/features/markdown/read-more.ts:121:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
+  },
   "ubwsua4wbk": {
     "reason": "equivalent: no-op case label in fromAttachmentState (the attached case returns its input unchanged); with the label removed the never-default returns the same input",
     "where": "packages/domain/src/attachment-lifecycle.ts:115:10 'attached' -> ''"
+  },
+  "vf7cch7cwm": {
+    "reason": "never-default: the state and event are built by the UI driver (and PostBody by our own REST API); never taken from public input",
+    "where": "apps/web/src/features/markdown/read-more.ts:33:14 { const _exhaustive: never = body; return _exhaustive; } -> {}"
   },
   "waxtydvi17": {
     "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
