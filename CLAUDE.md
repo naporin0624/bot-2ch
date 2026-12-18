@@ -44,7 +44,7 @@ specs/             quint（*.qnt）
 | `pnpm exec quint run specs/<name>.qnt --invariant=<inv>` | 不変条件の反例を探す |
 
 - 実装を終える前に `pnpm lint && pnpm typecheck && pnpm test` を回す
-- husky: pre-commit で typecheck + lint-staged、pre-push で test と mutation gate（`scripts/pre-push-mutate.ts`。`origin/main` が無い間は skip、`MUTATOR_SKIP=1` で飛ばせる。`.claude/rules/mutator.md`）
+- husky: pre-commit で typecheck + lint-staged、pre-push で test（mutate は `origin/main` ができてから有効にする）
 - `tsconfig*.json` の `paths` は変えない。`.env` / `.dev.vars` には書き込まない。secret は user が `wrangler secret put` か手で設定する（hookify が止める）
 
 ## 進め方
