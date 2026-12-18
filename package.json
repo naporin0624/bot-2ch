@@ -17,7 +17,8 @@
     "mutate": "mutator --since origin/main",
     "spec:typecheck": "for f in specs/*.qnt; do [ -e \"$f\" ] || continue; quint typecheck \"$f\" || exit 1; done",
     "prepare": "husky",
-    "smoke": "bash scripts/smoke/run.sh"
+    "smoke": "bash scripts/smoke/run.sh",
+    "docs:tools": "tsx scripts/tool-reference.ts"
   },
   "lint-staged": {
     "*.{ts,tsx,mts,mjs}": [

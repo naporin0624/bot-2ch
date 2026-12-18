@@ -15,7 +15,7 @@ export default defineConfig({
         test: {
           name: 'root',
           environment: 'node',
-          include: ['tests/**/*.{test,spec}.ts'],
+          include: ['tests/**/*.{test,spec}.ts', 'scripts/**/*.{test,spec}.ts'],
         },
       },
     ],

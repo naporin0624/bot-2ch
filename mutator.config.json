@@ -5,7 +5,8 @@
     "apps/web/src/server/services/**",
     "apps/web/src/features/**",
     "apps/web/src/realtime/**",
-    "apps/web/src/server/jobs/**"
+    "apps/web/src/server/jobs/**",
+    "scripts/lib/**"
   ],
   "exclude": [
     "**/*.tsx",
