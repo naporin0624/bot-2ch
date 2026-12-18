@@ -208,7 +208,7 @@ client.dispose();
 
 | Implementation  | Type            | Location                                   |
 | --------------- | --------------- | ------------------------------------------ |
-| realtime client (`useThreadStream`) | Headless client | not yet written; add the path once it exists |
+| realtime client (`createStreamDriver`, used by `useThreadStream` / `useBoardStream`) | Headless client | `apps/web/src/realtime/stream-driver.ts`, `apps/web/src/realtime/use-thread-stream.ts`, `apps/web/src/realtime/use-board-stream.ts` |
 
 `transition` and `fx` themselves are tested as tables without the driver (see [state-machines.md](./state-machines.md)). The driver test only checks the order in which effects run.
 

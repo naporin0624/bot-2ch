@@ -58,3 +58,14 @@ TRIP_PEPPER=<random-secret-for-trip-hmac>
 - **`types.ts` の要望は Phase 2 に送る。** moderation の method が `void` を返す件（板の部屋への合図）と、`post` が `Thread` を返さない件（`threadBumped`）は、板の部屋（alarm でまとめて送る）を作るときに `types.ts` を直す。
 - **wire の zod schema は仮のまま。** `apps/web/src/server/schemas.ts` とツール入力の長さ（タイトル・理由・検索・冪等キー）と slug の regex は、Phase 2 で `@bot-2ch/domain/schemas` に差し替える。上限値もそのとき domain に揃える。
 - **Workers テスト** は `pnpm test:workers`（root）で走る。husky からはまだ呼ばない。
+
+## 統合時の決定（Phase 2 integrator）
+
+- **凍結ファイルは変えない。** `types.ts` / `model.ts` / `errors.ts` は Phase 2 でも据え置いた。
+- **`threadBumped` の送り手。** `post` は `Thread` を返さないままにし、`post` ツールが commit の後に `thread.get` で読み直したスレを `threadBumped` で送る（`notifyBumped`、waitUntil）。読み直した版は commit 後のものなので、板の部屋の版の順序（`compareThreadVersion`）と矛盾しない。
+- **`postDeleted` は Phase 3 に送る。** domain の room / thread-stream に削除の合図とイベントが無いため、今は板にもスレにも届かない（`route-signal.ts` は空を返す）。削除済みのレスは再読み込みで見える。足すときは `room.qnt` と `thread-stream.ts` を先に直し、UI は `replacePost` を使う。
+- **`read_thread` の `limit` は 100 まで。** ツールの schema を `MAX_WINDOW_POSTS` に揃えた。`max_chars` はレスごとの上限のまま（応答全体の予算は Phase 3 で検討）。
+- **`create_board` の `idempotency_key` は保存しない。** 同じ slug は `BOARD_EXISTS`。削除済みの板の slug では題と説明を伏せる。
+- **migration の番号。** 0002（write-path の添付・purge の印）に続けて、統合で 0003（`sweep_marks` と `posts_body_r2_key_idx`）を足した。realtime と UI は migration を持たない。
+- **WebSocket の入口。** `/ws/*` は存在するスレ・板にだけ部屋を開き（無ければ 404）、接続の試行を IP ごとに既存の `RATE_LIMITER` で絞る（失敗したら通す）。
+- **mutator の対象。** `apps/web/src/realtime/**`（`room.ts` を除く）と `apps/web/src/server/jobs/**` を足した。
