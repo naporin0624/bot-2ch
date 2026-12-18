@@ -5,7 +5,7 @@ import { createElement } from 'react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { thread } from '../server/domain.fixture';
-import { socketFactory } from './fake-socket.fixture';
+import { FakeSocket, socketFactory } from './fake-socket.fixture';
 import { useBoardRefresh } from './use-board-refresh';
 
 let sockets: ReturnType<typeof socketFactory>['sockets'];
@@ -40,6 +40,57 @@ describe('useBoardRefresh', () => {
 
     expect(invalidate).toHaveBeenCalledWith({ queryKey: key });
     expect(client.getQueryState(key)?.isInvalidated).toBe(true);
+  });
+
+  it('pulls the list once when the socket opens', async () => {
+    const client = new QueryClient();
+    const invalidate = vi
+      .spyOn(client, 'invalidateQueries')
+      .mockResolvedValueOnce(undefined)
+      .mockReturnValue(new Promise<void>(() => undefined));
+
+    renderHook(() => useBoardRefresh({ board: thread.board, queryKey: key, openSocket }), { wrapper: wrapper(client) });
+    act(() => sockets()[0]?.fire('open'));
+    await act(async () => {
+      for (let i = 0; i < 5; i += 1) await Promise.resolve();
+    });
+
+    expect(invalidate.mock.calls).toEqual([[{ queryKey: key }]]);
+  });
+
+  it('dials with WebSocket by default', () => {
+    let made: readonly FakeSocket[] = [];
+    vi.stubGlobal(
+      'WebSocket',
+      class extends FakeSocket {
+        constructor(url: string) {
+          super(url);
+          made = [...made, this];
+        }
+      },
+    );
+    renderHook(() => useBoardRefresh({ board: thread.board, queryKey: key }), { wrapper: wrapper(new QueryClient()) });
+    vi.unstubAllGlobals();
+
+    expect(made.map((socket) => socket.url)).toEqual(['ws://localhost:3000/ws/boards/news']);
+  });
+
+  it('follows the other board when the filter changes', async () => {
+    const client = new QueryClient();
+    const { rerender } = renderHook(({ board }: { readonly board: typeof thread.board }) => useBoardRefresh({ board, queryKey: key, openSocket }), {
+      wrapper: wrapper(client),
+      initialProps: { board: thread.board },
+    });
+
+    rerender({ board: 'other' as typeof thread.board });
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(sockets().map((socket) => [socket.url, socket.closed])).toEqual([
+      ['ws://localhost:3000/ws/boards/news', true],
+      ['ws://localhost:3000/ws/boards/other', false],
+    ]);
   });
 
   it('closes the socket when unmounted', async () => {

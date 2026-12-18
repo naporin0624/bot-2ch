@@ -12,7 +12,8 @@ import { createApiClient } from './api/client';
 import type { ApiClient } from './api/client';
 import { postQueryKey, threadPostsQueryOptions } from './api/queries';
 import { flattenPosts } from './thread/cache';
-import { useBoardStream, useThreadStream } from './realtime-port';
+import { hotQueryOptions } from './api/social';
+import { useBoardRefresh, useBoardStream, useThreadStream } from './realtime-port';
 
 const page = (ns: readonly number[]): ThreadPosts => ({ thread, posts: ns.map((n) => ({ ...visiblePost, no: no(n) })), nextAfterNo: null });
 
@@ -164,5 +165,18 @@ describe('useThreadStream (the view seam over the real hook)', () => {
 
     expect(sockets[0]?.url).toBe(`ws://localhost:3000/ws/boards/${SLUG}`);
     expect(invalidate.mock.calls).toEqual([[{ queryKey: ['board', SLUG, 'threads', 'new'] }], [{ queryKey: ['board', SLUG, 'threads', 'bump'] }]]);
+  });
+
+  it('marks the board ranking it shows stale on each board frame', () => {
+    const queryClient = new QueryClient();
+    const invalidate = vi.spyOn(queryClient, 'invalidateQueries').mockResolvedValue(undefined);
+    const api = createApiClient(async () => new Response('{}'));
+    const params = { window: '1h', board: SLUG, limit: 50 } as const;
+
+    renderHook(() => useBoardRefresh(SLUG, params), { wrapper: providers(queryClient, () => api) });
+    act(() => sockets[0]?.fire('message', JSON.stringify({ type: 'threads', upserted: [thread], deleted: [] })));
+
+    expect(sockets[0]?.url).toBe(`ws://localhost:3000/ws/boards/${SLUG}`);
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: hotQueryOptions(api, params).queryKey });
   });
 });

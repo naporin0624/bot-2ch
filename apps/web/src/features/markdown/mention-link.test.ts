@@ -65,6 +65,7 @@ describe('remarkMentions', () => {
       children: [
         { type: 'paragraph', children: [{ type: 'link', url: 'https://example.com', children: [{ type: 'text', value: `@◆${T1}` }] }, { type: 'inlineCode', value: `@◆${T1}` }, anchored] },
         { type: 'code', value: `@◆${T1}` },
+        { type: 'paragraph', children: [{ type: 'linkReference', identifier: 'x', referenceType: 'full', children: [{ type: 'text', value: `@◆${T1}` }] }] },
       ],
     };
 
