@@ -116,12 +116,12 @@ const loadPlanned = (deps: ThreadServiceDeps, records: readonly PostRecord[], ma
   const whole = planBodies(records, maxChars);
   return records.reduce<ResultAsync<readonly Post[], StorageUnavailableError>>(
     (acc, record) =>
-      acc.andThen((posts) => {
-        if (record.state.kind === 'deleted') return okAsync([...posts, toPost(record, { kind: 'truncated', excerpt: '', chars: 0 })]);
-        const state = record.state;
-        const text = whole.has(record.no) ? loadText(state.body, deps.bodies) : okAsync(undefined);
-        return text.map((loaded) => [...posts, toPost(record, fitBody(state, loaded, Number.POSITIVE_INFINITY))]);
-      }),
+      acc.andThen((posts) =>
+        toPost(record, (state) => (whole.has(record.no) ? loadText(state.body, deps.bodies) : okAsync(undefined)).map((loaded) => fitBody(state, loaded, Number.POSITIVE_INFINITY))).map((post) => [
+          ...posts,
+          post,
+        ]),
+      ),
     okAsync([]),
   );
 };

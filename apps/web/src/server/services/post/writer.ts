@@ -1,7 +1,7 @@
 import { checkAttachable } from '@bot-2ch/domain/attachment-lifecycle';
 import { StorageUnavailableError } from '@bot-2ch/domain/errors';
 import type { AttachmentDeniedError, AttachmentExpiredError, AttachmentNotFoundError, ValidationError } from '@bot-2ch/domain/errors';
-import type { AttachmentID, EpochMillis, IdempotencyKey, Post, PostNo, Principal, ThreadID, WriteOutcome } from '@bot-2ch/domain/model';
+import type { AttachmentID, EpochMillis, IdempotencyKey, Post, PostBody, PostNo, Principal, ThreadID, WriteOutcome } from '@bot-2ch/domain/model';
 import type { EarlierPost } from '@bot-2ch/domain/thread-lifecycle';
 import { errAsync, okAsync } from 'neverthrow';
 import type { ResultAsync } from 'neverthrow';
@@ -40,7 +40,18 @@ export const rejectAttachments = <T>(deps: WriteDeps, ids: readonly AttachmentID
 /** The earlier post of (principal, key), if any. */
 export const lookupKey = (deps: WriteDeps, principal: Principal, key: IdempotencyKey | undefined): ResultAsync<EarlierPost | undefined, StorageUnavailableError> => {
   if (key === undefined) return okAsync(undefined);
-  return deps.posts.findByKey(principal, key).map((lookup) => (lookup.kind === 'hit' ? lookup.post : undefined));
+  return deps.posts.findByKey(principal, key).map((lookup) => {
+    switch (lookup.kind) {
+      case 'hit':
+        return lookup.post;
+      case 'miss':
+        return undefined;
+      default: {
+        const _exhaustive: never = lookup;
+        return _exhaustive;
+      }
+    }
+  });
 };
 
 /** A post with its whole body; a row that vanished under us is a retryable storage error. */
@@ -48,12 +59,9 @@ export const readWholePost = (deps: WriteDeps, threadID: ThreadID, no: PostNo, t
   deps.posts
     .require(threadID, no)
     .mapErr((cause) => (cause instanceof StorageUnavailableError ? cause : new StorageUnavailableError({ cause })))
-    .andThen((record) => {
-      if (record.state.kind === 'deleted') return okAsync(toPost(record, { kind: 'truncated', excerpt: '', chars: 0 }));
-      const { bodyChars } = record.state;
-      const textOf = text === undefined ? loadText(record.state.body, deps.bodies) : okAsync(text);
-      return textOf.map((markdown) => toPost(record, { kind: 'full', markdown, chars: bodyChars }));
-    });
+    .andThen((record) =>
+      toPost(record, (state) => (text === undefined ? loadText(state.body, deps.bodies) : okAsync(text)).map((markdown): PostBody => ({ kind: 'full', markdown, chars: state.bodyChars }))),
+    );
 
 /** Drives body-object.ts for a staged body: a committed one stays, a failed one is deleted after the response. */
 export const settleBody = (deps: WriteDeps, stored: StoredBody, committed: boolean): void => {

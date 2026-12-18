@@ -133,6 +133,7 @@ describe('thread.create', () => {
 
     const error = (await service.create(ALICE, input({ idempotencyKey: KEY })))._unsafeUnwrapErr();
     expect(error).toBeInstanceOf(StorageUnavailableError);
+    expect(error.cause).toEqual(new Error('write conflicted twice; retry'));
     expect(deps.posts.createThread).toHaveBeenCalledOnce();
   });
 
@@ -153,6 +154,16 @@ describe('thread.create', () => {
     await Promise.allSettled(deferred());
 
     expect(deps.bodies.put).toHaveBeenCalledWith('bodies/ID2', long);
+    expect(deps.bodies.delete).toHaveBeenCalledWith('bodies/ID2');
+  });
+
+  it('deletes a staged long body when the write turns out to be a resend', async () => {
+    const { service, deps, deferred } = setup();
+    deps.posts.createThread.mockReturnValue(okAsync({ kind: 'keyTaken' }));
+    deps.posts.findByKey.mockReturnValueOnce(okAsync({ kind: 'miss' })).mockReturnValueOnce(okAsync({ kind: 'hit', post: { threadID: THREAD_ID, no: no(1) } }));
+
+    expect((await service.create(ALICE, input({ body: 'y'.repeat(70_000), idempotencyKey: KEY }))).map((outcome) => outcome.kind)).toEqual(ok('duplicate'));
+    await Promise.allSettled(deferred());
     expect(deps.bodies.delete).toHaveBeenCalledWith('bodies/ID2');
   });
 

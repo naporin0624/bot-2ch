@@ -93,6 +93,7 @@ describe('nextSeqOf', () => {
     [[row(3, 'A', 1), row(5, 'A', 2)], 2, 9, 5],
     [[row(3, 'A', 1), row(5, 'A', 2)], 3, 9, 9],
     [[], 0, 4, 4],
+    [[row(3, 'A', 1), row(5, 'A', 2), row(6, 'B', 1)], 3, 9, 6],
   ])('%#', (rows, limit, maxSeq, next) => {
     expect(nextSeqOf(rows, limit, maxSeq)).toBe(next);
   });

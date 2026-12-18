@@ -1,7 +1,10 @@
-import type { PostNo, ThreadID } from '@bot-2ch/domain/model';
-import { describe, expect, it } from 'vitest';
+import type { PostBody, PostNo, ThreadID } from '@bot-2ch/domain/model';
+import { ok, okAsync } from 'neverthrow';
+import type { ResultAsync } from 'neverthrow';
+import { describe, expect, it, vi } from 'vitest';
 import type { PostRecord } from '../../repositories/ports';
 import { fitBody, toPost } from './post-view';
+import type { VisibleState } from './post-view';
 
 const visible = {
   kind: 'visible' as const,
@@ -32,18 +35,22 @@ describe('fitBody', () => {
 describe('toPost', () => {
   const body = { kind: 'full' as const, markdown: 'abcd', chars: 4 };
 
-  it('maps a visible record with the given body', () => {
-    expect(toPost(record(visible), body)).toEqual({
-      threadID: 'T',
-      no: 2,
-      createdAt: 9,
-      state: { kind: 'visible', author: { name: 'a', trip: null }, body, attachments: [], replyTo: [1] },
-    });
+  it('maps a visible record with the body read for it', async () => {
+    expect(await toPost(record(visible), (state) => okAsync({ ...body, chars: state.bodyChars }))).toEqual(
+      ok({
+        threadID: 'T',
+        no: 2,
+        createdAt: 9,
+        state: { kind: 'visible', author: { name: 'a', trip: null }, body, attachments: [], replyTo: [1] },
+      }),
+    );
   });
 
-  it('maps a deleted record without a body', () => {
+  it('maps a deleted record without reading a body', async () => {
     const deleted = { kind: 'deleted' as const, deletedAt: 5, reason: 'spam' };
+    const bodyOf = vi.fn<(state: VisibleState) => ResultAsync<PostBody, never>>(() => okAsync(body));
 
-    expect(toPost(record(deleted), body)).toEqual({ threadID: 'T', no: 2, createdAt: 9, state: deleted });
+    expect(await toPost(record(deleted), bodyOf)).toEqual(ok({ threadID: 'T', no: 2, createdAt: 9, state: deleted }));
+    expect(bodyOf).not.toHaveBeenCalled();
   });
 });
