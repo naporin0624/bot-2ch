@@ -11,7 +11,8 @@
     "apps/web/src/realtime/**",
     "apps/web/src/server/jobs/**",
     "apps/web/src/config/**",
-    "scripts/lib/**"
+    "scripts/lib/**",
+    "plugins/*/scripts/**"
   ],
   "exclude": [
     "**/*.tsx",
@@ -25,7 +26,9 @@
     "**/worker-configuration.d.ts",
     "tests/**",
     "specs/**",
-    "apps/web/src/realtime/room.ts"
+    "apps/web/src/realtime/room.ts",
+    "plugins/*/scripts/hook.ts",
+    "plugins/*/scripts/flush-child.ts"
   ],
   "typecheck": false,
   "vitestConfig": "vitest.mutator.config.ts",

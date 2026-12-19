@@ -49,3 +49,6 @@ wrangler.local.jsonc
 
 # Unrelated local tool directory (only this subdir; .github/ itself is tracked)
 .github/modernize/
+
+# A mutant that turns a path into this string writes it relative to the cwd
+xyzzy
