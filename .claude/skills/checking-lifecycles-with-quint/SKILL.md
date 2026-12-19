@@ -37,6 +37,18 @@ happens", so its violation on `correct` proves the search reaches the path
 another invariant guards. It is not a bug. Mark it in the spec header as
 violated by design.
 
+The push gate runs every header command and needs each `violated` one (witness
+or bug instance) to be found **on every run**. A path that needs many specific
+steps in a row (a retry, several takeovers) is rare under uniform random choice,
+and raising `--max-samples` only makes the miss rarer, not gone (issue #11:
+`neverRetried` missed 2 runs in 20 at 50000 samples). Instead, add a narrower
+step that keeps only the actions on that path, as a subset of `step` so its
+traces are still traces of the model, and run the command with `--step=<it>`
+(`retryStep` in `board-delete.qnt`, `takeoverStep` in `video-frames.qnt`).
+Before committing, run each new `violated` command about 20 times and check the
+verdict marker (`[violation]` / `[ok]`), not "An example execution", which
+quint prints either way.
+
 ## Commands
 
 `quint` is not a devDependency yet (no `node_modules/.bin/quint`). Run it as

@@ -30,12 +30,12 @@
  *   mise exec -- quint run specs/video-frames.qnt --main=bugGenerateAnyState --invariant=framesOnlyFromAttached --max-samples 10000 # violated (bug instance)
  *   mise exec -- quint run specs/video-frames.qnt --main=bugNoNegativeCache --invariant=boundedAttempts --max-samples 20000 --max-steps 40 # violated (bug instance)
  *   mise exec -- quint run specs/video-frames.qnt --main=bugNoClaim --invariant=oneMakeAtATime --max-samples 10000                 # violated (bug instance)
- *   mise exec -- quint run specs/video-frames.qnt --main=bugNoAttemptCap --invariant=boundedAttempts --max-samples 20000 --max-steps 40 # violated (bug instance)
+ *   mise exec -- quint run specs/video-frames.qnt --main=bugNoAttemptCap --step=takeoverStep --invariant=boundedAttempts --max-samples 10000 --max-steps 20 # violated (bug instance, over the takeover path only)
  *   mise exec -- quint run specs/video-frames.qnt --main=correct --invariant=neverStray --max-samples 10000                        # violated by design (witness: the race happens)
  *   mise exec -- quint run specs/video-frames.qnt --main=correct --invariant=neverFailed --max-samples 10000                       # violated by design (witness: a make can fail)
  *   mise exec -- quint run specs/video-frames.qnt --main=correct --invariant=neverClaimLost --max-samples 10000                    # violated by design (witness: a racing fetch loses the claim)
  *   mise exec -- quint run specs/video-frames.qnt --main=correct --invariant=neverTakenOver --max-samples 10000                    # violated by design (witness: a dead make's claim is taken over)
- *   mise exec -- quint run specs/video-frames.qnt --main=correct --invariant=neverGaveUp --max-samples 20000 --max-steps 40        # violated by design (witness: the attempt cap writes a marker)
+ *   mise exec -- quint run specs/video-frames.qnt --main=correct --step=takeoverStep --invariant=neverGaveUp --max-samples 10000 --max-steps 20 # violated by design (witness: the attempt cap writes a marker, over the takeover path only)
  */
 module videoFrames {
   /** false models owned() that keeps a frames/ key while its row exists, whatever the object state (rows are never deleted). */
@@ -226,6 +226,11 @@ module videoFrames {
   }
 
   action step = any { request, giveUp, loseClaim, save, abandon, die, expire, markerExpire, delete, purge, sweep }
+  /**
+   * The dying-make path only (a subset of step, so its traces are traces of step): reaching the cap takes
+   * request, die and expire in a row MAX_ATTEMPTS times, which random runs over step miss now and then.
+   */
+  action takeoverStep = any { request, giveUp, die, expire }
 
   /** Something saved after the purge is not owned, so the sweep will take it. */
   val strayFramesUnowned = stray implies not(ownedFrames(row))

@@ -22,14 +22,14 @@
  *   mise exec -- quint typecheck specs/board-delete.qnt
  *   mise exec -- quint run specs/board-delete.qnt --main=correct --invariant=safety --max-samples 10000 --max-steps 20                    # holds
  *   mise exec -- quint run specs/board-delete.qnt --main=bugNoIssued --invariant=atMostOneRequest --max-samples 10000 --max-steps 20        # violated (bug instance)
- *   mise exec -- quint run specs/board-delete.qnt --main=bugNotFoundFails --invariant=notFoundIsDone --max-samples 10000 --max-steps 20     # violated (bug instance)
+ *   mise exec -- quint run specs/board-delete.qnt --main=bugNotFoundFails --step=retryStep --invariant=notFoundIsDone --max-samples 10000 --max-steps 20 # violated (bug instance, over the request path only)
  *   mise exec -- quint run specs/board-delete.qnt --main=bugNoticeOnAnyFailure --invariant=noticeOnlyWhenDeleted --max-samples 10000 --max-steps 20 # violated (bug instance)
  *   mise exec -- quint run specs/board-delete.qnt --main=bugNavigateAfterDetach --invariant=noNavigationAfterDetach --max-samples 10000 --max-steps 20 # violated (bug instance)
  *   mise exec -- quint run specs/board-delete.qnt --main=bugListFirst --invariant=noticeBeforeListRetry --max-samples 10000 --max-steps 20  # violated (bug instance)
  *   mise exec -- quint run specs/board-delete.qnt --main=correct --invariant=neverDone --max-samples 10000 --max-steps 20                  # violated by design (witness)
  *   mise exec -- quint run specs/board-delete.qnt --main=correct --invariant=neverForgottenAfterDetach --max-samples 10000 --max-steps 20  # violated by design (witness)
  *   mise exec -- quint run specs/board-delete.qnt --main=correct --invariant=neverListRetried --max-samples 10000 --max-steps 20           # violated by design (witness)
- *   mise exec -- quint run specs/board-delete.qnt --main=correct --invariant=neverRetried --max-samples 50000 --max-steps 30               # violated by design (witness)
+ *   mise exec -- quint run specs/board-delete.qnt --main=correct --step=retryStep --invariant=neverRetried --max-samples 10000 --max-steps 20 # violated by design (witness, over the request path only)
  *   mise exec -- quint run specs/board-delete.qnt --main=correct --invariant=neverNotice --max-samples 10000 --max-steps 20                # violated by design (witness)
  */
 module boardDelete {
@@ -234,6 +234,12 @@ module boardDelete {
   }
 
   action step = any { open, edit, cancel, submit, issue, serverHandle, externalDelete, receive, navigate, detach, forget, startPull, pullBoard, pullList, listGaveUp }
+  /**
+   * The dialog's own request path only (a subset of step, so its traces are traces of step): a retry needs open, a
+   * fitting edit, submit, a lost answer and a second submit, which step's other actions (detach above all) cut off
+   * so often that random runs over step miss it now and then.
+   */
+  action retryStep = any { open, edit, submit, issue, serverHandle, receive, navigate }
 
   // --- invariants ---
   val atMostOneRequest = inflight + answers.length() <= 1
