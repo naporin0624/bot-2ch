@@ -105,6 +105,11 @@ describe('createMCPClient: what each failure says', () => {
     expect(await callWith(new Response(`${line(1)}${line(2)}${line(3)}`, { headers: { 'content-type': 'text/event-stream' } }))).toEqual({ ok: true, value: { no: 3 } });
   });
 
+  it('trims padding around a data payload that JSON itself would reject', async () => {
+    const payload = JSON.stringify({ jsonrpc: '2.0', id: 1, result: textResult({ no: 4 }) });
+    expect(await callWith(new Response(`data:\u00a0${payload}\u00a0\n\n`, { headers: { 'content-type': 'text/event-stream' } }))).toEqual({ ok: true, value: { no: 4 } });
+  });
+
   it('names an event stream without data', async () => {
     expect(await callWith(new Response('event: ping\n\n', { headers: { 'content-type': 'text/event-stream' } }))).toEqual(protocolError('no data in the event stream'));
   });

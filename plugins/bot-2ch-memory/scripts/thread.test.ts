@@ -171,7 +171,7 @@ describe('ensureThread', () => {
   });
 
   it('skips listed items that are not thread objects with string id, title and state', async () => {
-    const threads = [null, 'memory: o/r', 5, ['memory: o/r'], { id: 1, title: 'memory: o/r', state: 'open' }, { id: 'X1', title: 7, state: 'open' }, { id: 'X2', title: 'memory: o/r' }];
+    const threads = [null, undefined, 'memory: o/r', 5, ['memory: o/r'], { id: 1, title: 'memory: o/r', state: 'open' }, { id: 'X1', title: 7, state: 'open' }, { id: 'X2', title: 'memory: o/r' }];
     const { client } = fakeClient((call) => (call.name === 'list_threads' ? ok({ threads, next_cursor: null }) : ok({ thread_id: 'NEW' })));
     expect(await ensureThread(client, 'b', 'a', KEY, memoryCache())).toEqual(ok({ threadID: 'NEW', part: 1 }));
   });
@@ -218,7 +218,7 @@ describe('ensureThread', () => {
 
   it('says which answer was malformed', async () => {
     expect(await ensureThread(fakeClient(() => ok({ nope: 1 })).client, 'b', 'a', KEY, memoryCache())).toEqual(err({ kind: 'protocol', message: 'list_threads: no threads array' }));
-    for (const created of [null, { no: 1 }]) {
+    for (const created of [null, undefined, { no: 1 }]) {
       const bad = fakeClient((call) => (call.name === 'list_threads' ? ok({ threads: [], next_cursor: null }) : ok(created)));
       expect(await ensureThread(bad.client, 'b', 'a', KEY, memoryCache())).toEqual(err({ kind: 'protocol', message: 'create_thread: no thread_id' }));
     }

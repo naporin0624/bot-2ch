@@ -599,10 +599,6 @@
     "reason": "never-default: the walk / file-object state, event and effect are built by the sweep drivers (prefix-walk run(), fromListing, fx) and the upload path, never taken raw from public input; unreachable",
     "where": "apps/web/src/server/services/sweep/prefix-walk.ts:206:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
   },
-  "22kz8kc0hge": {
-    "reason": "equivalent: JSON.parse ignores leading and trailing whitespace, so an untrimmed data payload parses the same",
-    "where": "plugins/bot-2ch-memory/scripts/mcp.ts:28:20 line.slice(5).trim() -> line.slice(5)"
-  },
   "22lny6iogi3": {
     "reason": "equivalent: Hono registers a sub-app route path of empty string the same as slash, so the mounted path is unchanged",
     "where": "apps/web/src/server/routes/boards.ts:11:8 '/' -> ''"
@@ -846,10 +842,6 @@
   "2dsby3xyf17": {
     "reason": "never-default: FrameSheet / FrameSheetEvent / FrameSheetEffect are built only by frame-sheet.ts and delivery.ts (fromStored, transition, fx, toEvent); not reachable from public input",
     "where": "apps/web/src/server/services/attachment/delivery.ts:115:16 { const _exhaustive: never = effect; return _exhaustive; } -> {}"
-  },
-  "2dshhbbufsj": {
-    "reason": "equivalent: a non-object primitive (string, number, boolean) has no id/title/state/threads/thread_id fields, so the later typeof checks reject it the same",
-    "where": "plugins/bot-2ch-memory/scripts/thread.ts:28:72 typeof value === 'object' -> true"
   },
   "2duvhbhg10k": {
     "reason": "equivalent: a dropped case label falls into the never-default branch, which returns the same value (the state / phase) that the case returns",

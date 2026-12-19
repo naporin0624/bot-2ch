@@ -1,4 +1,5 @@
 import { chmod, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -154,7 +155,8 @@ describe('saveTrip', () => {
     await writeFile(identityPath(dir), JSON.stringify({ secret: 'old' }));
     await chmod(identityPath(dir), 0o644);
     await saveTrip(dir, 'AbCdEfGhIj');
-    expect((await stat(identityPath(dir))).mode & 0o777).toBe(0o600);
+    // Read synchronously: the file must already be tight when saveTrip resolves.
+    expect(statSync(identityPath(dir)).mode & 0o777).toBe(0o600);
   });
 
   it('keeps the stored secret and replaces the trip', async () => {
