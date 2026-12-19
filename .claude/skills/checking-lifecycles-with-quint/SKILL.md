@@ -37,6 +37,31 @@ happens", so its violation on `correct` proves the search reaches the path
 another invariant guards. It is not a bug. Mark it in the spec header as
 violated by design.
 
+The push gate runs every header command and needs each `violated` one (witness
+or bug instance) to be found **on every run**. A path that needs many specific
+steps in a row (a retry, several takeovers) is rare under uniform random choice
+(issue #11: `neverRetried` missed 2 runs in 20 at 50000 samples).
+
+- A `violated` command that misses now and then over the full `step` means the
+  `holds` run it guards is too weak as well: the same budget misses the same
+  bug. Raise the budget of the `holds` run and of the bug instances and
+  witnesses over the full `step` until they are found every time.
+- A **guided step** (`action retryStep = any { … }`, a subset of the actions of
+  `step`) may be added for that path: run `holds` over it too
+  (`--step=retryStep --invariant=safety # holds`) and add guided copies of the
+  witnesses and bug instances. Guided runs **add to, never replace**, the runs
+  over the full `step`: a guided step drops the actions that compete with the
+  path (another tab deleting the board first, for one), and it may deadlock
+  (`Done(true)`, after `giveUp`), so a `holds` checked only over it says little.
+- The gate (`scripts/lib/spec-commands.ts`) refuses a `--step=<name>` whose
+  actions are not all actions of `step`, so a guided run cannot drift from the
+  model.
+- `--seed` only makes one run repeatable for debugging; it is not a fix.
+
+Before committing, run each new `violated` command about 20 times and count the
+verdict marker (`[violation]` / `[ok]`), not "An example execution", which
+quint prints either way.
+
 ## Commands
 
 `quint` is not a devDependency yet (no `node_modules/.bin/quint`). Run it as

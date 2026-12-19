@@ -39,16 +39,67 @@ const parseLine = (file: string, line: string): LineResult => {
   const expectation = expectationOf(mode, note);
   if (expectation === undefined) return { kind: 'problem', problem: `${file}: no "# holds" or "# violated" on: ${shown}` };
   const flags = (rest ?? '').split(' ').filter((flag) => flag !== '');
+  if (flags.includes('--step')) return { kind: 'problem', problem: `${file}: write the step as --step=<name> so the gate can check it: ${shown}` };
   return { kind: 'command', command: { file, mode, args: [mode, file, ...flags], expect: expectation } };
 };
 
 const isCommand = (result: LineResult): result is CommandLine => result?.kind === 'command';
 const isProblem = (result: LineResult): result is ProblemLine => result?.kind === 'problem';
 
+/** How `action <name> = any { … }` reads once comments are gone. */
+type AnyDefinition = { readonly kind: 'found'; readonly members: ReadonlySet<string> } | { readonly kind: 'missing' } | { readonly kind: 'duplicate' } | { readonly kind: 'unreadable' };
+
+const withoutComments = (text: string): string => text.replaceAll(/\/\*[\s\S]*?\*\//g, '').replaceAll(/\/\/.*/g, '');
+
+const ACTION_NAME = /^\w+$/;
+
+const anyDefinition = (code: string, name: string): AnyDefinition => {
+  const bodies = [...code.matchAll(new RegExp(`action\\s+${name}\\s*=\\s*any\\s*\\{([^}]*)\\}`, 'g'))].map(([, body]) => body);
+  const [body, ...others] = bodies;
+  if (body === undefined) return { kind: 'missing' };
+  if (others.length > 0) return { kind: 'duplicate' };
+  const members = body
+    .split(',')
+    .map((member) => member.trim())
+    .filter((member) => member !== '');
+  return members.every((member) => ACTION_NAME.test(member)) ? { kind: 'found', members: new Set(members) } : { kind: 'unreadable' };
+};
+
+type MissedDefinition = Exclude<AnyDefinition, { readonly kind: 'found' }>;
+
+/** Why a definition cannot be used for the check. */
+const definitionProblem = (file: string, name: string, narrowed: string, definition: MissedDefinition): string => {
+  const problems: Readonly<Record<MissedDefinition['kind'], string>> = {
+    missing: `${file}: --step=${narrowed} must be defined as \`action ${narrowed} = any { … }\` next to \`action step = any { … }\``,
+    duplicate: `${file}: \`action ${name}\` is defined more than once, so the gate cannot tell which one --step=${narrowed} is checked against`,
+    unreadable: `${file}: \`action ${name}\` could not be read as a flat \`any { a, b }\` list of action names`,
+  };
+  return problems[definition.kind];
+};
+
+const STEP_FLAG = '--step=';
+
+/** A run over `--step=<name>` only shows behaviours of the model when every action of <name> is an action of step. */
+const narrowedStepProblem = (file: string, code: string, name: string): string | undefined => {
+  const narrowed = anyDefinition(code, name);
+  if (narrowed.kind !== 'found') return definitionProblem(file, name, name, narrowed);
+  const step = anyDefinition(code, 'step');
+  if (step.kind !== 'found') return definitionProblem(file, 'step', name, step);
+  const extra = [...narrowed.members].filter((member) => !step.members.has(member));
+  return extra.length === 0 ? undefined : `${file}: --step=${name} takes actions that step does not (${extra.join(', ')}), so its traces need not be traces of the model`;
+};
+
+const narrowedStepNames = (commands: readonly SpecCommand[]): readonly string[] => [
+  ...new Set(commands.flatMap((command) => command.args.flatMap((arg) => (arg.startsWith(STEP_FLAG) ? [arg.slice(STEP_FLAG.length)] : []))).filter((name) => name !== 'step')),
+];
+
 export const parseSpecCommands = (file: string, text: string): ParsedSpec => {
   const results = text.split('\n').map((line) => parseLine(file, line));
   const commands = results.filter(isCommand).map((result) => result.command);
-  const problems = results.filter(isProblem).map((result) => result.problem);
+  const lineProblems = results.filter(isProblem).map((result) => result.problem);
+  const code = withoutComments(text);
+  const stepProblems = narrowedStepNames(commands).flatMap((name) => narrowedStepProblem(file, code, name) ?? []);
+  const problems = [...lineProblems, ...stepProblems];
   const missingRun = commands.some((command) => command.mode === 'run') || problems.length > 0 ? [] : [`${file}: no \`quint run\` command in the header`];
   const all = [...problems, ...missingRun];
   return all.length === 0 ? { kind: 'parsed', commands } : { kind: 'invalid', problems: all };
