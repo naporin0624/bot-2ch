@@ -1,0 +1,147 @@
+import { describe, expect, it } from 'vitest';
+
+import type { MCPClient, ToolError } from './mcp.ts';
+import { err, ok, type Result } from './result.ts';
+import { ensureThread, nextPartTitle, type ThreadCache, type ThreadRef } from './thread.ts';
+
+type Call = { name: string; args: Record<string, unknown> };
+const fakeClient = (handler: (call: Call) => Result<unknown, ToolError>) => {
+  const calls: Call[] = [];
+  const client: MCPClient = {
+    call: async (name, args) => {
+      const call = { name, args: { ...args } };
+      calls.push(call);
+      return handler(call);
+    },
+  };
+  return { calls, client };
+};
+const memoryCache = (initial: Record<string, ThreadRef> = {}): ThreadCache & { sets: [string, ThreadRef][] } => {
+  const store = new Map(Object.entries(initial));
+  const sets: [string, ThreadRef][] = [];
+  return {
+    sets,
+    get: (key) => store.get(key) ?? null,
+    set: (key, ref) => {
+      store.set(key, ref);
+      sets.push([key, ref]);
+    },
+  };
+};
+const thread = (title: string, id: string, state = 'open') => ({ id, title, state });
+const KEY = 'o/r';
+
+describe('nextPartTitle', () => {
+  it('names the part', () => {
+    expect(nextPartTitle('o/r', 2)).toBe('memory: o/r Part2');
+  });
+});
+
+describe('ensureThread', () => {
+  it('prefers the cache and makes no call', async () => {
+    const { calls, client } = fakeClient(() => ok({}));
+    const cache = memoryCache({ [KEY]: { threadID: 'cached', part: 3 } });
+    expect(await ensureThread(client, 'agent-memory', 'claude-code', KEY, cache)).toEqual(ok({ threadID: 'cached', part: 3 }));
+    expect(calls).toEqual([]);
+  });
+
+  it('finds the base thread and caches it', async () => {
+    const { calls, client } = fakeClient(() => ok({ threads: [thread('memory: o/r', 'T1')], next_cursor: null }));
+    const cache = memoryCache();
+    expect(await ensureThread(client, 'agent-memory', 'claude-code', KEY, cache)).toEqual(ok({ threadID: 'T1', part: 1 }));
+    expect(calls).toEqual([{ name: 'list_threads', args: { board: 'agent-memory', query: 'memory: o/r', sort: 'new', direction: 'desc', limit: 50 } }]);
+    expect(cache.sets).toEqual([[KEY, { threadID: 'T1', part: 1 }]]);
+  });
+
+  it('picks the highest part that is not full and ignores near-miss titles', async () => {
+    const threads = [
+      thread('memory: o/r', 'T1', 'full'),
+      thread('memory: o/r Part2', 'T2', 'full'),
+      thread('memory: o/r Part3', 'T3'),
+      thread('memory: o/r Part4', 'T4', 'full'),
+      thread('memory: o/r-fork', 'X1'),
+      thread('memory: o/r Part1', 'X2'),
+      thread('memory: o/r Part3x', 'X3'),
+      thread('memory: o/r Part10', 'T10'),
+      thread('notes memory: o/r', 'X4'),
+    ];
+    const { client } = fakeClient(() => ok({ threads, next_cursor: null }));
+    expect(await ensureThread(client, 'b', 'a', KEY, memoryCache())).toEqual(ok({ threadID: 'T10', part: 10 }));
+  });
+
+  it('starts the next part when every part is full', async () => {
+    const { calls, client } = fakeClient((call) =>
+      call.name === 'list_threads'
+        ? ok({ threads: [thread('memory: o/r', 'T1', 'full'), thread('memory: o/r Part2', 'T2', 'full')], next_cursor: null })
+        : ok({ thread_id: 'T3', no: 1, trip: null, duplicate: false }),
+    );
+    const result = await ensureThread(client, 'b', 'a', KEY, memoryCache());
+    expect(result).toEqual(ok({ threadID: 'T3', part: 3 }));
+    expect(calls[1]?.args).toMatchObject({ title: 'memory: o/r Part3', board: 'b' });
+  });
+
+  it('creates the thread with the first post and a stable idempotency key when none exists', async () => {
+    const { calls, client } = fakeClient((call) => (call.name === 'list_threads' ? ok({ threads: [], next_cursor: null }) : ok({ thread_id: 'NEW', no: 1, trip: null, duplicate: false })));
+    const cache = memoryCache();
+    expect(await ensureThread(client, 'agent-memory', 'claude-code', KEY, cache)).toEqual(ok({ threadID: 'NEW', part: 1 }));
+    expect(calls.map((c) => c.name)).toEqual(['list_threads', 'create_thread']);
+    const args = calls[1]?.args;
+    expect(args).toMatchObject({ board: 'agent-memory', title: 'memory: o/r', author: 'claude-code', body: 'このスレは o/r の作業記録です。bot-2ch-memory が書き込みます。' });
+    const idempotencyKey = String(args?.['idempotency_key']);
+    expect(idempotencyKey).toMatch(/^mem-thread-[0-9a-f]{16}-1$/);
+    expect(idempotencyKey).toMatch(/^[!-~]{1,128}$/);
+    expect(cache.sets).toEqual([[KEY, { threadID: 'NEW', part: 1 }]]);
+    const again = fakeClient((call) => (call.name === 'list_threads' ? ok({ threads: [], next_cursor: null }) : ok({ thread_id: 'NEW', no: 1, trip: null, duplicate: true })));
+    await ensureThread(again.client, 'agent-memory', 'claude-code', KEY, memoryCache());
+    expect(again.calls[1]?.args['idempotency_key']).toBe(idempotencyKey);
+    const other = fakeClient((call) => (call.name === 'list_threads' ? ok({ threads: [], next_cursor: null }) : ok({ thread_id: 'N', no: 1, trip: null, duplicate: false })));
+    await ensureThread(other.client, 'agent-memory', 'claude-code', 'o/other', memoryCache());
+    expect(other.calls[1]?.args['idempotency_key']).not.toBe(idempotencyKey);
+  });
+
+  it('creates the board on BOARD_NOT_FOUND and treats BOARD_EXISTS as success', async () => {
+    const boardMissing: ToolError = { kind: 'tool', code: 'BOARD_NOT_FOUND', body: {} };
+    const boardExists: ToolError = { kind: 'tool', code: 'BOARD_EXISTS', body: {} };
+    const state = { listed: 0 };
+    const { calls, client } = fakeClient((call) => {
+      if (call.name === 'list_threads') {
+        state.listed = state.listed + 1;
+        return state.listed === 1 ? err(boardMissing) : ok({ threads: [], next_cursor: null });
+      }
+      if (call.name === 'create_board') return err(boardExists);
+      return ok({ thread_id: 'NEW', no: 1, trip: null, duplicate: false });
+    });
+    expect(await ensureThread(client, 'agent-memory', 'a', KEY, memoryCache())).toEqual(ok({ threadID: 'NEW', part: 1 }));
+    expect(calls.map((c) => c.name)).toEqual(['list_threads', 'create_board', 'list_threads', 'create_thread']);
+    expect(calls[1]?.args).toMatchObject({ slug: 'agent-memory' });
+    expect(typeof calls[1]?.args['title']).toBe('string');
+  });
+
+  it('creates the board when create_thread says BOARD_NOT_FOUND after an empty list', async () => {
+    const boardMissing: ToolError = { kind: 'tool', code: 'BOARD_NOT_FOUND', body: {} };
+    const state = { created: 0 };
+    const { calls, client } = fakeClient((call) => {
+      if (call.name === 'list_threads') return ok({ threads: [], next_cursor: null });
+      if (call.name === 'create_board') return ok({ slug: 'b' });
+      state.created = state.created + 1;
+      return state.created === 1 ? err(boardMissing) : ok({ thread_id: 'NEW', no: 1, trip: null, duplicate: false });
+    });
+    expect(await ensureThread(client, 'b', 'a', KEY, memoryCache())).toEqual(ok({ threadID: 'NEW', part: 1 }));
+    expect(calls.map((c) => c.name)).toEqual(['list_threads', 'create_thread', 'create_board', 'create_thread']);
+  });
+
+  it('propagates other errors without caching', async () => {
+    const failure: ToolError = { kind: 'http', status: 403 };
+    const cache = memoryCache();
+    expect(await ensureThread(fakeClient(() => err(failure)).client, 'b', 'a', KEY, cache)).toEqual(err(failure));
+    const createFails = fakeClient((call) => (call.name === 'list_threads' ? ok({ threads: [], next_cursor: null }) : err(failure)));
+    expect(await ensureThread(createFails.client, 'b', 'a', KEY, cache)).toEqual(err(failure));
+    expect(cache.sets).toEqual([]);
+  });
+
+  it('reports a malformed list_threads or create_thread result as a protocol error', async () => {
+    expect(await ensureThread(fakeClient(() => ok({ nope: 1 })).client, 'b', 'a', KEY, memoryCache())).toMatchObject({ ok: false, error: { kind: 'protocol' } });
+    const badCreate = fakeClient((call) => (call.name === 'list_threads' ? ok({ threads: [], next_cursor: null }) : ok({ no: 1 })));
+    expect(await ensureThread(badCreate.client, 'b', 'a', KEY, memoryCache())).toMatchObject({ ok: false, error: { kind: 'protocol' } });
+  });
+});
