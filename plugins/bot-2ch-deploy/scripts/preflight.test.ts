@@ -27,17 +27,17 @@ describe('isBot2chCheckout', () => {
 });
 
 describe('parseMiseToml', () => {
-  it('reads the node and pnpm pins', () => {
+  it('reads the node pin', () => {
     const text = '[tools]\njava = "temurin-21"\nnode = "24.17.0"\n"npm:@x/quint" = "0.35.0"\npnpm = "10.21.0"\n';
-    expect(parseMiseToml(text)).toEqual({ node: '24.17.0', pnpm: '10.21.0' });
+    expect(parseMiseToml(text)).toEqual({ node: '24.17.0' });
   });
 
   it('does not take a pin from a longer key', () => {
-    expect(parseMiseToml('subnode = "1.0.0"\nnode = "24.0.0"\nxpnpm = "1.0.0"\npnpm = "10.0.0"\n')).toEqual({ node: '24.0.0', pnpm: '10.0.0' });
+    expect(parseMiseToml('subnode = "1.0.0"\nnode = "24.0.0"\n')).toEqual({ node: '24.0.0' });
   });
 
-  it('returns empty strings when a pin is missing', () => {
-    expect(parseMiseToml('')).toEqual({ node: '', pnpm: '' });
+  it('returns an empty string when the pin is missing', () => {
+    expect(parseMiseToml('')).toEqual({ node: '' });
   });
 });
 
@@ -54,7 +54,7 @@ describe('assessPreflight', () => {
     const text = assessPreflight({ ...allGood, node: '22.1.0' }) ?? '';
     expect(text).toContain('node 22.1.0');
     expect(text).toContain('24.17.0');
-    expect(text).toContain('mise trust && mise install');
+    expect(text).toContain('mise.toml を確かめてから mise trust && mise install');
   });
 
   it('does not suggest mise install when node matches', () => {
@@ -62,7 +62,7 @@ describe('assessPreflight', () => {
   });
 
   it('prints the exact install commands when node_modules is missing, and runs nothing', () => {
-    expect(assessPreflight({ ...allGood, hasNodeModules: false })).toContain('mise trust && mise install && pnpm install');
+    expect(assessPreflight({ ...allGood, hasNodeModules: false })).toContain('mise.toml を確かめてから mise trust && mise install && pnpm install');
   });
 
   it('lists the missing variables and points at README step 3', () => {
@@ -75,8 +75,8 @@ describe('assessPreflight', () => {
     expect(assessPreflight({ ...allGood, node: '22.1.0', hasNodeModules: false })).toBe(
       [
         'bot-2ch のデプロイ前チェック:',
-        '- node 22.1.0 は mise.toml の 24.17.0 と違います。次の 1 手: mise trust && mise install',
-        '- node_modules がありません。次の 1 手: mise trust && mise install && pnpm install',
+        '- node 22.1.0 は mise.toml の 24.17.0 と違います。次の 1 手: mise.toml を確かめてから mise trust && mise install',
+        '- node_modules がありません。次の 1 手: mise.toml を確かめてから mise trust && mise install && pnpm install',
         '/bot-2ch-deploy:setup で手順を進められます',
       ].join('\n'),
     );
