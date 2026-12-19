@@ -3,12 +3,10 @@ import { describe, expect, it } from 'vitest';
 import { assessPreflight, isBot2chCheckout, parseMiseToml, type PreflightFacts } from './preflight.ts';
 
 const allGood: PreflightFacts = {
-  mise: '2026.12.1',
+  miseOnPATH: true,
   node: '24.17.0',
-  pnpm: '10.21.0',
-  wanted: { node: '24.17.0', pnpm: '10.21.0' },
+  wantedNode: '24.17.0',
   hasNodeModules: true,
-  cfLoggedIn: true,
   missingVars: [],
 };
 
@@ -48,37 +46,23 @@ describe('assessPreflight', () => {
     expect(assessPreflight(allGood)).toBeNull();
   });
 
-  it('points at the mise site when mise is missing', () => {
-    const text = assessPreflight({ ...allGood, mise: null, node: null, pnpm: null });
-    expect(text).toContain('https://mise.jdx.dev');
+  it('points at the mise site when mise is not on the PATH', () => {
+    expect(assessPreflight({ ...allGood, miseOnPATH: false })).toContain('https://mise.jdx.dev');
   });
 
-  it('suggests mise install once for a node and pnpm mismatch', () => {
-    const text = assessPreflight({ ...allGood, node: '22.1.0', pnpm: '9.0.0' }) ?? '';
+  it('names the node that runs and the one mise.toml wants, with the commands to run', () => {
+    const text = assessPreflight({ ...allGood, node: '22.1.0' }) ?? '';
     expect(text).toContain('node 22.1.0');
     expect(text).toContain('24.17.0');
-    expect(text).toContain('pnpm 9.0.0');
-    expect(text).toContain('10.21.0');
-    expect(text.split('mise install').length - 1).toBe(1);
+    expect(text).toContain('mise trust && mise install');
   });
 
-  it('suggests mise install when node is missing', () => {
-    const text = assessPreflight({ ...allGood, node: null }) ?? '';
-    expect(text).toContain('node が見つかりません');
-    expect(text).toContain('mise install');
+  it('does not suggest mise install when node matches', () => {
+    expect(assessPreflight({ ...allGood, hasNodeModules: false }) ?? '').not.toContain('mise trust && mise install\n');
   });
 
-  it('does not suggest mise install when versions match', () => {
-    expect(assessPreflight({ ...allGood, hasNodeModules: false }) ?? '').not.toContain('mise install');
-  });
-
-  it('suggests pnpm install when node_modules is missing', () => {
-    expect(assessPreflight({ ...allGood, hasNodeModules: false })).toContain('pnpm install');
-  });
-
-  it('suggests the login only when cf says it is logged out', () => {
-    expect(assessPreflight({ ...allGood, cfLoggedIn: false })).toContain('pnpm exec cf auth login');
-    expect(assessPreflight({ ...allGood, cfLoggedIn: null })).toBeNull();
+  it('prints the exact install commands when node_modules is missing, and runs nothing', () => {
+    expect(assessPreflight({ ...allGood, hasNodeModules: false })).toContain('mise trust && mise install && pnpm install');
   });
 
   it('lists the missing variables and points at README step 3', () => {
@@ -88,18 +72,17 @@ describe('assessPreflight', () => {
   });
 
   it('writes the whole report as a heading, one bullet per problem and the hint', () => {
-    const text = assessPreflight({ ...allGood, hasNodeModules: false, cfLoggedIn: false });
-    expect(text).toBe(
+    expect(assessPreflight({ ...allGood, node: '22.1.0', hasNodeModules: false })).toBe(
       [
         'bot-2ch のデプロイ前チェック:',
-        '- node_modules がありません。次の 1 手: pnpm install',
-        '- cf にログインしていません。次の 1 手: cd apps/web && pnpm exec cf auth login',
+        '- node 22.1.0 は mise.toml の 24.17.0 と違います。次の 1 手: mise trust && mise install',
+        '- node_modules がありません。次の 1 手: mise trust && mise install && pnpm install',
         '/bot-2ch-deploy:setup で手順を進められます',
       ].join('\n'),
     );
   });
 
-  it('ends with the setup skill hint', () => {
-    expect(assessPreflight({ ...allGood, hasNodeModules: false })).toMatch(/\/bot-2ch-deploy:setup で手順を進められます$/);
+  it('does not judge node when mise.toml pins none', () => {
+    expect(assessPreflight({ ...allGood, wantedNode: '' })).toBeNull();
   });
 });

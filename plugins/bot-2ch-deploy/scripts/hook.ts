@@ -1,6 +1,4 @@
-import { spawn } from 'node:child_process';
-import { existsSync, openSync, readFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { createProbe, gatherFacts } from './gather.ts';
@@ -9,7 +7,6 @@ import { fromThrowable } from './result.ts';
 
 const HARD_STOP_MS = 5000;
 const STDIN_CAP_BYTES = 1024 * 1024;
-const INSTALL_COMMAND = 'mise install && pnpm install';
 
 const exit = (): never => process.exit(0);
 
@@ -46,24 +43,12 @@ const readPackageJSON = (root: string): unknown => {
   return parsed.ok ? parsed.value : null;
 };
 
-// Installing takes minutes, far past the hook's 10 s: it runs in the background and its log says how it went.
-const startInstall = (root: string): string => {
-  const log = join(process.env['CLAUDE_PLUGIN_DATA'] ?? tmpdir(), 'bot-2ch-deploy-install.log');
-  const fd = openSync(log, 'a');
-  const child = spawn('sh', ['-c', INSTALL_COMMAND], { cwd: root, detached: true, stdio: ['ignore', fd, fd], env: process.env });
-  child.on('error', exit);
-  child.unref();
-  return `autoInstall: バックグラウンドで ${INSTALL_COMMAND} を始めました（ログ: ${log}）。終わるまで待ってから進めてください`;
-};
-
 const main = async (): Promise<void> => {
   const root = cwdOf(await readStdin());
   if (!isBot2chCheckout(readPackageJSON(root), existsSync(join(root, 'apps', 'web', 'cloudflare.config.ts')))) return exit();
-  const facts = await gatherFacts(root, process.env, createProbe(process.env));
-  const report = assessPreflight(facts);
+  const report = assessPreflight(gatherFacts(root, process.env, process.version, createProbe(process.env)));
   if (report === null) return exit();
-  const installing = process.env['CLAUDE_PLUGIN_OPTION_AUTOINSTALL'] === 'true' && !facts.hasNodeModules && facts.mise !== null;
-  process.stdout.write(`${installing ? `${report}\n${startInstall(root)}` : report}\n`, exit);
+  process.stdout.write(`${report}\n`, exit);
 };
 
 await main();

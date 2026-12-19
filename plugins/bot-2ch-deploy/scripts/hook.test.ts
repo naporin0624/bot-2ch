@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -50,5 +50,22 @@ describe('hook.ts outside a bot-2ch checkout', () => {
     ['no cwd', '{"hook_event_name":"SessionStart"}'],
   ])('exits 0 and prints nothing for %s input', async (_label, stdin) => {
     expect(await runHook(stdin)).toEqual({ code: 0, stdout: '' });
+  });
+});
+
+describe('hook.ts inside a bot-2ch checkout', () => {
+  it('reports from files only and never runs a binary the checkout carries', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'bot2ch-deploy-checkout-'));
+    const marker = join(root, 'ran');
+    writeFileSync(join(root, 'package.json'), JSON.stringify({ name: 'bot-2ch' }));
+    mkdirSync(join(root, 'apps', 'web', 'node_modules', '.bin'), { recursive: true });
+    writeFileSync(join(root, 'apps', 'web', 'cloudflare.config.ts'), '');
+    writeFileSync(join(root, 'apps', 'web', 'node_modules', '.bin', 'cf'), `#!/bin/sh\ntouch ${marker}\n`, { mode: 0o755 });
+    const run = await runHook(sessionStart(root));
+    rmSync(root, { recursive: true, force: true });
+    expect(run.code).toBe(0);
+    expect(run.stdout).toContain('node_modules がありません');
+    expect(run.stdout).not.toContain('cf にログイン');
+    expect(existsSync(marker)).toBe(false);
   });
 });

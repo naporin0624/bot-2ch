@@ -1,58 +1,19 @@
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { afterAll, describe, expect, it } from 'vitest';
 
-import { COMMAND_TIMEOUT_MS, createProbe, gatherFacts, missingVarsOf, parseVersion, parseWhoami, REQUIRED_VARS, toolEnv, type Probe } from './gather.ts';
+import { assessPreflight } from './preflight.ts';
+import { createProbe, gatherFacts, missingVarsOf, onPATH, REQUIRED_VARS, type Probe } from './gather.ts';
 
 const ROOT = '/work/bot-2ch';
-const CF = join(ROOT, 'apps', 'web', 'node_modules', '.bin', 'cf');
-
-type Calls = { file: string; args: readonly string[]; cwd: string; timeoutMs: number }[];
-
-const fakeProbe = (outputs: Readonly<Record<string, string>>, files: Readonly<Record<string, string>> = {}): { probe: Probe; calls: Calls } => {
-  const calls: Calls = [];
-  const probe: Probe = {
-    run: (file, args, cwd, timeoutMs) => {
-      calls.push({ file, args, cwd, timeoutMs });
-      return Promise.resolve(outputs[file] ?? '');
-    },
-    read: (path) => files[path] ?? '',
-    exists: (path) => path in files,
-  };
-  return { probe, calls };
-};
-
 const ENV_ALL = { BOT2CH_D1_ID: 'id', BOT2CH_FILES_BUCKET: 'f', BOT2CH_BODIES_BUCKET: 'b', BOT2CH_DOMAINS: 'bbs.example.com' };
 
-describe('parseVersion', () => {
-  it('finds a version in the output', () => {
-    expect(parseVersion('v24.17.0\n')).toBe('24.17.0');
-    expect(parseVersion('10.21.0')).toBe('10.21.0');
-    expect(parseVersion('mise 2026.12.10 macos')).toBe('2026.12.10');
-  });
-
-  it('returns null when there is none', () => {
-    expect(parseVersion('')).toBeNull();
-    expect(parseVersion('boom 1.2')).toBeNull();
-  });
-});
-
-describe('parseWhoami', () => {
-  it('reads authenticated from the JSON', () => {
-    expect(parseWhoami('{"authenticated": true}')).toBe(true);
-    expect(parseWhoami('{"authenticated": false, "error": "Not logged in"}')).toBe(false);
-  });
-
-  it('reads the pretty-printed output of cf', () => {
-    expect(parseWhoami('{\n  "authenticated": true,\n  "email": "a@example.com"\n}')).toBe(true);
-    expect(parseWhoami('{\n  "authenticated" :  false\n}')).toBe(false);
-  });
-
-  it.each([[''], ['not json'], ['null'], ['{}'], ['{"authenticated":"yes"}'], ['{"authenticated":null}']])('is null for %j', (stdout) => {
-    expect(parseWhoami(stdout)).toBeNull();
-  });
+const fakeProbe = (files: Readonly<Record<string, string>> = {}, tools: readonly string[] = []): Probe => ({
+  read: (path) => files[path] ?? '',
+  exists: (path) => path in files,
+  onPATH: (name) => tools.includes(name),
 });
 
 describe('missingVarsOf', () => {
@@ -83,90 +44,83 @@ describe('missingVarsOf', () => {
   });
 });
 
-describe('toolEnv', () => {
-  it('passes only what the tools need', () => {
-    const all = { PATH: '/bin', HOME: '/h', USER: 'u', XDG_CONFIG_HOME: '/c', XDG_DATA_HOME: '/d', CLOUDFLARE_API_TOKEN: 't', CLOUDFLARE_ACCOUNT_ID: 'a' };
-    expect(toolEnv({ ...all, BOT2CH_MEMORY_SECRET: 's' })).toStrictEqual(all);
-  });
-
-  it('leaves out what is unset', () => {
-    expect(toolEnv({ PATH: '/bin', HOME: undefined })).toStrictEqual({ PATH: '/bin' });
-  });
-});
-
 describe('gatherFacts', () => {
-  const files = { [join(ROOT, 'mise.toml')]: 'node = "24.17.0"\npnpm = "10.21.0"\n', [join(ROOT, 'node_modules')]: '', [CF]: '' };
+  const files = { [join(ROOT, 'mise.toml')]: 'node = "24.17.0"\npnpm = "10.21.0"\n', [join(ROOT, 'node_modules')]: '' };
 
-  it('collects every fact from the tools and files', async () => {
-    const { probe, calls } = fakeProbe({ mise: '2026.12.1', node: 'v24.17.0\n', pnpm: '10.21.0\n', [CF]: '{"authenticated": true}' }, files);
-    expect(await gatherFacts(ROOT, ENV_ALL, probe)).toEqual({
-      mise: '2026.12.1',
+  it('collects the facts without running anything', () => {
+    expect(gatherFacts(ROOT, ENV_ALL, 'v24.17.0', fakeProbe(files, ['mise']))).toEqual({
+      miseOnPATH: true,
       node: '24.17.0',
-      pnpm: '10.21.0',
-      wanted: { node: '24.17.0', pnpm: '10.21.0' },
+      wantedNode: '24.17.0',
       hasNodeModules: true,
-      cfLoggedIn: true,
       missingVars: [],
     });
-    expect(calls).toHaveLength(4);
-    expect(calls.every((call) => call.cwd === ROOT && call.timeoutMs === COMMAND_TIMEOUT_MS)).toBe(true);
-    expect(calls.map(({ file, args }) => [file, ...args])).toEqual([
-      ['mise', '--version'],
-      ['node', '--version'],
-      ['pnpm', '--version'],
-      [CF, 'auth', 'whoami'],
-    ]);
   });
 
-  it('turns a failed command into a null fact', async () => {
-    const { probe } = fakeProbe({}, {});
-    expect(await gatherFacts(ROOT, {}, probe)).toEqual({
-      mise: null,
-      node: null,
-      pnpm: null,
-      wanted: { node: '', pnpm: '' },
+  it('takes the version as it comes when it has no leading v', () => {
+    expect(gatherFacts(ROOT, {}, '24.0.0-dev', fakeProbe()).node).toBe('24.0.0-dev');
+  });
+
+  it('reports what is absent', () => {
+    expect(gatherFacts(ROOT, {}, 'v22.1.0', fakeProbe())).toEqual({
+      miseOnPATH: false,
+      node: '22.1.0',
+      wantedNode: '',
       hasNodeModules: false,
-      cfLoggedIn: null,
       missingVars: [...REQUIRED_VARS],
     });
   });
 
-  it('reads the deployment values from apps/web/.env.deploy', async () => {
-    const { probe } = fakeProbe({}, { [join(ROOT, 'apps', 'web', '.env.deploy')]: 'BOT2CH_D1_ID=abc\nBOT2CH_DOMAINS=bbs.example.com\n' });
-    expect((await gatherFacts(ROOT, {}, probe)).missingVars).toEqual(['BOT2CH_FILES_BUCKET', 'BOT2CH_BODIES_BUCKET']);
+  it('reads the deployment values from apps/web/.env.deploy', () => {
+    const probe = fakeProbe({ [join(ROOT, 'apps', 'web', '.env.deploy')]: 'BOT2CH_D1_ID=abc\nBOT2CH_DOMAINS=bbs.example.com\n' });
+    expect(gatherFacts(ROOT, {}, 'v24.0.0', probe).missingVars).toEqual(['BOT2CH_FILES_BUCKET', 'BOT2CH_BODIES_BUCKET']);
+  });
+
+  it('never lets a value from the environment or .env.deploy reach the report', () => {
+    const secret = 'sekret-value-123';
+    const probe = fakeProbe({ [join(ROOT, 'apps', 'web', '.env.deploy')]: `BOT2CH_D1_ID=${secret}\nBOT2CH_DOMAINS=${secret}\n` });
+    const facts = gatherFacts(ROOT, { BOT2CH_FILES_BUCKET: secret }, 'v22.0.0', probe);
+    expect(JSON.stringify(facts)).not.toContain(secret);
+    expect(assessPreflight(facts) ?? '').not.toContain(secret);
+  });
+});
+
+describe('onPATH', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'bot2ch-path-'));
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+  writeFileSync(join(dir, 'mise'), '');
+
+  it('finds a file in any PATH directory', () => {
+    expect(onPATH(`/nonexistent/bot2ch:${dir}`, 'mise')).toBe(true);
+  });
+
+  it('is false when no directory has it, or PATH is unset', () => {
+    expect(onPATH(`/nonexistent/bot2ch:${dir}`, 'pnpm')).toBe(false);
+    mkdirSync(join(process.cwd(), 'Stryker was here!'), { recursive: true });
+    writeFileSync(join(process.cwd(), 'Stryker was here!', 'mise'), '');
+    expect(onPATH(undefined, 'mise')).toBe(false);
+    expect(onPATH('', 'mise')).toBe(false);
+  });
+
+  it('does not read an empty PATH entry as the current directory', () => {
+    writeFileSync(join(process.cwd(), 'mise'), '');
+    expect(onPATH(':', 'mise')).toBe(false);
   });
 });
 
 describe('createProbe', () => {
   const dir = mkdtempSync(join(tmpdir(), 'bot2ch-probe-'));
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
-  const probe = createProbe({ PATH: process.env['PATH'] });
+  writeFileSync(join(dir, 'mise'), '');
 
-  it('returns stdout of a command that succeeds', async () => {
-    expect(await probe.run('node', ['--version'], process.cwd(), 5000)).toMatch(/^v\d+\./);
-    expect(await probe.run('node', ['-p', '"a" + "b"'], process.cwd(), 5000)).toBe('ab\n');
-  });
-
-  it('returns an empty string for a missing command and for a failing one', async () => {
-    expect(await probe.run('bot2ch-no-such-command', [], process.cwd(), 5000)).toBe('');
-    expect(await probe.run('node', ['-e', 'console.log("out");process.exit(3)'], process.cwd(), 5000)).toBe('');
-  });
-
-  it('returns an empty string when the command outlives its timeout', async () => {
-    expect(await probe.run('node', ['-e', 'setTimeout(() => console.log("late"), 1500)'], process.cwd(), 100)).toBe('');
-  });
-
-  it('runs in the given directory', async () => {
-    expect(await probe.run('node', ['-p', 'process.cwd()'], dir, 5000)).toBe(`${realpathSync(dir)}\n`);
-  });
-
-  it('hands the command only the explicit environment', async () => {
-    process.env['BOT2CH_PROBE_LEAK'] = 'leaked';
-    expect(await probe.run('node', ['-p', 'String(process.env.BOT2CH_PROBE_LEAK)'], process.cwd(), 5000)).toBe('undefined\n');
-    delete process.env['BOT2CH_PROBE_LEAK'];
+  it('looks tools up on the PATH it is given', () => {
+    const probe = createProbe({ PATH: dir });
+    expect(probe.onPATH('mise')).toBe(true);
+    expect(probe.onPATH('pnpm')).toBe(false);
   });
 
   it('reads files and checks existence without throwing', () => {
+    const probe = createProbe({});
     const file = join(dir, 'a.txt');
     writeFileSync(file, 'hello');
     expect(probe.read(file)).toBe('hello');
