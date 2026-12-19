@@ -1,19 +1,33 @@
 import type { Attachment, FileAttachment, ImageAttachment, VideoAttachment } from '@bot-2ch/domain/model';
-import { memo } from 'react';
+import { ImageGalleryProvider, ImageGalleryTrigger } from '@bot-2ch/ui/image-gallery';
+import type { GalleryImage } from '@bot-2ch/ui/image-gallery';
+import { memo, useMemo } from 'react';
 import { Link } from 'react-aria-components';
 import { fileKindLabel, formatBytes } from '../../format';
 import * as styles from './styles.css';
 
 const fileURL = (attachment: Attachment): string => `/files/${attachment.id}`;
 
-// /files/:id is not a route: the image opens in a new tab and a file downloads, so the router never takes them.
+// /files/:id is not a route: a file downloads and the original image opens in a new tab, so the router never takes them.
 
-/** Inline image; width / height reserve its box before it loads (no layout shift). */
+const toGalleryImage = (image: ImageAttachment): GalleryImage => ({
+  id: image.id,
+  src: fileURL(image),
+  alt: image.alt ?? undefined,
+  filename: image.filename,
+  originalHref: fileURL(image),
+  width: image.width,
+  height: image.height,
+});
+
+const isImage = (attachment: Attachment): attachment is ImageAttachment => attachment.kind === 'image';
+
+/** Inline image that opens the post's gallery; width / height reserve its box before it loads (no layout shift). */
 const ImageItem = ({ image }: { readonly image: ImageAttachment }) => (
   <li className={styles.item}>
-    <Link className={styles.imageLink} href={fileURL(image)} target="_blank" rel="noopener" aria-label={`Open image: ${image.filename}`}>
+    <ImageGalleryTrigger className={styles.imageButton} imageID={image.id} aria-label={`Open image: ${image.filename}`}>
       <img className={styles.image} src={fileURL(image)} alt={image.alt ?? ''} width={image.width} height={image.height} loading="lazy" decoding="async" />
-    </Link>
+    </ImageGalleryTrigger>
   </li>
 );
 
@@ -71,15 +85,18 @@ const AttachmentItem = ({ attachment }: { readonly attachment: Attachment }) => 
   }
 };
 
-/** A post's attachments (design spec §5): images and videos inline, other files as download chips. */
+/** A post's attachments (design spec §5): images and videos inline, other files as download chips. The post's images form one gallery. */
 export const AttachmentList = memo(({ attachments }: { readonly attachments: readonly Attachment[] }) => {
+  const images = useMemo(() => attachments.filter(isImage).map(toGalleryImage), [attachments]);
   if (attachments.length === 0) return null;
   return (
-    <ul className={styles.root} aria-label="Attachments">
-      {attachments.map((attachment) => (
-        <AttachmentItem key={attachment.id} attachment={attachment} />
-      ))}
-    </ul>
+    <ImageGalleryProvider images={images}>
+      <ul className={styles.root} aria-label="Attachments">
+        {attachments.map((attachment) => (
+          <AttachmentItem key={attachment.id} attachment={attachment} />
+        ))}
+      </ul>
+    </ImageGalleryProvider>
   );
 });
 AttachmentList.displayName = 'AttachmentList';

@@ -11,12 +11,16 @@ export const item = css({
   display: 'flex',
 });
 
-export const imageLink = css({
+export const imageButton = css({
   display: 'block',
+  padding: '0',
+  bg: 'transparent',
+  cursor: 'zoom-in',
   borderWidth: '1px',
   borderStyle: 'solid',
   borderColor: 'border.subtle',
   '&[data-hovered]': { borderColor: 'border.emphasis' },
+  '&[data-focus-visible]': { outline: '[2px solid var(--colors-accent-base)]', outlineOffset: '[2px]' },
 });
 
 export const image = css({

@@ -36,6 +36,25 @@ export const createPartSigner = (credentials: R2Credentials, now: () => Date): P
   };
 };
 
+export type ObjectToSign = { readonly key: string; readonly expiresInSeconds: number };
+
+export type ObjectURLSigner = (object: ObjectToSign) => Promise<string>;
+
+const objectURL = (credentials: R2Credentials, object: ObjectToSign): URL => {
+  const url = new URL(`https://${credentials.accountID}.r2.cloudflarestorage.com/${credentials.bucket}/${object.key}`);
+  url.searchParams.set('X-Amz-Expires', String(object.expiresInSeconds));
+  return url;
+};
+
+/** A presigned GetObject URL: lets an MCP client without Access download one object for a short while. */
+export const createObjectURLSigner = (credentials: R2Credentials, now: () => Date): ObjectURLSigner => {
+  const client = new AwsClient({ accessKeyId: credentials.accessKeyID, secretAccessKey: credentials.secretAccessKey, service: 's3', region: 'auto' });
+  return async (object) => {
+    const signed = await client.sign(new Request(objectURL(credentials, object), { method: 'GET' }), { aws: { signQuery: true, datetime: amzDate(now()) } });
+    return signed.url;
+  };
+};
+
 export type R2CredentialVars = {
   readonly R2_ACCOUNT_ID?: string | undefined;
   readonly R2_ACCESS_KEY_ID?: string | undefined;

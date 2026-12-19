@@ -53,6 +53,7 @@
     "./dialog": "./dist/dialog/index.js",
     "./disclosure": "./dist/disclosure/index.js",
     "./error-fallback": "./dist/error-fallback/index.js",
+    "./image-gallery": "./dist/image-gallery/index.js",
     "./number-field": "./dist/number-field/index.js",
     "./preset": "./dist/preset.js",
     "./select-field": "./dist/select-field/index.js",

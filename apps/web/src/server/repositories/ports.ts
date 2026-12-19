@@ -239,7 +239,7 @@ export interface BodyStore {
 export interface FileListing {
   /** Up to `limit` objects under files/ in key order, after the key `startAfter`; `more` when the listing was cut. */
   list(startAfter: string | undefined, limit: number): Storage<{ readonly objects: readonly ListedObject[]; readonly more: boolean }>;
-  /** The keys among `keys` that an attachments row holds, whatever its state (the lifecycle owns those objects). */
+  /** The keys an attachments row holds, whatever its state; a frame sheet only while that row's object is live (frame-key.ts). */
   owned(keys: readonly string[]): Storage<ReadonlySet<string>>;
   readMark(): Storage<string | undefined>;
   writeMark(lastKey: string | undefined): Storage<void>;
@@ -254,6 +254,11 @@ export type StoredObject = { readonly sha256: string; readonly head: Uint8Array 
 /** A body of unknown length, stored part by part: all of it, or refused once it passed the cap (nothing kept). */
 export type CappedPut = { readonly kind: 'stored'; readonly stored: StoredObject; readonly bytes: number } | { readonly kind: 'tooLarge'; readonly bytes: number };
 
+export type StoredInfo = { readonly uploadedAt: EpochMillis; readonly metadata: Readonly<Record<string, string>> };
+
+/** won: this caller holds the claim; `attempt` is 1 for a fresh claim and counts up on each takeover of a dead one. */
+export type ClaimResult = { readonly kind: 'won'; readonly attempt: number } | { readonly kind: 'held' };
+
 export interface FileStore {
   /** Streams `length` bytes into R2; the stream must hold exactly that many. */
   put(key: string, body: ReadableStream<Uint8Array>, length: number, mime: string): Storage<StoredObject>;
@@ -261,6 +266,17 @@ export interface FileStore {
   putCapped(key: string, body: ReadableStream<Uint8Array>, maxBytes: number, mime: string): Storage<CappedPut>;
   /** The whole object, or `range` of it. */
   get(key: string, range: ObjectRange | undefined): Storage<ReadableStream<Uint8Array>>;
+  /** The whole object, or undefined when R2 has none (a missing object is an answer here, not a failure). */
+  find(key: string): Storage<ReadableStream<Uint8Array> | undefined>;
+  /** The object's upload time and custom metadata (a HEAD: the body is not read), or undefined when R2 has none. */
+  head(key: string): Storage<StoredInfo | undefined>;
+  /** Writes a small marker object whose meaning is in `metadata` (R2 custom metadata). */
+  mark(key: string, metadata: Readonly<Record<string, string>>): Storage<void>;
+  /**
+   * Takes the in-flight marker `key` if nobody holds it, or takes over a holder older than `staleAfterMs` as the next
+   * attempt (conditional puts: of two racing callers exactly one wins).
+   */
+  claim(key: string, now: EpochMillis, staleAfterMs: number): Storage<ClaimResult>;
   delete(key: string): Storage<void>;
 }
 

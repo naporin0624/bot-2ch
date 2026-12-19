@@ -4,6 +4,7 @@ import type { StorageUnavailableError } from '@bot-2ch/domain/errors';
 import type { EpochMillis } from '@bot-2ch/domain/model';
 import { fromThread, fx as threadFx } from '@bot-2ch/domain/thread-lifecycle';
 import type { ThreadLifecycle } from '@bot-2ch/domain/thread-lifecycle';
+import { frameKeys } from '@bot-2ch/domain/frame-sheet';
 import { okAsync } from 'neverthrow';
 import type { ResultAsync } from 'neverthrow';
 import type { AttachmentRecord, AttachmentRepository, FileStore, ModerationRepository, ThreadRecord } from '../../repositories/ports';
@@ -26,12 +27,18 @@ type Storage<T> = ResultAsync<T, StorageUnavailableError>;
 /** Runs a list of steps one after another, stopping at the first failure. */
 export const sequence = <T>(items: readonly T[], step: (item: T) => Storage<void>): Storage<void> => items.reduce<Storage<void>>((acc, item) => acc.andThen(() => step(item)), okAsync(undefined));
 
-/** fx(state) of one attachment: deleteObject, then objectDeleted saved. */
+/** fx(state) of one attachment: deleteObject (the object and its frames/ keys), then objectDeleted saved. */
 export const runAttachmentFx = (deps: PurgeDeps, record: AttachmentRecord, state: AttachmentLifecycle, now: EpochMillis): Storage<void> =>
   sequence(attachmentFx(state), (effect) => {
     switch (effect.kind) {
       case 'deleteObject':
-        return deps.files.delete(record.r2Key).andThen(() => deps.attachments.save(record.id, attachmentTransition(state, { kind: 'objectDeleted' }), now).map(() => undefined));
+        // Every frames/ key of a video (sheet, failure marker, in-flight claim) goes with it (specs/video-frames.qnt).
+        return deps.files
+          .delete(record.r2Key)
+          .andThen(() => deps.files.delete(frameKeys(record.r2Key).sheet))
+          .andThen(() => deps.files.delete(frameKeys(record.r2Key).marker))
+          .andThen(() => deps.files.delete(frameKeys(record.r2Key).making))
+          .andThen(() => deps.attachments.save(record.id, attachmentTransition(state, { kind: 'objectDeleted' }), now).map(() => undefined));
       default: {
         const _exhaustive: never = effect.kind;
         return _exhaustive;

@@ -3,8 +3,9 @@ import { errAsync, okAsync } from 'neverthrow';
 import type { DB } from './d1';
 import { fromStorage } from './d1';
 import { PART_BYTES } from '@bot-2ch/domain/part-plan';
-import type { CappedPut, FileListing, FileStore, StoredObject } from './ports';
+import type { CappedPut, ClaimResult, FileListing, FileStore, StoredObject } from './ports';
 import { createSweepMark } from './sweep-marks';
+import { ownedKeys, parentOf } from '@bot-2ch/domain/frame-sheet';
 
 /** Bytes kept from the start of an upload: enough for magic bytes and for image sizes (JPEG SOF can sit late). */
 export const HEAD_BYTES = 64 * 1024;
@@ -128,6 +129,26 @@ const putCapped = async (bucket: R2Bucket, key: string, body: ReadableStream<Uin
   }
 };
 
+const attemptOf = (object: R2Object): number => {
+  const attempt = Number(object.customMetadata?.['attempt']);
+  return Number.isInteger(attempt) && attempt > 0 ? attempt : 1;
+};
+
+const won = (attempt: number): ClaimResult => ({ kind: 'won', attempt });
+const HELD: ClaimResult = { kind: 'held' };
+
+/** A put only when the key is absent; otherwise a put over a holder older than the TTL (matching its etag) as its next attempt. */
+const claimMarker = async (bucket: R2Bucket, key: string, now: number, staleAfterMs: number): Promise<ClaimResult> => {
+  const put = (attempt: number, onlyIf: R2Conditional) => bucket.put(key, String(now), { onlyIf, customMetadata: { attempt: String(attempt) } });
+  if ((await put(1, { etagDoesNotMatch: '*' })) !== null) return won(1);
+  const held = await bucket.head(key);
+  if (held === null || now - held.uploaded.getTime() < staleAfterMs) return HELD;
+  const next = attemptOf(held) + 1;
+  return (await put(next, { etagMatches: held.etag })) === null ? HELD : won(next);
+};
+
+const MARK_BODY = 'no frames';
+
 export const createFileStore = (bucket: R2Bucket): FileStore => ({
   put: (key, body, length, mime) => fromStorage(streamInto(bucket, key, body, length, mime)),
   putCapped: (key, body, maxBytes, mime) => fromStorage(putCapped(bucket, key, body, maxBytes, mime)),
@@ -135,6 +156,10 @@ export const createFileStore = (bucket: R2Bucket): FileStore => ({
     fromStorage(bucket.get(key, range === undefined ? {} : { range })).andThen((object) =>
       object === null ? errAsync(new StorageUnavailableError({ cause: new Error(`file object ${key} is missing`) })) : okAsync(object.body),
     ),
+  find: (key) => fromStorage(bucket.get(key)).map((object) => (object === null ? undefined : object.body)),
+  head: (key) => fromStorage(bucket.head(key)).map((object) => (object === null ? undefined : { uploadedAt: object.uploaded.getTime(), metadata: object.customMetadata ?? {} })),
+  mark: (key, metadata) => fromStorage(bucket.put(key, MARK_BODY, { customMetadata: { ...metadata } })).map(() => undefined),
+  claim: (key, now, staleAfterMs) => fromStorage(claimMarker(bucket, key, now, staleAfterMs)),
   delete: (key) => fromStorage(bucket.delete(key)),
 });
 
@@ -153,13 +178,20 @@ export const createFileListing = (bucket: R2Bucket, db: DB): FileListing => {
       })),
     owned: (keys) => {
       if (keys.length === 0) return okAsync(new Set<string>());
-      const ids = keys.map((key) => key.slice(PREFIX.length));
+      // frames/ keys (sheet, failure marker) are owned through their attachment's row (domain frame-sheet.ts).
+      const parents = [...new Set(keys.map((key) => parentOf(key).parent))];
+      const ids = parents.map((key) => key.slice(PREFIX.length));
       return fromStorage(
         db.$client
-          .prepare('SELECT r2_key FROM attachments WHERE id IN (SELECT value FROM json_each(?1)) AND r2_key IN (SELECT value FROM json_each(?2))')
-          .bind(JSON.stringify(ids), JSON.stringify(keys))
-          .all<{ r2_key: string }>(),
-      ).map(({ results }) => new Set(results.map((row) => row.r2_key)));
+          .prepare('SELECT r2_key, object_deleted_at FROM attachments WHERE id IN (SELECT value FROM json_each(?1)) AND r2_key IN (SELECT value FROM json_each(?2))')
+          .bind(JSON.stringify(ids), JSON.stringify(parents))
+          .all<{ r2_key: string; object_deleted_at: number | null }>(),
+      ).map(({ results }) =>
+        ownedKeys(
+          keys,
+          results.map((row) => ({ r2Key: row.r2_key, objectDeletedAt: row.object_deleted_at ?? undefined })),
+        ),
+      );
     },
     readMark: () => mark.read(),
     writeMark: (lastKey) => mark.write(lastKey),

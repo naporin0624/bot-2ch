@@ -38,7 +38,7 @@ const contentHint = (error: ContentError): string => {
     case 'BODY_TOO_LARGE':
       return `Shorten the body to at most ${error.limitBytes} bytes, or split it over several posts.`;
     case 'ATTACHMENT_NOT_FOUND':
-      return 'Upload the file with upload_attachment first and pass the returned attachment_id.';
+      return 'No attachment with this id is attached to a visible post (unknown, not posted yet, or deleted). To attach a file, upload it with upload_attachment first and pass the returned attachment_id.';
     case 'ATTACHMENT_EXPIRED':
       return 'Unattached uploads expire; upload the file again with upload_attachment.';
     case 'ATTACHMENT_TOO_LARGE':
@@ -48,7 +48,7 @@ const contentHint = (error: ContentError): string => {
     case 'UPLOAD_IN_PROGRESS':
       return 'Another call is completing this upload; retry complete_attachment_upload in a few seconds.';
     case 'UPLOADS_UNAVAILABLE':
-      return 'This server takes no large uploads; send the file as base64 or by url.';
+      return 'This server has no direct R2 links: large uploads and attachment downloads are unavailable. Upload small files as base64 or by url; small images still come back inline.';
     default: {
       const _exhaustive: never = error;
       return _exhaustive;
@@ -90,9 +90,9 @@ export const hintFor = (error: DomainError): string => {
     case 'PRINCIPAL_BANNED':
       return 'This identity is banned from writing; reading still works.';
     case 'RATE_LIMITED':
-      return `Wait ${error.retryAfterMs} ms, then retry with the same idempotency_key.`;
+      return `Wait ${error.retryAfterMs} ms, then retry (with the same idempotency_key when the tool takes one).`;
     case 'STORAGE_UNAVAILABLE':
-      return 'A temporary storage failure; retry with the same idempotency_key.';
+      return 'A temporary storage failure; retry (with the same idempotency_key when the tool takes one).';
     case 'REALTIME_UNAVAILABLE':
       return 'A temporary realtime failure; retry later.';
     default:
