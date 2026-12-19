@@ -170,12 +170,36 @@ describe('redact before truncating', () => {
 
 describe('long hook text', () => {
   it('handles 1 MB of prompt and last text quickly', () => {
-    const big = 'a'.repeat(1_000_000);
+    const big = 'a '.repeat(500_000);
     const start = performance.now();
     const prompt = toPromptEvent({ ...base, hook_event_name: 'UserPromptSubmit', prompt: big });
     const last = toLastEvent({ ...base, hook_event_name: 'Stop', last_assistant_message: big });
     expect(performance.now() - start).toBeLessThan(200);
-    expect(prompt).toEqual({ kind: 'prompt', text: 'a'.repeat(500) });
-    expect(last).toEqual({ kind: 'last', text: 'a'.repeat(1500) });
+    expect(prompt).toEqual({ kind: 'prompt', text: 'a '.repeat(250) });
+    expect(last).toEqual({ kind: 'last', text: 'a '.repeat(750) });
+  });
+});
+
+describe('cutting at the redaction cap', () => {
+  const token = 'ghp_' + 'a'.repeat(36);
+  const many = Array.from({ length: 120 }, () => token).join(' ') + ' tail';
+
+  it('never lets a cut token through', () => {
+    const prompt = toPromptEvent({ ...base, hook_event_name: 'UserPromptSubmit', prompt: many });
+    const command = toToolEvents(post('Bash', { command: many }));
+    const last = toLastEvent({ ...base, hook_event_name: 'Stop', last_assistant_message: [many, many, many].join(' ') });
+    [prompt, ...command, last].forEach((event) => {
+      const text = JSON.stringify(event);
+      expect(text).not.toContain('ghp_');
+      expect(text).not.toContain('aaaa');
+    });
+    expect(prompt).not.toBeNull();
+  });
+
+  it('drops a long text that has no whitespace to cut at', () => {
+    const blob = 'a'.repeat(1_000_000);
+    expect(toPromptEvent({ ...base, hook_event_name: 'UserPromptSubmit', prompt: blob })).toBeNull();
+    expect(toLastEvent({ ...base, hook_event_name: 'Stop', last_assistant_message: blob })).toBeNull();
+    expect(toToolEvents(post('Bash', { command: blob }))).toEqual([{ kind: 'tool', name: 'Bash' }]);
   });
 });

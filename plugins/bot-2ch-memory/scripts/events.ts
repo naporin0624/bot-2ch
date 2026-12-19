@@ -43,6 +43,16 @@ const truncate = (text: string, limit: number): string => {
   return cut.length === limit && last >= 0xd800 && last <= 0xdbff ? cut.slice(0, -1) : cut;
 };
 
+const lastWhitespace = (text: string): number => Math.max(text.lastIndexOf(' '), text.lastIndexOf('\n'), text.lastIndexOf('\t'), text.lastIndexOf('\r'));
+
+// Tokens hold no whitespace, so cutting at whitespace never splits one; no whitespace means drop it all.
+const capForRedaction = (text: string, limit: number): string => {
+  const cap = limit * CAP_FACTOR;
+  return text.length <= cap ? text : text.slice(0, Math.max(lastWhitespace(text.slice(0, cap)), 0));
+};
+
+const redactedHead = (text: string, limit: number): string => truncate(redact(capForRedaction(text, limit)), limit);
+
 export const parseHookInput = (raw: string): HookInput | null => {
   const parsed = fromThrowable(
     () => JSON.parse(raw) as unknown,
@@ -92,7 +102,8 @@ const toolEventsFor = (name: string, toolInput: unknown): readonly SpoolEvent[] 
   if (name === 'apply_patch') return toEdits(patchPaths(toolInput), name);
   if (SHELL_TOOLS.has(name)) {
     const command = commandText(toolInput);
-    return command === undefined ? [{ kind: 'tool', name }] : [{ kind: 'command', command: truncate(redact(command.slice(0, COMMAND_LIMIT * CAP_FACTOR)), COMMAND_LIMIT) }];
+    const head = command === undefined ? '' : redactedHead(command, COMMAND_LIMIT);
+    return head.trim() === '' ? [{ kind: 'tool', name }] : [{ kind: 'command', command: head }];
   }
   return [{ kind: 'tool', name }];
 };
@@ -100,8 +111,9 @@ const toolEventsFor = (name: string, toolInput: unknown): readonly SpoolEvent[] 
 export const toToolEvents = (input: HookInput): readonly SpoolEvent[] =>
   input.hook_event_name !== 'PostToolUse' || nonEmpty(input.tool_name) === undefined ? [] : toolEventsFor(input.tool_name ?? '', input.tool_input);
 
-const textEvent = (kind: 'prompt' | 'last', text: string | undefined, limit: number): SpoolEvent | null =>
-  text === undefined || text.trim() === '' ? null : { kind, text: truncate(redact(text.slice(0, limit * CAP_FACTOR)), limit) };
+const textEventOf = (kind: 'prompt' | 'last', text: string): SpoolEvent | null => (text.trim() === '' ? null : { kind, text });
+
+const textEvent = (kind: 'prompt' | 'last', text: string | undefined, limit: number): SpoolEvent | null => textEventOf(kind, text === undefined ? '' : redactedHead(text, limit));
 
 export const toPromptEvent = (input: HookInput): SpoolEvent | null => (input.hook_event_name === 'UserPromptSubmit' ? textEvent('prompt', input.prompt, PROMPT_LIMIT) : null);
 

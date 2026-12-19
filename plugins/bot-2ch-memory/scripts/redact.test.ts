@@ -108,3 +108,9 @@ describe('redact: linear time and case', () => {
     expect(redact('use bearer abc.def now')).toBe('use [redacted] now');
   });
 });
+
+describe('redact: long secret keys', () => {
+  it('hides the value of a long env-style key', () => {
+    expect(redact(`export MY_SERVICE_TOKEN_${'X'.repeat(60)}=value`)).toBe(`export MY_SERVICE_TOKEN_${'X'.repeat(60)}=[redacted]`);
+  });
+});
