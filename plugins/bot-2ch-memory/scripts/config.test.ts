@@ -5,6 +5,60 @@ import { detectAgent, isRecorded, projectKey, resolveConfig } from './config.ts'
 const base = { BOT2CH_URL: 'https://bbs.example.com' };
 
 describe('resolveConfig', () => {
+  it('reads each value from its environment variable alone', () => {
+    const env = {
+      ...base,
+      BOT2CH_CLIENT_ID: 'id',
+      BOT2CH_CLIENT_SECRET: 'fake-secret',
+      BOT2CH_MEMORY_BOARD: 'b',
+      BOT2CH_MEMORY_NAME: 'n',
+      BOT2CH_MEMORY_SUMMARIZER: 'claude',
+      BOT2CH_MEMORY_SECRET: 'fake-trip',
+    };
+    expect(resolveConfig(env, {}, 'codex')).toEqual({
+      url: 'https://bbs.example.com',
+      clientID: 'id',
+      clientSecret: 'fake-secret',
+      board: 'b',
+      name: 'n',
+      summarizer: 'claude',
+      include: [],
+      secret: 'fake-trip',
+    });
+  });
+
+  it('reads each value from its plugin option alone', () => {
+    const env = {
+      CLAUDE_PLUGIN_OPTION_URL: 'https://bbs.example.com',
+      CLAUDE_PLUGIN_OPTION_CLIENT_ID: 'id',
+      CLAUDE_PLUGIN_OPTION_CLIENT_SECRET: 'fake-secret',
+      CLAUDE_PLUGIN_OPTION_BOARD: 'b',
+      CLAUDE_PLUGIN_OPTION_NAME: 'n',
+      CLAUDE_PLUGIN_OPTION_SUMMARIZER: 'claude',
+      CLAUDE_PLUGIN_OPTION_SECRET: 'fake-trip',
+    };
+    expect(resolveConfig(env, {}, 'codex')).toEqual({
+      url: 'https://bbs.example.com',
+      clientID: 'id',
+      clientSecret: 'fake-secret',
+      board: 'b',
+      name: 'n',
+      summarizer: 'claude',
+      include: [],
+      secret: 'fake-trip',
+    });
+  });
+
+  it('drops include items that are only whitespace', () => {
+    expect(resolveConfig({ ...base, BOT2CH_MEMORY_INCLUDE: 'a/*, ,\t' }, {}, 'codex')?.include).toEqual(['a/*']);
+    expect(resolveConfig(base, { include: [' ', 'b/*'] }, 'codex')?.include).toEqual(['b/*']);
+  });
+
+  it('reads a file that is not an object as empty', () => {
+    expect(resolveConfig(base, 'url', 'codex')?.board).toBe('agent-memory');
+    expect(resolveConfig({}, ['https://bbs.example.com'], 'codex')).toBeNull();
+  });
+
   it('returns null without a url', () => {
     expect(resolveConfig({}, {}, 'codex')).toBeNull();
     expect(resolveConfig({ BOT2CH_URL: '' }, {}, 'codex')).toBeNull();
@@ -87,7 +141,9 @@ describe('resolveConfig', () => {
   it('coerces an unknown summarizer to none', () => {
     expect(resolveConfig({ ...base, BOT2CH_MEMORY_SUMMARIZER: 'gpt' }, {}, 'codex')?.summarizer).toBe('none');
     expect(resolveConfig({ ...base, BOT2CH_MEMORY_SUMMARIZER: 'claude' }, {}, 'codex')?.summarizer).toBe('claude');
-    expect(resolveConfig(base, { summarizer: 'codex' }, 'claude-code')?.summarizer).toBe('codex');
+    expect(resolveConfig(base, { summarizer: 'claude' }, 'claude-code')?.summarizer).toBe('claude');
+    expect(resolveConfig(base, { summarizer: 'codex' }, 'claude-code')?.summarizer).toBe('none');
+    expect(resolveConfig({ ...base, BOT2CH_MEMORY_SUMMARIZER: 'codex' }, {}, 'codex')?.summarizer).toBe('none');
   });
 
   it('ignores a file that is not an object', () => {
@@ -129,6 +185,11 @@ describe('projectKey', () => {
     ['https://example.com/g/sub/r.git', 'example.com/g/sub/r'],
     ['https://user:pw@Example.COM:8443/o/R.git', 'example.com/o/R'],
     ['ssh://git@example.com:2222/o/r.git', 'example.com/o/r'],
+    ['example.com:o/r', 'example.com/o/r'],
+    ['HTTPS://example.com/o/r', 'example.com/o/r'],
+    [' git@example.com:o/r.git \n', 'example.com/o/r'],
+    ['https://example.com/o/r//', 'example.com/o/r'],
+    ['git@example.com:o.github/r.git', 'example.com/o.github/r'],
   ])('normalizes %s', (url, key) => {
     expect(projectKey(url, '/x/y')).toBe(key);
   });
@@ -142,6 +203,17 @@ describe('projectKey', () => {
     expect(projectKey('', '/x/dir')).toBe('dir');
     expect(projectKey('not a url', '/x/dir')).toBe('dir');
     expect(projectKey('https://example.com/', '/x/dir')).toBe('dir');
+  });
+
+  it.each([
+    ['/local/path:o/r', 'a colon inside a local path'],
+    ['git@example.com:o/r\nx', 'a line break inside an scp-style remote'],
+    ['https://example.com/o/r\nx', 'a line break inside a URL remote'],
+    ['_https://example.com/o/r', 'a URL after a character no scheme starts with'],
+    ['https://example.com//', 'a URL whose path is only slashes'],
+    ['git@example.com:.git', 'a remote whose path is only .git'],
+  ])('falls back to the directory name for %s (%s)', (url) => {
+    expect(projectKey(url, '/x/dir')).toBe('dir');
   });
 });
 
@@ -172,6 +244,7 @@ describe('isRecorded', () => {
 
   it('treats regex characters literally and anchors the match', () => {
     expect(isRecorded('o/r', ['o.r'], false)).toBe(false);
+    expect(isRecorded('a.bxc', ['a.b.c'], false)).toBe(false);
     expect(isRecorded('xo/r', ['o/r'], false)).toBe(false);
     expect(isRecorded('o/rx', ['o/r'], false)).toBe(false);
   });

@@ -18,7 +18,8 @@ type Cursor = NonNullable<RecallOutput['cursor']> & { readonly dataDir: string }
 type Output = { readonly text: string; readonly cursor: Cursor | null };
 
 const STDIN_CAP_BYTES = 2 * 1024 * 1024;
-const HARD_STOP_MS = 5000;
+const HARD_STOP_MS = 4000;
+const SESSION_START_STOP_MS = 5000;
 const RECALL_TIMEOUT_MS = 2000;
 const FLUSH_CHILD = fileURLToPath(new URL('./flush-child.ts', import.meta.url));
 const NOTHING: Output = { text: '', cursor: null };
@@ -30,7 +31,14 @@ const ignore = (): void => undefined;
 process.on('uncaughtException', exit);
 process.on('unhandledRejection', exit);
 process.stdout.on('error', exit);
-const hardStop = setTimeout(exit, HARD_STOP_MS);
+const startedAt = Date.now();
+let hardStop = setTimeout(exit, HARD_STOP_MS);
+
+// SessionStart has a 10 s hook timeout and the recall needs the room; every other event stays at 4 s.
+const extendForSessionStart = (): void => {
+  clearTimeout(hardStop);
+  hardStop = setTimeout(exit, SESSION_START_STOP_MS - (Date.now() - startedAt));
+};
 
 type Read = { readonly chunks: readonly Buffer[]; readonly size: number };
 
@@ -122,8 +130,9 @@ const main = async (): Promise<void> => {
   if (process.env['BOT2CH_MEMORY_DISABLED'] === '1') exit();
   const raw = await readStdin();
   const input = raw === null ? null : parseHookInput(raw);
-  if (input === null) exit();
-  else emit(await handle(input));
+  if (input === null) return exit();
+  if (input.hook_event_name === 'SessionStart') extendForSessionStart();
+  emit(await handle(input));
 };
 
 await main();

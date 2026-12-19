@@ -8,6 +8,8 @@ export type CursorError = { readonly kind: 'io'; readonly message: string };
 
 type Cursors = Readonly<Record<string, string>>;
 
+const DIR_MODE = 0o700;
+
 const cursorFile = (dataDir: string): string => join(dataDir, 'mentions.json');
 
 const toIOError = (e: unknown): CursorError => ({ kind: 'io', message: String(e) });
@@ -34,7 +36,7 @@ export const readSince = async (dataDir: string, trip: string): Promise<string |
 
 const write = async (dataDir: string, cursors: Cursors): Promise<void> => {
   const temp = join(dataDir, `.mentions-${randomUUID()}.tmp`);
-  await mkdir(dataDir, { recursive: true });
+  await mkdir(dataDir, { recursive: true, mode: DIR_MODE });
   await writeFile(temp, JSON.stringify(cursors));
   await rename(temp, cursorFile(dataDir));
 };

@@ -18,13 +18,18 @@ const MARKER = '.bot2ch-memory';
 
 const DEFAULT_TIMEOUT_MS = 1500;
 
+// An agent launched from a git hook inherits these; git must read the cwd's repository, not the hook's.
+const REPOSITORY_ENV: ReadonlySet<string> = new Set(['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR', 'GIT_OBJECT_DIRECTORY']);
+
+const gitEnv = (): NodeJS.ProcessEnv => Object.fromEntries(Object.entries(process.env).filter(([name]) => !REPOSITORY_ENV.has(name)));
+
 // Every call shares the one deadline, so the calls together never outlast it.
 const makeRunGit =
   (deadline: number): RunGit =>
   (cwd, args) =>
     new Promise((resolve) => {
       const timeout = Math.max(1, deadline - Date.now());
-      execFile('git', [...args], { cwd, timeout }, (error, stdout) => {
+      execFile('git', [...args], { cwd, timeout, env: gitEnv() }, (error, stdout) => {
         resolve({ code: error === null ? 0 : (error.code ?? null), stdout: stdout.trim(), message: error?.message ?? '' });
       });
     });

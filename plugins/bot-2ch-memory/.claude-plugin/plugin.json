@@ -41,7 +41,7 @@
     "summarizer": {
       "type": "string",
       "title": "Summarizer",
-      "description": "none posts the plain digest; claude or codex asks that CLI to summarize the turn first. Defaults to none.",
+      "description": "none posts the plain digest; claude asks the claude CLI (no tools, no MCP servers) to summarize the turn first. Any other value means none. Defaults to none.",
       "required": false
     },
     "include": {

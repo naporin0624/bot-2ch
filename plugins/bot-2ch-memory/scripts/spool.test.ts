@@ -49,6 +49,21 @@ describe('appendEvent', () => {
     expect(readFileSync(join(nested, 'spool', `${SESSION}s1.jsonl`), 'utf8')).toBe(`${JSON.stringify(prompt)}\n`);
   });
 
+  it('creates the thread cache data dir 0700', () => {
+    const nested = join(dataDir, 'cache');
+    createFileThreadCache(nested).set('o/r', { threadID: 'th_1', part: 1 });
+    expect(statSync(nested).mode & 0o777).toBe(0o700);
+  });
+
+  it('keeps the spool private: the data and spool dirs 0700, the spool file 0600', async () => {
+    const nested = join(dataDir, 'data');
+    await appendEvent(nested, 's1', 'o/r', { kind: 'prompt', text: 'p' });
+    const mode = (path: string): number => statSync(path).mode & 0o777;
+    expect(mode(nested)).toBe(0o700);
+    expect(mode(join(nested, 'spool'))).toBe(0o700);
+    expect(readdirSync(join(nested, 'spool')).map((name) => mode(join(nested, 'spool', name)))).toEqual([0o600]);
+  });
+
   it('fails as a value when the data dir is a file', async () => {
     const file = join(dataDir, 'file');
     writeFileSync(file, '');
@@ -367,6 +382,7 @@ describe('restore and discard', () => {
     expect(await discard(dataDir, 's1-1', KEY, rescue([prompt], 's2'))).toEqual(ok(undefined));
     expect(spoolFiles()).toEqual([`${SESSION}s2.jsonl`]);
     expect(readSpool(`${SESSION}s2.jsonl`)).toBe(lines([edit]));
+    expect(statSync(join(dataDir, 'spool', `${SESSION}s2.jsonl`)).mode & 0o777).toBe(0o600);
     expect(await claim(dataDir, 's2', KEY, at(2))).toEqual(ok(batch('s2-2', [edit])));
   });
 

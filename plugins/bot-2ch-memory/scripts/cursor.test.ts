@@ -43,10 +43,11 @@ describe('saveSince', () => {
     expect(JSON.parse(readFileSync(file(), 'utf8'))).toEqual({ AbCdEfGhIj: 'c3', ZyXwVuTsRq: 'c2' });
   });
 
-  it('creates the data dir', async () => {
+  it('creates the data dir 0700', async () => {
     const nested = join(dirs.data, 'a', 'b');
     expect(await saveSince(nested, 'AbCdEfGhIj', 'c1')).toEqual(ok(undefined));
     expect(await readSince(nested, 'AbCdEfGhIj')).toBe('c1');
+    expect(statSync(nested).mode & 0o777).toBe(0o700);
   });
 
   it('replaces a broken file', async () => {

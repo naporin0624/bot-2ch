@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import { err, ok, type Result } from './result.ts';
-import { runCommand, summarize, summarizerEnv, summaryPrompt, type RunCommand, type RunError, type RunOptions } from './summarize.ts';
+import { createCommandRunner, runCommand, summarize, summarizerEnv, summaryPrompt, type RunCommand, type RunError, type RunOptions } from './summarize.ts';
 
 type Run = { cmd: string; args: readonly string[]; options: RunOptions };
 const fakeRun = (result: Result<string, RunError>) => {
@@ -63,7 +63,7 @@ describe('summarizerEnv', () => {
 describe('summarize', () => {
   it('runs claude -p --model haiku with no tools and no MCP servers, the prompt on stdin and a 60 s timeout', async () => {
     const { runs, run } = fakeRun(ok('  **依頼**: 要約  \n'));
-    expect(await summarize('材料', 'claude', run, PARENT_ENV)).toBe('**依頼**: 要約');
+    expect(await summarize('材料', run, PARENT_ENV)).toBe('**依頼**: 要約');
     expect(runs).toEqual([
       {
         cmd: 'claude',
@@ -73,16 +73,9 @@ describe('summarize', () => {
     ]);
   });
 
-  it('runs codex exec read-only and ephemeral, reading the prompt from stdin', async () => {
-    const { runs, run } = fakeRun(ok('要約'));
-    expect(await summarize('材料', 'codex', run, PARENT_ENV)).toBe('要約');
-    expect(runs.map(({ cmd, args }) => ({ cmd, args }))).toEqual([{ cmd: 'codex', args: ['exec', '--ephemeral', '-s', 'read-only', '--skip-git-repo-check', '-'] }]);
-    expect(runs[0]?.options.env).toEqual(summarizerEnv(PARENT_ENV));
-  });
-
   it('reads the parent environment from process.env by default', async () => {
     const { runs, run } = fakeRun(ok('要約'));
-    await summarize('材料', 'claude', run);
+    await summarize('材料', run);
     expect(runs[0]?.options.env).toEqual(summarizerEnv(process.env));
   });
 
@@ -92,8 +85,8 @@ describe('summarize', () => {
       seen.push({ cwd: options.cwd, existed: existsSync(options.cwd) });
       return ok('要約');
     };
-    await summarize('材料', 'claude', run, PARENT_ENV);
-    await summarize('材料', 'claude', run, PARENT_ENV);
+    await summarize('材料', run, PARENT_ENV);
+    await summarize('材料', run, PARENT_ENV);
     const [first, second] = seen;
     expect(first?.existed).toBe(true);
     expect(realpathSync(join(first?.cwd ?? '', '..'))).toBe(realpathSync(tmpdir()));
@@ -108,13 +101,13 @@ describe('summarize', () => {
       seen.push(options.cwd);
       return err({ kind: 'timeout' });
     };
-    expect(await summarize('材料', 'claude', run, PARENT_ENV)).toBeNull();
+    expect(await summarize('材料', run, PARENT_ENV)).toBeNull();
     expect(existsSync(seen[0] ?? '')).toBe(false);
   });
 
   it('gives up without running when no temp directory can be made', async () => {
     const { runs, run } = fakeRun(ok('要約'));
-    expect(await summarize('材料', 'claude', run, PARENT_ENV, join(tmpdir(), 'bot2ch-missing-', 'nested'))).toBeNull();
+    expect(await summarize('材料', run, PARENT_ENV, join(tmpdir(), 'bot2ch-missing-', 'nested'))).toBeNull();
     expect(runs).toEqual([]);
   });
 
@@ -124,7 +117,35 @@ describe('summarize', () => {
     ['empty output', ok('')],
     ['blank output', ok(' \n\t ')],
   ])('returns null on %s', async (_name, result) => {
-    expect(await summarize('材料', 'claude', fakeRun(result).run, PARENT_ENV)).toBeNull();
+    expect(await summarize('材料', fakeRun(result).run, PARENT_ENV)).toBeNull();
+  });
+});
+
+describe('createCommandRunner', () => {
+  it('kills the commands still running', async () => {
+    const runner = createCommandRunner();
+    const started = Date.now();
+    const pending = runner.run(process.execPath, ['-e', 'setTimeout(() => {}, 10000)'], { input: '', env: {}, cwd: tmpdir(), timeoutMS: 20_000 });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    runner.killAll();
+    runner.killAll();
+    expect((await pending).ok).toBe(false);
+    expect(Date.now() - started).toBeLessThan(5000);
+  });
+
+  it('forgets only the command that finished', async () => {
+    const runner = createCommandRunner();
+    const slow = runner.run(process.execPath, ['-e', 'setTimeout(() => {}, 10000)'], { input: '', env: {}, cwd: tmpdir(), timeoutMS: 20_000 });
+    await runner.run(process.execPath, ['-e', ''], { input: '', env: {}, cwd: tmpdir(), timeoutMS: 5000 });
+    expect(runner.running()).toBe(1);
+    runner.killAll();
+    expect((await slow).ok).toBe(false);
+  });
+
+  it('forgets a command once it has finished', async () => {
+    const runner = createCommandRunner();
+    expect(await runner.run(process.execPath, ['-e', ''], { input: '', env: {}, cwd: tmpdir(), timeoutMS: 5000 })).toEqual(ok(''));
+    expect(runner.running()).toBe(0);
   });
 });
 

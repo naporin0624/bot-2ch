@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { readProject } from './project.ts';
 
@@ -13,15 +13,45 @@ const tmp = (): string => {
   dirs.push(dir);
   return dir;
 };
+// An explicit env: under a git hook the inherited GIT_DIR would point these commands at this repository.
 const git = (cwd: string, ...args: string[]): void => {
-  execFileSync('git', args, { cwd, stdio: 'ignore' });
+  execFileSync('git', args, { cwd, stdio: 'ignore', env: { PATH: process.env['PATH'] ?? '', HOME: cwd } });
 };
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   dirs.splice(0).forEach((dir) => rmSync(dir, { recursive: true, force: true }));
 });
 
 describe('readProject', () => {
+  // Each variable aimed so that, if git honoured it, the cwd's repository would read differently.
+  const elsewhereFor = (name: string, elsewhere: string): string => {
+    switch (name) {
+      case 'GIT_WORK_TREE':
+        return elsewhere;
+      case 'GIT_INDEX_FILE':
+        return join(elsewhere, '.git', 'index');
+      case 'GIT_OBJECT_DIRECTORY':
+        return join(elsewhere, 'missing-objects');
+      default:
+        return join(elsewhere, '.git');
+    }
+  };
+
+  it.each(['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR', 'GIT_OBJECT_DIRECTORY'])('reads the repository of the cwd even when %s points elsewhere', async (name) => {
+    const elsewhere = tmp();
+    git(elsewhere, 'init', '-q');
+    git(elsewhere, 'remote', 'add', 'origin', 'git@example.com:other/repo.git');
+    writeFileSync(join(elsewhere, '.bot2ch-memory'), '');
+    git(elsewhere, 'add', '.bot2ch-memory');
+    const root = tmp();
+    git(root, 'init', '-q');
+    git(root, 'remote', 'add', 'origin', 'git@example.com:o/r.git');
+    writeFileSync(join(root, '.bot2ch-memory'), '');
+    vi.stubEnv(name, elsewhereFor(name, elsewhere));
+    expect(await readProject(root)).toEqual({ ok: true, value: { key: 'example.com/o/r', root, hasMarker: true } });
+  });
+
   it('reads the root, the key and the marker from a subdirectory', async () => {
     const root = tmp();
     git(root, 'init', '-q');
@@ -84,7 +114,61 @@ describe('readProject', () => {
   });
 
   it('returns an error when the cwd does not exist', async () => {
-    const result = await readProject(join(tmp(), 'missing'));
-    expect(result.ok).toBe(false);
+    expect(await readProject(join(tmp(), 'missing'))).toEqual({ ok: false, error: { kind: 'git', message: expect.stringContaining('ENOENT') } });
+  });
+
+  describe('with a git that misbehaves', () => {
+    const REAL_GIT = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
+
+    // A git on a PATH of its own: it runs the real one, except for the command a case names.
+    const fakeGit = (cases: string): void => {
+      const bin = tmp();
+      writeFileSync(join(bin, 'git'), `#!/bin/sh\ncase "$1" in\n${cases}\nesac\nexec ${REAL_GIT} "$@"\n`, { mode: 0o755 });
+      vi.stubEnv('PATH', bin);
+    };
+
+    const repoWithMarker = (): string => {
+      const root = tmp();
+      git(root, 'init', '-q');
+      git(root, 'remote', 'add', 'origin', 'git@example.com:o/r.git');
+      writeFileSync(join(root, '.bot2ch-memory'), '');
+      return root;
+    };
+
+    it('fails when git dies while finding the root', async () => {
+      const root = repoWithMarker();
+      fakeGit('  rev-parse) kill -9 $$ ;;');
+      expect(await readProject(root)).toEqual({ ok: false, error: { kind: 'git', message: expect.stringContaining('rev-parse') } });
+    });
+
+    it('fails when git dies while reading the origin', async () => {
+      const root = repoWithMarker();
+      fakeGit('  remote) kill -9 $$ ;;');
+      expect(await readProject(root)).toEqual({ ok: false, error: { kind: 'git', message: expect.stringContaining('remote get-url origin') } });
+    });
+
+    it('fails when git dies while checking the marker', async () => {
+      const root = repoWithMarker();
+      fakeGit('  ls-files) kill -9 $$ ;;');
+      expect(await readProject(root)).toEqual({ ok: false, error: { kind: 'git', message: expect.stringContaining('ls-files') } });
+    });
+
+    it('fails when the marker check overflows the output buffer', async () => {
+      const root = repoWithMarker();
+      fakeGit('  ls-files) /usr/bin/head -c 2000000 /dev/zero; exit 0 ;;');
+      expect(await readProject(root)).toEqual({ ok: false, error: { kind: 'git', message: expect.stringContaining('maxBuffer') } });
+    });
+
+    it('reads no origin from a failing command that still prints', async () => {
+      const root = repoWithMarker();
+      fakeGit('  remote) echo git@example.com:x/y.git; exit 2 ;;');
+      expect(await readProject(root)).toEqual({ ok: true, value: { key: root.split('/').pop(), root, hasMarker: true } });
+    });
+
+    it('reads an empty answer as none', async () => {
+      const root = repoWithMarker();
+      fakeGit('  rev-parse) exit 0 ;;');
+      expect(await readProject(root)).toMatchObject({ ok: true, value: { root } });
+    });
   });
 });

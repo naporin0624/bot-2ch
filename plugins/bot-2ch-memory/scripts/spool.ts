@@ -44,9 +44,13 @@ const stagePrefix = (stage: Stage, key: string): string => `${stage}-${sha16(key
 const stageFile = (dataDir: string, stage: Stage, key: string, id: string): string => join(spoolDir(dataDir), `${stagePrefix(stage, key)}${id}.jsonl`);
 
 /** mkdir's own failure shows up again as appendFile's, so only the append is checked. */
+// Spool lines carry prompt text: only this user may read them.
+const DIR_MODE = 0o700;
+const FILE_MODE = 0o600;
+
 export const appendEvent = async (dataDir: string, sessionID: string, key: string, event: SpoolEvent): Promise<Result<void, SpoolError>> => {
-  await fromPromise(mkdir(spoolDir(dataDir), { recursive: true }), toIOError);
-  return fromPromise(appendFile(stageFile(dataDir, 'session', key, sessionToken(sessionID)), `${JSON.stringify(event)}\n`), toIOError);
+  await fromPromise(mkdir(spoolDir(dataDir), { recursive: true, mode: DIR_MODE }), toIOError);
+  return fromPromise(appendFile(stageFile(dataDir, 'session', key, sessionToken(sessionID)), `${JSON.stringify(event)}\n`, { mode: FILE_MODE }), toIOError);
 };
 
 type Build = (value: unknown) => SpoolEvent | null;
@@ -195,7 +199,7 @@ const rescueTail = async (dataDir: string, key: string, file: string, rescue: Re
   const content = await fromPromise(readFile(file), toIOError);
   if (!content.ok) return isMissing(content.error) ? ok(false) : content;
   if (content.value.length <= rescue.bytes) return ok(false);
-  const saved = await fromPromise(appendFile(stageFile(dataDir, 'session', key, sessionToken(rescue.sessionID)), content.value.subarray(rescue.bytes)), toIOError);
+  const saved = await fromPromise(appendFile(stageFile(dataDir, 'session', key, sessionToken(rescue.sessionID)), content.value.subarray(rescue.bytes), { mode: FILE_MODE }), toIOError);
   return saved.ok ? ok(true) : saved;
 };
 
@@ -236,7 +240,7 @@ const readThreads = (file: string): ReadonlyMap<string, ThreadRef> => {
 
 const writeThreads = (dataDir: string, file: string, threads: ReadonlyMap<string, ThreadRef>): void => {
   const temp = `${file}.${randomUUID()}.tmp`;
-  mkdirSync(dataDir, { recursive: true });
+  mkdirSync(dataDir, { recursive: true, mode: DIR_MODE });
   writeFileSync(temp, JSON.stringify(Object.fromEntries(threads)));
   renameSync(temp, file);
 };

@@ -1,4 +1,4 @@
-import { execFile, type ExecFileException } from 'node:child_process';
+import { execFile, type ChildProcess, type ExecFileException } from 'node:child_process';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -19,16 +19,12 @@ type Env = Readonly<Record<string, string | undefined>>;
 
 export type RunCommand = (cmd: string, args: readonly string[], options: RunOptions) => Promise<Result<string, RunError>>;
 
-export type Summarizer = 'claude' | 'codex';
-
 const SUMMARIZE_TIMEOUT_MS = 60_000;
 const MAX_OUTPUT_BYTES = 1024 * 1024;
 
-const COMMANDS: Readonly<Record<Summarizer, { readonly cmd: string; readonly args: readonly string[] }>> = {
-  // No built-in tools and no MCP servers: the material may carry injected text.
-  claude: { cmd: 'claude', args: ['-p', '--model', 'haiku', '--tools', '', '--strict-mcp-config'] },
-  codex: { cmd: 'codex', args: ['exec', '--ephemeral', '-s', 'read-only', '--skip-git-repo-check', '-'] },
-};
+// No built-in tools and no MCP servers: the material may carry injected text.
+const CLAUDE_COMMAND = 'claude';
+const CLAUDE_ARGS: readonly string[] = ['-p', '--model', 'haiku', '--tools', '', '--strict-mcp-config'];
 
 const INSTRUCTIONS = [
   '以下は AI エージェントの 1 ターンの作業記録です。次の形の Markdown で、日本語で短く要約してください。',
@@ -54,17 +50,16 @@ export const summarizerEnv = (parent: Env): Readonly<Record<string, string>> => 
   BOT2CH_MEMORY_DISABLED: '1',
 });
 
-const runIn = async (cwd: string, material: string, summarizer: Summarizer, run: RunCommand, parent: Env): Promise<string> => {
-  const { cmd, args } = COMMANDS[summarizer];
-  const output = await run(cmd, args, { input: summaryPrompt(material), env: summarizerEnv(parent), cwd, timeoutMS: SUMMARIZE_TIMEOUT_MS });
+const runIn = async (cwd: string, material: string, run: RunCommand, parent: Env): Promise<string> => {
+  const output = await run(CLAUDE_COMMAND, CLAUDE_ARGS, { input: summaryPrompt(material), env: summarizerEnv(parent), cwd, timeoutMS: SUMMARIZE_TIMEOUT_MS });
   return output.ok ? output.value.trim() : '';
 };
 
 /** null on failure, timeout or empty output: the caller then posts the plain digest. Runs in a fresh temp dir, not the project. */
-export const summarize = async (material: string, summarizer: Summarizer, run: RunCommand, parent: Env = process.env, tempRoot: string = tmpdir()): Promise<string | null> => {
+export const summarize = async (material: string, run: RunCommand, parent: Env = process.env, tempRoot: string = tmpdir()): Promise<string | null> => {
   const dir = await fromPromise(mkdtemp(join(tempRoot, 'bot2ch-sum-')), String);
   if (!dir.ok) return null;
-  const summary = await runIn(dir.value, material, summarizer, run, parent);
+  const summary = await runIn(dir.value, material, run, parent);
   await fromPromise(rm(dir.value, { recursive: true }), String);
   return summary === '' ? null : summary;
 };
@@ -74,11 +69,27 @@ const toRunError = (error: ExecFileException): RunError => (error.killed === tru
 
 const ignore = (): void => undefined;
 
-export const runCommand: RunCommand = (cmd, args, { input, env, cwd, timeoutMS }) =>
-  new Promise((resolve) => {
-    const child = execFile(cmd, [...args], { env, cwd, timeout: timeoutMS, maxBuffer: MAX_OUTPUT_BYTES, encoding: 'utf8' }, (error, stdout) =>
-      resolve(error === null ? ok(stdout) : err(toRunError(error))),
-    );
-    child.stdin?.on('error', ignore);
-    child.stdin?.end(input);
-  });
+export type CommandRunner = { readonly run: RunCommand; readonly killAll: () => void; readonly running: () => number };
+
+/** Keeps a handle on every child it starts, so a hard stop can kill a summarizer that is still running. */
+export const createCommandRunner = (): CommandRunner => {
+  let children: readonly ChildProcess[] = [];
+  const run: RunCommand = (cmd, args, { input, env, cwd, timeoutMS }) =>
+    new Promise((resolve) => {
+      const child = execFile(cmd, [...args], { env, cwd, timeout: timeoutMS, maxBuffer: MAX_OUTPUT_BYTES, encoding: 'utf8' }, (error, stdout) => {
+        children = children.filter((running) => running !== child);
+        resolve(error === null ? ok(stdout) : err(toRunError(error)));
+      });
+      children = [...children, child];
+      child.stdin?.on('error', ignore);
+      child.stdin?.end(input);
+    });
+  const killAll = (): void => {
+    const killing = children;
+    children = [];
+    for (const child of killing) child.kill('SIGKILL');
+  };
+  return { run, killAll, running: () => children.length };
+};
+
+export const runCommand: RunCommand = createCommandRunner().run;

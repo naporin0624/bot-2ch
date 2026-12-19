@@ -12,6 +12,7 @@ export type Identity = { readonly secret: string; readonly generated: boolean; r
 type Stored = { readonly secret: string | null; readonly trip: string | null };
 
 const FILE_MODE = 0o600;
+const DIR_MODE = 0o700;
 
 export const authorFor = (name: string, secret: string, agent: Agent): string => `${name}#${secret}:${agent}`;
 
@@ -43,7 +44,7 @@ const readStored = async (dataDir: string): Promise<Stored> => {
 
 const persist = async (dataDir: string, body: string): Promise<void> => {
   const path = identityPath(dataDir);
-  await mkdir(dataDir, { recursive: true });
+  await mkdir(dataDir, { recursive: true, mode: DIR_MODE });
   await writeFile(path, body, { mode: FILE_MODE });
   // writeFile applies the mode only to a new file; the secret must not stay readable in an older one.
   await chmod(path, FILE_MODE);

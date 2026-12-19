@@ -77,7 +77,7 @@ const eventOnly = (event: FlushEvent): Step => ({ event, outcome: null });
 
 const bodyOf = async (material: string, deps: FlushDeps): Promise<string> => {
   if (deps.summarizer === 'none') return material;
-  const summary = await summarize(material, deps.summarizer, deps.run);
+  const summary = await summarize(material, deps.run);
   return summary === null ? material : redact(summary);
 };
 

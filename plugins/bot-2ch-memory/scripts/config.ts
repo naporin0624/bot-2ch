@@ -8,7 +8,7 @@ export type MemoryConfig = {
   readonly clientSecret: string | null;
   readonly board: string;
   readonly name: string;
-  readonly summarizer: 'none' | 'claude' | 'codex';
+  readonly summarizer: 'none' | 'claude';
   readonly include: readonly string[];
   readonly secret: string | null;
 };
@@ -16,11 +16,10 @@ export type MemoryConfig = {
 type Env = Readonly<Record<string, string | undefined>>;
 type FileValues = Readonly<Record<string, unknown>>;
 
-const SUMMARIZERS = ['none', 'claude', 'codex'] as const;
-
 const nonEmpty = (value: unknown): string | null => (typeof value === 'string' && value !== '' ? value : null);
 
-const asRecord = (file: unknown): FileValues => (typeof file === 'object' && file !== null && !Array.isArray(file) ? Object.fromEntries(Object.entries(file)) : {});
+// A string or an array has no url / board / … keys, so it reads as empty like any other non-object.
+const asRecord = (file: unknown): FileValues => Object.fromEntries(Object.entries(Object(file)));
 
 const pick = (env: Env, file: FileValues, optionKey: string, envKey: string, fileKey: string): unknown =>
   nonEmpty(env[`CLAUDE_PLUGIN_OPTION_${optionKey}`]) ?? nonEmpty(env[envKey]) ?? nonEmpty(file[fileKey]);
@@ -32,7 +31,8 @@ const splitInclude = (value: unknown): readonly string[] => {
   return items.flatMap((item) => (typeof item === 'string' && item.trim() !== '' ? [item.trim()] : []));
 };
 
-const toSummarizer = (value: unknown): MemoryConfig['summarizer'] => SUMMARIZERS.find((candidate) => candidate === value) ?? 'none';
+// codex is not offered: its read-only sandbox can still read the board credentials under injected text.
+const toSummarizer = (value: unknown): MemoryConfig['summarizer'] => (value === 'claude' ? 'claude' : 'none');
 
 export const resolveConfig = (env: Env, file: unknown, agent: Agent): MemoryConfig | null => {
   if (env['BOT2CH_MEMORY_DISABLED'] === '1') return null;
@@ -58,8 +58,9 @@ const REMOTE_PATTERNS = [/^[a-z][a-z0-9+.-]*:\/\/(?:[^@/]+@)?(?<host>[^/:]+)(?::
 
 const parseRemote = (remoteURL: string): string | null => {
   const groups = REMOTE_PATTERNS.map((pattern) => pattern.exec(remoteURL.trim())?.groups).find((found) => found !== undefined);
-  const path = (groups?.['path'] ?? '').replace(/\/+$/, '').replace(/\.git$/, '');
-  return groups?.['host'] !== undefined && path !== '' ? `${groups['host'].toLowerCase()}/${path}` : null;
+  const host = groups?.['host'];
+  const path = groups?.['path']?.replace(/\/+$/, '').replace(/\.git$/, '');
+  return host === undefined || path === undefined || path === '' ? null : `${host.toLowerCase()}/${path}`;
 };
 
 export const projectKey = (remoteURL: string | null, rootDir: string): string => (remoteURL === null ? null : parseRemote(remoteURL)) ?? basename(rootDir);

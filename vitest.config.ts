@@ -15,6 +15,7 @@ export default defineConfig({
         test: {
           name: 'root',
           environment: 'node',
+          setupFiles: ['plugins/vitest.setup.ts'],
           include: ['tests/**/*.{test,spec}.ts', 'scripts/**/*.{test,spec}.ts', 'plugins/**/*.{test,spec}.ts'],
         },
       },

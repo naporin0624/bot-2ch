@@ -406,7 +406,7 @@ describe('runFlush', () => {
       await spool();
       const { run } = runReturning(err({ kind: 'timeout' }));
       const { calls, client } = fakeClient(() => ok({}));
-      await runFlush(depsWith(client, cached(), { summarizer: 'codex', run }));
+      await runFlush(depsWith(client, cached(), { summarizer: 'claude', run }));
       expect(calls).toEqual([postCall()]);
     });
 

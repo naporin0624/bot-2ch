@@ -37,10 +37,11 @@ describe('hook.ts fails open on whatever stdin brings', () => {
 });
 
 describe('hook.ts stops on its own', () => {
-  it('exits 0 within the 5 s bound when stdin never closes', async () => {
+  it('exits 0 within the 4 s bound when stdin never closes', async () => {
     const started = Date.now();
     expect(await runHook(null, env())).toEqual({ code: 0, stdout: '' });
-    expect(Date.now() - started).toBeLessThan(7000);
+    expect(Date.now() - started).toBeGreaterThanOrEqual(3900);
+    expect(Date.now() - started).toBeLessThan(4800);
   }, 10_000);
 });
 

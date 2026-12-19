@@ -24,6 +24,14 @@ describe('authorFor', () => {
   });
 });
 
+describe('the data dir', () => {
+  it('is created 0700', async () => {
+    const dir = join(await freshDir(), 'data');
+    await loadIdentity(dir, null);
+    expect((await stat(dir)).mode & 0o777).toBe(0o700);
+  });
+});
+
 describe('loadIdentity', () => {
   it('uses the configured secret and writes no identity.json', async () => {
     const dir = await freshDir();

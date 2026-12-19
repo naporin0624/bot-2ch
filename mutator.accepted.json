@@ -279,13 +279,13 @@
     "reason": "never-default: the theme variant is a literal 'light' / 'dark' passed by tokensToHast, never public input; unreachable",
     "where": "apps/web/src/features/markdown/highlight/palette.ts:25:14 { const _exhaustive: never = variant; return _exhaustive; } -> {}"
   },
+  "1l9co6ljypf": {
+    "reason": "equivalent: a match always sets both named groups (host and path), and no match leaves groups undefined so both are undefined; the checks only narrow the types",
+    "where": "plugins/bot-2ch-memory/scripts/config.ts:63:10 host === undefined -> false"
+  },
   "1lejmy705td": {
     "reason": "never-default: the heartbeat is built by the stream automaton (quietFrom / heartbeatOnFrame / onHeartbeatDue), never taken from public input; unreachable",
     "where": "packages/domain/src/thread-stream.ts:231:14 { const _exhaustive: never = heartbeat; return _exhaustive;… -> {}"
-  },
-  "1ljn02rd9eu": {
-    "reason": "equivalent: execFile pipes stdin by default, so child.stdin is never null here",
-    "where": "plugins/bot-2ch-memory/scripts/summarize.ts:58:16 ?. -> ."
   },
   "1ltz8w686j4": {
     "reason": "never-default: PostBody and PostState come from our own REST API's JSON without client-side parsing; an unknown kind would mean the server broke the frozen model.ts contract, which the server's tests guard. Not a public input",
@@ -346,6 +346,10 @@
   "1o7rf5rn74y": {
     "reason": "equivalent: the id after /files/ must also be in imageIDs (26-character ULIDs from D1), so a pathname with anything after the id never matches; the $ anchor is defence in depth for design spec §7",
     "where": "packages/domain/src/markdown-policy.ts:14:25 /^\\/files\\/[0-9A-Z]{26}$/ -> /^\\/files\\/[0-9A-Z]{26}/"
+  },
+  "1ogox706coi": {
+    "reason": "equivalent: a match always sets both named groups (host and path), and no match leaves groups undefined so both are undefined; the checks only narrow the types",
+    "where": "plugins/bot-2ch-memory/scripts/config.ts:63:10 host === undefined || path === undefined -> (host === undefined && path === undefined)"
   },
   "1olf30uchh4": {
     "reason": "never-default: the switched value (sort, direction, cursor kind, title match) is built by the service from zod-validated input or a decoded cursor before it reaches the SQL builder; unreachable",
@@ -435,6 +439,10 @@
     "reason": "equivalent: the chmod that follows writeFile sets 0600 on new and old files alike; the mode option only closes a short window",
     "where": "plugins/bot-2ch-memory/scripts/identity.ts:47:31 { mode: FILE_MODE } -> {}"
   },
+  "1ufiezd356j": {
+    "reason": "equivalent: a match always sets both named groups (host and path), and no match leaves groups undefined so both are undefined; the checks only narrow the types",
+    "where": "plugins/bot-2ch-memory/scripts/config.ts:63:32 path === undefined -> false"
+  },
   "1urgiuxxm7l": {
     "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
     "where": "apps/web/src/server/services/post/index.ts:77:16 { const _exhaustive: never = decision; return _exhaustive; } -> {}"
@@ -442,6 +450,10 @@
   "1v4ra5ea4e5": {
     "reason": "equivalent: a missing Content-Type falls back to a string the JSON pattern cannot match whatever its value, so the fallback text does not matter",
     "where": "apps/web/src/server/middleware/csrf.ts:15:87 '' -> 'Stryker was here!'"
+  },
+  "1vqwazbcufw": {
+    "reason": "equivalent: execFile pipes stdin by default, so child.stdin is never null here",
+    "where": "plugins/bot-2ch-memory/scripts/summarize.ts:84:18 ?. -> ."
   },
   "1w1jlbjiww5": {
     "reason": "never-default: the stream state, events and effects are built by the stream driver from typed callbacks (WS frames are zod-parsed first), never taken from public input; unreachable",
@@ -835,10 +847,6 @@
     "reason": "never-default: PostBody comes from our own REST API's JSON without client-side parsing; an unknown kind would mean the server broke the frozen model.ts contract, which the server's tests guard. Not a public input",
     "where": "apps/web/src/features/markdown/read-more.ts:47:14 { const _exhaustive: never = body; return _exhaustive; } -> {}"
   },
-  "4dp7f223w9": {
-    "reason": "equivalent: execFile pipes stdin by default, so child.stdin is never null here",
-    "where": "plugins/bot-2ch-memory/scripts/summarize.ts:57:16 ?. -> ."
-  },
   "4t95r7uvvz": {
     "reason": "never-default: the walk / file-object state, event and effect are built by the sweep drivers (prefix-walk run(), fromListing, fx) and the upload path, never taken raw from public input; unreachable",
     "where": "apps/web/src/server/services/attachment/file-sweep.ts:18:16 { const _exhaustive: never = effect.kind; return _exhaustiv… -> {}"
@@ -987,6 +995,10 @@
     "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
     "where": "apps/web/src/server/services/attachment/url-fetch.ts:41:14 { const _exhaustive: never = response; return _exhaustive; } -> {}"
   },
+  "g7lfwb7o5t": {
+    "reason": "equivalent: a match always sets both named groups (host and path), and no match leaves groups undefined so both are undefined; the checks only narrow the types",
+    "where": "plugins/bot-2ch-memory/scripts/config.ts:62:32 ?. -> ."
+  },
   "gaex8e8vci": {
     "reason": "equivalent: rehype-sanitize's defaultSchema always defines tagNames and attributes.a; the ?? / ?. fallbacks only satisfy its optional types",
     "where": "apps/web/src/features/markdown/sanitize-schema.ts:18:37 ?. -> "
@@ -1019,9 +1031,17 @@
     "reason": "equivalent: an empty catch block also makes highlight return undefined",
     "where": "apps/web/src/features/markdown/highlight/highlighter.ts:21:13 { return undefined; } -> {}"
   },
+  "k2pr6ojf72": {
+    "reason": "equivalent: message is read only on a failed run (gitOutput / isUntracked return it inside err), and a successful run's message is never read",
+    "where": "plugins/bot-2ch-memory/scripts/project.ts:33:118 '' -> 'Stryker was here!'"
+  },
   "k4jxbxg0n4": {
     "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
     "where": "apps/web/src/server/services/post/body-object.ts:27:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
+  },
+  "kc9rs4wue5": {
+    "reason": "equivalent: execFile pipes stdin by default, so child.stdin is never null here",
+    "where": "plugins/bot-2ch-memory/scripts/summarize.ts:85:18 ?. -> ."
   },
   "kp3l3elp68": {
     "reason": "never-default: ThreadState reaches compareThreadVersion from Thread rows parsed with zod (rows.ts) via the notify RPC, and in the browser from board frames that wire.ts decodes with zod (threadStateSchema); unreachable",
