@@ -45,10 +45,39 @@ const parseLine = (file: string, line: string): LineResult => {
 const isCommand = (result: LineResult): result is CommandLine => result?.kind === 'command';
 const isProblem = (result: LineResult): result is ProblemLine => result?.kind === 'problem';
 
+/** The actions of `action <name> = any { a, b }`, or undefined when the spec does not define it that way. */
+const anyMembers = (text: string, name: string): ReadonlySet<string> | undefined => {
+  const body = new RegExp(`action\\s+${name}\\s*=\\s*any\\s*\\{([^}]*)\\}`).exec(text)?.[1];
+  if (body === undefined) return undefined;
+  return new Set(
+    body
+      .split(',')
+      .map((member) => member.trim())
+      .filter((member) => member !== ''),
+  );
+};
+
+const NARROWED_STEP = /^--step=(\w+)$/;
+
+/** A run over `--step=<name>` only shows behaviours of the model when every action of <name> is an action of step. */
+const narrowedStepProblem = (file: string, text: string, name: string): string | undefined => {
+  const narrowed = anyMembers(text, name);
+  const step = anyMembers(text, 'step');
+  if (narrowed === undefined || step === undefined) return `${file}: --step=${name} must be defined as \`action ${name} = any { … }\` next to \`action step = any { … }\``;
+  const extra = [...narrowed].filter((member) => !step.has(member));
+  return extra.length === 0 ? undefined : `${file}: --step=${name} takes actions that step does not (${extra.join(', ')}), so its traces need not be traces of the model`;
+};
+
+const narrowedStepNames = (commands: readonly SpecCommand[]): readonly string[] => [
+  ...new Set(commands.flatMap((command) => command.args.flatMap((arg) => NARROWED_STEP.exec(arg)?.[1] ?? [])).filter((name) => name !== 'step')),
+];
+
 export const parseSpecCommands = (file: string, text: string): ParsedSpec => {
   const results = text.split('\n').map((line) => parseLine(file, line));
   const commands = results.filter(isCommand).map((result) => result.command);
-  const problems = results.filter(isProblem).map((result) => result.problem);
+  const lineProblems = results.filter(isProblem).map((result) => result.problem);
+  const stepProblems = narrowedStepNames(commands).flatMap((name) => narrowedStepProblem(file, text, name) ?? []);
+  const problems = [...lineProblems, ...stepProblems];
   const missingRun = commands.some((command) => command.mode === 'run') || problems.length > 0 ? [] : [`${file}: no \`quint run\` command in the header`];
   const all = [...problems, ...missingRun];
   return all.length === 0 ? { kind: 'parsed', commands } : { kind: 'invalid', problems: all };

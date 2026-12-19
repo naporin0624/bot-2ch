@@ -89,6 +89,42 @@ describe('parseSpecCommands', () => {
   });
 });
 
+describe('parseSpecCommands: narrowed steps', () => {
+  const narrowed = 'mise exec -- quint run specs/m.qnt --main=correct --step=pathStep --invariant=safety --max-samples 10000 # holds';
+  const withBody = (body: string): string => `${header(holds, narrowed)}\n${body}`;
+
+  it('accepts a narrowed step whose actions all belong to step, across lines and spacing', () => {
+    const body = ['  action step = any { a, b,', '    c, d }', '  action pathStep = any {a, c}'].join('\n');
+    expect(parseSpecCommands('specs/m.qnt', withBody(body))).toMatchObject({ kind: 'parsed', commands: [{ mode: 'run' }, { args: expect.arrayContaining(['--step=pathStep']) }] });
+  });
+
+  it('refuses a narrowed step with an action that step does not take', () => {
+    const body = ['  action step = any { a, b }', '  action pathStep = any { a, lossless }'].join('\n');
+    expect(parseSpecCommands('specs/m.qnt', withBody(body))).toEqual({
+      kind: 'invalid',
+      problems: ['specs/m.qnt: --step=pathStep takes actions that step does not (lossless), so its traces need not be traces of the model'],
+    });
+  });
+
+  it('refuses a narrowed step that is not an `any { … }` of actions', () => {
+    const body = ['  action step = any { a, b }', '  action pathStep = all { a }'].join('\n');
+    expect(parseSpecCommands('specs/m.qnt', withBody(body))).toEqual({
+      kind: 'invalid',
+      problems: ['specs/m.qnt: --step=pathStep must be defined as `action pathStep = any { … }` next to `action step = any { … }`'],
+    });
+  });
+
+  it('refuses a narrowed step when step itself is not an `any { … }` of actions', () => {
+    const body = ['  action step = all { a }', '  action pathStep = any { a }'].join('\n');
+    expect(parseSpecCommands('specs/m.qnt', withBody(body))).toMatchObject({ kind: 'invalid' });
+  });
+
+  it('leaves --step=step to quint', () => {
+    const plain = 'mise exec -- quint run specs/m.qnt --main=correct --step=step --invariant=safety # holds';
+    expect(parseSpecCommands('specs/m.qnt', header(plain))).toMatchObject({ kind: 'parsed' });
+  });
+});
+
 describe('judge', () => {
   const run = (expectation: 'holds' | 'violated'): SpecCommand => ({ file: 'specs/m.qnt', mode: 'run', args: ['run', 'specs/m.qnt'], expect: expectation });
   const check: SpecCommand = { file: 'specs/m.qnt', mode: 'typecheck', args: ['typecheck', 'specs/m.qnt'], expect: 'holds' };
