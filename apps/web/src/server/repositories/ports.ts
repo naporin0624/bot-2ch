@@ -263,6 +263,8 @@ export interface FileStore {
   get(key: string, range: ObjectRange | undefined): Storage<ReadableStream<Uint8Array>>;
   /** The whole object, or undefined when R2 has none (a missing object is an answer here, not a failure). */
   find(key: string): Storage<ReadableStream<Uint8Array> | undefined>;
+  /** Whether R2 holds the object (a HEAD: the body is not read). */
+  has(key: string): Storage<boolean>;
   delete(key: string): Storage<void>;
 }
 

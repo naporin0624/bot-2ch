@@ -5,7 +5,7 @@ import { fromStorage } from './d1';
 import { PART_BYTES } from '@bot-2ch/domain/part-plan';
 import type { CappedPut, FileListing, FileStore, StoredObject } from './ports';
 import { createSweepMark } from './sweep-marks';
-import { ownedKeys, parentOf } from '../services/attachment/frame-key';
+import { ownedKeys, parentOf } from '@bot-2ch/domain/frame-sheet';
 
 /** Bytes kept from the start of an upload: enough for magic bytes and for image sizes (JPEG SOF can sit late). */
 export const HEAD_BYTES = 64 * 1024;
@@ -137,6 +137,7 @@ export const createFileStore = (bucket: R2Bucket): FileStore => ({
       object === null ? errAsync(new StorageUnavailableError({ cause: new Error(`file object ${key} is missing`) })) : okAsync(object.body),
     ),
   find: (key) => fromStorage(bucket.get(key)).map((object) => (object === null ? undefined : object.body)),
+  has: (key) => fromStorage(bucket.head(key)).map((object) => object !== null),
   delete: (key) => fromStorage(bucket.delete(key)),
 });
 
@@ -155,7 +156,7 @@ export const createFileListing = (bucket: R2Bucket, db: DB): FileListing => {
       })),
     owned: (keys) => {
       if (keys.length === 0) return okAsync(new Set<string>());
-      // A frame sheet (files/<id>/frames/…) is owned through its attachment's row (frame-key.ts).
+      // frames/ keys (sheet, failure marker) are owned through their attachment's row (domain frame-sheet.ts).
       const parents = [...new Set(keys.map((key) => parentOf(key).parent))];
       const ids = parents.map((key) => key.slice(PREFIX.length));
       return fromStorage(
@@ -166,7 +167,7 @@ export const createFileListing = (bucket: R2Bucket, db: DB): FileListing => {
       ).map(({ results }) =>
         ownedKeys(
           keys,
-          results.map((row) => ({ r2Key: row.r2_key, objectDeletedAt: row.object_deleted_at })),
+          results.map((row) => ({ r2Key: row.r2_key, objectDeletedAt: row.object_deleted_at ?? undefined })),
         ),
       );
     },

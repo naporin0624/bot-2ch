@@ -6,7 +6,7 @@ import { createFileListing, createFileStore } from '../../src/server/repositorie
 import type { FileListing } from '../../src/server/repositories/ports';
 import { FILE_SWEEP_GRACE_MS } from '../../src/server/services/attachment/file-object';
 import { sweepFiles } from '../../src/server/services/attachment/file-sweep';
-import { frameKey } from '../../src/server/services/attachment/frame-key';
+import { frameKeys } from '@bot-2ch/domain/frame-sheet';
 import { resetDB, seedAttachment } from './seed';
 
 // The FILES orphan sweep on local R2 and D1 (specs/file-object.qnt, specs/prefix-walk.qnt).
@@ -46,13 +46,15 @@ describe('file listing', () => {
     expect(await listing.owned([])).toEqual(ok(new Set()));
   });
 
-  it('owns a frame sheet only while its attachment object is not deleted (specs/video-frames.qnt)', async () => {
+  it('owns frames/ keys (sheet and failure marker) only while the attachment object is not deleted (specs/video-frames.qnt)', async () => {
     await seedAttachment(OWNED, { attachedAt: 1 });
     await seedAttachment(SWEPT, { deletedAt: 5, objectDeletedAt: 6 });
-    const frames = [frameKey(`files/${OWNED}`), frameKey(`files/${SWEPT}`), frameKey(`files/${ORPHAN}`)];
+    const live = frameKeys(`files/${OWNED}`);
+    const gone = frameKeys(`files/${SWEPT}`);
+    const keys = [live.sheet, live.marker, gone.sheet, gone.marker, frameKeys(`files/${ORPHAN}`).sheet];
 
-    expect(await listing.owned(frames)).toEqual(ok(new Set([frameKey(`files/${OWNED}`)])));
-    expect(await listing.owned([`files/${SWEPT}`, frameKey(`files/${SWEPT}`)])).toEqual(ok(new Set([`files/${SWEPT}`])));
+    expect(await listing.owned(keys)).toEqual(ok(new Set([live.sheet, live.marker])));
+    expect(await listing.owned([`files/${SWEPT}`, gone.sheet])).toEqual(ok(new Set([`files/${SWEPT}`])));
   });
 
   it('keeps its own walk mark, apart from the bodies walk', async () => {
@@ -81,15 +83,19 @@ describe('sweepFiles end to end', () => {
     expect(await listing.readMark()).toEqual(ok(undefined));
   });
 
-  it('sweeps a frame sheet left after its attachment object was deleted, and keeps a live one', async () => {
+  it('sweeps a sheet and a marker left after their attachment object was deleted, and keeps live ones', async () => {
     await seedAttachment(OWNED, { attachedAt: 1 });
     await seedAttachment(SWEPT, { deletedAt: 5, objectDeletedAt: 6 });
-    for (const id of [OWNED, SWEPT]) await env.FILES.put(frameKey(`files/${id}`), 'x');
+    for (const id of [OWNED, SWEPT]) {
+      const keys = frameKeys(`files/${id}`);
+      await env.FILES.put(keys.sheet, 'x');
+      await env.FILES.put(keys.marker, 'x');
+    }
     await env.FILES.put(`files/${OWNED}`, 'x');
 
     expect(await sweepFiles(listing, createFileStore(env.FILES), Date.now() + FILE_SWEEP_GRACE_MS, { pageSize: 2, maxPages: 5 })).toEqual(ok(0));
 
-    expect(await keysIn(env.FILES, 'files/')).toEqual([`files/${OWNED}`, frameKey(`files/${OWNED}`)]);
+    expect(await keysIn(env.FILES, 'files/')).toEqual([`files/${OWNED}`, frameKeys(`files/${OWNED}`).sheet, frameKeys(`files/${OWNED}`).marker]);
   });
 
   it('leaves a young unowned object alone (its upload may still insert the row)', async () => {
@@ -101,7 +107,15 @@ describe('sweepFiles end to end', () => {
   });
 });
 
-describe('file store find', () => {
+describe('file store find / has', () => {
+  it('tells whether R2 holds an object, without reading it', async () => {
+    const files = createFileStore(env.FILES);
+    await env.FILES.put(`files/${OWNED}`, 'abc');
+
+    expect(await files.has(`files/${OWNED}`)).toEqual(ok(true));
+    expect(await files.has(`files/${ORPHAN}`)).toEqual(ok(false));
+  });
+
   it('reads an object, and answers undefined when R2 has none', async () => {
     const files = createFileStore(env.FILES);
     await env.FILES.put(`files/${OWNED}`, 'abc');

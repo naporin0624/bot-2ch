@@ -41,4 +41,19 @@ describe('createFrameMaker', () => {
     expect(result).toEqual(err(new StorageUnavailableError()));
     expect(result.mapErr((error) => error.cause)).toEqual(err(boom));
   });
+
+  it.each(['input', 'transform', 'output'] as const)('turns a synchronous throw from %s() into a storage error instead of escaping', async (stage) => {
+    const boom = new Error(`${stage} refused`);
+    const thrower = () => {
+      throw boom;
+    };
+    const { media, input, transform } = fakeMedia(async () => new ReadableStream());
+    if (stage === 'input') input.mockImplementation(thrower);
+    if (stage === 'transform') transform.mockImplementation(thrower);
+    if (stage === 'output') transform.mockImplementation(() => ({ output: thrower }));
+
+    const result = await createFrameMaker(media)(new ReadableStream());
+
+    expect(result.mapErr((error) => [error.name, error.cause])).toEqual(err(['StorageUnavailableError', boom]));
+  });
 });

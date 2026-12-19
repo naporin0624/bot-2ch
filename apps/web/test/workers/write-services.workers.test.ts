@@ -2,7 +2,7 @@ import { env } from 'cloudflare:workers';
 import { ThreadFullError } from '@bot-2ch/domain/errors';
 import type { BoardSlug, IdempotencyKey, Principal } from '@bot-2ch/domain/model';
 import { okAsync } from 'neverthrow';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RealtimeService, RealtimeSignal } from '../../src/server/services/types';
 import { makeWriteServices } from '../../src/server/write-services';
 import { resetDB } from './seed';
@@ -41,7 +41,6 @@ const services = (extra: Partial<Env> = {}) =>
       MAX_ATTACHMENT_BYTES: '',
       ATTACHMENT_DENYLIST: '',
       RATE_LIMITER: { limit: async () => ({ success: true }) },
-      ...extra,
     } as Env,
     ctx,
     realtime,
@@ -124,7 +123,7 @@ describe('write path on local D1 / R2', () => {
     expect([delivered.kind, delivered.kind === 'inline' ? delivered.data : undefined]).toEqual(['inline', data]);
   });
 
-  it('shows a video as a link plus a frame sheet made once through MEDIA, and drops the sheet with the thread (issue #6)', async () => {
+  it("makes a video's frame sheet once after the first fetch, shows it from then on, and drops it with the thread (issue #6)", async () => {
     const SHEET = 'jpeg-sheet';
     let made = 0;
     const media = {
@@ -144,22 +143,57 @@ describe('write path on local D1 / R2', () => {
     await s.board.create(ALICE, { slug: SLUG, title: 'News', description: '' });
     const mp4 = Uint8Array.from([0, 0, 0, 0x18, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d, 0, 0, 2, 0, 0x69, 0x73, 0x6f, 0x6d, 0x6d, 0x70, 0x34, 0x31]);
     const uploaded = (await s.attachment.upload(ALICE, { source: { kind: 'base64', data: btoa(String.fromCharCode(...mp4)) }, filename: 'clip.mp4' }))._unsafeUnwrap();
-    expect(uploaded.kind).toBe('video');
+    expect([uploaded.kind, uploaded.mime]).toEqual(['video', 'video/mp4']);
     const threadID = (await s.thread.create(ALICE, { board: SLUG, title: 't', author: 'a', body: 'clip', attachmentIDs: [uploaded.id] }))._unsafeUnwrap().value.thread.id;
+    const previewOf = async (services_: ReturnType<typeof services>) => {
+      const delivered = (await services_.attachment.deliver(uploaded.id))._unsafeUnwrap();
+      return delivered.kind === 'link' ? delivered.preview : undefined;
+    };
 
-    for (const _ of [1, 2]) {
-      const delivered = (await s.attachment.deliver(uploaded.id))._unsafeUnwrap();
-      expect(delivered.kind === 'link' ? delivered.preview : undefined).toEqual({ kind: 'frames', count: 4, data: btoa(SHEET) });
-    }
+    expect(await previewOf(s)).toEqual({ kind: 'pending' });
+    // The make runs in ctx.waitUntil, so the isolate keeps it alive after the response.
+    expect(waited).toHaveLength(1);
+    await settle();
+    for (const _ of [1, 2]) expect(await previewOf(s)).toEqual({ kind: 'frames', count: 4, data: btoa(SHEET) });
     expect(made).toBe(1);
     expect(await (await env.FILES.get(`files/${uploaded.id}/frames/0.jpg`))?.text()).toBe(SHEET);
-
-    const withoutMedia = (await services(signing).attachment.deliver(uploaded.id))._unsafeUnwrap();
-    expect(withoutMedia.kind === 'link' ? withoutMedia.preview : undefined).toEqual({ kind: 'none' });
+    expect(await previewOf(services(signing))).toEqual({ kind: 'none' });
 
     expect((await s.moderation.deleteThread(ROOT, { threadID, reason: 'spam' })).isOk()).toBe(true);
     await settle();
     expect(await env.FILES.get(`files/${uploaded.id}/frames/0.jpg`)).toBeNull();
+  });
+
+  it('records a Media failure once so the video is not sent again, and drops the marker with the thread', async () => {
+    let asked = 0;
+    const media = {
+      input: () => {
+        asked = asked + 1;
+        throw new Error('account limit');
+      },
+    } as unknown as MediaBinding;
+    const signing = { R2_ACCESS_KEY_ID: 'k', R2_SECRET_ACCESS_KEY: 's', R2_ACCOUNT_ID: 'acc', FILES_BUCKET_NAME: 'files' } as Partial<Env>;
+    const s = services({ ...signing, MEDIA: media });
+    await s.board.create(ALICE, { slug: SLUG, title: 'News', description: '' });
+    const mp4 = Uint8Array.from([0, 0, 0, 0x18, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d, 0, 0, 2, 0, 0x69, 0x73, 0x6f, 0x6d, 0x6d, 0x70, 0x34, 0x31]);
+    const uploaded = (await s.attachment.upload(ALICE, { source: { kind: 'base64', data: btoa(String.fromCharCode(...mp4)) }, filename: 'clip.mp4' }))._unsafeUnwrap();
+    const threadID = (await s.thread.create(ALICE, { board: SLUG, title: 't', author: 'a', body: 'clip', attachmentIDs: [uploaded.id] }))._unsafeUnwrap().value.thread.id;
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+    expect((await s.attachment.deliver(uploaded.id)).isOk()).toBe(true);
+    await settle();
+    for (const _ of [1, 2]) {
+      const delivered = (await s.attachment.deliver(uploaded.id))._unsafeUnwrap();
+      expect(delivered.kind === 'link' ? delivered.preview : undefined).toEqual({ kind: 'none' });
+    }
+    await settle();
+    expect(asked).toBe(1);
+    expect(await env.FILES.head(`files/${uploaded.id}/frames/none`)).not.toBeNull();
+    logged.mockRestore();
+
+    await s.moderation.deleteThread(ROOT, { threadID, reason: 'spam' });
+    await settle();
+    expect(await env.FILES.head(`files/${uploaded.id}/frames/none`)).toBeNull();
   });
 
   it('stops a full thread but answers the resend of its last post', async () => {

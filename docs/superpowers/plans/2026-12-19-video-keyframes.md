@@ -62,3 +62,18 @@ is not used.
 7. Wiring: `MEDIA: bindings.media()` in `cloudflare.config.ts`; `write-services.ts` passes `createFrameMaker(env.MEDIA)`
    (undefined when unbound). README / design spec tool tables.
 8. `pnpm lint && pnpm typecheck && pnpm test`, Workers tests, quint, mutator 100% on the diff.
+
+## Review round 1 (PR #8)
+
+- Media's `input` / `transform` / `output` can throw synchronously: the whole chain is built inside
+  `ResultAsync.fromThrowable` (test: each stage throwing).
+- Negative cache: a Media failure or a sheet over the cap saves `files/<id>/frames/none`; a fetch that sees it answers
+  no frames without asking Media again. Only `video/mp4` is sent (Media takes H.264 MP4 up to 10 minutes).
+- The sheet lifecycle is a DU automaton in `packages/domain/src/frame-sheet.ts` (`absent` / `making` /
+  `stored{save}` / `failed{save}`, `transition` / `fx`), mirrored by `specs/video-frames.qnt` (`atMostOneMake`,
+  `bugNoNegativeCache`). The key helpers moved there too (no repository → services import).
+- No time bound on the fetch: a fetch never waits for Media. With nothing stored it answers `preview: pending` and the
+  make runs in `ctx.waitUntil` (`Promise.race` is banned by oxlint, and a deadline would leave the make running anyway).
+- Logs name the stage (`Media failed`, `R2 read failed`, `R2 save failed`, `sheet over the cap` with the size); a video
+  already gone (a purge raced the fetch) is not logged.
+- The purge deletes the object, the sheet and the marker.

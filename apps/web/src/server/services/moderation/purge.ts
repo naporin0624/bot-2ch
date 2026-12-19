@@ -4,10 +4,10 @@ import type { StorageUnavailableError } from '@bot-2ch/domain/errors';
 import type { EpochMillis } from '@bot-2ch/domain/model';
 import { fromThread, fx as threadFx } from '@bot-2ch/domain/thread-lifecycle';
 import type { ThreadLifecycle } from '@bot-2ch/domain/thread-lifecycle';
+import { frameKeys } from '@bot-2ch/domain/frame-sheet';
 import { okAsync } from 'neverthrow';
 import type { ResultAsync } from 'neverthrow';
 import type { AttachmentRecord, AttachmentRepository, FileStore, ModerationRepository, ThreadRecord } from '../../repositories/ports';
-import { frameKey } from '../attachment/frame-key';
 import type { RealtimeService } from '../types';
 
 // Drivers of the two marked lifecycles (thread-lifecycle purge, attachment-lifecycle object). A state reached by a
@@ -27,15 +27,16 @@ type Storage<T> = ResultAsync<T, StorageUnavailableError>;
 /** Runs a list of steps one after another, stopping at the first failure. */
 export const sequence = <T>(items: readonly T[], step: (item: T) => Storage<void>): Storage<void> => items.reduce<Storage<void>>((acc, item) => acc.andThen(() => step(item)), okAsync(undefined));
 
-/** fx(state) of one attachment: deleteObject (the object and its frame sheet), then objectDeleted saved. */
+/** fx(state) of one attachment: deleteObject (the object, its frame sheet and marker), then objectDeleted saved. */
 export const runAttachmentFx = (deps: PurgeDeps, record: AttachmentRecord, state: AttachmentLifecycle, now: EpochMillis): Storage<void> =>
   sequence(attachmentFx(state), (effect) => {
     switch (effect.kind) {
       case 'deleteObject':
-        // The frame sheet of a video goes with it (specs/video-frames.qnt); deleting a missing key is a no-op in R2.
+        // The frame sheet and failure marker of a video go with it (specs/video-frames.qnt); a missing key is a no-op in R2.
         return deps.files
           .delete(record.r2Key)
-          .andThen(() => deps.files.delete(frameKey(record.r2Key)))
+          .andThen(() => deps.files.delete(frameKeys(record.r2Key).sheet))
+          .andThen(() => deps.files.delete(frameKeys(record.r2Key).marker))
           .andThen(() => deps.attachments.save(record.id, attachmentTransition(state, { kind: 'objectDeleted' }), now).map(() => undefined));
       default: {
         const _exhaustive: never = effect.kind;

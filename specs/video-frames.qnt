@@ -1,105 +1,133 @@
 // -*- mode: Bluespec; -*-
 /**
- * Video frames of an attachment (issue #6; apps/web/src/server/services/attachment/delivery.ts, frame-key.ts,
- * repositories/files.ts owned(), services/moderation/purge.ts).
+ * Video frame sheets of an attachment (issue #6; packages/domain/src/frame-sheet.ts, apps/web/src/server/services/
+ * attachment/delivery.ts, repositories/files.ts owned(), services/moderation/purge.ts).
  *
- * fetch_attachment makes a frame sheet lazily: it reads the attachment row (only an attached one), then — later —
- * writes files/<id>/frames/0.jpg. Moderation can delete the attachment in between. The purge (attachment-lifecycle
- * deleteObject fx) deletes the object and the sheet, then saves objectDeleted; a failure in between leaves the mark
- * requested and the Cron reruns it. The file sweep deletes an unowned object past the grace. A sheet is owned only
- * while its row's object is not deleted, so a sheet written after the purge (the race) becomes sweepable.
+ * fetch_attachment reads R2: a stored sheet (files/<id>/frames/0.jpg) is shown, a failure marker
+ * (files/<id>/frames/none) means no frames, and nothing at all starts a make in ctx.waitUntil for an attached row
+ * (FrameSheet absent → making). The make finishes later — possibly after a moderation delete — and saves either the
+ * sheet (stored) or the marker (failed: Media refused it or the sheet is over the inline cap), so a video is sent to
+ * Media at most once. The purge (attachment-lifecycle deleteObject fx) deletes the object, the sheet and the marker,
+ * then saves objectDeleted; a failure leaves the mark requested and the Cron reruns it. The file sweep deletes an
+ * unowned object past the grace; a frames/ key is owned only while its row's object is not deleted, so a sheet or a
+ * marker written after the purge (the race) becomes sweepable.
+ *
+ * One make at a time is modelled; two first fetches racing can both start one (bounded by the callers, not modelled).
+ *
+ * Mirrors frame-sheet.ts:
+ *   Sheet variants (Absent / Making / Stored / Failed)  <-> FrameSheet (absent / making / stored / failed)
+ *   request / made / mediaFailed / saved                <-> transition() cases requested / made / mediaFailed / saved
  *
  * Commands (from the repo root, MISE_EXEC_AUTO_INSTALL=0):
  *   mise exec -- quint typecheck specs/video-frames.qnt
- *   mise exec -- quint run specs/video-frames.qnt --main=correct --invariant=safety --max-samples 10000 --max-steps 30           # holds
- *   mise exec -- quint run specs/video-frames.qnt --main=bugOwnedByRow --invariant=strayFramesUnowned --max-samples 10000        # violated (bug instance)
+ *   mise exec -- quint run specs/video-frames.qnt --main=correct --invariant=safety --max-samples 10000 --max-steps 30             # holds
+ *   mise exec -- quint run specs/video-frames.qnt --main=bugOwnedByRow --invariant=strayFramesUnowned --max-samples 10000          # violated (bug instance)
  *   mise exec -- quint run specs/video-frames.qnt --main=bugGenerateAnyState --invariant=framesOnlyFromAttached --max-samples 10000 # violated (bug instance)
- *   mise exec -- quint run specs/video-frames.qnt --main=correct --invariant=neverStray --max-samples 10000                      # violated by design (witness: the race happens)
+ *   mise exec -- quint run specs/video-frames.qnt --main=bugNoNegativeCache --invariant=atMostOneMake --max-samples 10000          # violated (bug instance)
+ *   mise exec -- quint run specs/video-frames.qnt --main=correct --invariant=neverStray --max-samples 10000                        # violated by design (witness: the race happens)
+ *   mise exec -- quint run specs/video-frames.qnt --main=correct --invariant=neverFailed --max-samples 10000                       # violated by design (witness: a make can fail)
  */
 module videoFrames {
-  /** false models owned() that keeps a frame while its row exists, whatever the object state (rows are never deleted). */
+  /** false models owned() that keeps a frames/ key while its row exists, whatever the object state (rows are never deleted). */
   const OWNED_NEEDS_LIVE_OBJECT: bool
-  /** false models a generate that does not check the attachment is attached. */
+  /** false models a fetch that starts a make without checking the attachment is attached. */
   const GENERATE_CHECKS_ATTACHED: bool
+  /** false models a fetch that ignores the failure marker and asks Media again. */
+  const NEGATIVE_CACHE: bool
 
   type Row = Attached | DeletedRequested | DeletedDone
 
   var row: Row
-  /** A generate read the row as attached and has not written its sheet yet. */
-  var generating: bool
-  /** Ghost: R2 holds the frame sheet. */
-  var frames: bool
-  /** Ghost: the sheet was written after the purge deleted the object (the race). */
+  /** A make read the row as attached and has not saved its outcome yet. */
+  var making: bool
+  /** R2 holds the sheet. */
+  var sheet: bool
+  /** R2 holds the failure marker. */
+  var marker: bool
+  /** Ghost: a sheet or marker was saved after the purge deleted the object (the race). */
   var stray: bool
-  /** Ghost: the generate in flight read an attached row. */
+  /** Ghost: the make in flight read an attached row. */
   var fromAttached: bool
+  /** Ghost: how many times Media was asked (a save follows every Media call). */
+  var makes: int
 
   pure def objectLive(r: Row): bool = r == Attached
   pure def ownedFrames(r: Row): bool = if (OWNED_NEEDS_LIVE_OBJECT) r != DeletedDone else true
 
-  action init = all { row' = Attached, generating' = false, frames' = false, stray' = false, fromAttached' = true }
+  action init = all { row' = Attached, making' = false, sheet' = false, marker' = false, stray' = false, fromAttached' = true, makes' = 0 }
 
-  /** fetch_attachment reads the row; only an attached attachment gets frames. */
-  action startGenerate = all {
-    not(generating),
-    not(frames),
+  /** fetch_attachment finds neither a sheet nor (with the negative cache) a marker, and starts a make. */
+  action request = all {
+    not(making),
+    not(sheet),
+    NEGATIVE_CACHE implies not(marker),
     GENERATE_CHECKS_ATTACHED implies objectLive(row),
-    generating' = true,
+    making' = true,
     fromAttached' = objectLive(row),
-    row' = row, frames' = frames, stray' = stray,
+    row' = row, sheet' = sheet, marker' = marker, stray' = stray, makes' = makes,
   }
 
-  /** The sheet lands in R2 (MEDIA returned and the put succeeded), whatever happened to the row meanwhile. */
-  action finishGenerate = all {
-    generating,
-    generating' = false,
-    frames' = true,
-    stray' = row == DeletedDone,
-    row' = row, fromAttached' = fromAttached,
+  /** The make saves its outcome: the sheet (made) or the marker (Media failed, or the sheet is over the cap). */
+  action save = all {
+    making,
+    nondet ok = Set(true, false).oneOf()
+    all {
+      making' = false,
+      sheet' = (sheet or ok),
+      marker' = (marker or not(ok)),
+      stray' = (stray or row == DeletedDone),
+      makes' = makes + 1,
+      row' = row, fromAttached' = fromAttached,
+    },
   }
 
-  /** A generate fails (MEDIA or the put): nothing is written. */
-  action failGenerate = all { generating, generating' = false, row' = row, frames' = frames, stray' = stray, fromAttached' = fromAttached }
+  /** The make finds the video gone or R2 failing before Media is asked: nothing is saved (the next fetch tries again). */
+  action abandon = all { making, making' = false, row' = row, sheet' = sheet, marker' = marker, stray' = stray, fromAttached' = fromAttached, makes' = makes }
 
   /** Moderation deletes the attachment: the row moves, the object mark is requested. */
-  action delete = all { row == Attached, row' = DeletedRequested, generating' = generating, frames' = frames, stray' = stray, fromAttached' = fromAttached }
+  action delete = all { row == Attached, row' = DeletedRequested, making' = making, sheet' = sheet, marker' = marker, stray' = stray, fromAttached' = fromAttached, makes' = makes }
 
-  /** The purge fx: delete the object and the sheet, then save objectDeleted. May fail (stays requested). */
+  /** The purge fx: delete the object, the sheet and the marker, then save objectDeleted. May fail (stays requested). */
   action purge = all {
     row == DeletedRequested,
     nondet succeeds = Set(true, false).oneOf()
     all {
-      frames' = false,
+      sheet' = false,
+      marker' = false,
       row' = if (succeeds) DeletedDone else row,
-      generating' = generating,
       stray' = false,
-      fromAttached' = fromAttached,
+      making' = making, fromAttached' = fromAttached, makes' = makes,
     },
   }
 
-  /** The file sweep: an unowned sheet goes (the grace is a matter of time, abstracted here). */
+  /** The file sweep: unowned frames/ keys go (the grace is a matter of time, abstracted here). */
   action sweep = all {
-    frames,
+    sheet or marker,
     not(ownedFrames(row)),
-    frames' = false,
+    sheet' = false,
+    marker' = false,
     stray' = false,
-    row' = row, generating' = generating, fromAttached' = fromAttached,
+    row' = row, making' = making, fromAttached' = fromAttached, makes' = makes,
   }
 
-  action step = any { startGenerate, finishGenerate, failGenerate, delete, purge, sweep }
+  action step = any { request, save, abandon, delete, purge, sweep }
 
-  /** A sheet written after the purge is not owned, so the sweep will take it. */
+  /** A sheet or marker saved after the purge is not owned, so the sweep will take it. */
   val strayFramesUnowned = stray implies not(ownedFrames(row))
-  /** A generate in flight started from an attached row. */
-  val framesOnlyFromAttached = generating implies fromAttached
-  /** Frames never exist for an attachment whose object is gone, except a stray sheet the sweep can take. */
-  val noOwnedFramesAfterPurge = (frames and row == DeletedDone) implies not(ownedFrames(row))
-  val safety = strayFramesUnowned and noOwnedFramesAfterPurge and framesOnlyFromAttached
+  /** A make in flight started from an attached row. */
+  val framesOnlyFromAttached = making implies fromAttached
+  /** Frames never stay owned for an attachment whose object is gone. */
+  val noOwnedFramesAfterPurge = ((sheet or marker) and row == DeletedDone) implies not(ownedFrames(row))
+  /** A video is sent to Media at most once while it is attached (one make at a time). */
+  val atMostOneMake = makes <= 1
+  val safety = strayFramesUnowned and noOwnedFramesAfterPurge and framesOnlyFromAttached and atMostOneMake
 
-  /** Witness: the race does happen. */
+  /** Witnesses: the race does happen; a make can fail. */
   val neverStray = not(stray)
+  val neverFailed = not(marker)
 }
 
-module correct { import videoFrames(OWNED_NEEDS_LIVE_OBJECT = true, GENERATE_CHECKS_ATTACHED = true).* }
-module bugOwnedByRow { import videoFrames(OWNED_NEEDS_LIVE_OBJECT = false, GENERATE_CHECKS_ATTACHED = true).* }
-module bugGenerateAnyState { import videoFrames(OWNED_NEEDS_LIVE_OBJECT = true, GENERATE_CHECKS_ATTACHED = false).* }
+module correct { import videoFrames(OWNED_NEEDS_LIVE_OBJECT = true, GENERATE_CHECKS_ATTACHED = true, NEGATIVE_CACHE = true).* }
+module bugOwnedByRow { import videoFrames(OWNED_NEEDS_LIVE_OBJECT = false, GENERATE_CHECKS_ATTACHED = true, NEGATIVE_CACHE = true).* }
+module bugGenerateAnyState { import videoFrames(OWNED_NEEDS_LIVE_OBJECT = true, GENERATE_CHECKS_ATTACHED = false, NEGATIVE_CACHE = true).* }
+module bugNoNegativeCache { import videoFrames(OWNED_NEEDS_LIVE_OBJECT = true, GENERATE_CHECKS_ATTACHED = true, NEGATIVE_CACHE = false).* }

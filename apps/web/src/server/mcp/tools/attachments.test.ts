@@ -243,6 +243,26 @@ describe('fetch_attachment', () => {
     ]);
   });
 
+  it('says the frames are being made when the sheet is pending, without an image', async () => {
+    const deliver = vi.fn<AttachmentService['deliver']>(() =>
+      okAsync({ kind: 'link', attachment: videoAttachment, url: 'https://r2.example/files/v?sig', expiresAt: 1_700_000_900_000, preview: { kind: 'pending' } }),
+    );
+
+    const { result } = await callFetch(deliver);
+
+    expect(result?.content).toEqual([
+      {
+        type: 'text',
+        text: JSON.stringify({
+          ...toWireAttachment(videoAttachment),
+          delivery: 'link',
+          download: { url: 'https://r2.example/files/v?sig', expires_at: 1_700_000_900_000 },
+          preview: { kind: 'pending', hint: 'The frames are being made; call fetch_attachment again in a few seconds to see them.' },
+        }),
+      },
+    ]);
+  });
+
   it('adds the frame sheet of a video as JPEG image content next to the link', async () => {
     const deliver = vi.fn<AttachmentService['deliver']>(() =>
       okAsync({ kind: 'link', attachment: videoAttachment, url: 'https://r2.example/files/v?sig', expiresAt: 1_700_000_900_000, preview: { kind: 'frames', count: 4, data: 'c2hlZXQ=' } }),

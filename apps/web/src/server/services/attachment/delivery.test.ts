@@ -1,6 +1,6 @@
 import { AttachmentNotFoundError, StorageUnavailableError, UploadsUnavailableError } from '@bot-2ch/domain/errors';
 import type { Attachment } from '@bot-2ch/domain/model';
-import { err, errAsync, ok, okAsync } from 'neverthrow';
+import { ResultAsync, err, errAsync, ok, okAsync } from 'neverthrow';
 import { describe, expect, it, vi } from 'vitest';
 import type { AttachmentRecord, AttachmentRepository, FileStore } from '../../repositories/ports';
 import { A1, NOW } from '../write.fixture';
@@ -8,7 +8,8 @@ import { DOWNLOAD_URL_TTL_SECONDS, INLINE_IMAGE_MAX_BYTES, createDelivery, toBas
 import { streamOf } from './fetcher';
 import type { ObjectURLSigner } from './presign';
 import type { FrameMaker } from '../../repositories/media';
-import { frameKey } from './frame-key';
+import { FRAME_SHEET_MAX_BYTES } from '@bot-2ch/domain/frame-sheet';
+import { frameKeys } from '@bot-2ch/domain/frame-sheet';
 
 const image = (bytes: number): Attachment => ({
   id: A1,
@@ -40,16 +41,34 @@ const attachedRecord = (attachment: Attachment): AttachmentRecord => ({ id: A1, 
 
 const fakeSigner: ObjectURLSigner = async ({ key, expiresInSeconds }) => `https://r2.example/${key}?ttl=${expiresInSeconds}`;
 
-type SetupOptions = { readonly signer?: ObjectURLSigner | undefined; readonly frames?: FrameMaker | undefined };
+type SetupOptions = { readonly signer?: ObjectURLSigner | undefined; readonly frames?: FrameMaker | undefined; readonly stored?: ReadonlyMap<string, Uint8Array> };
 
 const setup = (record: AttachmentRecord | undefined, options: SetupOptions = {}) => {
   const signer = 'signer' in options ? options.signer : fakeSigner;
+  let objects = new Map(options.stored ?? []);
+  let deferred: readonly Promise<unknown>[] = [];
   const require = vi.fn<AttachmentRepository['require']>((id) => (record === undefined ? errAsync(new AttachmentNotFoundError(id)) : okAsync(record)));
   const get = vi.fn<FileStore['get']>(() => okAsync(streamOf([new Uint8Array([1, 2]), new Uint8Array([3])])));
-  const find = vi.fn<FileStore['find']>(() => okAsync(undefined));
-  const put = vi.fn<FileStore['put']>(() => okAsync({ sha256: 's', head: new Uint8Array() }));
-  const deliver = createDelivery({ attachments: { require }, files: { get, find, put }, signer, frames: options.frames, now: () => NOW });
-  return { deliver, get, find, put };
+  const find = vi.fn<FileStore['find']>((key) => {
+    const bytes = objects.get(key);
+    return okAsync(bytes === undefined ? undefined : streamOf([bytes]));
+  });
+  const has = vi.fn<FileStore['has']>((key) => okAsync(objects.has(key)));
+  const put = vi.fn<FileStore['put']>((key, body) =>
+    ResultAsync.fromSafePromise(new Response(body).arrayBuffer()).map((buffer) => {
+      objects = new Map([...objects, [key, new Uint8Array(buffer)]]);
+      return { sha256: 's', head: new Uint8Array() };
+    }),
+  );
+  const defer = vi.fn<(promise: Promise<unknown>) => void>((promise) => {
+    deferred = [...deferred, promise];
+  });
+  const settle = async () => {
+    for (const promise of deferred) await promise;
+    deferred = [];
+  };
+  const deliver = createDelivery({ attachments: { require }, files: { get, find, has, put }, signer, frames: options.frames, now: () => NOW, defer });
+  return { deliver, get, find, has, put, defer, settle, stored: () => objects };
 };
 
 const NO_PREVIEW = { kind: 'none' } as const;
@@ -132,95 +151,189 @@ describe('createDelivery', () => {
   });
 });
 
-describe('createDelivery: video frames (issue #6)', () => {
+describe('createDelivery: video frames (issue #6, specs/video-frames.qnt)', () => {
+  const KEYS = frameKeys(`files/${A1}`);
+  const VIDEO = `files/${A1}`;
   const sheet = new Uint8Array([9, 8, 7]);
-  const maker = () => vi.fn<FrameMaker>(() => okAsync(streamOf([sheet])));
-  const frames = { kind: 'frames', count: 4, data: btoa(String.fromCharCode(9, 8, 7)) } as const;
+  const maker = (out: Uint8Array = sheet) => vi.fn<FrameMaker>(() => okAsync(streamOf([out])));
+  const withVideo = new Map([[VIDEO, new Uint8Array([0, 0, 0, 24])]]);
   const linkWith = (preview: unknown) => ok({ kind: 'link', attachment: video, url: `https://r2.example/files/${A1}?ttl=900`, expiresAt: NOW + 900_000, preview });
+  const FRAMES = { kind: 'frames', count: 4, data: btoa(String.fromCharCode(9, 8, 7)) } as const;
+  const PENDING = { kind: 'pending' } as const;
+  const silence = () => vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  const quiet = () => vi.spyOn(console, 'warn').mockImplementation(() => undefined);
 
-  it('reuses a stored sheet without asking Media', async () => {
+  it('shows a stored sheet without asking Media or deferring anything', async () => {
     const make = maker();
-    const { deliver, find, get } = setup(attachedRecord(video), { frames: make });
-    find.mockReturnValueOnce(okAsync(streamOf([sheet])));
+    const { deliver, defer } = setup(attachedRecord(video), { frames: make, stored: new Map([[KEYS.sheet, sheet]]) });
 
-    expect(await deliver(A1)).toEqual(linkWith(frames));
-    expect(find).toHaveBeenCalledWith(frameKey(`files/${A1}`));
+    expect(await deliver(A1)).toEqual(linkWith(FRAMES));
     expect(make).not.toHaveBeenCalled();
-    expect(get).not.toHaveBeenCalled();
+    expect(defer).not.toHaveBeenCalled();
   });
 
-  it('makes a sheet from the video object the first time and stores it under the frame key', async () => {
+  it('answers no frames when the failure marker is there (Media is asked at most once)', async () => {
     const make = maker();
-    const { deliver, get, put } = setup(attachedRecord(video), { frames: make });
+    const { deliver, defer, find } = setup(attachedRecord(video), { frames: make, stored: new Map([[KEYS.marker, new Uint8Array([1])]]) });
 
-    expect(await deliver(A1)).toEqual(linkWith(frames));
-    expect(get).toHaveBeenCalledWith(`files/${A1}`, undefined);
+    expect(await deliver(A1)).toEqual(linkWith(NO_PREVIEW));
+    expect(make).not.toHaveBeenCalled();
+    expect(defer).not.toHaveBeenCalled();
+    expect(find).not.toHaveBeenCalledWith(KEYS.marker);
+  });
+
+  it('answers pending the first time and makes the sheet after the response, then shows it', async () => {
+    const make = maker();
+    const { deliver, defer, settle, stored, put } = setup(attachedRecord(video), { frames: make, stored: withVideo });
+
+    expect(await deliver(A1)).toEqual(linkWith(PENDING));
+    expect(defer).toHaveBeenCalledOnce();
+    await settle();
+
     expect(make).toHaveBeenCalledOnce();
-    expect(put).toHaveBeenCalledWith(frameKey(`files/${A1}`), expect.any(ReadableStream), 3, 'image/jpeg');
-    const stored = put.mock.calls[0]?.[1];
-    expect(stored === undefined ? undefined : new Uint8Array(await new Response(stored).arrayBuffer())).toEqual(sheet);
+    expect(stored().get(KEYS.sheet)).toEqual(sheet);
+    expect(put).toHaveBeenCalledWith(KEYS.sheet, expect.any(ReadableStream), 3, 'image/jpeg');
+    expect(stored().has(KEYS.marker)).toBe(false);
+    expect(await deliver(A1)).toEqual(linkWith(FRAMES));
+    expect(make).toHaveBeenCalledOnce();
   });
 
-  it('still shows a new sheet when storing it fails', async () => {
-    const { deliver, put } = setup(attachedRecord(video), { frames: maker() });
-    put.mockReturnValueOnce(errAsync(new StorageUnavailableError()));
+  it('does not wait for Media: the fetch answers pending while the make is still running', async () => {
+    const hanging = vi.fn<FrameMaker>(() => ResultAsync.fromSafePromise(new Promise<ReadableStream<Uint8Array>>(() => undefined)));
+    const { deliver, defer } = setup(attachedRecord(video), { frames: hanging, stored: withVideo });
 
-    expect(await deliver(A1)).toEqual(linkWith(frames));
+    expect(await deliver(A1)).toEqual(linkWith(PENDING));
+    expect(defer).toHaveBeenCalledOnce();
   });
 
-  it.each([
-    { name: 'reading the stored sheet fails', fail: 'find' },
-    { name: 'reading the video fails', fail: 'get' },
-    { name: 'Media fails', fail: 'make' },
-  ])('falls back to the link alone when $name', async ({ fail }) => {
+  it('records a Media failure as the marker, and logs it as a Media failure', async () => {
+    const logged = silence();
+    const make = vi.fn<FrameMaker>(() => errAsync(new StorageUnavailableError({ cause: new Error('codec') })));
+    const { deliver, settle, stored, put } = setup(attachedRecord(video), { frames: make, stored: withVideo });
+
+    await deliver(A1);
+    await settle();
+
+    expect(new TextDecoder().decode(stored().get(KEYS.marker))).toBe('no frames');
+    expect(stored().has(KEYS.sheet)).toBe(false);
+    expect(put).toHaveBeenCalledWith(KEYS.marker, expect.any(ReadableStream), 9, 'text/plain');
+    expect(logged).toHaveBeenCalledWith('[attachment] frames: Media failed', A1, expect.any(Error));
+    expect(await deliver(A1)).toEqual(linkWith(NO_PREVIEW));
+    expect(make).toHaveBeenCalledOnce();
+    logged.mockRestore();
+  });
+
+  it('records a sheet over the cap as the marker and logs its size', async () => {
+    const warned = quiet();
+    const big = new Uint8Array(FRAME_SHEET_MAX_BYTES + 1);
+    const { deliver, settle, stored } = setup(attachedRecord(video), { frames: maker(big), stored: withVideo });
+
+    await deliver(A1);
+    await settle();
+
+    expect(stored().has(KEYS.marker)).toBe(true);
+    expect(stored().has(KEYS.sheet)).toBe(false);
+    expect(warned).toHaveBeenCalledWith('[attachment] frames: sheet over the cap', A1, FRAME_SHEET_MAX_BYTES + 1);
+    warned.mockRestore();
+  });
+
+  it('stores a sheet of exactly the cap', async () => {
+    const edge = new Uint8Array(FRAME_SHEET_MAX_BYTES);
+    const { deliver, settle, stored } = setup(attachedRecord(video), { frames: maker(edge), stored: withVideo });
+
+    await deliver(A1);
+    await settle();
+
+    expect(stored().get(KEYS.sheet)?.length).toBe(FRAME_SHEET_MAX_BYTES);
+  });
+
+  it('records nothing and logs nothing when the video is already gone (a purge raced the fetch)', async () => {
+    const logged = silence();
     const make = maker();
-    const { deliver, find, get } = setup(attachedRecord(video), { frames: make });
-    if (fail === 'find') find.mockReturnValueOnce(errAsync(new StorageUnavailableError()));
-    if (fail === 'get') get.mockReturnValueOnce(errAsync(new StorageUnavailableError()));
-    if (fail === 'make') make.mockReturnValueOnce(errAsync(new StorageUnavailableError()));
+    const { deliver, settle, stored } = setup(attachedRecord(video), { frames: make });
 
-    expect(await deliver(A1)).toEqual(linkWith(NO_PREVIEW));
+    await deliver(A1);
+    await settle();
+
+    expect(make).not.toHaveBeenCalled();
+    expect(stored().size).toBe(0);
+    expect(logged).not.toHaveBeenCalled();
+    logged.mockRestore();
   });
 
-  it('leaves out a sheet over the inline image cap, and does not store it', async () => {
-    const big = new Uint8Array(INLINE_IMAGE_MAX_BYTES + 1);
-    const { deliver, put } = setup(attachedRecord(video), { frames: vi.fn<FrameMaker>(() => okAsync(streamOf([big]))) });
+  it('records nothing when reading the video fails, and logs it as an R2 failure', async () => {
+    const logged = silence();
+    const make = maker();
+    const { deliver, settle, find, stored } = setup(attachedRecord(video), { frames: make, stored: withVideo });
+    find.mockImplementation((key) => (key === VIDEO ? errAsync(new StorageUnavailableError()) : okAsync(undefined)));
 
-    expect(await deliver(A1)).toEqual(linkWith(NO_PREVIEW));
-    expect(put).not.toHaveBeenCalled();
+    await deliver(A1);
+    await settle();
+
+    expect(make).not.toHaveBeenCalled();
+    expect(stored().has(KEYS.marker)).toBe(false);
+    expect(logged).toHaveBeenCalledWith('[attachment] frames: R2 read failed', A1, undefined);
+    logged.mockRestore();
   });
 
-  it('shows a sheet of exactly the cap', async () => {
-    const edge = new Uint8Array(INLINE_IMAGE_MAX_BYTES);
-    const { deliver, put } = setup(attachedRecord(video), { frames: vi.fn<FrameMaker>(() => okAsync(streamOf([edge]))) });
+  it('logs a failed save of the sheet as an R2 failure', async () => {
+    const logged = silence();
+    const { deliver, settle, put } = setup(attachedRecord(video), { frames: maker(), stored: withVideo });
+    put.mockReturnValue(errAsync(new StorageUnavailableError()));
 
-    expect(await deliver(A1)).toEqual(linkWith({ kind: 'frames', count: 4, data: toBase64(edge) }));
-    expect(put).toHaveBeenCalledWith(frameKey(`files/${A1}`), expect.any(ReadableStream), INLINE_IMAGE_MAX_BYTES, 'image/jpeg');
+    await deliver(A1);
+    await settle();
+
+    expect(logged).toHaveBeenCalledWith('[attachment] frames: R2 save failed', A1, undefined);
+    logged.mockRestore();
+  });
+
+  it('answers no frames and defers nothing when reading the stored sheet fails', async () => {
+    const logged = silence();
+    const { deliver, find, defer } = setup(attachedRecord(video), { frames: maker() });
+    find.mockReturnValueOnce(errAsync(new StorageUnavailableError()));
+
+    expect(await deliver(A1)).toEqual(linkWith(NO_PREVIEW));
+    expect(defer).not.toHaveBeenCalled();
+    expect(logged).toHaveBeenCalledWith('[attachment] frames: R2 read failed', A1, undefined);
+    logged.mockRestore();
+  });
+
+  it('answers no frames when checking the marker fails', async () => {
+    const logged = silence();
+    const { deliver, has, defer } = setup(attachedRecord(video), { frames: maker() });
+    has.mockReturnValueOnce(errAsync(new StorageUnavailableError()));
+
+    expect(await deliver(A1)).toEqual(linkWith(NO_PREVIEW));
+    expect(defer).not.toHaveBeenCalled();
+    logged.mockRestore();
   });
 
   it('answers with the link alone without the MEDIA binding (and reads nothing)', async () => {
-    const { deliver, find, get } = setup(attachedRecord(video), { frames: undefined });
+    const { deliver, find, has } = setup(attachedRecord(video), { frames: undefined });
 
     expect(await deliver(A1)).toEqual(linkWith(NO_PREVIEW));
     expect(find).not.toHaveBeenCalled();
-    expect(get).not.toHaveBeenCalled();
+    expect(has).not.toHaveBeenCalled();
   });
 
-  it('makes no frames for a file or a large image', async () => {
+  it('makes frames only for an MP4 video', async () => {
     const make = maker();
-    const file: Attachment = { ...video, kind: 'file', mime: 'application/zip' } as Attachment;
-    for (const attachment of [file, image(INLINE_IMAGE_MAX_BYTES + 1)]) {
-      const { deliver, find } = setup(attachedRecord(attachment), { frames: make });
+    const webm: Attachment = { ...video, mime: 'video/webm' };
+    const file: Attachment = { ...video, kind: 'file', mime: 'video/mp4' } as Attachment;
+    for (const attachment of [webm, file, image(INLINE_IMAGE_MAX_BYTES + 1)]) {
+      const { deliver, find, defer } = setup(attachedRecord(attachment), { frames: make });
       expect(await deliver(A1)).toEqual(ok(expect.objectContaining({ kind: 'link', preview: NO_PREVIEW })));
       expect(find).not.toHaveBeenCalled();
+      expect(defer).not.toHaveBeenCalled();
     }
     expect(make).not.toHaveBeenCalled();
   });
 
-  it('does not make frames when the link itself is refused', async () => {
-    const make = maker();
-    expect(await setup(attachedRecord(video), { signer: undefined, frames: make }).deliver(A1)).toEqual(err(new UploadsUnavailableError()));
-    expect(make).not.toHaveBeenCalled();
+  it('does not start a make when the link itself is refused', async () => {
+    const { deliver, defer } = setup(attachedRecord(video), { signer: undefined, frames: maker() });
+    expect(await deliver(A1)).toEqual(err(new UploadsUnavailableError()));
+    expect(defer).not.toHaveBeenCalled();
   });
 });
 
