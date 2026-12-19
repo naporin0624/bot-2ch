@@ -114,3 +114,17 @@ describe('redact: long secret keys', () => {
     expect(redact(`export MY_SERVICE_TOKEN_${'X'.repeat(60)}=value`)).toBe(`export MY_SERVICE_TOKEN_${'X'.repeat(60)}=[redacted]`);
   });
 });
+
+describe('redact: unterminated quotes', () => {
+  it('hides everything after an opening quote to the end', () => {
+    expect(redact('token="a b c')).toBe('token=[redacted]');
+    expect(redact("cli --secret 'x y")).toBe('cli --secret [redacted]');
+  });
+
+  it('stays fast on a long unterminated value and on repeated openings', () => {
+    const start = performance.now();
+    redact('password="' + 'a b '.repeat(25_000));
+    redact('password="'.repeat(10_000));
+    expect(performance.now() - start).toBeLessThan(200);
+  });
+});

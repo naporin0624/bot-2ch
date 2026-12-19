@@ -203,3 +203,15 @@ describe('cutting at the redaction cap', () => {
     expect(toToolEvents(post('Bash', { command: blob }))).toEqual([{ kind: 'tool', name: 'Bash' }]);
   });
 });
+
+describe('quoted secret cut at the cap', () => {
+  it('redacts an unterminated quoted value', () => {
+    const token = 'ghp_' + 'a'.repeat(236);
+    const head = Array.from({ length: 8 }, () => token).join(' ');
+    const filler = 'w '.repeat(Math.ceil((2000 - head.length - 30) / 2));
+    const text = `${head} ${filler}password="hunter2 verysecret tail`.padEnd(2300, ' z');
+    const event = toPromptEvent({ ...base, hook_event_name: 'UserPromptSubmit', prompt: text });
+    expect(JSON.stringify(event)).not.toContain('hunter2');
+    expect(JSON.stringify(event)).not.toContain('verysecret');
+  });
+});
