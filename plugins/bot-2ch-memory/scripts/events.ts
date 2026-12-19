@@ -1,5 +1,5 @@
 import { realpathSync } from 'node:fs';
-import { basename, dirname, isAbsolute, join, relative } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
 
 import { redact } from './redact.ts';
 import { fromThrowable } from './result.ts';
@@ -58,17 +58,23 @@ const capForRedaction = (text: string, limit: number): string => {
 
 const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-/** Best effort: the home directory as ~ wherever it is a whole path prefix; a home of / or nothing is left alone. */
-export const tildeHome = (text: string, home: string): string => {
+/** The home directory without trailing slashes; null for / or nothing, which no text is rewritten for. */
+const homeDirOf = (home: string): string | null => {
   const trimmed = home.replace(/\/+$/, '');
-  return trimmed === '' ? text : text.replace(new RegExp(`${escapeRegExp(trimmed)}(?![A-Za-z0-9._-])`, 'g'), '~');
+  return trimmed === '' ? null : trimmed;
+};
+
+/** Best effort: the home directory as ~ wherever it is a whole path prefix. */
+export const tildeHome = (text: string, home: string): string => {
+  const dir = homeDirOf(home);
+  return dir === null ? text : text.replace(new RegExp(`${escapeRegExp(dir)}(?![A-Za-z0-9._-])`, 'g'), '~');
 };
 
 const redactedHead = (text: string, limit: number, place: Place): string => truncate(redact(capForRedaction(tildeHome(text, place.home), limit)), limit);
 
 const within = (base: string, path: string): string | null => {
   const rel = relative(base, path);
-  return rel !== '' && !rel.startsWith('..') && !isAbsolute(rel) ? rel : null;
+  return rel !== '' && rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel) ? rel : null;
 };
 
 // A path the agent wrote through a symlink still names a file under the real root git reported; a new file has only a real parent.
@@ -84,7 +90,8 @@ export const displayPath = (path: string, place: Place): string => {
   if (!isAbsolute(path)) return path;
   const inRoot = within(place.root, path) ?? within(place.root, realPath(path));
   if (inRoot !== null) return inRoot;
-  const inHome = place.home.replace(/\/+$/, '') === '' ? null : within(place.home, path);
+  const home = homeDirOf(place.home);
+  const inHome = home === null ? null : within(home, path);
   return inHome === null ? `…/${basename(path)}` : `~/${inHome}`;
 };
 

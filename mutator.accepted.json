@@ -159,6 +159,10 @@
     "reason": "not reachable under node, not equivalent: the .client() branch (the browser fetch) exists only in the browser bundle the Start compiler builds; vitest runs createIsomorphicFn's .server() branch. Covered only by a browser/E2E run",
     "where": "apps/web/src/features/api/api-fetch.ts:10:27 browserFetch -> undefined"
   },
+  "19sjutyinbd": {
+    "reason": "equivalent: the \\\\\" branch content stops only at a quote, an escaped quote, a lone trailing backslash or the end, and the earlier terminators take the first two; \\\\?$ and \\\\? then match the same rest",
+    "where": "plugins/bot-2ch-memory/scripts/redact.ts:18:3 /((?:secret|token|password|passwd|api[_-]?key)[A-Za-z0-9_.-… -> /((?:secret|token|password|passwd|api[_-]?key)[A-Za-z0-9_.-…"
+  },
   "1aad9ne4rn4": {
     "reason": "equivalent: with an empty service aws4fetch infers s3 from the r2.cloudflarestorage.com host (the GET signature test checks the scope)",
     "where": "apps/web/src/server/services/attachment/presign.ts:51:127 's3' -> ''"
@@ -166,6 +170,10 @@
   "1aai5kr29i6": {
     "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
     "where": "apps/web/src/server/services/attachment/url-fetch.ts:54:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
+  },
+  "1aibhj9ybqg": {
+    "reason": "equivalent: [^']* is greedy over everything but a quote, so an unterminated value already runs to the end without the $ alternative",
+    "where": "plugins/bot-2ch-memory/scripts/redact.ts:18:3 /((?:secret|token|password|passwd|api[_-]?key)[A-Za-z0-9_.-… -> /((?:secret|token|password|passwd|api[_-]?key)[A-Za-z0-9_.-…"
   },
   "1amzxrfo1rh": {
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
@@ -191,17 +199,13 @@
     "reason": "never-default: the thread view's follow / paging states, events and range requests are built only by the view's own drivers and handlers (no public input reaches them); unreachable",
     "where": "apps/web/src/features/thread/paging.ts:40:14 { const _exhaustive: never = state.queued; return _exhausti… -> {}"
   },
-  "1d507029emm": {
-    "reason": "equivalent: [^']* is greedy over everything but a quote, so an unterminated value already runs to the end without the $ alternative",
-    "where": "plugins/bot-2ch-memory/scripts/redact.ts:16:20 /((?:secret|token|password|passwd|api[_-]?key)[A-Za-z0-9_.-… -> /((?:secret|token|password|passwd|api[_-]?key)[A-Za-z0-9_.-…"
-  },
   "1d7dfoz5hci": {
     "reason": "equivalent: PLACEHOLDER_UUID only tests match[1] of RESOURCE_UUID, which is always exactly one 36-character UUID, and the pattern itself is 36 characters, so dropping ^ or $ cannot change the result",
     "where": "scripts/lib/deployment-values.ts:23:26 /^0{8}-0{4}-[0-9]0{3}-[0-9a-f]0{3}-0{12}$/i -> /^0{8}-0{4}-[0-9]0{3}-[0-9a-f]0{3}-0{12}/i"
   },
-  "1dabyabja51": {
-    "reason": "equivalent: fs rejections always carry a string code, so no reachable error separates the check from true",
-    "where": "plugins/bot-2ch-memory/scripts/identity.ts:22:30 typeof code === 'string' -> true"
+  "1dtyeajw669": {
+    "reason": "equivalent: < and <= differ only for the same thread ID listed twice, where either pick is the same thread",
+    "where": "plugins/bot-2ch-memory/scripts/thread.ts:54:108 part.threadID < best.threadID -> part.threadID <= best.threadID"
   },
   "1ebyu9781xp": {
     "reason": "equivalent: hc joins '' and '/' with the route path to the same '/api/...' URL",
@@ -263,10 +267,6 @@
     "reason": "equivalent: the dropped case label falls to the never-default, which returns its switched value, i.e. the same state the case returned",
     "where": "apps/web/src/server/services/sweep/prefix-walk.ts:134:10 'finished' -> ''"
   },
-  "1i3wx79kyd": {
-    "reason": "equivalent: without the 'failed' label the terminal failed state falls to the never-default, which returns the state unchanged, the same as the terminal case",
-    "where": "plugins/bot-2ch-memory/scripts/flush-machine.ts:130:10 'failed' -> ''"
-  },
   "1i47fu4hh2n": {
     "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
     "where": "apps/web/src/server/services/post/writer.ts:81:16 { const _exhaustive: never = effect.kind; return _exhaustiv… -> {}"
@@ -274,6 +274,10 @@
   "1igcdr1ym70": {
     "reason": "never-default: the stream state, events and effects are built by the stream driver from typed callbacks (WS frames are zod-parsed first), never taken from public input; unreachable",
     "where": "packages/domain/src/thread-stream.ts:380:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
+  },
+  "1inowpc6nn8": {
+    "reason": "never-default: FlushState and FlushEvent are built only by flush-machine.ts and the flush driver from typed results (no public input reaches transition or fx); unreachable",
+    "where": "plugins/bot-2ch-memory/scripts/flush-machine.ts:143:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
   },
   "1irnvxt3e8s": {
     "reason": "equivalent: a flushing batch that was not parked has no pending-<id> file, so listing it anyway makes its pending rename ENOENT and claimPending moves on",
@@ -439,10 +443,6 @@
     "reason": "equivalent: with no records the bound is undefined, and undefined < postCount / undefined > 1 are both false, so the answer is null either way; the check only narrows the type",
     "where": "apps/web/src/server/services/thread/window.ts:76:10 highest !== undefined -> true"
   },
-  "1r7t87av7ci": {
-    "reason": "equivalent: without the 'claimed' label the idle + claimed event falls to the never-default, which returns the event; a claimed event has exactly the claimed state's fields (kind 'claimed', batchID, body), so the result is the same value",
-    "where": "plugins/bot-2ch-memory/scripts/flush-machine.ts:40:10 'claimed' -> ''"
-  },
   "1rl1m6e8krc": {
     "reason": "not reachable under node, not equivalent: the .client() branch (the browser fetch) exists only in the browser bundle the Start compiler builds; vitest runs createIsomorphicFn's .server() branch. Covered only by a browser/E2E run",
     "where": "apps/web/src/features/api/api-fetch.ts:5:55 fetch(input, init) -> undefined"
@@ -450,14 +450,6 @@
   "1rvwtww7vws": {
     "reason": "equivalent: only the open phase has a socket field; for any other phase phase.socket is undefined, so the socket comparison already returns the same state",
     "where": "packages/domain/src/thread-stream.ts:222:7 phase.kind !== 'open' -> false"
-  },
-  "1seae383h1v": {
-    "reason": "never-default: FlushState and FlushEvent are built only by flush-machine.ts and the flush driver from typed results (no public input reaches transition); unreachable",
-    "where": "plugins/bot-2ch-memory/scripts/flush-machine.ts:50:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
-  },
-  "1sevl7idcoh": {
-    "reason": "never-default: FlushState and FlushEvent are built only by flush-machine.ts and the flush driver from typed results (no public input reaches transition); unreachable",
-    "where": "plugins/bot-2ch-memory/scripts/flush-machine.ts:155:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
   },
   "1sl39yojtpi": {
     "reason": "never-default: the board batch state is rebuilt by the RoomDO driver from ctx.storage (written only by that driver) and the runtime alarm, and changes come from the notify RPC on the internal ROOM binding (RealtimeService builds them from typed signals); not reachable from public input",
@@ -479,10 +471,6 @@
     "reason": "never-default: decision is built only by decideAccess (pure, internal); not reachable from public input",
     "where": "apps/web/src/server/middleware/access-auth.ts:45:14 { const _exhaustive: never = decision; return _exhaustive; } -> {}"
   },
-  "1u9f3gl8xzs": {
-    "reason": "equivalent: the chmod that follows writeFile sets 0600 on new and old files alike; the mode option only closes a short window",
-    "where": "plugins/bot-2ch-memory/scripts/identity.ts:47:31 { mode: FILE_MODE } -> {}"
-  },
   "1ufiezd356j": {
     "reason": "equivalent: a match always sets both named groups (host and path), and no match leaves groups undefined so both are undefined; the checks only narrow the types",
     "where": "plugins/bot-2ch-memory/scripts/config.ts:63:32 path === undefined -> false"
@@ -502,10 +490,6 @@
   "1w1jlbjiww5": {
     "reason": "never-default: the stream state, events and effects are built by the stream driver from typed callbacks (WS frames are zod-parsed first), never taken from public input; unreachable",
     "where": "packages/domain/src/thread-stream.ts:257:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
-  },
-  "1wgdrzjykbw": {
-    "reason": "never-default: the effect comes from fx(state) in flush-machine.ts and isTerminal removed the other kinds; unreachable",
-    "where": "plugins/bot-2ch-memory/scripts/flush.ts:124:14 { const _exhaustive: never = effect; return _exhaustive; } -> {}"
   },
   "1x6qcs4cyyn": {
     "reason": "equivalent: a number that fails to parse stays undefined, and isPageOf compares it (undefined <= now / >= until - window are false), so decodeHotCursor rejects the cursor either way; the === undefined checks only narrow the type",
@@ -578,10 +562,6 @@
   "20p1hlnuf8x": {
     "reason": "never-default: the board-delete state and events are built only by its own driver and the dialog's typed callbacks, never taken from public input; unreachable",
     "where": "apps/web/src/features/board/board-delete/machine.ts:97:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
-  },
-  "20u0hazhalg": {
-    "reason": "never-default: FlushState and FlushEvent are built only by flush-machine.ts and the flush driver from typed results (no public input reaches transition); unreachable",
-    "where": "plugins/bot-2ch-memory/scripts/flush-machine.ts:69:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
   "21bbml6djlc": {
     "reason": "never-default: the heartbeat is built by the stream automaton (quietFrom / heartbeatOnFrame / onHeartbeatDue), never taken from public input; unreachable",
@@ -815,10 +795,6 @@
     "reason": "never-default: orientation is computed by orientationOf in the same module and is always one of 'upright' | 'turned' | 'unknown'; unreachable",
     "where": "apps/web/src/server/services/attachment/video-size.ts:71:14 { const _exhaustive: never = orientation; return _exhaustive; } -> {}"
   },
-  "2cggtravhi": {
-    "reason": "equivalent: node:fs rejects with Errors whose code is a string or absent; an absent code is undefined instead of null, and isMissing compares to 'ENOENT' either way",
-    "where": "plugins/bot-2ch-memory/scripts/spool.ts:24:30 typeof code === 'string' -> true"
-  },
   "2cgnbp7esm7": {
     "reason": "equivalent: a claim that changed the session always yields completing (transition table); the check only narrows the type",
     "where": "apps/web/src/server/services/attachment/presigned.ts:181:32 to.kind !== 'completing' -> false"
@@ -967,6 +943,10 @@
     "reason": "equivalent: an empty catch block also returns undefined",
     "where": "apps/web/src/features/api/client.ts:41:11 { return undefined; } -> {}"
   },
+  "8h5rba0eub": {
+    "reason": "equivalent: without the 'done' label the terminal done state falls to the never-default, which returns the state unchanged, the same as the terminal case",
+    "where": "plugins/bot-2ch-memory/scripts/flush-machine.ts:118:10 'done' -> ''"
+  },
   "8s2wpmhbb4": {
     "reason": "equivalent: a failed parse carries no value, so field() of it yields undefined and the missing-field check returns null all the same",
     "where": "plugins/bot-2ch-memory/scripts/events.ts:61:7 !parsed.ok -> false"
@@ -975,13 +955,13 @@
     "reason": "never-default: the state and event are built by the UI driver (and PostBody by our own REST API); never taken from public input",
     "where": "apps/web/src/features/markdown/read-more.ts:86:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
+  "96mdl7vy8j": {
+    "reason": "never-default: the effect comes from fx(state) in flush-machine.ts and isTerminal removed the other kinds; unreachable",
+    "where": "plugins/bot-2ch-memory/scripts/flush.ts:110:14 { const _exhaustive: never = effect; return _exhaustive; } -> {}"
+  },
   "9bz5atyp4s": {
     "reason": "never-default: the thread view's follow / paging states, events and range requests are built only by the view's own drivers and handlers (no public input reaches them); unreachable",
     "where": "apps/web/src/features/thread/paging.ts:73:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
-  },
-  "9juu53es3x": {
-    "reason": "never-default: FlushState and FlushEvent are built only by flush-machine.ts and the flush driver from typed results (no public input reaches transition); unreachable",
-    "where": "plugins/bot-2ch-memory/scripts/flush-machine.ts:90:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
   "a8xy3xq028": {
     "reason": "equivalent: startMake runs fx on transition(absent, requested) = making, whose fx is exactly [make] (pinned in frame-sheet.test.ts), so the effect.kind === 'make' guard is always true",
@@ -1035,10 +1015,6 @@
     "reason": "never-default: UploadSession / UploadEvent / UploadRejection are built by the domain and services; rows are rebuilt by sessionOf and the rejection JSON is parsed with zod in repositories/uploads.ts",
     "where": "packages/domain/src/attachment-upload.ts:92:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
-  "d2hsbczrf7": {
-    "reason": "equivalent: [^\"]* is greedy over everything but a quote, so an unterminated value already runs to the end without the $ alternative",
-    "where": "plugins/bot-2ch-memory/scripts/redact.ts:16:20 /((?:secret|token|password|passwd|api[_-]?key)[A-Za-z0-9_.-… -> /((?:secret|token|password|passwd|api[_-]?key)[A-Za-z0-9_.-…"
-  },
   "ddbffygf1w": {
     "reason": "equivalent: the error is swallowed by the driver's settle (pullFailed); its name is never read",
     "where": "apps/web/src/realtime/use-thread-stream.ts:28:17 'ThreadCacheMissingError' -> ''"
@@ -1050,10 +1026,6 @@
   "drejjw3wbr": {
     "reason": "never-default: the stream state, events and effects are built by the stream driver from typed callbacks (WS frames are zod-parsed first), never taken from public input; unreachable",
     "where": "packages/domain/src/thread-stream.ts:493:14 { const _exhaustive: never = life; return _exhaustive; } -> {}"
-  },
-  "dxdbwip69y": {
-    "reason": "never-default: FlushState and FlushEvent are built only by flush-machine.ts and the flush driver from typed results (no public input reaches transition); unreachable",
-    "where": "plugins/bot-2ch-memory/scripts/flush-machine.ts:132:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
   },
   "dz84t832f9": {
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
@@ -1146,6 +1118,10 @@
   "k4jxbxg0n4": {
     "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
     "where": "apps/web/src/server/services/post/body-object.ts:27:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
+  },
+  "kbcmmtj97z": {
+    "reason": "never-default: FlushState and FlushEvent are built only by flush-machine.ts and the flush driver from typed results (no public input reaches transition or fx); unreachable",
+    "where": "plugins/bot-2ch-memory/scripts/flush-machine.ts:102:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
   "kc9rs4wue5": {
     "reason": "equivalent: execFile pipes stdin by default, so child.stdin is never null here",
@@ -1263,6 +1239,14 @@
     "reason": "never-default: segments come from splitReplyRefs in the same module; not reachable from input",
     "where": "apps/web/src/features/markdown/reply-anchor.ts:47:16 { const _exhaustive: never = segment; return _exhaustive; } -> {}"
   },
+  "pxgkvxzg1t": {
+    "reason": "equivalent: the \"…\" branch content [^\"\\\\]|\\\\[\\s\\S] stops only at a quote, a lone trailing backslash or the end, and the quote terminator comes first; \\\\?$ and \\\\? then match the same rest",
+    "where": "plugins/bot-2ch-memory/scripts/redact.ts:18:3 /((?:secret|token|password|passwd|api[_-]?key)[A-Za-z0-9_.-… -> /((?:secret|token|password|passwd|api[_-]?key)[A-Za-z0-9_.-…"
+  },
+  "q2pum3ner1": {
+    "reason": "never-default: FlushState and FlushEvent are built only by flush-machine.ts and the flush driver from typed results (no public input reaches transition or fx); unreachable",
+    "where": "plugins/bot-2ch-memory/scripts/flush-machine.ts:59:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
+  },
   "qokaswlso7": {
     "reason": "unreachable: drive() returns only when fx(state) is empty, i.e. fetched or failed; checking / fetching never come back",
     "where": "apps/web/src/server/services/attachment/fetcher.ts:154:12 'fetching' -> ''"
@@ -1371,10 +1355,6 @@
     "reason": "never-default: the verdict is built by judgeURL in the fetch driver (only safe | unsafe | unresolved), never taken raw from public input; unreachable",
     "where": "apps/web/src/server/services/attachment/url-fetch.ts:64:14 { const _exhaustive: never = verdict; return _exhaustive; } -> {}"
   },
-  "w61nqypbws": {
-    "reason": "never-default: FlushState and FlushEvent are built only by flush-machine.ts and the flush driver from typed results (no public input reaches transition); unreachable",
-    "where": "plugins/bot-2ch-memory/scripts/flush-machine.ts:110:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
-  },
   "waxtydvi17": {
     "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
     "where": "packages/domain/src/room.ts:81:10 'closing' -> ''"
@@ -1431,6 +1411,10 @@
     "reason": "never-default: the thread view's follow / paging states, events and range requests are built only by the view's own drivers and handlers (no public input reaches them); unreachable",
     "where": "apps/web/src/features/thread/paging.ts:87:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
   },
+  "zduizcce9j": {
+    "reason": "never-default: FlushState and FlushEvent are built only by flush-machine.ts and the flush driver from typed results (no public input reaches transition or fx); unreachable",
+    "where": "plugins/bot-2ch-memory/scripts/flush-machine.ts:79:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
+  },
   "zhob079o0n": {
     "reason": "never-default: errors and denial reasons come from service ResultAsync error channels (typed classes), not from MCP or HTTP input",
     "where": "apps/web/src/server/mcp/tool-result.ts:20:14 { const _exhaustive: never = reason; return _exhaustive; } -> {}"
@@ -1442,6 +1426,10 @@
   "zpn7ry07wc": {
     "reason": "never-default: sort comes from MCP hot_threads / REST GET /api/hot args, validated by z.enum (hotSortSchema) in social-params (the /hot and / URL params by hotSortSchema.safeParse) before it reaches here; unreachable",
     "where": "packages/domain/src/hot-cursor.ts:32:14 { const _exhaustive: never = sort; return _exhaustive; } -> {}"
+  },
+  "zpomaju2us": {
+    "reason": "never-default: FlushState and FlushEvent are built only by flush-machine.ts and the flush driver from typed results (no public input reaches transition or fx); unreachable",
+    "where": "plugins/bot-2ch-memory/scripts/flush-machine.ts:122:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
   },
   "zugdvylaga": {
     "reason": "equivalent: with a null trip, readSince(null) finds no own key and fetchRecall skips get_mentions, so since only feeds a call that is not made and the cursor stays null",

@@ -121,17 +121,19 @@ const nextSinceOf = (result: unknown, since: string | null): string | null => {
 export type CanPage = () => boolean;
 
 // A cursor continues the poll its first page started (the board refuses since next to it); every page has the same next_since.
-const laterMentions = async (canPage: CanPage, client: MCPClient, trip: string, cursor: unknown, pagesLeft: number): Promise<readonly unknown[]> => {
+const mentionsOf = (page: unknown): readonly Mention[] => rowsOf(page, 'mentions').flatMap((row) => toMention(row) ?? []);
+
+const laterMentions = async (canPage: CanPage, client: MCPClient, trip: string, cursor: unknown, pagesLeft: number): Promise<readonly Mention[]> => {
   if (typeof cursor !== 'string' || pagesLeft === 0 || !canPage()) return [];
   const page = await callSafely(client, 'get_mentions', { trip, cursor });
-  return [...rowsOf(page, 'mentions'), ...(await laterMentions(canPage, client, trip, fieldOf(page, 'next_cursor'), pagesLeft - 1))];
+  return [...mentionsOf(page), ...(await laterMentions(canPage, client, trip, fieldOf(page, 'next_cursor'), pagesLeft - 1))];
 };
 
-const readMentions = async (canPage: CanPage, client: MCPClient, trip: string | null, since: string | null): Promise<{ readonly rows: readonly unknown[]; readonly nextSince: string | null }> => {
-  if (trip === null) return { rows: [], nextSince: since };
+const readMentions = async (canPage: CanPage, client: MCPClient, trip: string | null, since: string | null): Promise<{ readonly mentions: readonly Mention[]; readonly nextSince: string | null }> => {
+  if (trip === null) return { mentions: [], nextSince: since };
   const first = await callSafely(client, 'get_mentions', { trip, ...(since === null ? {} : { since }) });
   const later = await laterMentions(canPage, client, trip, fieldOf(first, 'next_cursor'), MENTION_PAGES - 1);
-  return { rows: [...rowsOf(first, 'mentions'), ...later], nextSince: nextSinceOf(first, since) };
+  return { mentions: [...mentionsOf(first), ...later], nextSince: nextSinceOf(first, since) };
 };
 
 /** Fail-open: any error leaves its side empty (and the cursor where it was). Mentions follow up to three pages while time allows. */
@@ -140,7 +142,7 @@ export const fetchRecall = async (canPage: CanPage, client: MCPClient, threadID:
   const mentions = await readMentions(canPage, client, trip, since);
   return {
     posts: rowsOf(thread, 'posts').flatMap((row) => toPost(row) ?? []),
-    mentions: mentions.rows.flatMap((row) => toMention(row) ?? []),
+    mentions: mentions.mentions,
     nextSince: mentions.nextSince,
   };
 };

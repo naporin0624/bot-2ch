@@ -174,6 +174,9 @@ describe('renderRecall', () => {
     expect(out.length).toBeLessThanOrEqual(10_000);
     expect(out).toContain('m80 ');
     expect(out).not.toContain('m1 ');
+    // Whole mentions are dropped, not cut: the text ends on a complete one and keeps as many as fit.
+    expect(out.endsWith('y'.repeat(290))).toBe(true);
+    expect(out.split('> 呼びかけ').length - 1).toBeGreaterThan(20);
     const huge = render({ notices: ['z'.repeat(20_000)] });
     expect(huge.length).toBe(10_000);
   });
@@ -351,10 +354,10 @@ describe('fetchRecall: mention pages', () => {
   it('follows next_cursor, without since, up to three pages, newest first', async () => {
     const { client, calls } = fakeClient(pages);
     const out = await fetchRecall(ALWAYS, client, null, SELF, 'ms1_1');
-    expect(calls.map((call) => call.args)).toEqual([
-      { trip: SELF, since: 'ms1_1' },
-      { trip: SELF, cursor: 'mc1_a' },
-      { trip: SELF, cursor: 'mc1_b' },
+    expect(calls).toEqual([
+      { name: 'get_mentions', args: { trip: SELF, since: 'ms1_1' } },
+      { name: 'get_mentions', args: { trip: SELF, cursor: 'mc1_a' } },
+      { name: 'get_mentions', args: { trip: SELF, cursor: 'mc1_b' } },
     ]);
     expect(out.mentions.map((m) => m.no)).toEqual([9, 8, 7]);
     expect(out.nextSince).toBe('ms1_9');

@@ -178,6 +178,12 @@ describe('readProject', () => {
       expect(await readProject(root)).toEqual({ ok: true, value: { key: root.split('/').pop(), root, hasMarker: true } });
     });
 
+    it('ignores the marker outside git even when ls-files would call it untracked', async () => {
+      const root = repoWithMarker();
+      fakeGit('  rev-parse) exit 128 ;;\n  ls-files) exit 1 ;;');
+      expect(await readProject(root)).toMatchObject({ ok: true, value: { root, hasMarker: false } });
+    });
+
     it('reads an empty answer as none', async () => {
       const root = repoWithMarker();
       fakeGit('  rev-parse) exit 0 ;;');

@@ -245,6 +245,18 @@ describe('ensureThread: open parts only', () => {
     expect(await ensureThread(client, 'b', 'a', KEY, memoryCache(), null)).toEqual(ok({ threadID: 'T1', part: 1 }));
   });
 
+  it('numbers the next part from the full parts even when near-miss titles are listed first', async () => {
+    const threads = [thread('memory: o/r-fork', 'X1', 'full'), thread('memory: o/r', 'T1', 'full'), thread('memory: o/r Part2', 'T2', 'full')];
+    const { calls, client } = fakeClient((call) => (call.name === 'list_threads' ? listing(threads) : created('T3')));
+    expect(await ensureThread(client, 'b', 'a', KEY, memoryCache(), null)).toEqual(ok({ threadID: 'T3', part: 3 }));
+    expect(calls[1]?.args).toMatchObject({ title: 'memory: o/r Part3' });
+  });
+
+  it('picks the higher open part even when a lower one with a smaller ID is listed after it', async () => {
+    const { client } = fakeClient(() => listing([thread('memory: o/r Part3', 'Z3'), thread('memory: o/r', 'A1')]));
+    expect(await ensureThread(client, 'b', 'a', KEY, memoryCache(), null)).toEqual(ok({ threadID: 'Z3', part: 3 }));
+  });
+
   it('picks the same one of two open threads of one part, whatever the listing order', async () => {
     const both = [thread('memory: o/r Part2', 'T2b'), thread('memory: o/r Part2', 'T2a')];
     expect(await ensureThread(fakeClient(() => listing(both)).client, 'b', 'a', KEY, memoryCache(), null)).toEqual(ok({ threadID: 'T2a', part: 2 }));
@@ -267,6 +279,13 @@ describe('ensureThread past a thread the post met', () => {
     const { calls, client } = fakeClient((call) => (call.name === 'list_threads' ? listing([thread('memory: o/r', 'T1', 'full')]) : created('T2')));
     expect(await ensureThread(client, 'b', 'a', KEY, cache, { reason: 'full', threadID: 'T1' })).toEqual(ok({ threadID: 'T2', part: 2 }));
     expect(calls[1]?.args).toMatchObject({ title: 'memory: o/r Part2', idempotency_key: `mem-thread-${KEY_HASH}-2` });
+  });
+
+  it('lists again past a thread even when the cache cannot forget it', async () => {
+    const stuck: ThreadCache = { get: () => ({ threadID: 'T1', part: 1 }), set: () => undefined, delete: () => undefined };
+    const { calls, client } = fakeClient(() => listing([thread('memory: o/r Part2', 'T2')]));
+    expect(await ensureThread(client, 'b', 'a', KEY, stuck, { reason: 'full', threadID: 'T1' })).toEqual(ok({ threadID: 'T2', part: 2 }));
+    expect(calls.map((c) => c.name)).toEqual(['list_threads']);
   });
 
   it('never picks the thread it is past, even when the listing still shows it open', async () => {

@@ -317,6 +317,41 @@ describe('paths on the board', () => {
     expect(toPromptEvent({ ...base, hook_event_name: 'UserPromptSubmit', prompt: '/home/u2/a /home/u.bak' })).toEqual({ kind: 'prompt', text: '/home/u2/a /home/u.bak' });
   });
 
+  it.each([
+    ['the root itself', '/repo', '…/repo'],
+    ['a file whose name starts with two dots', '/repo/..notes.md', '..notes.md'],
+    ['the parent of the root', '/', '…/'],
+  ])('writes %s', (_name, filePath, shown) => {
+    expect(toToolEvents(post('Write', { file_path: filePath }))).toEqual([{ kind: 'edit', path: shown }]);
+  });
+
+  it('reads a symlinked file by the file it points to', () => {
+    const real = realpathSync(mkdtempSync(join(tmpdir(), 'bot2ch-place-')));
+    dirs.push(real);
+    mkdirSync(join(real, 'repo', 'src'), { recursive: true });
+    mkdirSync(join(real, 'elsewhere'));
+    writeFileSync(join(real, 'repo', 'src', 'a.ts'), '');
+    symlinkSync(join(real, 'repo', 'src', 'a.ts'), join(real, 'elsewhere', 'link.ts'));
+    const place: Place = { root: join(real, 'repo'), home: '/home/u' };
+    expect(toToolEvents(post('Edit', { file_path: join(real, 'elsewhere', 'link.ts') }), place)).toEqual([{ kind: 'edit', path: 'src/a.ts' }]);
+  });
+
+  it('treats a home directory with trailing slashes as the directory itself', () => {
+    const place: Place = { root: '/repo', home: '/home/u//' };
+    expect(toPromptEvent({ ...base, hook_event_name: 'UserPromptSubmit', prompt: 'see /home/u/x' }, place)).toEqual({ kind: 'prompt', text: 'see ~/x' });
+    expect(toToolEvents(post('Write', { file_path: '/home/u/x.md' }), place)).toEqual([{ kind: 'edit', path: '~/x.md' }]);
+  });
+
+  it('matches the home directory literally, not as a pattern', () => {
+    const place: Place = { root: '/repo', home: '/home/a+b.c' };
+    const prompt = '/home/a+b.c/x /home/aabXc/y /home/a+bXc/z';
+    expect(toPromptEvent({ ...base, hook_event_name: 'UserPromptSubmit', prompt }, place)).toEqual({ kind: 'prompt', text: '~/x /home/aabXc/y /home/a+bXc/z' });
+  });
+
+  it('writes no file as under home when home is / or only slashes', () => {
+    for (const home of ['/', '//', '']) expect(toToolEvents(post('Write', { file_path: '/etc/hosts' }), { root: '/repo', home })).toEqual([{ kind: 'edit', path: '…/hosts' }]);
+  });
+
   it('replaces nothing when the home directory is / or empty', () => {
     const text = 'see /etc/a';
     expect(toPromptEvent({ ...base, hook_event_name: 'UserPromptSubmit', prompt: text }, { root: '/repo', home: '/' })).toEqual({ kind: 'prompt', text });

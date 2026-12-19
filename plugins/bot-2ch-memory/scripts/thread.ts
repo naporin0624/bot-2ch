@@ -51,7 +51,9 @@ const toParts = (key: string, threads: readonly Listed[]): readonly Part[] =>
   });
 
 // Two participants can open the same Part; the lower ID breaks the tie so both pick the same thread.
-const highest = (parts: readonly Part[]): Part | undefined => [...parts].sort((a, b) => b.part - a.part || (a.threadID < b.threadID ? -1 : 1))[0];
+const isHigher = (part: Part, best: Part): boolean => part.part > best.part || (part.part === best.part && part.threadID < best.threadID);
+
+const highest = (parts: readonly Part[]): Part | undefined => parts.reduce<Part | undefined>((best, part) => (best === undefined || isHigher(part, best) ? part : best), undefined);
 
 // A deleted thread still owns its key (create_thread answers it as a duplicate), so the next one is keyed past it.
 const threadKey = (key: string, part: number, past: Past | null): string => `mem-thread-${sha16(key)}-${part}${past?.reason === 'gone' ? `-${sha16(past.threadID)}` : ''}`;

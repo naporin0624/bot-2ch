@@ -209,6 +209,16 @@ describe('saveTrip', () => {
     });
   });
 
+  it('drops a stored trip that lacks its trip or its fingerprint when it writes', async () => {
+    const dir = await freshDir();
+    await writeFile(identityPath(dir), JSON.stringify({ trips: { codex: { trip: 'DDDDDDDDDD' } } }));
+    await saveTrip(dir, 's', 'claude-code', 'CCCCCCCCCC');
+    expect(JSON.parse(await readFile(identityPath(dir), 'utf8'))).toEqual({ trips: { 'claude-code': { trip: 'CCCCCCCCCC', of: fingerprintOf('s', 'claude-code') } } });
+    await writeFile(identityPath(dir), JSON.stringify({ trips: { codex: { of: 'ffffffffffffffff' } } }));
+    await saveTrip(dir, 's', 'claude-code', 'CCCCCCCCCC');
+    expect(JSON.parse(await readFile(identityPath(dir), 'utf8'))).toEqual({ trips: { 'claude-code': { trip: 'CCCCCCCCCC', of: fingerprintOf('s', 'claude-code') } } });
+  });
+
   it('reports an io error when the directory cannot be created', async () => {
     const dir = await freshDir();
     const file = join(dir, 'plain-file');
