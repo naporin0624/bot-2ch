@@ -6,16 +6,17 @@
  * once. A flush claims the spool by renaming it to flushing-<batchID> (only one rename can win), resolves the
  * memory thread, and posts the batch with idempotency_key = "mem-" + batchID. The board keeps one post per
  * (principal, key) and answers a resend on the same thread as a duplicate, even once the thread is full (the key
- * is looked up before the capacity, packages/domain decidePost); the same key on another thread is key-in-use.
+ * is looked up before the capacity, packages/domain decidePost); the same key on another thread is key-in-use,
+ * which the driver reads as posted (the batch is already on the board).
  * A response can be lost after the post landed. THREAD_FULL rolls over to the next Part (create_thread with the
  * same key). Retries are bounded by MAX_ATTEMPTS; a failed flush restores its batch, keeping its batchID, so the
  * next Stop re-sends the same key.
  *
  *   CLAIM_BY_COPY     <-> false: claim is rename(spool, flushing-<id>); true: copy the spool, drop it after posting
  *   RESTORE_KEEPS_ID  <-> true: restore{batchID} parks the batch with its id; false: merges it back into the spool
- *   Proc variants     <-> FlushState (idle / claimed / posting{part, attempt} / rollover{part, attempt} / done / failed)
+ *   Proc variants     <-> FlushState (idle / claimed / posting / rollover / done{batchID} / empty / failed{batchID})
  *   Ev                <-> FlushEvent; flush(p, ev) <-> transition()
- *   claim / resolve / post / rollover / restore <-> fx = claim / resolveThread / post / createNextPart / restore
+ *   claim / resolve / post / rollover / discard / restore <-> fx = claim / resolveThread / post / createNextPart / discard / restore
  *
  * Commands (from the repo root, MISE_EXEC_AUTO_INSTALL=0):
  *   mise exec -- quint typecheck specs/memory-flush.qnt
@@ -39,7 +40,7 @@ module memoryFlush {
   pure val PART_CAP = 2
 
   type Attempt = { batch: int, part: int, attempt: int }
-  type Proc = Idle | Claimed(int) | Posting(Attempt) | Rollover(Attempt) | Done | Failed(int)
+  type Proc = Idle | Claimed(int) | Posting(Attempt) | Rollover(Attempt) | Done(int) | Empty | Failed(int)
   type Ev = EvResolved(int) | EvPosted | EvFull(int) | EvTransient | EvFatal
   /** What the network did with one call: answered, applied but lost the answer, or failed before the board. */
   type Net = Ok | Lost | Transient | Fatal
@@ -78,14 +79,14 @@ module memoryFlush {
         | _ => p
       }
     | Posting(s) => match ev {
-        | EvPosted => Done
+        | EvPosted => Done(s.batch)
         | EvFull(part) => Rollover({ batch: s.batch, part: part, attempt: 1 })
         | EvTransient => if (s.attempt < MAX_ATTEMPTS) Posting({ ...s, attempt: s.attempt + 1 }) else Failed(s.batch)
         | EvFatal => Failed(s.batch)
         | _ => p
       }
     | Rollover(s) => match ev {
-        | EvPosted => Done
+        | EvPosted => Done(s.batch)
         | EvTransient => if (s.attempt < MAX_ATTEMPTS) Rollover({ ...s, attempt: s.attempt + 1 }) else Failed(s.batch)
         | EvFatal => Failed(s.batch)
         | _ => p
@@ -105,28 +106,20 @@ module memoryFlush {
 
   pure def answer(reply: Reply, part: int): Ev = match reply {
     | Applied => EvPosted
-    | KeyInUse => EvFatal
+    | KeyInUse => EvPosted
     | Full => EvFull(part + 1)
   }
 
-  /** The driver after a call: posted deletes flushing-<id> (and, when copying, drops those events from the spool). */
-  pure def settle(st: World, pid: str, b: int, after: Proc): World =
-    if (after == Done) {
-      ...st,
-      procs: st.procs.set(pid, after),
-      flushing: without(st.flushing, b),
-      spool: if (CLAIM_BY_COPY) st.spool.exclude(st.flushing.get(b)) else st.spool,
-    }
-    else { ...st, procs: st.procs.set(pid, after) }
+  pure def settle(st: World, pid: str, after: Proc): World = { ...st, procs: st.procs.set(pid, after) }
 
   pure def call(st: World, pid: str, s: Attempt, create: bool, net: Net): World =
     val served = serve(st.board, { key: s.batch, events: st.flushing.get(s.batch), part: s.part }, create)
     val proc = st.procs.get(pid)
     match net {
-      | Ok => settle({ ...st, board: served.board }, pid, s.batch, flush(proc, answer(served.reply, s.part)))
-      | Lost => settle({ ...st, board: served.board, lost: st.lost + 1 }, pid, s.batch, flush(proc, EvTransient))
-      | Transient => settle(st, pid, s.batch, flush(proc, EvTransient))
-      | Fatal => settle(st, pid, s.batch, flush(proc, EvFatal))
+      | Ok => settle({ ...st, board: served.board }, pid, flush(proc, answer(served.reply, s.part)))
+      | Lost => settle({ ...st, board: served.board, lost: st.lost + 1 }, pid, flush(proc, EvTransient))
+      | Transient => settle(st, pid, flush(proc, EvTransient))
+      | Fatal => settle(st, pid, flush(proc, EvFatal))
     }
 
   pure def isIdle(p: Proc): bool = match p { | Idle => true | _ => false }
@@ -137,6 +130,8 @@ module memoryFlush {
   pure def attemptOf(p: Proc): Attempt = match p { | Posting(s) => s | Rollover(s) => s | _ => { batch: -1, part: 0, attempt: 0 } }
   /** The batch a failed process holds, or -1. */
   pure def failedBatch(p: Proc): int = match p { | Failed(b) => b | _ => -1 }
+  /** The batch a done process posted, or -1. */
+  pure def doneBatch(p: Proc): int = match p { | Done(b) => b | _ => -1 }
 
   action init = all {
     w' = {
@@ -182,7 +177,7 @@ module memoryFlush {
           procs: w.procs.set(pid, Claimed(w.batches)),
         }
       } else {
-        w' = { ...w, procs: w.procs.set(pid, Done) }
+        w' = { ...w, procs: w.procs.set(pid, Empty) }
       },
     }
   }
@@ -225,13 +220,28 @@ module memoryFlush {
     }
   }
 
-  /** A finished run; the next Stop spawns a new flush. */
-  action finish = {
+  /** fx(done) = discard{batchID}: delete flushing-<id> (copying: drop those events from the spool); the run ends. */
+  action discard = {
     nondet pid = PIDS.oneOf()
-    all { w.procs.get(pid) == Done, w' = { ...w, procs: w.procs.set(pid, Idle) } }
+    val b = doneBatch(w.procs.get(pid))
+    all {
+      b >= 0,
+      w' = {
+        ...w,
+        flushing: without(w.flushing, b),
+        spool: if (CLAIM_BY_COPY) w.spool.exclude(w.flushing.get(b)) else w.spool,
+        procs: w.procs.set(pid, Idle),
+      },
+    }
   }
 
-  action step = any { record, claim, resolve, post, rollover, restore, finish }
+  /** fx(empty) = none: nothing was claimed; the next Stop spawns a new flush. */
+  action finish = {
+    nondet pid = PIDS.oneOf()
+    all { w.procs.get(pid) == Empty, w' = { ...w, procs: w.procs.set(pid, Idle) } }
+  }
+
+  action step = any { record, claim, resolve, post, rollover, discard, restore, finish }
 
   // --- invariants ---
   /** Every appended event is in the spool, in a flushing or parked batch, or on the board. */

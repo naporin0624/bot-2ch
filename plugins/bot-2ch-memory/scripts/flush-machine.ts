@@ -4,10 +4,11 @@ type Idle = { readonly kind: 'idle' };
 type Claimed = { readonly kind: 'claimed'; readonly batchID: string; readonly body: string };
 type Posting = { readonly kind: 'posting'; readonly batchID: string; readonly body: string; readonly threadID: string; readonly attempt: number };
 type Rollover = { readonly kind: 'rollover'; readonly batchID: string; readonly body: string; readonly part: number; readonly attempt: number };
-type Done = { readonly kind: 'done' };
+type Done = { readonly kind: 'done'; readonly batchID: string };
+type Empty = { readonly kind: 'empty' };
 type Failed = { readonly kind: 'failed'; readonly batchID: string };
 
-export type FlushState = Idle | Claimed | Posting | Rollover | Done | Failed;
+export type FlushState = Idle | Claimed | Posting | Rollover | Done | Empty | Failed;
 
 export type FlushEvent =
   | { readonly kind: 'claimed'; readonly batchID: string; readonly body: string }
@@ -23,6 +24,7 @@ export type FlushEffect =
   | { readonly kind: 'resolveThread' }
   | { readonly kind: 'post'; readonly threadID: string; readonly body: string; readonly idempotencyKey: string }
   | { readonly kind: 'createNextPart'; readonly part: number; readonly body: string; readonly idempotencyKey: string }
+  | { readonly kind: 'discard'; readonly batchID: string }
   | { readonly kind: 'restore'; readonly batchID: string }
   | { readonly kind: 'none' };
 
@@ -38,7 +40,7 @@ const fromIdle = (state: Idle, event: FlushEvent): FlushState => {
     case 'claimed':
       return { kind: 'claimed', batchID: event.batchID, body: event.body };
     case 'nothingToClaim':
-      return { kind: 'done' };
+      return { kind: 'empty' };
     case 'threadResolved':
     case 'posted':
     case 'threadFull':
@@ -74,7 +76,7 @@ const fromClaimed = (state: Claimed, event: FlushEvent): FlushState => {
 const fromPosting = (state: Posting, event: FlushEvent): FlushState => {
   switch (event.kind) {
     case 'posted':
-      return { kind: 'done' };
+      return { kind: 'done', batchID: state.batchID };
     case 'threadFull':
       return { kind: 'rollover', batchID: state.batchID, body: state.body, part: event.part, attempt: 1 };
     case 'transientError':
@@ -95,7 +97,7 @@ const fromPosting = (state: Posting, event: FlushEvent): FlushState => {
 const fromRollover = (state: Rollover, event: FlushEvent): FlushState => {
   switch (event.kind) {
     case 'posted':
-      return { kind: 'done' };
+      return { kind: 'done', batchID: state.batchID };
     case 'transientError':
       return retry(state);
     case 'fatalError':
@@ -112,7 +114,7 @@ const fromRollover = (state: Rollover, event: FlushEvent): FlushState => {
   }
 };
 
-/** done and failed are terminal: the driver stops after their effect. */
+/** done, empty and failed are terminal: the driver stops after their effect. */
 export const transition = (state: FlushState, event: FlushEvent): FlushState => {
   switch (state.kind) {
     case 'idle':
@@ -124,6 +126,7 @@ export const transition = (state: FlushState, event: FlushEvent): FlushState => 
     case 'rollover':
       return fromRollover(state, event);
     case 'done':
+    case 'empty':
     case 'failed':
       return state;
     default: {
@@ -146,6 +149,8 @@ export const fx = (state: FlushState): FlushEffect => {
     case 'failed':
       return { kind: 'restore', batchID: state.batchID };
     case 'done':
+      return { kind: 'discard', batchID: state.batchID };
+    case 'empty':
       return { kind: 'none' };
     default: {
       const _exhaustive: never = state;

@@ -8,7 +8,8 @@ const idle: FlushState = { kind: 'idle' };
 const claimed: FlushState = { kind: 'claimed', batchID: 'b1', body: 'B' };
 const posting = (attempt: number): FlushState => ({ kind: 'posting', batchID: 'b1', body: 'B', threadID: 't1', attempt });
 const rollover = (attempt: number): FlushState => ({ kind: 'rollover', batchID: 'b1', body: 'B', part: 2, attempt });
-const done: FlushState = { kind: 'done' };
+const done: FlushState = { kind: 'done', batchID: 'b1' };
+const empty: FlushState = { kind: 'empty' };
 const failed: FlushState = { kind: 'failed', batchID: 'b1' };
 
 const claimedEvent: FlushEvent = { kind: 'claimed', batchID: 'b1', body: 'B' };
@@ -22,7 +23,7 @@ const fatalError: FlushEvent = { kind: 'fatalError' };
 describe('transition', () => {
   it.each<[string, FlushState, FlushEvent, FlushState]>([
     ['idle + claimed → claimed', idle, claimedEvent, claimed],
-    ['idle + nothingToClaim → done', idle, nothingToClaim, done],
+    ['idle + nothingToClaim → empty', idle, nothingToClaim, empty],
     ['claimed + threadResolved → posting attempt 1', claimed, threadResolved, posting(1)],
     ['claimed + transientError → failed', claimed, transientError, failed],
     ['claimed + fatalError → failed', claimed, fatalError, failed],
@@ -48,9 +49,10 @@ describe('transition', () => {
     posting: ['posted', 'threadFull', 'transientError', 'fatalError'],
     rollover: ['posted', 'transientError', 'fatalError'],
     done: [],
+    empty: [],
     failed: [],
   };
-  const states = [idle, claimed, posting(1), rollover(1), done, failed];
+  const states = [idle, claimed, posting(1), rollover(1), done, empty, failed];
   const ignored = states.flatMap((state) => everyEvent.filter((event) => !accepted[state.kind].includes(event.kind)).map((event) => [state, event] as const));
 
   it.each(ignored)('keeps %o on %o', (state, event) => {
@@ -69,7 +71,8 @@ describe('fx', () => {
     [posting(2), { kind: 'post', threadID: 't1', body: 'B', idempotencyKey: 'mem-b1' }],
     [rollover(1), { kind: 'createNextPart', part: 2, body: 'B', idempotencyKey: 'mem-b1' }],
     [failed, { kind: 'restore', batchID: 'b1' }],
-    [done, { kind: 'none' }],
+    [done, { kind: 'discard', batchID: 'b1' }],
+    [empty, { kind: 'none' }],
   ])('%o → %o', (state, effect) => {
     expect(fx(state)).toEqual(effect);
   });
