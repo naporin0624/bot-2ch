@@ -294,6 +294,18 @@ describe('ensureThread past a thread the post met', () => {
     expect(calls[1]?.args).toMatchObject({ title: 'memory: o/r Part2' });
   });
 
+  it('keys the next part as usual past an archived thread, which the listing still shows', async () => {
+    const { calls, client } = fakeClient((call) => (call.name === 'list_threads' ? listing([thread('memory: o/r', 'T1', 'archived')]) : created('T2')));
+    expect(await ensureThread(client, 'b', 'a', KEY, memoryCache(), { reason: 'gone', threadID: 'T1' })).toEqual(ok({ threadID: 'T2', part: 2 }));
+    expect(calls[1]?.args).toMatchObject({ idempotency_key: `mem-thread-${KEY_HASH}-2` });
+  });
+
+  it('keys past a deleted part even when the earlier parts are still listed', async () => {
+    const { calls, client } = fakeClient((call) => (call.name === 'list_threads' ? listing([thread('memory: o/r', 'T0', 'full')]) : created('T9')));
+    expect(await ensureThread(client, 'b', 'a', KEY, memoryCache(), { reason: 'gone', threadID: 'T1' })).toEqual(ok({ threadID: 'T9', part: 2 }));
+    expect(calls[1]?.args).toMatchObject({ idempotency_key: `mem-thread-${KEY_HASH}-2-${T1_HASH}` });
+  });
+
   it('after a deleted thread creates a fresh one under a key derived from the gone thread', async () => {
     const cache = memoryCache({ [KEY]: { threadID: 'T1', part: 1 } });
     const { calls, client } = fakeClient((call) => (call.name === 'list_threads' ? listing([]) : created('T9')));

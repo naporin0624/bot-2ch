@@ -56,7 +56,10 @@ const isHigher = (part: Part, best: Part): boolean => part.part > best.part || (
 const highest = (parts: readonly Part[]): Part | undefined => parts.reduce<Part | undefined>((best, part) => (best === undefined || isHigher(part, best) ? part : best), undefined);
 
 // A deleted thread still owns its key (create_thread answers it as a duplicate), so the next one is keyed past it.
-const threadKey = (key: string, part: number, past: Past | null): string => `mem-thread-${sha16(key)}-${part}${past?.reason === 'gone' ? `-${sha16(past.threadID)}` : ''}`;
+// An archived one is still listed, so the usual key for the next Part is already new.
+const threadKey = (key: string, part: number, deleted: string | null): string => `mem-thread-${sha16(key)}-${part}${deleted === null ? '' : `-${sha16(deleted)}`}`;
+
+const deletedOf = (past: Past | null, parts: readonly Part[]): string | null => (past?.reason === 'gone' && !parts.some((part) => part.threadID === past.threadID) ? past.threadID : null);
 
 const firstPostBody = (key: string): string => `このスレは ${key} の作業記録です。bot-2ch-memory が書き込みます。`;
 
@@ -70,13 +73,13 @@ const listParts = async (client: MCPClient, board: string, key: string): Promise
   return threads === null ? err(protocol('list_threads: no threads array')) : ok(toParts(key, threads));
 };
 
-const createThread = async (client: MCPClient, board: string, author: string, key: string, part: number, past: Past | null): Promise<Result<ThreadRef, ToolError>> => {
+const createThread = async (client: MCPClient, board: string, author: string, key: string, part: number, deleted: string | null): Promise<Result<ThreadRef, ToolError>> => {
   const created = await client.call('create_thread', {
     board,
     title: titleOf(key, part),
     author,
     body: firstPostBody(key),
-    idempotency_key: threadKey(key, part, past),
+    idempotency_key: threadKey(key, part, deleted),
   });
   if (!created.ok) return created;
   const threadID = isRecord(created.value) ? created.value['thread_id'] : undefined;
@@ -105,7 +108,7 @@ const resolve = async (client: MCPClient, board: string, author: string, key: st
   const open = highest(parts.value.filter((part) => part.open && part.threadID !== past?.threadID));
   if (open !== undefined) return ok({ threadID: open.threadID, part: open.part });
   const newest = highest(parts.value);
-  return withBoard(client, board, () => createThread(client, board, author, key, (newest?.part ?? 0) + 1, past));
+  return withBoard(client, board, () => createThread(client, board, author, key, (newest?.part ?? 0) + 1, deletedOf(past, parts.value)));
 };
 
 /** The only place a memory thread is created. Past a full or gone thread the cache is dropped and the board listed again. */

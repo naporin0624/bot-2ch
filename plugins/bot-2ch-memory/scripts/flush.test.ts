@@ -406,7 +406,7 @@ describe('runFlush', () => {
       return args['thread_id'] === 'T1' ? err(tool('THREAD_ARCHIVED')) : ok({});
     });
     expect(await runFlush(depsWith(client, cached()))).toEqual({ kind: 'posted', trip: null });
-    expect(calls[2]?.args).toMatchObject({ title: 'memory: o/r Part2', idempotency_key: `mem-thread-${KEY_HASH}-2-${sha16('T1')}` });
+    expect(calls[2]?.args).toMatchObject({ title: 'memory: o/r Part2', idempotency_key: `mem-thread-${KEY_HASH}-2` });
     expect(calls[3]?.args['thread_id']).toBe('T2');
   });
 
