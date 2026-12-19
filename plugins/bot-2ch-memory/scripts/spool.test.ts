@@ -19,6 +19,9 @@ afterEach(() => {
 
 const spoolFiles = (): string[] => (existsSync(join(dataDir, 'spool')) ? readdirSync(join(dataDir, 'spool')).sort() : []);
 const at = (ms: number) => () => ms;
+const KEY = 'o/r';
+// sha256('o/r') in hex, first 16 characters
+const PENDING = 'pending-964584196b5c2751-';
 const prompt: SpoolEvent = { kind: 'prompt', text: 'テストを直して' };
 const edit: SpoolEvent = { kind: 'edit', path: 'a.ts' };
 const writeSpool = (name: string, lines: readonly string[]): void => {
@@ -88,27 +91,27 @@ describe('batchIDOf', () => {
 
 describe('claim', () => {
   it('returns null when nothing was spooled', async () => {
-    expect(await claim(dataDir, 's1', at(1000))).toEqual(ok(null));
+    expect(await claim(dataDir, 's1', KEY, at(1000))).toEqual(ok(null));
   });
 
   it('renames the session spool to flushing-<batchID> and returns its events', async () => {
     await appendEvent(dataDir, 's1', prompt);
     await appendEvent(dataDir, 's1', edit);
-    expect(await claim(dataDir, 's1', at(1000))).toEqual(ok({ batchID: 's1-1000', events: [prompt, edit] }));
+    expect(await claim(dataDir, 's1', KEY, at(1000))).toEqual(ok({ batchID: 's1-1000', events: [prompt, edit] }));
     expect(spoolFiles()).toEqual(['flushing-s1-1000.jsonl']);
   });
 
   it('spools and claims a session whose ID is not filename-safe', async () => {
     await appendEvent(dataDir, '../evil', prompt);
-    const claimed = await claim(dataDir, '../evil', at(7));
+    const claimed = await claim(dataDir, '../evil', KEY, at(7));
     expect(claimed).toEqual(ok({ batchID: batchIDOf('../evil', 7), events: [prompt] }));
     expect(existsSync(join(dataDir, 'evil.jsonl'))).toBe(false);
   });
 
   it('gives the events to only one of two concurrent claims', async () => {
     await appendEvent(dataDir, 's1', prompt);
-    const first = claim(dataDir, 's1', at(1000));
-    const second = claim(dataDir, 's1', at(1001));
+    const first = claim(dataDir, 's1', KEY, at(1000));
+    const second = claim(dataDir, 's1', KEY, at(1001));
     const results = [await first, await second];
     const winners = results.filter((result) => result.ok && result.value !== null);
     expect(winners).toHaveLength(1);
@@ -125,6 +128,8 @@ describe('claim', () => {
       JSON.stringify({ kind: 'tool' }),
       JSON.stringify({ kind: 'last', text: 1 }),
       JSON.stringify({ kind: 'other', text: 'x' }),
+      JSON.stringify({ kind: 'constructor', text: 'x' }),
+      JSON.stringify({ text: 'no kind' }),
       JSON.stringify(['prompt']),
       'null',
       '"prompt"',
@@ -135,7 +140,7 @@ describe('claim', () => {
       JSON.stringify(edit),
       JSON.stringify(prompt),
     ]);
-    expect(await claim(dataDir, 's1', at(1))).toEqual(
+    expect(await claim(dataDir, 's1', KEY, at(1))).toEqual(
       ok({
         batchID: 's1-1',
         events: [{ kind: 'command', command: 'pnpm test' }, { kind: 'tool', name: 'Read' }, { kind: 'last', text: 'done' }, edit, prompt],
@@ -145,44 +150,53 @@ describe('claim', () => {
 
   it('takes a restored batch before the session spool, keeping its batch ID', async () => {
     await appendEvent(dataDir, 's1', prompt);
-    await claim(dataDir, 's1', at(1000));
-    expect(await restore(dataDir, 's1-1000')).toEqual(ok(undefined));
-    expect(spoolFiles()).toEqual(['pending-s1-1000.jsonl']);
+    await claim(dataDir, 's1', KEY, at(1000));
+    expect(await restore(dataDir, 's1-1000', KEY)).toEqual(ok(undefined));
+    expect(spoolFiles()).toEqual([`${PENDING}s1-1000.jsonl`]);
     await appendEvent(dataDir, 's2', edit);
-    expect(await claim(dataDir, 's2', at(2000))).toEqual(ok({ batchID: 's1-1000', events: [prompt] }));
-    expect(await claim(dataDir, 's2', at(3000))).toEqual(ok({ batchID: 's2-3000', events: [edit] }));
+    expect(await claim(dataDir, 's2', KEY, at(2000))).toEqual(ok({ batchID: 's1-1000', events: [prompt] }));
+    expect(await claim(dataDir, 's2', KEY, at(3000))).toEqual(ok({ batchID: 's2-3000', events: [edit] }));
+  });
+
+  it('claims a restored batch only for its own project', async () => {
+    await appendEvent(dataDir, 's1', prompt);
+    await claim(dataDir, 's1', KEY, at(1000));
+    await restore(dataDir, 's1-1000', KEY);
+    expect(await claim(dataDir, 's2', 'o/other', at(2000))).toEqual(ok(null));
+    expect(spoolFiles()).toEqual([`${PENDING}s1-1000.jsonl`]);
+    expect(await claim(dataDir, 's2', KEY, at(2000))).toEqual(ok({ batchID: 's1-1000', events: [prompt] }));
   });
 
   it('takes the oldest restored batch first by its claim time', async () => {
-    writeSpool('pending-a-10.jsonl', [JSON.stringify(edit)]);
-    writeSpool('pending-b-5.jsonl', [JSON.stringify(prompt)]);
-    writeSpool('pending-c-7.jsonl', [JSON.stringify(prompt)]);
+    writeSpool(`${PENDING}a-10.jsonl`, [JSON.stringify(edit)]);
+    writeSpool(`${PENDING}b-5.jsonl`, [JSON.stringify(prompt)]);
+    writeSpool(`${PENDING}c-7.jsonl`, [JSON.stringify(prompt)]);
     writeSpool('flushing-z-1.jsonl', [JSON.stringify(prompt)]);
-    writeSpool('pending-ignored.txt', [JSON.stringify(prompt)]);
-    expect(await claim(dataDir, 's9', at(1))).toEqual(ok({ batchID: 'b-5', events: [prompt] }));
-    expect(await claim(dataDir, 's9', at(1))).toEqual(ok({ batchID: 'c-7', events: [prompt] }));
-    expect(await claim(dataDir, 's9', at(1))).toEqual(ok({ batchID: 'a-10', events: [edit] }));
-    expect(await claim(dataDir, 's9', at(1))).toEqual(ok(null));
+    writeSpool(`${PENDING}ignored.txt`, [JSON.stringify(prompt)]);
+    expect(await claim(dataDir, 's9', KEY, at(1))).toEqual(ok({ batchID: 'b-5', events: [prompt] }));
+    expect(await claim(dataDir, 's9', KEY, at(1))).toEqual(ok({ batchID: 'c-7', events: [prompt] }));
+    expect(await claim(dataDir, 's9', KEY, at(1))).toEqual(ok({ batchID: 'a-10', events: [edit] }));
+    expect(await claim(dataDir, 's9', KEY, at(1))).toEqual(ok(null));
   });
 
   it('reads the claim time from the last dash of the batch ID, and none as 0', async () => {
-    writeSpool('pending-a-1-10.jsonl', [JSON.stringify(edit)]);
-    writeSpool('pending-b-5.jsonl', [JSON.stringify(prompt)]);
-    writeSpool('pending-c-1.jsonl', [JSON.stringify(prompt)]);
-    writeSpool('pending-nostamp.jsonl', [JSON.stringify(edit)]);
+    writeSpool(`${PENDING}a-1-10.jsonl`, [JSON.stringify(edit)]);
+    writeSpool(`${PENDING}b-5.jsonl`, [JSON.stringify(prompt)]);
+    writeSpool(`${PENDING}c-1.jsonl`, [JSON.stringify(prompt)]);
+    writeSpool(`${PENDING}nostamp.jsonl`, [JSON.stringify(edit)]);
     const order = [];
     for (let i = 0; i < 4; i++) {
-      const claimed = await claim(dataDir, 's9', at(1));
+      const claimed = await claim(dataDir, 's9', KEY, at(1));
       order.push(claimed.ok ? claimed.value?.batchID : 'error');
     }
     expect(order).toEqual(['nostamp', 'c-1', 'b-5', 'a-1-10']);
   });
 
   it('moves on to the next restored batch when another flush took the oldest', async () => {
-    writeSpool('pending-a-1.jsonl', [JSON.stringify(prompt)]);
-    writeSpool('pending-b-2.jsonl', [JSON.stringify(edit)]);
-    const first = claim(dataDir, 's9', at(1));
-    const second = claim(dataDir, 's9', at(1));
+    writeSpool(`${PENDING}a-1.jsonl`, [JSON.stringify(prompt)]);
+    writeSpool(`${PENDING}b-2.jsonl`, [JSON.stringify(edit)]);
+    const first = claim(dataDir, 's9', KEY, at(1));
+    const second = claim(dataDir, 's9', KEY, at(1));
     const ids = [await first, await second].map((result) => (result.ok ? result.value?.batchID : 'error'));
     expect(ids.sort((a, b) => String(a).localeCompare(String(b)))).toEqual(['a-1', 'b-2']);
   });
@@ -190,7 +204,7 @@ describe('claim', () => {
   it('fails as a value when the claim rename fails for a reason other than a missing file', async () => {
     await appendEvent(dataDir, 's1', prompt);
     mkdirSync(join(dataDir, 'spool', 'flushing-s1-1.jsonl', 'child'), { recursive: true });
-    expect(await claim(dataDir, 's1', at(1))).toEqual(err({ kind: 'io', code: expect.any(String) }));
+    expect(await claim(dataDir, 's1', KEY, at(1))).toEqual(err({ kind: 'io', code: expect.any(String) }));
     expect(existsSync(join(dataDir, 'spool', 's1.jsonl'))).toBe(true);
   });
 
@@ -198,7 +212,7 @@ describe('claim', () => {
     await appendEvent(dataDir, 's1', prompt);
     chmodSync(join(dataDir, 'spool'), 0o300);
     try {
-      expect(await claim(dataDir, 's1', at(1))).toEqual(err({ kind: 'io', code: 'EACCES' }));
+      expect(await claim(dataDir, 's1', KEY, at(1))).toEqual(err({ kind: 'io', code: 'EACCES' }));
     } finally {
       chmodSync(join(dataDir, 'spool'), 0o700);
     }
@@ -206,30 +220,30 @@ describe('claim', () => {
 
   it('fails as a value when the spool path is a file', async () => {
     writeFileSync(join(dataDir, 'spool'), '');
-    expect(await claim(dataDir, 's1', at(1))).toMatchObject({ ok: false, error: { kind: 'io' } });
+    expect(await claim(dataDir, 's1', KEY, at(1))).toMatchObject({ ok: false, error: { kind: 'io' } });
   });
 
   it('puts a batch it could not read back as pending', async () => {
     mkdirSync(join(dataDir, 'spool', 's1.jsonl'), { recursive: true });
-    expect(await claim(dataDir, 's1', at(4))).toMatchObject({ ok: false, error: { kind: 'io' } });
-    expect(spoolFiles()).toEqual(['pending-s1-4.jsonl']);
+    expect(await claim(dataDir, 's1', KEY, at(4))).toMatchObject({ ok: false, error: { kind: 'io' } });
+    expect(spoolFiles()).toEqual([`${PENDING}s1-4.jsonl`]);
   });
 });
 
 describe('restore and discard', () => {
   it('restore is a no-op for a batch that is gone', async () => {
-    expect(await restore(dataDir, 'missing-1')).toEqual(ok(undefined));
+    expect(await restore(dataDir, 'missing-1', KEY)).toEqual(ok(undefined));
   });
 
   it('restore fails as a value on other errors', async () => {
     writeSpool('flushing-s1-1.jsonl', [JSON.stringify(prompt)]);
-    mkdirSync(join(dataDir, 'spool', 'pending-s1-1.jsonl', 'child'), { recursive: true });
-    expect(await restore(dataDir, 's1-1')).toMatchObject({ ok: false, error: { kind: 'io' } });
+    mkdirSync(join(dataDir, 'spool', `${PENDING}s1-1.jsonl`, 'child'), { recursive: true });
+    expect(await restore(dataDir, 's1-1', KEY)).toMatchObject({ ok: false, error: { kind: 'io' } });
   });
 
   it('discard deletes the flushing file and tolerates a missing one', async () => {
     await appendEvent(dataDir, 's1', prompt);
-    await claim(dataDir, 's1', at(1));
+    await claim(dataDir, 's1', KEY, at(1));
     expect(await discard(dataDir, 's1-1')).toEqual(ok(undefined));
     expect(spoolFiles()).toEqual([]);
     expect(await discard(dataDir, 's1-1')).toEqual(ok(undefined));

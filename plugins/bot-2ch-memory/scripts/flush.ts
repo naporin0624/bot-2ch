@@ -76,7 +76,7 @@ const bodyOf = async (material: string, deps: FlushDeps): Promise<string> => {
 };
 
 const runClaim = async (deps: FlushDeps): Promise<Step> => {
-  const claimed = await claim(deps.dataDir, deps.sessionID, deps.now);
+  const claimed = await claim(deps.dataDir, deps.sessionID, deps.key, deps.now);
   if (!claimed.ok || claimed.value === null) return { event: { kind: 'nothingToClaim' }, outcome: null };
   const { batchID, events } = claimed.value;
   const material = renderDigest(events, deps.meta);
@@ -134,7 +134,7 @@ const settle = async (deps: FlushDeps, effect: Terminal, settled: FlushOutcome |
       await discard(deps.dataDir, effect.batchID);
       return settled ?? { kind: 'posted', trip: null };
     case 'restore':
-      await restore(deps.dataDir, effect.batchID);
+      await restore(deps.dataDir, effect.batchID, deps.key);
       return { kind: 'failed' };
     case 'none':
       return settled ?? { kind: 'nothing' };

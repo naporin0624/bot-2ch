@@ -40,8 +40,8 @@
     "where": "apps/web/src/features/markdown/highlight/once.ts:26:14 { const _exhaustive: never = event.kind; return _exhaustive… -> {}"
   },
   "12v0vl0mny2": {
-    "reason": "equivalent: a placeholder batch ID for a non-pending file names a pending file that does not exist; its rename is ENOENT and claimPending moves on",
-    "where": "plugins/bot-2ch-memory/scripts/spool.ts:101:125 [] -> [\"Stryker was here!\"]"
+    "reason": "equivalent: a placeholder batch ID for a name that is not this project's pending file names a pending file that does not exist; its rename is ENOENT and claimPending moves on",
+    "where": "plugins/bot-2ch-memory/scripts/spool.ts:106:61 [] -> [\"Stryker was here!\"]"
   },
   "12v20vs3b43": {
     "reason": "never-default: DetectedKind is built only by detectKind (domain); not reachable from public input",
@@ -163,6 +163,10 @@
     "reason": "equivalent: PLACEHOLDER_UUID only tests match[1] of RESOURCE_UUID, which is always exactly one 36-character UUID, and the pattern itself is 36 characters, so dropping ^ or $ cannot change the result",
     "where": "scripts/lib/deployment-values.ts:23:26 /^0{8}-0{4}-[0-9]0{3}-[0-9a-f]0{3}-0{12}$/i -> /^0{8}-0{4}-[0-9]0{3}-[0-9a-f]0{3}-0{12}/i"
   },
+  "1d867rmu427": {
+    "reason": "not testable: without the await the best-effort rename back to pending still runs and finishes before any later fs call the caller makes; nothing observable depends on its ordering",
+    "where": "plugins/bot-2ch-memory/scripts/spool.ts:88:3 await fromPromise(rename(flushingFile(dataDir, batchID), pe… -> fromPromise(rename(flushingFile(dataDir, batchID), pendingF…"
+  },
   "1ebyu9781xp": {
     "reason": "equivalent: hc joins '' and '/' with the route path to the same '/api/...' URL",
     "where": "apps/web/src/features/api/client.ts:24:65 '/' -> ''"
@@ -186,10 +190,6 @@
   "1f8zy9gf6fl": {
     "reason": "never-default: the walk / file-object state, event and effect are built by the sweep drivers (prefix-walk run(), fromListing, fx) and the upload path, never taken raw from public input; unreachable",
     "where": "apps/web/src/server/services/attachment/file-object.ts:57:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
-  },
-  "1ftuvztavwm": {
-    "reason": "equivalent: a missing or unknown kind makes BUILDERS[kind] undefined, calling it throws inside parseLine's try, which drops the line just as returning null does",
-    "where": "plugins/bot-2ch-memory/scripts/spool.ts:68:10 isKind(kind) -> true"
   },
   "1gcjlykoq21": {
     "reason": "equivalent: without the guard index -1 reads head[1], the EBML magic byte 0x45, whose top bit is clear, so the result is '' anyway",
@@ -374,10 +374,6 @@
   "1qre1ads9yt": {
     "reason": "never-default: the walk / file-object state, event and effect are built by the sweep drivers (prefix-walk run(), fromListing, fx) and the upload path, never taken raw from public input; unreachable",
     "where": "apps/web/src/server/services/sweep/prefix-walk.ts:137:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
-  },
-  "1qubtnzgu69": {
-    "reason": "not testable: without the await the best-effort rename back to pending still runs and finishes before any later fs call the caller makes; nothing observable depends on its ordering",
-    "where": "plugins/bot-2ch-memory/scripts/spool.ts:85:3 await fromPromise(rename(flushingFile(dataDir, batchID), pe… -> fromPromise(rename(flushingFile(dataDir, batchID), pendingF…"
   },
   "1r2h05f4iwu": {
     "reason": "equivalent: with no records the bound is undefined, and undefined < postCount / undefined > 1 are both false, so the answer is null either way; the check only narrows the type",
@@ -779,10 +775,6 @@
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
     "where": "packages/domain/src/room.ts:115:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
   },
-  "2tejj2z8qq": {
-    "reason": "equivalent: a name that only contains pending-…jsonl maps to a batch ID whose pending-<id>.jsonl does not exist, so its rename is ENOENT and claimPending moves on, the same as not listing it",
-    "where": "plugins/bot-2ch-memory/scripts/spool.ts:16:22 /^pending-(.+)\\.jsonl$/ -> /pending-(.+)\\.jsonl$/"
-  },
   "30ofgvvfjz": {
     "reason": "equivalent: the error is swallowed by the driver's settle (pullFailed); its message is never shown",
     "where": "apps/web/src/realtime/use-thread-stream.ts:27:11 'the thread posts query is not in the cache' -> ''"
@@ -983,10 +975,6 @@
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
     "where": "packages/domain/src/thread-lifecycle.ts:57:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
-  "je4220f3i4": {
-    "reason": "equivalent: a kind outside BUILDERS makes BUILDERS[kind] undefined, calling it throws inside parseLine's try, which drops the line just as returning null does",
-    "where": "plugins/bot-2ch-memory/scripts/spool.ts:64:63 KINDS.has(kind) -> true"
-  },
   "jsmm2qxsj7": {
     "reason": "equivalent: an empty catch block also makes highlight return undefined",
     "where": "apps/web/src/features/markdown/highlight/highlighter.ts:21:13 { return undefined; } -> {}"
@@ -1094,10 +1082,6 @@
   "qokaswlso7": {
     "reason": "unreachable: drive() returns only when fx(state) is empty, i.e. fetched or failed; checking / fetching never come back",
     "where": "apps/web/src/server/services/attachment/fetcher.ts:154:12 'fetching' -> ''"
-  },
-  "rajec3aagv": {
-    "reason": "equivalent: a name like pending-x.jsonl.tmp maps to pending-x.jsonl, which does not exist, so its rename is ENOENT and claimPending moves on, the same as not listing it",
-    "where": "plugins/bot-2ch-memory/scripts/spool.ts:16:22 /^pending-(.+)\\.jsonl$/ -> /^pending-(.+)\\.jsonl/"
   },
   "rc07od41ls": {
     "reason": "equivalent: Hono's route() joins the base path with mergePath, which treats '' and '/' as the same root mount",

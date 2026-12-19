@@ -13,7 +13,6 @@ export type ClaimedBatch = { readonly batchID: string; readonly events: readonly
 
 const SAFE_SESSION = /^[A-Za-z0-9_-]{1,64}$/;
 const RESERVED_PREFIX = /^(?:pending|flushing)-/;
-const PENDING_FILE = /^pending-(.+)\.jsonl$/;
 const STAMP = /-([0-9]+)$/;
 
 /** Reads one field of a parsed value; primitives other than null and undefined have none of ours. */
@@ -26,15 +25,19 @@ const toIOError = (e: unknown): SpoolError => {
 
 const isMissing = (error: SpoolError): boolean => error.code === 'ENOENT';
 
+const sha16 = (text: string): string => createHash('sha256').update(text).digest('hex').slice(0, 16);
+
 // The session ID names files and goes into the idempotency key, so anything not filename-safe is hashed.
-const sessionToken = (sessionID: string): string => (SAFE_SESSION.test(sessionID) && !RESERVED_PREFIX.test(sessionID) ? sessionID : createHash('sha256').update(sessionID).digest('hex').slice(0, 16));
+const sessionToken = (sessionID: string): string => (SAFE_SESSION.test(sessionID) && !RESERVED_PREFIX.test(sessionID) ? sessionID : sha16(sessionID));
 
 export const batchIDOf = (sessionID: string, now: number): string => `${sessionToken(sessionID)}-${now}`;
 
 const spoolDir = (dataDir: string): string => join(dataDir, 'spool');
 const sessionFile = (dataDir: string, sessionID: string): string => join(spoolDir(dataDir), `${sessionToken(sessionID)}.jsonl`);
 const flushingFile = (dataDir: string, batchID: string): string => join(spoolDir(dataDir), `flushing-${batchID}.jsonl`);
-const pendingFile = (dataDir: string, batchID: string): string => join(spoolDir(dataDir), `pending-${batchID}.jsonl`);
+// The data dir is shared by every project, so a parked batch carries its project and only that project's flush claims it.
+const pendingPrefix = (key: string): string => `pending-${sha16(key)}-`;
+const pendingFile = (dataDir: string, key: string, batchID: string): string => join(spoolDir(dataDir), `${pendingPrefix(key)}${batchID}.jsonl`);
 
 /** mkdir's own failure shows up again as appendFile's, so only the append is checked. */
 export const appendEvent = async (dataDir: string, sessionID: string, event: SpoolEvent): Promise<Result<void, SpoolError>> => {
@@ -79,18 +82,18 @@ const parseLine = (line: string): readonly SpoolEvent[] => {
 
 const parseSpool = (text: string): readonly SpoolEvent[] => text.split('\n').flatMap(parseLine);
 
-const readBatch = async (dataDir: string, batchID: string): Promise<Result<ClaimedBatch, SpoolError>> => {
+const readBatch = async (dataDir: string, key: string, batchID: string): Promise<Result<ClaimedBatch, SpoolError>> => {
   const text = await fromPromise(readFile(flushingFile(dataDir, batchID), 'utf8'), toIOError);
   if (text.ok) return ok({ batchID, events: parseSpool(text.value) });
-  await fromPromise(rename(flushingFile(dataDir, batchID), pendingFile(dataDir, batchID)), toIOError);
+  await fromPromise(rename(flushingFile(dataDir, batchID), pendingFile(dataDir, key, batchID)), toIOError);
   return text;
 };
 
 /** rename is the lock: when the source is gone, another flush took it. */
-const claimFile = async (dataDir: string, from: string, batchID: string): Promise<Result<ClaimedBatch | null, SpoolError>> => {
+const claimFile = async (dataDir: string, key: string, from: string, batchID: string): Promise<Result<ClaimedBatch | null, SpoolError>> => {
   const renamed = await fromPromise(rename(from, flushingFile(dataDir, batchID)), toIOError);
   if (!renamed.ok) return isMissing(renamed.error) ? ok(null) : renamed;
-  return readBatch(dataDir, batchID);
+  return readBatch(dataDir, key, batchID);
 };
 
 const stampOf = (batchID: string): number => {
@@ -98,26 +101,30 @@ const stampOf = (batchID: string): number => {
   return digits === undefined ? 0 : Number(digits);
 };
 
-const pendingIDs = (names: readonly string[]): readonly string[] => names.flatMap((name) => PENDING_FILE.exec(name)?.[1] ?? []).sort((a, b) => stampOf(a) - stampOf(b));
+const pendingIDs = (names: readonly string[], key: string): readonly string[] => {
+  const pattern = new RegExp(`^${pendingPrefix(key)}(.+)\\.jsonl$`);
+  return names.flatMap((name) => pattern.exec(name)?.[1] ?? []).sort((a, b) => stampOf(a) - stampOf(b));
+};
 
-const claimPending = async (dataDir: string, batchIDs: readonly string[]): Promise<Result<ClaimedBatch | null, SpoolError>> => {
+const claimPending = async (dataDir: string, key: string, batchIDs: readonly string[]): Promise<Result<ClaimedBatch | null, SpoolError>> => {
   const [first, ...rest] = batchIDs;
   if (first === undefined) return ok(null);
-  const claimed = await claimFile(dataDir, pendingFile(dataDir, first), first);
-  return !claimed.ok || claimed.value !== null ? claimed : claimPending(dataDir, rest);
+  const claimed = await claimFile(dataDir, key, pendingFile(dataDir, key, first), first);
+  return !claimed.ok || claimed.value !== null ? claimed : claimPending(dataDir, key, rest);
 };
 
-/** Takes the oldest restored batch (any session) first, then this session's spool under a new batch ID. */
-export const claim = async (dataDir: string, sessionID: string, now: () => number): Promise<Result<ClaimedBatch | null, SpoolError>> => {
+/** Takes this project's oldest restored batch (any session) first, then this session's spool under a new batch ID. */
+export const claim = async (dataDir: string, sessionID: string, key: string, now: () => number): Promise<Result<ClaimedBatch | null, SpoolError>> => {
   const names = await fromPromise(readdir(spoolDir(dataDir)), toIOError);
   if (!names.ok) return isMissing(names.error) ? ok(null) : names;
-  const restored = await claimPending(dataDir, pendingIDs(names.value));
+  const restored = await claimPending(dataDir, key, pendingIDs(names.value, key));
   if (!restored.ok || restored.value !== null) return restored;
-  return claimFile(dataDir, sessionFile(dataDir, sessionID), batchIDOf(sessionID, now()));
+  return claimFile(dataDir, key, sessionFile(dataDir, sessionID), batchIDOf(sessionID, now()));
 };
 
-export const restore = async (dataDir: string, batchID: string): Promise<Result<void, SpoolError>> => {
-  const renamed = await fromPromise(rename(flushingFile(dataDir, batchID), pendingFile(dataDir, batchID)), toIOError);
+/** Parks the batch under its project, keeping the batch ID so the re-send uses the same idempotency key. */
+export const restore = async (dataDir: string, batchID: string, key: string): Promise<Result<void, SpoolError>> => {
+  const renamed = await fromPromise(rename(flushingFile(dataDir, batchID), pendingFile(dataDir, key, batchID)), toIOError);
   return renamed.ok || isMissing(renamed.error) ? ok(undefined) : renamed;
 };
 

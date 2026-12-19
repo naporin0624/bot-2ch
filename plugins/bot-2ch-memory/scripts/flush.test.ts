@@ -23,6 +23,8 @@ afterEach(() => {
 
 const KEY = 'o/r';
 const SENT_KEY = 'mem-s1-1000';
+// sha256('o/r') in hex, first 16 characters
+const PENDING = 'pending-964584196b5c2751-';
 const meta: DigestMeta = { sessionID: 's1', agent: 'claude-code', model: 'opus' };
 const events: SpoolEvent[] = [
   { kind: 'prompt', text: 'テストを直して' },
@@ -208,7 +210,7 @@ describe('runFlush', () => {
     const { calls, client } = fakeClient(() => err(tool('THREAD_FULL')));
     expect(await runFlush(depsWith(client, cached()))).toEqual({ kind: 'failed' });
     expect(calls.map((call) => call.name)).toEqual(['post', 'create_thread']);
-    expect(spoolFiles()).toEqual(['pending-s1-1000.jsonl']);
+    expect(spoolFiles()).toEqual([`${PENDING}s1-1000.jsonl`]);
   });
 
   it('retries a failed rollover up to the attempt limit', async () => {
@@ -223,7 +225,7 @@ describe('runFlush', () => {
     const forbidden = fakeClient(() => err({ kind: 'http', status: 403 }));
     expect(await runFlush(depsWith(forbidden.client, cached()))).toEqual({ kind: 'failed' });
     expect(forbidden.calls).toEqual([postCall()]);
-    expect(spoolFiles()).toEqual(['pending-s1-1000.jsonl']);
+    expect(spoolFiles()).toEqual([`${PENDING}s1-1000.jsonl`]);
     const later = fakeClient(() => ok({ no: 9 }));
     expect(await runFlush(depsWith(later.client, cached(), { now: () => 2000 }))).toEqual({ kind: 'posted', trip: null });
     expect(later.calls).toEqual([postCall()]);
@@ -235,7 +237,7 @@ describe('runFlush', () => {
     const { calls, client } = fakeClient(() => err({ kind: 'network', message: 'down' }));
     expect(await runFlush(depsWith(client, memoryCache()))).toEqual({ kind: 'failed' });
     expect(calls.map((call) => call.name)).toEqual(['list_threads']);
-    expect(spoolFiles()).toEqual(['pending-s1-1000.jsonl']);
+    expect(spoolFiles()).toEqual([`${PENDING}s1-1000.jsonl`]);
   });
 
   it('retries a transient failure and posts on a later attempt', async () => {
@@ -250,7 +252,7 @@ describe('runFlush', () => {
     const { calls, client } = fakeClient(() => err(tool('RATE_LIMITED', { retryable: true })));
     expect(await runFlush(depsWith(client, cached()))).toEqual({ kind: 'failed' });
     expect(calls).toHaveLength(3);
-    expect(spoolFiles()).toEqual(['pending-s1-1000.jsonl']);
+    expect(spoolFiles()).toEqual([`${PENDING}s1-1000.jsonl`]);
   });
 
   it('treats a key already in use as posted and discards the batch', async () => {
@@ -259,6 +261,17 @@ describe('runFlush', () => {
     expect(await runFlush(depsWith(client, cached()))).toEqual({ kind: 'posted', trip: null });
     expect(calls).toHaveLength(1);
     expect(spoolFiles()).toEqual([]);
+  });
+
+  it('leaves a batch restored by another project to that project', async () => {
+    await spool();
+    await runFlush(depsWith(fakeClient(() => err({ kind: 'http', status: 401 })).client, cached()));
+    const other = fakeClient(() => ok({}));
+    expect(await runFlush(depsWith(other.client, memoryCache({ 'o/other': { threadID: 'T9', part: 1 } }), { sessionID: 's2', key: 'o/other' }))).toEqual({ kind: 'nothing' });
+    expect(other.calls).toEqual([]);
+    const own = fakeClient(() => ok({}));
+    expect(await runFlush(depsWith(own.client, cached(), { sessionID: 's2' }))).toEqual({ kind: 'posted', trip: null });
+    expect(own.calls).toEqual([postCall()]);
   });
 
   it('posts a pending batch from another session before this session’s spool', async () => {
