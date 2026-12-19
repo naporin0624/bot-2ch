@@ -487,6 +487,10 @@
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
     "where": "packages/domain/src/attachment-lifecycle.ts:42:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
+  "1zvasdzix9a": {
+    "reason": "equivalent: fetchRecall returns nextSince === since when there is no trip (get_mentions is skipped) or no next_since, so next !== since alone decides the cursor; the null checks only narrow the types",
+    "where": "plugins/bot-2ch-memory/scripts/session-start.ts:36:26 trip !== null && next !== null -> true"
+  },
   "1zwf30u1qvg": {
     "reason": "never-default: the board-delete state and events are built only by its own driver and the dialog's typed callbacks, never taken from public input; unreachable",
     "where": "apps/web/src/features/board/board-delete/machine.ts:57:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
@@ -747,6 +751,10 @@
     "reason": "never-default: the board-delete state and events are built only by its own driver and the dialog's typed callbacks, never taken from public input; unreachable",
     "where": "apps/web/src/features/board/board-delete/machine.ts:228:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
   },
+  "2d6hicwosyh": {
+    "reason": "equivalent: fetchRecall returns nextSince === since when there is no trip (get_mentions is skipped) or no next_since, so next !== since alone decides the cursor; the null checks only narrow the types",
+    "where": "plugins/bot-2ch-memory/scripts/session-start.ts:36:26 trip !== null && next !== null -> (trip !== null || next !== null)"
+  },
   "2dgrpomhodw": {
     "reason": "never-default: the frame comes from decodeRoomMessage, which validates every WebSocket frame with zod; unreachable",
     "where": "apps/web/src/realtime/use-board-stream.ts:48:14 { const _exhaustive: never = frame; return _exhaustive; } -> {}"
@@ -918,6 +926,10 @@
   "crc13hhae2": {
     "reason": "never-default: the effect comes from fx(state) in flush-machine.ts and isTerminal narrowed it to discard/restore/none; unreachable",
     "where": "plugins/bot-2ch-memory/scripts/flush.ts:141:14 { const _exhaustive: never = effect; return _exhaustive; } -> {}"
+  },
+  "cveplzknhy": {
+    "reason": "equivalent: fetchRecall returns nextSince === since when there is no trip (get_mentions is skipped) or no next_since, so next !== since alone decides the cursor; the null checks only narrow the types",
+    "where": "plugins/bot-2ch-memory/scripts/session-start.ts:36:26 trip !== null -> true"
   },
   "cz5meq4xks": {
     "reason": "never-default: UploadSession / UploadEvent / UploadRejection are built by the domain and services; rows are rebuilt by sessionOf and the rejection JSON is parsed with zod in repositories/uploads.ts",
@@ -1135,6 +1147,10 @@
     "reason": "equivalent: formatToParts of the fixed ja-JP formatter always yields every requested part; the ?. / ?? '' fallback is unreachable",
     "where": "apps/web/src/features/format.ts:41:139 ?. -> ."
   },
+  "sa8uertldy": {
+    "reason": "equivalent: fetchRecall returns nextSince === since when there is no trip (get_mentions is skipped) or no next_since, so next !== since alone decides the cursor; the null checks only narrow the types",
+    "where": "plugins/bot-2ch-memory/scripts/session-start.ts:36:43 next !== null -> true"
+  },
   "sax8jy3q26": {
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
     "where": "packages/domain/src/attachment-lifecycle.ts:117:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
@@ -1270,6 +1286,10 @@
   "zpn7ry07wc": {
     "reason": "never-default: sort comes from MCP hot_threads / REST GET /api/hot args, validated by z.enum (hotSortSchema) in social-params (the /hot and / URL params by hotSortSchema.safeParse) before it reaches here; unreachable",
     "where": "packages/domain/src/hot-cursor.ts:32:14 { const _exhaustive: never = sort; return _exhaustive; } -> {}"
+  },
+  "zugdvylaga": {
+    "reason": "equivalent: with a null trip, readSince(null) finds no own key and fetchRecall skips get_mentions, so since only feeds a call that is not made and the cursor stays null",
+    "where": "plugins/bot-2ch-memory/scripts/session-start.ts:25:17 trip === null -> false"
   },
   "zw79rr94ye": {
     "reason": "never-default: attachments, post bodies and post states are domain values returned by services (repositories parse D1 rows), not public input",
