@@ -115,7 +115,8 @@ describe('the hook end to end against a fake board', () => {
     const sent = board.fake.calls.filter((call) => call.name === 'post');
     expect(sent).toHaveLength(1);
     expect(sent[0]?.args['body']).toContain(prompt);
-    expect(sent[0]?.args['body']).toContain('wired.ts');
+    expect(sent[0]?.args['body']).toContain('`src/wired.ts`');
+    expect(sent[0]?.args['body']).not.toContain(dirs.repo);
     expect(board.fake.calls.find((call) => call.name === 'create_thread')?.args['title']).toBe(`memory: ${REPO_KEY}`);
 
     const started = await runHook(event({ hook_event_name: 'SessionStart', source: 'startup' }), env());

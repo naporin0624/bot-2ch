@@ -1,4 +1,4 @@
-import type { MemoryConfig } from './config.ts';
+import type { Agent, MemoryConfig } from './config.ts';
 import { readSince } from './cursor.ts';
 import { loadIdentity } from './identity.ts';
 import type { MCPClient } from './mcp.ts';
@@ -9,6 +9,7 @@ export const SECRET_NOTICE = 'trip の secret を自動で作りました。他�
 
 export type RecallDeps = {
   readonly config: MemoryConfig;
+  readonly agent: Agent;
   readonly key: string;
   readonly dataDir: string;
   readonly client: MCPClient;
@@ -20,7 +21,7 @@ export type RecallOutput = { readonly text: string; readonly cursor: { readonly 
 
 // The thread comes from the cache only: a session start never creates one.
 export const recallFor = async (deps: RecallDeps): Promise<RecallOutput> => {
-  const identity = await loadIdentity(deps.dataDir, deps.config.secret);
+  const identity = await loadIdentity(deps.dataDir, deps.config.secret, deps.agent);
   const trip = identity.ok ? identity.value.trip : null;
   const since = trip === null ? null : await readSince(deps.dataDir, trip);
   const recalled = await fetchRecall(deps.client, deps.cache.get(deps.key)?.threadID ?? null, trip, since);

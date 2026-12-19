@@ -71,7 +71,7 @@ const spawnFlush = (input: HookInput): void => {
 
 const recall = async (gate: Recorded): Promise<Output> => {
   const client = createMCPClient(gate.config, fetch, RECALL_TIMEOUT_MS);
-  const recalled = await recallFor({ config: gate.config, key: gate.key, dataDir: gate.dataDir, client, cache: createFileThreadCache(gate.dataDir) });
+  const recalled = await recallFor({ config: gate.config, agent: gate.agent, key: gate.key, dataDir: gate.dataDir, client, cache: createFileThreadCache(gate.dataDir) });
   return { text: recalled.text, cursor: recalled.cursor === null ? null : { ...recalled.cursor, dataDir: gate.dataDir } };
 };
 

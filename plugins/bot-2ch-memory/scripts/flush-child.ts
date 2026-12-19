@@ -30,7 +30,7 @@ const main = async (): Promise<void> => {
   if (sessionID === undefined || cwd === undefined) return;
   const gate = await loadGate(process.env, homedir(), cwd);
   if (gate.kind !== 'recorded') return;
-  const identity = await loadIdentity(gate.dataDir, gate.config.secret);
+  const identity = await loadIdentity(gate.dataDir, gate.config.secret, gate.agent);
   if (!identity.ok) return;
   const deps = {
     dataDir: gate.dataDir,
@@ -45,7 +45,7 @@ const main = async (): Promise<void> => {
     run: runner.run,
     now: Date.now,
   };
-  await flushBatches({ flush: () => runFlush(deps), saveTrip: (trip) => saveTrip(gate.dataDir, trip), now: Date.now, startedAt });
+  await flushBatches({ flush: () => runFlush(deps), saveTrip: (trip) => saveTrip(gate.dataDir, identity.value.secret, gate.agent, trip), now: Date.now, startedAt });
 };
 
 await main();
