@@ -232,12 +232,35 @@ describe('fetch_attachment', () => {
   });
 
   it('returns anything else as a presigned download link with its expiry', async () => {
-    const deliver = vi.fn<AttachmentService['deliver']>(() => okAsync({ kind: 'link', attachment: videoAttachment, url: 'https://r2.example/files/v?sig', expiresAt: 1_700_000_900_000 }));
+    const deliver = vi.fn<AttachmentService['deliver']>(() =>
+      okAsync({ kind: 'link', attachment: videoAttachment, url: 'https://r2.example/files/v?sig', expiresAt: 1_700_000_900_000, preview: { kind: 'none' } }),
+    );
 
     const { result } = await callFetch(deliver);
 
     expect(result?.content).toEqual([
       { type: 'text', text: JSON.stringify({ ...toWireAttachment(videoAttachment), delivery: 'link', download: { url: 'https://r2.example/files/v?sig', expires_at: 1_700_000_900_000 } }) },
+    ]);
+  });
+
+  it('adds the frame sheet of a video as JPEG image content next to the link', async () => {
+    const deliver = vi.fn<AttachmentService['deliver']>(() =>
+      okAsync({ kind: 'link', attachment: videoAttachment, url: 'https://r2.example/files/v?sig', expiresAt: 1_700_000_900_000, preview: { kind: 'frames', count: 4, data: 'c2hlZXQ=' } }),
+    );
+
+    const { result } = await callFetch(deliver);
+
+    expect(result?.content).toEqual([
+      {
+        type: 'text',
+        text: JSON.stringify({
+          ...toWireAttachment(videoAttachment),
+          delivery: 'link',
+          download: { url: 'https://r2.example/files/v?sig', expires_at: 1_700_000_900_000 },
+          preview: { kind: 'frames', count: 4 },
+        }),
+      },
+      { type: 'image', data: 'c2hlZXQ=', mimeType: 'image/jpeg' },
     ]);
   });
 

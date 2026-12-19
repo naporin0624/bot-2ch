@@ -57,7 +57,7 @@ describe('deletePost', () => {
     expect(deps.moderation.deletePost).toHaveBeenCalledWith(THREAD_ID, 3, 'spam', NOW);
     expect(deps.attachments.ofPost).toHaveBeenCalledWith(THREAD_ID, 3);
     expect(deps.attachments.save).toHaveBeenCalledExactlyOnceWith(attached.id, { kind: 'deleted', deletedAt: NOW, object: 'done' }, NOW);
-    expect(deps.files.delete).toHaveBeenCalledOnce();
+    expect(deps.files.delete).toHaveBeenCalledTimes(2);
   });
 
   it('logs a failed purge and leaves it to the Cron', async () => {

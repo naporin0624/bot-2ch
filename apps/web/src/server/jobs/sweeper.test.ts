@@ -34,7 +34,13 @@ describe('createSweeper', () => {
     expect(await sweep(NOW)).toEqual(ok(undefined));
     expect(deps.attachments.listExpired).toHaveBeenCalledWith(NOW, SWEEP_BATCH);
     expect(deps.attachments.save).toHaveBeenCalledWith(A1, { kind: 'swept', object: 'requested' }, NOW);
-    expect(deps.files.delete.mock.calls).toEqual([['files/01JFZ8Y3X5K7M9N0P1Q2R3S4A1'], ['files/01JFZ8Y3X5K7M9N0P1Q2R3S4A2']]);
+    // Each attachment object goes with its frame sheet (specs/video-frames.qnt).
+    expect(deps.files.delete.mock.calls).toEqual([
+      ['files/01JFZ8Y3X5K7M9N0P1Q2R3S4A1'],
+      ['files/01JFZ8Y3X5K7M9N0P1Q2R3S4A1/frames/0.jpg'],
+      ['files/01JFZ8Y3X5K7M9N0P1Q2R3S4A2'],
+      ['files/01JFZ8Y3X5K7M9N0P1Q2R3S4A2/frames/0.jpg'],
+    ]);
     expect(deps.moderation.markPurged).toHaveBeenCalledWith(THREAD_ID, NOW);
     expect(deps.bodies.list).toHaveBeenCalledWith(undefined, SWEEP_BATCH);
     expect(deps.fileListing.list).toHaveBeenCalledWith(undefined, SWEEP_BATCH);

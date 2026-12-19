@@ -5,6 +5,7 @@ import { fromStorage } from './d1';
 import { PART_BYTES } from '@bot-2ch/domain/part-plan';
 import type { CappedPut, FileListing, FileStore, StoredObject } from './ports';
 import { createSweepMark } from './sweep-marks';
+import { ownedKeys, parentOf } from '../services/attachment/frame-key';
 
 /** Bytes kept from the start of an upload: enough for magic bytes and for image sizes (JPEG SOF can sit late). */
 export const HEAD_BYTES = 64 * 1024;
@@ -135,6 +136,7 @@ export const createFileStore = (bucket: R2Bucket): FileStore => ({
     fromStorage(bucket.get(key, range === undefined ? {} : { range })).andThen((object) =>
       object === null ? errAsync(new StorageUnavailableError({ cause: new Error(`file object ${key} is missing`) })) : okAsync(object.body),
     ),
+  find: (key) => fromStorage(bucket.get(key)).map((object) => (object === null ? undefined : object.body)),
   delete: (key) => fromStorage(bucket.delete(key)),
 });
 
@@ -153,13 +155,20 @@ export const createFileListing = (bucket: R2Bucket, db: DB): FileListing => {
       })),
     owned: (keys) => {
       if (keys.length === 0) return okAsync(new Set<string>());
-      const ids = keys.map((key) => key.slice(PREFIX.length));
+      // A frame sheet (files/<id>/frames/…) is owned through its attachment's row (frame-key.ts).
+      const parents = [...new Set(keys.map((key) => parentOf(key).parent))];
+      const ids = parents.map((key) => key.slice(PREFIX.length));
       return fromStorage(
         db.$client
-          .prepare('SELECT r2_key FROM attachments WHERE id IN (SELECT value FROM json_each(?1)) AND r2_key IN (SELECT value FROM json_each(?2))')
-          .bind(JSON.stringify(ids), JSON.stringify(keys))
-          .all<{ r2_key: string }>(),
-      ).map(({ results }) => new Set(results.map((row) => row.r2_key)));
+          .prepare('SELECT r2_key, object_deleted_at FROM attachments WHERE id IN (SELECT value FROM json_each(?1)) AND r2_key IN (SELECT value FROM json_each(?2))')
+          .bind(JSON.stringify(ids), JSON.stringify(parents))
+          .all<{ r2_key: string; object_deleted_at: number | null }>(),
+      ).map(({ results }) =>
+        ownedKeys(
+          keys,
+          results.map((row) => ({ r2Key: row.r2_key, objectDeletedAt: row.object_deleted_at })),
+        ),
+      );
     },
     readMark: () => mark.read(),
     writeMark: (lastKey) => mark.write(lastKey),

@@ -239,7 +239,7 @@ export interface BodyStore {
 export interface FileListing {
   /** Up to `limit` objects under files/ in key order, after the key `startAfter`; `more` when the listing was cut. */
   list(startAfter: string | undefined, limit: number): Storage<{ readonly objects: readonly ListedObject[]; readonly more: boolean }>;
-  /** The keys among `keys` that an attachments row holds, whatever its state (the lifecycle owns those objects). */
+  /** The keys an attachments row holds, whatever its state; a frame sheet only while that row's object is live (frame-key.ts). */
   owned(keys: readonly string[]): Storage<ReadonlySet<string>>;
   readMark(): Storage<string | undefined>;
   writeMark(lastKey: string | undefined): Storage<void>;
@@ -261,6 +261,8 @@ export interface FileStore {
   putCapped(key: string, body: ReadableStream<Uint8Array>, maxBytes: number, mime: string): Storage<CappedPut>;
   /** The whole object, or `range` of it. */
   get(key: string, range: ObjectRange | undefined): Storage<ReadableStream<Uint8Array>>;
+  /** The whole object, or undefined when R2 has none (a missing object is an answer here, not a failure). */
+  find(key: string): Storage<ReadableStream<Uint8Array> | undefined>;
   delete(key: string): Storage<void>;
 }
 

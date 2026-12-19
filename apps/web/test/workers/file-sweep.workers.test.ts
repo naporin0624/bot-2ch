@@ -6,6 +6,7 @@ import { createFileListing, createFileStore } from '../../src/server/repositorie
 import type { FileListing } from '../../src/server/repositories/ports';
 import { FILE_SWEEP_GRACE_MS } from '../../src/server/services/attachment/file-object';
 import { sweepFiles } from '../../src/server/services/attachment/file-sweep';
+import { frameKey } from '../../src/server/services/attachment/frame-key';
 import { resetDB, seedAttachment } from './seed';
 
 // The FILES orphan sweep on local R2 and D1 (specs/file-object.qnt, specs/prefix-walk.qnt).
@@ -45,6 +46,15 @@ describe('file listing', () => {
     expect(await listing.owned([])).toEqual(ok(new Set()));
   });
 
+  it('owns a frame sheet only while its attachment object is not deleted (specs/video-frames.qnt)', async () => {
+    await seedAttachment(OWNED, { attachedAt: 1 });
+    await seedAttachment(SWEPT, { deletedAt: 5, objectDeletedAt: 6 });
+    const frames = [frameKey(`files/${OWNED}`), frameKey(`files/${SWEPT}`), frameKey(`files/${ORPHAN}`)];
+
+    expect(await listing.owned(frames)).toEqual(ok(new Set([frameKey(`files/${OWNED}`)])));
+    expect(await listing.owned([`files/${SWEPT}`, frameKey(`files/${SWEPT}`)])).toEqual(ok(new Set([`files/${SWEPT}`])));
+  });
+
   it('keeps its own walk mark, apart from the bodies walk', async () => {
     const bodies = createBodyStore(env.BODIES, db);
     await bodies.writeMark('bodies/b');
@@ -71,11 +81,33 @@ describe('sweepFiles end to end', () => {
     expect(await listing.readMark()).toEqual(ok(undefined));
   });
 
+  it('sweeps a frame sheet left after its attachment object was deleted, and keeps a live one', async () => {
+    await seedAttachment(OWNED, { attachedAt: 1 });
+    await seedAttachment(SWEPT, { deletedAt: 5, objectDeletedAt: 6 });
+    for (const id of [OWNED, SWEPT]) await env.FILES.put(frameKey(`files/${id}`), 'x');
+    await env.FILES.put(`files/${OWNED}`, 'x');
+
+    expect(await sweepFiles(listing, createFileStore(env.FILES), Date.now() + FILE_SWEEP_GRACE_MS, { pageSize: 2, maxPages: 5 })).toEqual(ok(0));
+
+    expect(await keysIn(env.FILES, 'files/')).toEqual([`files/${OWNED}`, frameKey(`files/${OWNED}`)]);
+  });
+
   it('leaves a young unowned object alone (its upload may still insert the row)', async () => {
     await env.FILES.put(`files/${ORPHAN}`, 'x');
 
     await sweepFiles(listing, createFileStore(env.FILES), Date.now(), { pageSize: 2, maxPages: 5 });
 
     expect(await keysIn(env.FILES, 'files/')).toEqual([`files/${ORPHAN}`]);
+  });
+});
+
+describe('file store find', () => {
+  it('reads an object, and answers undefined when R2 has none', async () => {
+    const files = createFileStore(env.FILES);
+    await env.FILES.put(`files/${OWNED}`, 'abc');
+
+    const found = (await files.find(`files/${OWNED}`))._unsafeUnwrap();
+    expect(found === undefined ? undefined : await new Response(found).text()).toBe('abc');
+    expect(await files.find(`files/${ORPHAN}`)).toEqual(ok(undefined));
   });
 });

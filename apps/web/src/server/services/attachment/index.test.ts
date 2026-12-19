@@ -41,6 +41,7 @@ const setup = (guard: WriteGuard = () => okAsync(undefined)) => {
       }),
     ),
     get: vi.fn<FileStore['get']>(() => okAsync(new ReadableStream())),
+    find: vi.fn<FileStore['find']>(() => okAsync(undefined)),
     delete: vi.fn<FileStore['delete']>(() => okAsync(undefined)),
   };
   const request = vi.fn<FetchPorts['request']>(async () => new Response(PNG_HEAD, { headers: { 'content-length': String(PNG_HEAD.length) } }));
