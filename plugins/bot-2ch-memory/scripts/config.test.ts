@@ -90,8 +90,8 @@ describe('detectAgent', () => {
     expect(detectAgent({ PLUGIN_ROOT: '/p', CLAUDE_PLUGIN_ROOT: '/p' })).toBe('codex');
   });
 
-  it('is codex when a CODEX_ variable is set', () => {
-    expect(detectAgent({ CODEX_HOME: '/h' })).toBe('codex');
+  it('ignores CODEX_ variables exported by the user', () => {
+    expect(detectAgent({ CODEX_HOME: '/x', CLAUDE_PLUGIN_ROOT: '/p' })).toBe('claude-code');
   });
 
   it('is claude-code when only CLAUDE_PLUGIN_ROOT is set', () => {

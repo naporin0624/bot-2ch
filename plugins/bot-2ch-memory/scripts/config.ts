@@ -52,8 +52,7 @@ export const resolveConfig = (env: Env, file: unknown, agent: Agent): MemoryConf
 };
 
 // Codex sets PLUGIN_ROOT next to CLAUDE_PLUGIN_ROOT; Claude Code sets only the latter.
-export const detectAgent = (env: Env): Agent =>
-  nonEmpty(env['PLUGIN_ROOT']) !== null || Object.keys(env).some((key) => key.startsWith('CODEX_') && nonEmpty(env[key]) !== null) ? 'codex' : 'claude-code';
+export const detectAgent = (env: Env): Agent => (nonEmpty(env['PLUGIN_ROOT']) !== null ? 'codex' : 'claude-code');
 
 export const projectKey = (remoteURL: string | null, rootDir: string): string => {
   const segments = (remoteURL ?? '').split(/[/:]/).filter((segment) => segment !== '');
