@@ -92,6 +92,76 @@ describe('createMCPClient', () => {
   });
 });
 
+describe('createMCPClient: what each failure says', () => {
+  const callWith = (response: Response) => createMCPClient(config, respondWith(response).fetchFn, 1000).call('post', {});
+  const protocolError = (message: string) => ({ ok: false, error: { kind: 'protocol', message } });
+
+  it('quotes the first 200 characters of a body that is not JSON', async () => {
+    expect(await callWith(new Response('x'.repeat(300)))).toEqual(protocolError(`not JSON: ${'x'.repeat(200)}`));
+  });
+
+  it('reads the last of three data lines', async () => {
+    const line = (no: number): string => `data: ${JSON.stringify({ jsonrpc: '2.0', id: 1, result: textResult({ no }) })}\n\n`;
+    expect(await callWith(new Response(`${line(1)}${line(2)}${line(3)}`, { headers: { 'content-type': 'text/event-stream' } }))).toEqual({ ok: true, value: { no: 3 } });
+  });
+
+  it('names an event stream without data', async () => {
+    expect(await callWith(new Response('event: ping\n\n', { headers: { 'content-type': 'text/event-stream' } }))).toEqual(protocolError('no data in the event stream'));
+  });
+
+  it('names a response that is not an object', async () => {
+    expect(await callWith(new Response('null', { headers: { 'content-type': 'application/json' } }))).toEqual(protocolError('response is not an object'));
+  });
+
+  it('quotes the JSON-RPC error, cut to 200 characters', async () => {
+    const rpc = (error: unknown): Response => new Response(JSON.stringify({ jsonrpc: '2.0', id: 1, error }), { headers: { 'content-type': 'application/json' } });
+    expect(await callWith(rpc({ code: -32601, message: 'no' }))).toEqual(protocolError('no result: {"code":-32601,"message":"no"}'));
+    const long = { message: 'm'.repeat(300) };
+    expect(await callWith(rpc(long))).toEqual(protocolError(`no result: ${JSON.stringify(long).slice(0, 200)}`));
+    expect(await callWith(new Response(JSON.stringify({ jsonrpc: '2.0', id: 1 })))).toEqual(protocolError('no result: null'));
+  });
+
+  it('names a result without a text item first in a content array', async () => {
+    expect(await callWith(jsonRPC({ content: { 0: { type: 'text', text: '{"no":1}' } } }))).toEqual(protocolError('result has no text content'));
+    expect(await callWith(jsonRPC({ content: [{ type: 'text', text: 5 }] }))).toEqual(protocolError('result has no text content'));
+  });
+
+  it('gives an isError body without a string code the code UNKNOWN', async () => {
+    expect(await callWith(jsonRPC(textResult(null, true)))).toEqual({ ok: false, error: { kind: 'tool', code: 'UNKNOWN', body: null } });
+    expect(await callWith(jsonRPC(textResult({ code: 5 }, true)))).toEqual({ ok: false, error: { kind: 'tool', code: 'UNKNOWN', body: { code: 5 } } });
+  });
+
+  it('sends the Access headers only when both the client ID and the secret are set', async () => {
+    const only = [
+      { ...config, clientSecret: null },
+      { ...config, clientID: null },
+    ];
+    const sent = await Promise.all(
+      only.map(async (half) => {
+        const { seen, fetchFn } = respondWith(jsonRPC(textResult({})));
+        await createMCPClient(half, fetchFn, 1000).call('list_boards', {});
+        const headers = new Headers(seen[0]?.init.headers);
+        return [headers.has('CF-Access-Client-Id'), headers.has('CF-Access-Client-Secret')];
+      }),
+    );
+    expect(sent).toEqual([
+      [false, false],
+      [false, false],
+    ]);
+  });
+
+  it('turns a thrown non-Error into its string', async () => {
+    const fetchFn: typeof fetch = () => Promise.reject('refused');
+    expect(await createMCPClient(config, fetchFn, 1000).call('post', {})).toEqual({ ok: false, error: { kind: 'network', message: 'refused' } });
+  });
+
+  it('maps a body that fails to read to a network error', async () => {
+    const broken = { status: 200, headers: new Headers(), text: () => Promise.reject(new Error('reset')) };
+    const fetchFn: typeof fetch = async () => broken as unknown as Response;
+    expect(await createMCPClient(config, fetchFn, 1000).call('post', {})).toEqual({ ok: false, error: { kind: 'network', message: 'reset' } });
+  });
+});
+
 describe('isKeyInUse', () => {
   const body = { code: 'VALIDATION_FAILED', message: 'invalid input: idempotency_key', hint: 'Fix these arguments and call again: idempotency_key.', retryable: false };
   const tool = (over: object = {}): ToolError => ({ kind: 'tool', code: 'VALIDATION_FAILED', body: { ...body, ...over } });

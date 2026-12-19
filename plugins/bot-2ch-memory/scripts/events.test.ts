@@ -29,6 +29,12 @@ describe('parseHookInput', () => {
     expect(parseHookInput(raw)).toBeNull();
   });
 
+  it('reads every optional string and leaves absent ones out', () => {
+    const full = { ...base, hook_event_name: 'PostToolUse', prompt: 'p', tool_name: 'Bash', tool_input: { command: 'ls' }, last_assistant_message: 'l', source: 's', model: 'm' };
+    expect(parseHookInput(JSON.stringify(full))).toStrictEqual(full);
+    expect(parseHookInput(JSON.stringify({ ...base, hook_event_name: 'Stop' }))).toStrictEqual({ ...base, hook_event_name: 'Stop' });
+  });
+
   it('keeps tool_input as given', () => {
     const raw = JSON.stringify({ ...base, hook_event_name: 'PostToolUse', tool_name: 'Edit', tool_input: { a: 1 } });
     expect(parseHookInput(raw)?.tool_input).toEqual({ a: 1 });
@@ -84,6 +90,17 @@ describe('toToolEvents: shell', () => {
   });
 });
 
+describe('toToolEvents: shell edge cases', () => {
+  it('falls back to a tool event for a whitespace-only command or an argv with a non-string part', () => {
+    expect(toToolEvents(post('Bash', { command: '   ' }))).toEqual([{ kind: 'tool', name: 'Bash' }]);
+    expect(toToolEvents(post('shell', { command: ['ls', 1] }))).toEqual([{ kind: 'tool', name: 'shell' }]);
+  });
+
+  it('records only the name of a tool that is not a shell even when it has a command', () => {
+    expect(toToolEvents(post('WebFetch', { command: 'curl x' }))).toEqual([{ kind: 'tool', name: 'WebFetch' }]);
+  });
+});
+
 describe('toToolEvents: apply_patch', () => {
   const patch = ['*** Begin Patch', '*** Update File: src/a.ts', '@@', '-x', '+y', '*** Add File: src/b.ts', '+new', '*** Delete File: src/c.ts', '*** Update File: src/a.ts', '*** End Patch'].join(
     '\n',
@@ -100,6 +117,11 @@ describe('toToolEvents: apply_patch', () => {
     ['a plain string', patch],
   ])('reads paths from %s', (_name, tool_input) => {
     expect(toToolEvents(post('apply_patch', tool_input))).toEqual(expected);
+  });
+
+  it('trims the path and skips a header without one', () => {
+    expect(toToolEvents(post('apply_patch', { input: '*** Update File: src/a.ts  \n' }))).toEqual([{ kind: 'edit', path: 'src/a.ts' }]);
+    expect(toToolEvents(post('apply_patch', { input: '*** Update File:   ' }))).toEqual([{ kind: 'tool', name: 'apply_patch' }]);
   });
 
   it('does not match header-like text elsewhere in a line', () => {
@@ -213,5 +235,30 @@ describe('quoted secret cut at the cap', () => {
     const event = toPromptEvent({ ...base, hook_event_name: 'UserPromptSubmit', prompt: text });
     expect(JSON.stringify(event)).not.toContain('hunter2');
     expect(JSON.stringify(event)).not.toContain('verysecret');
+  });
+});
+
+describe('cutting text to its limit', () => {
+  const prompt = (p: string): HookInput => ({ ...base, hook_event_name: 'UserPromptSubmit', prompt: p });
+
+  it('drops a high surrogate left at the cut, from U+D800 to U+DBFF', () => {
+    expect(toPromptEvent(prompt('a'.repeat(499) + '\u{10000}'))).toEqual({ kind: 'prompt', text: 'a'.repeat(499) });
+    expect(toPromptEvent(prompt('a'.repeat(499) + '\u{10FFFF}'))).toEqual({ kind: 'prompt', text: 'a'.repeat(499) });
+  });
+
+  it('keeps a non-surrogate character above U+DBFF at the cut', () => {
+    expect(toPromptEvent(prompt('ｘ'.repeat(600)))).toEqual({ kind: 'prompt', text: 'ｘ'.repeat(500) });
+  });
+
+  it('keeps a text shorter than the limit as it is, even when it ends in a lone high surrogate', () => {
+    expect(toPromptEvent(prompt('ab\uD83D'))).toEqual({ kind: 'prompt', text: 'ab\uD83D' });
+  });
+
+  it('keeps a text of exactly the redaction cap without whitespace', () => {
+    expect(toPromptEvent(prompt('a'.repeat(2000)))).toEqual({ kind: 'prompt', text: 'a'.repeat(500) });
+  });
+
+  it('looks for whitespace only inside the redaction cap', () => {
+    expect(toPromptEvent(prompt(`${'a'.repeat(2000)} b`))).toBeNull();
   });
 });

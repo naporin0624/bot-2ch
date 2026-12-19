@@ -151,4 +151,76 @@ describe('ensureThread', () => {
     const badCreate = fakeClient((call) => (call.name === 'list_threads' ? ok({ threads: [], next_cursor: null }) : ok({ no: 1 })));
     expect(await ensureThread(badCreate.client, 'b', 'a', KEY, memoryCache())).toMatchObject({ ok: false, error: { kind: 'protocol' } });
   });
+
+  it('does not take a part 1, a zero-padded, a fractional or an Infinity part title as a part', async () => {
+    const threads = [
+      thread('memory: o/r', 'T1', 'full'),
+      thread('memory: o/r Part1', 'X1'),
+      thread('memory: o/r Part03', 'X2'),
+      thread('memory: o/r Part2.5', 'X3'),
+      thread('memory: o/r PartInfinity', 'X4'),
+    ];
+    const { calls, client } = fakeClient((call) => (call.name === 'list_threads' ? ok({ threads, next_cursor: null }) : ok({ thread_id: 'T2', no: 1, trip: null, duplicate: false })));
+    expect(await ensureThread(client, 'b', 'a', KEY, memoryCache())).toEqual(ok({ threadID: 'T2', part: 2 }));
+    expect(calls[1]?.args).toMatchObject({ title: 'memory: o/r Part2' });
+  });
+
+  it('creates the base thread when only near-miss titles are listed', async () => {
+    const { client } = fakeClient((call) => (call.name === 'list_threads' ? ok({ threads: [thread('notes memory: o/r', 'X1')], next_cursor: null }) : ok({ thread_id: 'NEW' })));
+    expect(await ensureThread(client, 'b', 'a', KEY, memoryCache())).toEqual(ok({ threadID: 'NEW', part: 1 }));
+  });
+
+  it('skips listed items that are not thread objects with string id, title and state', async () => {
+    const threads = [null, 'memory: o/r', 5, ['memory: o/r'], { id: 1, title: 'memory: o/r', state: 'open' }, { id: 'X1', title: 7, state: 'open' }, { id: 'X2', title: 'memory: o/r' }];
+    const { client } = fakeClient((call) => (call.name === 'list_threads' ? ok({ threads, next_cursor: null }) : ok({ thread_id: 'NEW' })));
+    expect(await ensureThread(client, 'b', 'a', KEY, memoryCache())).toEqual(ok({ threadID: 'NEW', part: 1 }));
+  });
+
+  it('names the board it creates', async () => {
+    const boardMissing: ToolError = { kind: 'tool', code: 'BOARD_NOT_FOUND', body: {} };
+    const state = { listed: 0 };
+    const { calls, client } = fakeClient((call) => {
+      if (call.name !== 'list_threads') return ok({ thread_id: 'NEW', slug: 'agent-memory' });
+      state.listed = state.listed + 1;
+      return state.listed === 1 ? err(boardMissing) : ok({ threads: [], next_cursor: null });
+    });
+    await ensureThread(client, 'agent-memory', 'a', KEY, memoryCache());
+    expect(calls[1]).toEqual({
+      name: 'create_board',
+      args: {
+        slug: 'agent-memory',
+        title: 'Agent memory',
+        description: 'AI エージェントの作業記録。プロジェクトごとに 1 スレッドで、bot-2ch-memory が書き込みます。',
+        idempotency_key: 'mem-board-agent-memory',
+      },
+    });
+  });
+
+  it('returns a create_board failure other than BOARD_EXISTS without listing again', async () => {
+    const boardMissing: ToolError = { kind: 'tool', code: 'BOARD_NOT_FOUND', body: {} };
+    const failures: readonly ToolError[] = [
+      { kind: 'http', status: 500 },
+      { kind: 'tool', code: 'FORBIDDEN', body: {} },
+    ];
+    for (const failure of failures) {
+      const { calls, client } = fakeClient((call) => (call.name === 'list_threads' ? err(boardMissing) : err(failure)));
+      expect(await ensureThread(client, 'b', 'a', KEY, memoryCache())).toEqual(err(failure));
+      expect(calls.map((c) => c.name)).toEqual(['list_threads', 'create_board']);
+    }
+  });
+
+  it('does not create the board for a tool error other than BOARD_NOT_FOUND', async () => {
+    const forbidden: ToolError = { kind: 'tool', code: 'FORBIDDEN', body: {} };
+    const { calls, client } = fakeClient(() => err(forbidden));
+    expect(await ensureThread(client, 'b', 'a', KEY, memoryCache())).toEqual(err(forbidden));
+    expect(calls.map((c) => c.name)).toEqual(['list_threads']);
+  });
+
+  it('says which answer was malformed', async () => {
+    expect(await ensureThread(fakeClient(() => ok({ nope: 1 })).client, 'b', 'a', KEY, memoryCache())).toEqual(err({ kind: 'protocol', message: 'list_threads: no threads array' }));
+    for (const created of [null, { no: 1 }]) {
+      const bad = fakeClient((call) => (call.name === 'list_threads' ? ok({ threads: [], next_cursor: null }) : ok(created)));
+      expect(await ensureThread(bad.client, 'b', 'a', KEY, memoryCache())).toEqual(err({ kind: 'protocol', message: 'create_thread: no thread_id' }));
+    }
+  });
 });

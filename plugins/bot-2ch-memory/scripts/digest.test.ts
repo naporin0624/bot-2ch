@@ -26,6 +26,19 @@ describe('renderDigest sections', () => {
     expect(out).not.toContain('**結果**');
   });
 
+  it('renders exactly the sections that have content and no request line without prompts', () => {
+    expect(render([edit('a.ts'), last('')])).toBe(['**変更**: `a.ts`', '<sub>session abcdef12 · claude-code · opus</sub>'].join('\n\n'));
+    expect(render([prompt('p'), last('')])).toBe(['**依頼**: p', '<sub>session abcdef12 · claude-code · opus</sub>'].join('\n\n'));
+  });
+
+  it('collapses every newline of a listed prompt', () => {
+    expect(render([prompt('a\nb\nc'), prompt('d')])).toContain('**依頼**:\n- a b c\n- d\n');
+  });
+
+  it('sizes the fence by the longest backtick run, not the first', () => {
+    expect(render([edit('a`b``c')])).toContain('**変更**: ``` a`b``c ```');
+  });
+
   it('ignores tool events', () => {
     const out = render([prompt('x'), { kind: 'tool', name: 'WebSearch' }]);
     expect(out).not.toContain('WebSearch');

@@ -128,3 +128,49 @@ describe('redact: unterminated quotes', () => {
     expect(performance.now() - start).toBeLessThan(200);
   });
 });
+
+describe('redact: every match, any case, full length', () => {
+  const twice = (secret: string): string => `${secret} and ${secret}`;
+
+  it.each([
+    ['private keys', `${pem('PRIVATE KEY', 'BEGIN')}\nabc\n${pem('PRIVATE KEY', 'END')}`],
+    ['URL credentials', 'https://u:p@example.com'],
+    ['Authorization headers', 'Authorization: Basic abc'],
+    ['Bearer tokens', 'Bearer abc'],
+    ['fine-grained GitHub tokens', `github_pat_${'A1_'.repeat(10)}`],
+    ['sk- keys', `sk-${'a1'.repeat(10)}`],
+    ['AWS access keys', `AKIA${'1A'.repeat(8)}`],
+    ['Slack tokens', `${'xox' + 'b'}-${'1234567890-'.repeat(2)}`],
+    ['JWTs', jwt],
+  ])('redacts both of two %s', (_name, secret) => {
+    expect(redact(twice(secret))).not.toContain(secret);
+  });
+
+  it('redacts both of two secret flags and assignments, in any case', () => {
+    expect(redact('--token a --TOKEN b')).toBe('--token [redacted] --TOKEN [redacted]');
+    expect(redact('password=a PASSWORD=b')).toBe('password=[redacted] PASSWORD=[redacted]');
+  });
+
+  it('redacts URL credentials and Authorization headers in any case and at the start of the text', () => {
+    expect(redact('https://u:p@example.com')).toBe('https://[redacted]@example.com');
+    expect(redact('HTTPS://u:p@example.com')).toBe('HTTPS://[redacted]@example.com');
+    expect(redact('authorization: basic abc')).toBe('authorization: [redacted]');
+  });
+
+  it('allows any spacing around the Authorization colon and scheme, and after Bearer', () => {
+    expect(redact('Authorization : Basic abc')).toBe('Authorization : [redacted]');
+    expect(redact('Authorization:Basic abc')).toBe('Authorization:[redacted]');
+    expect(redact('Authorization: Basic  abc')).toBe('Authorization: [redacted]');
+    expect(redact('use Bearer  abc now')).toBe('use [redacted] now');
+    expect(redact('cli --token  abc')).toBe('cli --token  [redacted]');
+  });
+
+  it('redacts the whole of a token longer than its minimum', () => {
+    expect(redact(`${ghp}bcdef end`)).toBe('[redacted] end');
+    expect(redact(`sk-${'a1'.repeat(15)} end`)).toBe('[redacted] end');
+  });
+
+  it('reads apikey without a separator as a secret name', () => {
+    expect(redact('apikey=abc')).toBe('apikey=[redacted]');
+  });
+});
