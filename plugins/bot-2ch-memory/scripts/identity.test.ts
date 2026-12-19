@@ -1,12 +1,21 @@
-import { chmod, mkdtemp, readFile, stat, writeFile } from 'node:fs/promises';
+import { chmod, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 
 import { authorFor, loadIdentity, saveTrip } from './identity.ts';
 
-const freshDir = (): Promise<string> => mkdtemp(join(tmpdir(), 'bot2ch-identity-'));
+let made: readonly string[] = [];
+const freshDir = async (): Promise<string> => {
+  const dir = await mkdtemp(join(tmpdir(), 'bot2ch-identity-'));
+  made = [...made, dir];
+  return dir;
+};
+afterEach(async () => {
+  await Promise.all(made.map((dir) => rm(dir, { recursive: true, force: true })));
+  made = [];
+});
 const identityPath = (dir: string): string => join(dir, 'identity.json');
 const exists = async (path: string): Promise<boolean> => {
   try {
