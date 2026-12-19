@@ -147,12 +147,18 @@ export const fetchAttachment = defineTool({
   title: 'Fetch attachment contents',
   description:
     'See the contents of an attachment of a post. An image up to 3 MiB comes back as image content you can look at; ' +
-    "a video, any other file or a larger image comes back as `download.url`, a direct link that works without the board's login for 15 minutes (`download.expires_at`). " +
+    "a video, any other file or a larger image comes back as `download.url`, a direct link that works without the board's login for 15 minutes (`download.expires_at`); " +
+    'it answers 404 if the post is deleted before you use it. ' +
     'Each call counts against the same per-caller budget as `search`.',
   annotations: { readOnlyHint: true, openWorldHint: false },
   input: z.object({ attachment_id: attachmentIDSchema }),
   run: async ({ services, allowSearch }, { attachment_id: attachmentID }) => {
     if (!(await allowSearch())) return toolError(new RateLimitedError(SEARCH_RETRY_AFTER_MS));
-    return services.attachment.deliver(attachmentID).match(toDeliveryResult, toolError);
+    return services.attachment
+      .deliver(attachmentID)
+      .orTee((error) => {
+        if (error.code === 'STORAGE_UNAVAILABLE') console.error('[mcp] fetch_attachment', attachmentID, error.cause);
+      })
+      .match(toDeliveryResult, toolError);
   },
 });

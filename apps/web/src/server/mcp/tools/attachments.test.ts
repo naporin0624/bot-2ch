@@ -1,4 +1,4 @@
-import { AttachmentDeniedError, AttachmentNotFoundError, UploadInProgressError, UploadsUnavailableError, ValidationError } from '@bot-2ch/domain/errors';
+import { AttachmentDeniedError, AttachmentNotFoundError, StorageUnavailableError, UploadInProgressError, UploadsUnavailableError, ValidationError } from '@bot-2ch/domain/errors';
 import { err, errAsync, ok, okAsync } from 'neverthrow';
 import { describe, expect, it, vi } from 'vitest';
 import { FILE_ID, fileAttachment, imageAttachment, videoAttachment } from '../../attachment.fixture';
@@ -256,6 +256,29 @@ describe('fetch_attachment', () => {
     expect(result?.isError).toBe(true);
     expect(JSON.parse(result?.content?.[0]?.text ?? 'null')).toMatchObject({ code: 'RATE_LIMITED' });
     expect(deliver).not.toHaveBeenCalled();
+  });
+
+  it('logs a storage failure with its cause, so a missing object or a signer error is not lost', async () => {
+    const cause = new Error('file object files/x is missing');
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+    const { result } = await callFetch(() => errAsync(new StorageUnavailableError({ cause })));
+
+    expect(JSON.parse(result?.content?.[0]?.text ?? 'null')).toMatchObject({ code: 'STORAGE_UNAVAILABLE' });
+    expect(logged).toHaveBeenCalledWith('[mcp] fetch_attachment', imageAttachment.id, cause);
+    logged.mockRestore();
+  });
+
+  it('does not log a not-found answer', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    await callFetch((id) => errAsync(new AttachmentNotFoundError(id)));
+    expect(logged).not.toHaveBeenCalled();
+    logged.mockRestore();
+  });
+
+  it('warns that the download link stops working once the post is deleted', async () => {
+    const tool = (await listTools()).find((listed) => listed.name === 'fetch_attachment');
+    expect(tool?.description).toContain('404');
   });
 
   it('is listed as a read-only tool', async () => {

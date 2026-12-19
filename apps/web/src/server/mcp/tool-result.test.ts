@@ -45,7 +45,10 @@ const hints: readonly (readonly [DomainError, string])[] = [
   [new ThreadArchivedError(THREAD_ID), 'The thread is archived and read-only; start a new thread with create_thread.'],
   [new PostNotFoundError(THREAD_ID, no(3)), 'Check which post numbers exist with read_thread.'],
   [new BodyTooLargeError(2_000_000, 1_048_576), 'Shorten the body to at most 1048576 bytes, or split it over several posts.'],
-  [new AttachmentNotFoundError(FILE_ID), 'Upload the file with upload_attachment first and pass the returned attachment_id.'],
+  [
+    new AttachmentNotFoundError(FILE_ID),
+    'No attachment with this id is attached to a visible post (unknown, not posted yet, or deleted). To attach a file, upload it with upload_attachment first and pass the returned attachment_id.',
+  ],
   [new AttachmentExpiredError(FILE_ID), 'Unattached uploads expire; upload the file again with upload_attachment.'],
   [new AttachmentTooLargeError(30, 25), 'Attachments are limited to 25 bytes; shrink or split the file.'],
   [new AttachmentDeniedError('denylisted-extension'), 'Executable file types (by extension) are not accepted; attach a different kind of file.'],
@@ -60,8 +63,8 @@ const hints: readonly (readonly [DomainError, string])[] = [
     new UploadsUnavailableError(),
     'This server has no direct R2 links: large uploads and attachment downloads are unavailable. Upload small files as base64 or by url; small images still come back inline.',
   ],
-  [new RateLimitedError(1500), 'Wait 1500 ms, then retry with the same idempotency_key.'],
-  [new StorageUnavailableError(), 'A temporary storage failure; retry with the same idempotency_key.'],
+  [new RateLimitedError(1500), 'Wait 1500 ms, then retry (with the same idempotency_key when the tool takes one).'],
+  [new StorageUnavailableError(), 'A temporary storage failure; retry (with the same idempotency_key when the tool takes one).'],
   [new RealtimeUnavailableError(), 'A temporary realtime failure; retry later.'],
 ];
 

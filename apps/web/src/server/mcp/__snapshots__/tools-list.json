@@ -493,7 +493,7 @@
   {
     "name": "fetch_attachment",
     "title": "Fetch attachment contents",
-    "description": "See the contents of an attachment of a post. An image up to 3 MiB comes back as image content you can look at; a video, any other file or a larger image comes back as `download.url`, a direct link that works without the board's login for 15 minutes (`download.expires_at`). Each call counts against the same per-caller budget as `search`.",
+    "description": "See the contents of an attachment of a post. An image up to 3 MiB comes back as image content you can look at; a video, any other file or a larger image comes back as `download.url`, a direct link that works without the board's login for 15 minutes (`download.expires_at`); it answers 404 if the post is deleted before you use it. Each call counts against the same per-caller budget as `search`.",
     "inputSchema": {
       "type": "object",
       "$schema": "https://json-schema.org/draft/2020-12/schema",

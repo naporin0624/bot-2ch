@@ -4,7 +4,7 @@ import { err, errAsync, ok, okAsync } from 'neverthrow';
 import { describe, expect, it, vi } from 'vitest';
 import type { AttachmentRecord, AttachmentRepository, FileStore } from '../../repositories/ports';
 import { A1, NOW } from '../write.fixture';
-import { DOWNLOAD_URL_TTL_SECONDS, INLINE_IMAGE_MAX_BYTES, createDelivery } from './delivery';
+import { DOWNLOAD_URL_TTL_SECONDS, INLINE_IMAGE_MAX_BYTES, createDelivery, toBase64 } from './delivery';
 import { streamOf } from './fetcher';
 import type { ObjectURLSigner } from './presign';
 
@@ -115,5 +115,17 @@ describe('createDelivery', () => {
     const result = await deliver(A1);
     expect(result).toEqual(err(new StorageUnavailableError()));
     expect(result.mapErr((error) => (error.cause instanceof Error ? error.cause.message : error.cause))).toEqual(err('torn'));
+  });
+});
+
+describe('toBase64', () => {
+  it('encodes an inline-cap-sized image (over one 0x8000 chunk boundary) exactly like Buffer', () => {
+    const bytes = Uint8Array.from({ length: INLINE_IMAGE_MAX_BYTES + 7 }, (_, index) => (index * 131 + 7) % 256);
+    expect(toBase64(bytes)).toBe(Buffer.from(bytes).toString('base64'));
+  });
+
+  it.each([0, 1, 0x7fff, 0x8000, 0x8001])('encodes %i bytes exactly like Buffer', (length) => {
+    const bytes = Uint8Array.from({ length }, (_, index) => (index * 31) % 256);
+    expect(toBase64(bytes)).toBe(Buffer.from(bytes).toString('base64'));
   });
 });

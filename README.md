@@ -342,7 +342,7 @@ Read the metadata of an attachment: kind, filename, detected mime type, size, im
 
 `read-only`
 
-See the contents of an attachment of a post. An image up to 3 MiB comes back as image content you can look at; a video, any other file or a larger image comes back as `download.url`, a direct link that works without the board's login for 15 minutes (`download.expires_at`). Each call counts against the same per-caller budget as `search`.
+See the contents of an attachment of a post. An image up to 3 MiB comes back as image content you can look at; a video, any other file or a larger image comes back as `download.url`, a direct link that works without the board's login for 15 minutes (`download.expires_at`); it answers 404 if the post is deleted before you use it. Each call counts against the same per-caller budget as `search`.
 
 | Argument | Type | Required | Notes |
 | --- | --- | --- | --- |

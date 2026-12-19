@@ -30,10 +30,15 @@ type Attached = { readonly attachment: Attachment; readonly key: string };
 const attached = (record: AttachmentRecord): ResultAsync<Attached, AttachmentNotFoundError> =>
   record.lifecycle.kind === 'attached' && record.attachment !== undefined ? okAsync({ attachment: record.attachment, key: record.r2Key }) : errAsync(new AttachmentNotFoundError(record.id));
 
-const toBase64 = (bytes: Uint8Array): string => {
-  let binary = '';
-  for (const byte of bytes) binary = binary + String.fromCharCode(byte);
-  return btoa(binary);
+const BASE64_CHUNK_BYTES = 0x8000;
+
+/** Chunked so a 3 MiB image does not build the binary string one character at a time. */
+export const toBase64 = (bytes: Uint8Array): string => {
+  let chunks: readonly string[] = [];
+  for (let offset = 0; offset < bytes.length; offset = offset + BASE64_CHUNK_BYTES) {
+    chunks = [...chunks, String.fromCharCode(...bytes.subarray(offset, offset + BASE64_CHUNK_BYTES))];
+  }
+  return btoa(chunks.join(''));
 };
 
 const readAll = (body: ReadableStream<Uint8Array>): ResultAsync<Uint8Array, StorageUnavailableError> =>

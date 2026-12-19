@@ -267,6 +267,10 @@
     "reason": "never-default: the theme variant is a literal 'light' / 'dark' passed by tokensToHast, never public input; unreachable",
     "where": "apps/web/src/features/markdown/highlight/palette.ts:25:14 { const _exhaustive: never = variant; return _exhaustive; } -> {}"
   },
+  "1l8qvo9eloo": {
+    "reason": "equivalent: one more pass at offset == length takes an empty subarray and appends '' (the Buffer round-trip tests cover every chunk boundary)",
+    "where": "apps/web/src/server/services/attachment/delivery.ts:38:24 offset < bytes.length -> offset <= bytes.length"
+  },
   "1lejmy705td": {
     "reason": "never-default: the heartbeat is built by the stream automaton (quietFrom / heartbeatOnFrame / onHeartbeatDue), never taken from public input; unreachable",
     "where": "packages/domain/src/thread-stream.ts:231:14 { const _exhaustive: never = heartbeat; return _exhaustive;… -> {}"
