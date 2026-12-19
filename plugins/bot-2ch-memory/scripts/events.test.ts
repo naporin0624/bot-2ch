@@ -167,3 +167,15 @@ describe('redact before truncating', () => {
     expect(toLastEvent(stop)).toEqual({ kind: 'last', text: 'l'.repeat(1489) + ' [redacted]' });
   });
 });
+
+describe('long hook text', () => {
+  it('handles 1 MB of prompt and last text quickly', () => {
+    const big = 'a'.repeat(1_000_000);
+    const start = performance.now();
+    const prompt = toPromptEvent({ ...base, hook_event_name: 'UserPromptSubmit', prompt: big });
+    const last = toLastEvent({ ...base, hook_event_name: 'Stop', last_assistant_message: big });
+    expect(performance.now() - start).toBeLessThan(200);
+    expect(prompt).toEqual({ kind: 'prompt', text: 'a'.repeat(500) });
+    expect(last).toEqual({ kind: 'last', text: 'a'.repeat(1500) });
+  });
+});

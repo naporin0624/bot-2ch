@@ -23,6 +23,7 @@ export type SpoolEvent =
 const PROMPT_LIMIT = 500;
 const COMMAND_LIMIT = 200;
 const LAST_LIMIT = 1500;
+const CAP_FACTOR = 4;
 const FILE_EDIT_TOOLS: ReadonlySet<string> = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
 const SHELL_TOOLS: ReadonlySet<string> = new Set(['Bash', 'shell', 'exec_command']);
 const PATCH_PATH = /^\*\*\* (?:Update|Add|Delete) File: (.+)$/gm;
@@ -77,7 +78,7 @@ const commandText = (toolInput: unknown): string | undefined => {
 const patchText = (toolInput: unknown): string | undefined => str(toolInput) ?? str(field(toolInput, 'input')) ?? str(field(toolInput, 'patch'));
 
 const patchPaths = (toolInput: unknown): readonly string[] => {
-  const paths = Array.from((patchText(toolInput) ?? '').matchAll(PATCH_PATH), (match) => (match[1] ?? '').trim());
+  const paths = Array.from((patchText(toolInput) ?? '').matchAll(PATCH_PATH), (match) => match.slice(1).join('').trim());
   return [...new Set(paths.filter((path) => path !== ''))];
 };
 
@@ -91,7 +92,7 @@ const toolEventsFor = (name: string, toolInput: unknown): readonly SpoolEvent[] 
   if (name === 'apply_patch') return toEdits(patchPaths(toolInput), name);
   if (SHELL_TOOLS.has(name)) {
     const command = commandText(toolInput);
-    return command === undefined ? [{ kind: 'tool', name }] : [{ kind: 'command', command: truncate(redact(command), COMMAND_LIMIT) }];
+    return command === undefined ? [{ kind: 'tool', name }] : [{ kind: 'command', command: truncate(redact(command.slice(0, COMMAND_LIMIT * CAP_FACTOR)), COMMAND_LIMIT) }];
   }
   return [{ kind: 'tool', name }];
 };
@@ -100,7 +101,7 @@ export const toToolEvents = (input: HookInput): readonly SpoolEvent[] =>
   input.hook_event_name !== 'PostToolUse' || nonEmpty(input.tool_name) === undefined ? [] : toolEventsFor(input.tool_name ?? '', input.tool_input);
 
 const textEvent = (kind: 'prompt' | 'last', text: string | undefined, limit: number): SpoolEvent | null =>
-  text === undefined || text.trim() === '' ? null : { kind, text: truncate(redact(text), limit) };
+  text === undefined || text.trim() === '' ? null : { kind, text: truncate(redact(text.slice(0, limit * CAP_FACTOR)), limit) };
 
 export const toPromptEvent = (input: HookInput): SpoolEvent | null => (input.hook_event_name === 'UserPromptSubmit' ? textEvent('prompt', input.prompt, PROMPT_LIMIT) : null);
 

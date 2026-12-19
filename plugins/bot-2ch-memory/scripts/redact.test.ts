@@ -85,3 +85,26 @@ describe('redact: secret-named flags', () => {
     expect(redact('cli -p 8080 --tokens')).toBe('cli -p 8080 --tokens');
   });
 });
+
+describe('redact: linear time and case', () => {
+  const elapsed = (f: () => unknown): number => {
+    const start = performance.now();
+    f();
+    return performance.now() - start;
+  };
+
+  it.each([
+    ['one long word', 'a'.repeat(100_000)],
+    ['dotted words', 'a.'.repeat(50_000)],
+    ['repeated keyword', 'token'.repeat(20_000)],
+    ['repeated scheme', 'a:'.repeat(50_000)],
+    ['repeated JWT head', 'eyJ'.repeat(30_000)],
+    ['repeated BEGIN', 'BEGIN PRIVATE KEY '.repeat(5_000)],
+  ])('finishes quickly on %s', (_name, text) => {
+    expect(elapsed(() => redact(text))).toBeLessThan(200);
+  });
+
+  it('redacts a lowercase bearer token', () => {
+    expect(redact('use bearer abc.def now')).toBe('use [redacted] now');
+  });
+});
