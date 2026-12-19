@@ -45,6 +45,9 @@ export default defineConfig(({ mode }) => {
         FILES: bindings.r2({ name: deployment.filesBucket }),
         BODIES: bindings.r2({ name: deployment.bodiesBucket }),
         ROOM: bindings.durableObject({ worker: self, exportName: 'RoomDO' }),
+        // Media Transformations: the frame sheet fetch_attachment shows for a video (issue #6). The binding only runs
+        // remotely, so development builds (pnpm dev, the local smoke) leave it out and answer videos with a link alone.
+        ...(environmentForMode(mode) === 'production' ? { MEDIA: bindings.media() } : {}),
         // namespace is a user-chosen number scoped to the account, not a resource ID.
         RATE_LIMITER: bindings.rateLimit({ namespace: deployment.rateLimitNamespaces.write, simple: { limit: 30, period: 60 } }),
         // WebSocket upgrade attempts per Access principal across all rooms (reconnects back off, so this is generous).

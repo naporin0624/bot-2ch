@@ -11,6 +11,7 @@ import { requestManual, resolveAddresses } from './repositories/dns';
 import { createFileListing, createFileStore } from './repositories/files';
 import { createHotRepository } from './repositories/hot';
 import { createLatestRepository } from './repositories/latest';
+import { createFrameMaker } from './repositories/media';
 import { createMentionRepository } from './repositories/mentions';
 import { createModerationRepository } from './repositories/moderation';
 import { createPostRepository } from './repositories/posts';
@@ -48,6 +49,19 @@ const makeRepositories = (env: Env) => {
     files: createFileStore(env.FILES),
     fileListing: createFileListing(env.FILES, db),
   };
+};
+
+/** fetch_attachment: links need the R2 S3 credentials, video frames the MEDIA binding (both optional) and ctx.waitUntil. */
+const makeDelivery = (env: Env, { attachments, files }: Pick<ReturnType<typeof makeRepositories>, 'attachments' | 'files'>, now: () => number, defer: (promise: Promise<unknown>) => void) => {
+  const credentials = r2Credentials(env);
+  return createDelivery({
+    attachments,
+    files,
+    signer: credentials === undefined ? undefined : createObjectURLSigner(credentials, () => new Date()),
+    frames: env.MEDIA === undefined ? undefined : createFrameMaker(env.MEDIA),
+    now,
+    defer,
+  });
 };
 
 /**
@@ -92,7 +106,7 @@ export const makeWriteServices = (env: Env, ctx: ExecutionContext, realtime: Rea
       now,
       defer,
       presigned,
-      deliver: createDelivery({ attachments, files, signer: credentials === undefined ? undefined : createObjectURLSigner(credentials, () => new Date()), now }),
+      deliver: makeDelivery(env, { attachments, files }, now, defer),
       sweep: createSweeper({ ...purge, bodies, fileListing, sweepUploads: (at) => presigned.sweep(at) }),
     }),
     moderation: createModerationService({ ...purge, boards, threads, admin: createAdminGuard(admins), admins, now, defer }),

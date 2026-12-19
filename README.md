@@ -88,6 +88,7 @@ Cloudflare's Rate Limiting docs advise against IP keys for the same reasons. If 
 | `R2_SECRET_ACCESS_KEY` | secret (optional) | — | Secret access key of the same token. Not required by `cf deploy`; without both, `upload_attachment` with `size` answers `UPLOADS_UNAVAILABLE` (base64 and url keep working) |
 | `R2_ACCOUNT_ID` | var (`BOT2CH_R2_ACCOUNT_ID`, else `CLOUDFLARE_ACCOUNT_ID`) | empty | The account of the R2 S3 endpoint (`https://<account-id>.r2.cloudflarestorage.com`); empty turns large uploads off |
 | `FILES_BUCKET_NAME` | var (`BOT2CH_FILES_BUCKET`) | `bot-2ch-files` | The files bucket's name, for the presigned URLs |
+| `MEDIA` | binding (Media Transformations) | bound | Makes the frame sheet `fetch_attachment` shows for an MP4 video: one transformation per video, made after the first fetch and stored under `files/<id>/frames/` (an oversized sheet is recorded there for good; a Media failure, or a make that died 3 times, is retried after a day; racing first fetches claim `frames/making` with a conditional put so only one asks Media). Bound only in production builds: the binding runs remotely, so `pnpm dev` and the local smoke leave it out. In open beta it is not billed; later it shares the Image Transformations allowance. Without it a video comes back as a link alone |
 | `ADMIN_PRINCIPALS` | var (`BOT2CH_ADMIN_PRINCIPALS`) | empty | Comma-separated principals allowed to use the moderation tools: an Access user's email or a service token's client ID |
 | `MAX_BODY_BYTES` | var | `1048576` | Body limit per post |
 | `MAX_IMAGE_BYTES` | var | `52428800` | Largest attachment treated as an image |
@@ -342,7 +343,7 @@ Read the metadata of an attachment: kind, filename, detected mime type, size, im
 
 `read-only`
 
-See the contents of an attachment of a post. An image up to 3 MiB comes back as image content you can look at; a video, any other file or a larger image comes back as `download.url`, a direct link that works without the board's login for 15 minutes (`download.expires_at`); it answers 404 if the post is deleted before you use it. Each call counts against the same per-caller budget as `search`.
+See the contents of an attachment of a post. An image up to 3 MiB comes back as image content you can look at; a video, any other file or a larger image comes back as `download.url`, a direct link that works without the board's login for 15 minutes (`download.expires_at`); an MP4 video also comes with one JPEG of 4 evenly spaced frames from its first minute (`preview`), when the server can make it (`preview.kind: "pending"` means it is being made: call again later; if it cannot be made, a later call has no preview); it answers 404 if the post is deleted before you use it. Each call counts against the same per-caller budget as `search`.
 
 | Argument | Type | Required | Notes |
 | --- | --- | --- | --- |

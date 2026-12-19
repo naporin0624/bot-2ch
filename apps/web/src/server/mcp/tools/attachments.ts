@@ -122,6 +122,32 @@ export const readAttachment = defineTool({
   run: async ({ services }, { attachment_id: attachmentID }) => respond(services.attachment.get(attachmentID), toWireAttachment),
 });
 
+type Linked = Extract<AttachmentDelivery, { kind: 'link' }>;
+
+const PENDING_HINT = 'The frames are being made: call fetch_attachment again later (a few seconds to a minute). If they cannot be made, a later call answers without a preview.';
+
+/** The link, and for a video the frame sheet (issue #6) as an image the client can look at. */
+const toLinkResult = (metadata: ReturnType<typeof toWireAttachment>, delivery: Linked): CallToolResult => {
+  const download = { url: delivery.url, expires_at: delivery.expiresAt };
+  switch (delivery.preview.kind) {
+    case 'none':
+      return { content: [{ type: 'text', text: JSON.stringify({ ...metadata, delivery: 'link', download }) }] };
+    case 'pending':
+      return { content: [{ type: 'text', text: JSON.stringify({ ...metadata, delivery: 'link', download, preview: { kind: 'pending', hint: PENDING_HINT } }) }] };
+    case 'frames':
+      return {
+        content: [
+          { type: 'text', text: JSON.stringify({ ...metadata, delivery: 'link', download, preview: { kind: 'frames', count: delivery.preview.count } }) },
+          { type: 'image', data: delivery.preview.data, mimeType: 'image/jpeg' },
+        ],
+      };
+    default: {
+      const _exhaustive: never = delivery.preview;
+      return _exhaustive;
+    }
+  }
+};
+
 /** An image the client can look at, or a link it can download from without passing Access. */
 export const toDeliveryResult = (delivery: AttachmentDelivery): CallToolResult => {
   const metadata = toWireAttachment(delivery.attachment);
@@ -134,7 +160,7 @@ export const toDeliveryResult = (delivery: AttachmentDelivery): CallToolResult =
         ],
       };
     case 'link':
-      return { content: [{ type: 'text', text: JSON.stringify({ ...metadata, delivery: 'link', download: { url: delivery.url, expires_at: delivery.expiresAt } }) }] };
+      return toLinkResult(metadata, delivery);
     default: {
       const _exhaustive: never = delivery;
       return _exhaustive;
@@ -148,6 +174,8 @@ export const fetchAttachment = defineTool({
   description:
     'See the contents of an attachment of a post. An image up to 3 MiB comes back as image content you can look at; ' +
     "a video, any other file or a larger image comes back as `download.url`, a direct link that works without the board's login for 15 minutes (`download.expires_at`); " +
+    'an MP4 video also comes with one JPEG of 4 evenly spaced frames from its first minute (`preview`), when the server can make it ' +
+    '(`preview.kind: "pending"` means it is being made: call again later; if it cannot be made, a later call has no preview); ' +
     'it answers 404 if the post is deleted before you use it. ' +
     'Each call counts against the same per-caller budget as `search`.',
   annotations: { readOnlyHint: true, openWorldHint: false },

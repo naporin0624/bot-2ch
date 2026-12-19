@@ -41,7 +41,21 @@ describe('dispatchAttachment', () => {
       [A1, { kind: 'deleted', deletedAt: 7, object: 'requested' }, NOW],
       [A1, { kind: 'deleted', deletedAt: 7, object: 'done' }, NOW],
     ]);
-    expect(deps.files.delete).toHaveBeenCalledWith('files/01JFZ8Y3X5K7M9N0P1Q2R3S4A1');
+    expect(deps.files.delete.mock.calls).toEqual([
+      ['files/01JFZ8Y3X5K7M9N0P1Q2R3S4A1'],
+      ['files/01JFZ8Y3X5K7M9N0P1Q2R3S4A1/frames/0.jpg'],
+      ['files/01JFZ8Y3X5K7M9N0P1Q2R3S4A1/frames/none'],
+      ['files/01JFZ8Y3X5K7M9N0P1Q2R3S4A1/frames/making'],
+    ]);
+  });
+
+  it.each([2, 3, 4])('keeps the mark requested when delete #%i (sheet, marker, claim) fails: the Cron reruns them all', async (failing) => {
+    const deps = setup();
+    for (const _ of Array.from({ length: failing - 1 })) deps.files.delete.mockReturnValueOnce(okAsync(undefined));
+    deps.files.delete.mockReturnValueOnce(errAsync(outage));
+
+    expect(await dispatchAttachment(deps, attached, { kind: 'delete', at: 7 }, NOW)).toEqual(err(outage));
+    expect(deps.attachments.save).toHaveBeenCalledOnce();
   });
 
   it('runs no effect when another writer moved the row first', async () => {
@@ -67,7 +81,7 @@ describe('dispatchAttachment', () => {
 
     await dispatchAttachment(deps, requested, { kind: 'sweep', now: NOW }, NOW);
 
-    expect(deps.files.delete).toHaveBeenCalledOnce();
+    expect(deps.files.delete).toHaveBeenCalledTimes(4);
     expect(deps.attachments.save).toHaveBeenCalledExactlyOnceWith(A1, { kind: 'swept', object: 'done' }, NOW);
   });
 
