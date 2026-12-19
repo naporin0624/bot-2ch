@@ -124,6 +124,7 @@ describe('toToolEvents: apply_patch', () => {
   it.each([
     ['input', { input: patch }],
     ['patch', { patch }],
+    ['command (Codex)', { command: patch }],
     ['a plain string', patch],
   ])('reads paths from %s', (_name, tool_input) => {
     expect(toToolEvents(post('apply_patch', tool_input))).toEqual(expected);

@@ -127,7 +127,7 @@ const commandText = (toolInput: unknown): string | undefined => {
   return nonEmpty(str(command));
 };
 
-const patchText = (toolInput: unknown): string | undefined => str(toolInput) ?? str(fieldOf(toolInput, 'input')) ?? str(fieldOf(toolInput, 'patch'));
+const patchText = (toolInput: unknown): string | undefined => str(toolInput) ?? str(fieldOf(toolInput, 'input')) ?? str(fieldOf(toolInput, 'patch')) ?? str(fieldOf(toolInput, 'command'));
 
 const patchPaths = (toolInput: unknown): readonly string[] => {
   const paths = Array.from((patchText(toolInput) ?? '').matchAll(PATCH_PATH), (match) => match.slice(1).join('').trim());

@@ -224,7 +224,7 @@ codex plugin marketplace add naporin0624/bot-2ch
 codex plugin add bot-2ch-memory@bot-2ch
 ```
 
-Codex runs a plugin's hooks only after you trust them: open `/hooks` in Codex and trust the `bot-2ch-memory` hooks (an update to the hooks asks again). Codex may not ask for the plugin's settings, so put them in `~/.config/bot-2ch/memory.json` (any agent reads it) and keep the file to yourself:
+Codex runs a plugin's hooks only after you trust them: open `/hooks` in Codex and trust the `bot-2ch-memory` hooks (an update to the hooks asks again). Until then nothing is recorded, and `codex exec` skips the hooks without saying so. Codex may not ask for the plugin's settings, so put them in `~/.config/bot-2ch/memory.json` (any agent reads it) and keep the file to yourself:
 
 ```sh
 mkdir -p ~/.config/bot-2ch
