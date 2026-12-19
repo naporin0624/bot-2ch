@@ -33,17 +33,16 @@ const sessionToken = (sessionID: string): string => (SAFE_SESSION.test(sessionID
 export const batchIDOf = (sessionID: string, now: number): string => `${sessionToken(sessionID)}-${now}`;
 
 const spoolDir = (dataDir: string): string => join(dataDir, 'spool');
-const sessionFile = (dataDir: string, sessionID: string): string => join(spoolDir(dataDir), `${sessionToken(sessionID)}.jsonl`);
-type Stage = 'pending' | 'flushing';
+type Stage = 'session' | 'pending' | 'flushing';
 
-// The data dir is shared by every project, so a claimed or parked batch carries its project and only that project's flush touches it.
+// The data dir is shared by every project, so every spool file carries its project and only that project's flush touches it.
 const stagePrefix = (stage: Stage, key: string): string => `${stage}-${sha16(key)}-`;
-const stageFile = (dataDir: string, stage: Stage, key: string, batchID: string): string => join(spoolDir(dataDir), `${stagePrefix(stage, key)}${batchID}.jsonl`);
+const stageFile = (dataDir: string, stage: Stage, key: string, id: string): string => join(spoolDir(dataDir), `${stagePrefix(stage, key)}${id}.jsonl`);
 
 /** mkdir's own failure shows up again as appendFile's, so only the append is checked. */
-export const appendEvent = async (dataDir: string, sessionID: string, event: SpoolEvent): Promise<Result<void, SpoolError>> => {
+export const appendEvent = async (dataDir: string, sessionID: string, key: string, event: SpoolEvent): Promise<Result<void, SpoolError>> => {
   await fromPromise(mkdir(spoolDir(dataDir), { recursive: true }), toIOError);
-  return fromPromise(appendFile(sessionFile(dataDir, sessionID), `${JSON.stringify(event)}\n`), toIOError);
+  return fromPromise(appendFile(stageFile(dataDir, 'session', key, sessionToken(sessionID)), `${JSON.stringify(event)}\n`), toIOError);
 };
 
 type Build = (value: unknown) => SpoolEvent | null;
@@ -83,7 +82,7 @@ const parseLine = (line: string): readonly SpoolEvent[] => {
 
 const parseSpool = (text: string): readonly SpoolEvent[] => text.split('\n').flatMap(parseLine);
 
-/** A flush that has held its batch this long without posting or parking it is taken to have crashed. */
+/** A flush that has held its batch this long has crashed, and a session that has not written for this long is idle. */
 export const STALE_FLUSH_MS = 5 * 60_000;
 
 const readBatch = async (dataDir: string, key: string, batchID: string): Promise<Result<ClaimedBatch, SpoolError>> => {
@@ -115,39 +114,76 @@ const stageIDs = (names: readonly string[], stage: Stage, key: string): readonly
   return names.flatMap((name) => pattern.exec(name)?.[1] ?? []);
 };
 
-const isStale = async (file: string, now: number): Promise<boolean> => {
+const mtimeOf = async (file: string): Promise<number | null> => {
   const info = await fromPromise(stat(file), toIOError);
-  return info.ok && now - info.value.mtimeMs > STALE_FLUSH_MS;
+  return info.ok ? info.value.mtimeMs : null;
 };
+
+const isStale = (mtime: number | null, now: number): mtime is number => mtime !== null && now - mtime > STALE_FLUSH_MS;
 
 /** Parks the batches of crashed flushes (same batch ID) and returns the IDs it parked; rename keeps two reclaimers apart. */
 const parkStale = async (dataDir: string, key: string, batchIDs: readonly string[], now: number): Promise<readonly string[]> => {
   const [first, ...rest] = batchIDs;
   if (first === undefined) return [];
   const from = stageFile(dataDir, 'flushing', key, first);
-  const parked = (await isStale(from, now)) && (await fromPromise(rename(from, stageFile(dataDir, 'pending', key, first)), toIOError)).ok;
+  const parked = isStale(await mtimeOf(from), now) && (await fromPromise(rename(from, stageFile(dataDir, 'pending', key, first)), toIOError)).ok;
   const others = await parkStale(dataDir, key, rest, now);
   return parked ? [first, ...others] : others;
 };
 
-const claimPending = async (dataDir: string, key: string, batchIDs: readonly string[], now: () => number): Promise<Result<ClaimedBatch | null, SpoolError>> => {
+type Idle = { readonly token: string; readonly mtime: number };
+
+const idleSessions = async (dataDir: string, key: string, tokens: readonly string[], now: number): Promise<readonly Idle[]> => {
+  const [first, ...rest] = tokens;
+  if (first === undefined) return [];
+  const mtime = await mtimeOf(stageFile(dataDir, 'session', key, first));
+  const others = await idleSessions(dataDir, key, rest, now);
+  return isStale(mtime, now) ? [{ token: first, mtime }, ...others] : others;
+};
+
+type Claim = Result<ClaimedBatch | null, SpoolError>;
+
+const orNext = async (claimed: Claim, next: () => Promise<Claim>): Promise<Claim> => (!claimed.ok || claimed.value !== null ? claimed : next());
+
+const claimPending = async (dataDir: string, key: string, batchIDs: readonly string[], now: () => number): Promise<Claim> => {
   const [first, ...rest] = batchIDs;
   if (first === undefined) return ok(null);
   const claimed = await claimFile(dataDir, key, stageFile(dataDir, 'pending', key, first), first, now);
-  return !claimed.ok || claimed.value !== null ? claimed : claimPending(dataDir, key, rest, now);
+  return orNext(claimed, () => claimPending(dataDir, key, rest, now));
+};
+
+const claimSessions = async (dataDir: string, key: string, tokens: readonly string[], now: () => number): Promise<Claim> => {
+  const [first, ...rest] = tokens;
+  if (first === undefined) return ok(null);
+  const claimed = await claimFile(dataDir, key, stageFile(dataDir, 'session', key, first), `${first}-${now()}`, now);
+  return orNext(claimed, () => claimSessions(dataDir, key, rest, now));
+};
+
+const claimCrashed = async (dataDir: string, key: string, names: readonly string[], now: () => number): Promise<Claim> =>
+  claimPending(dataDir, key, [...(await parkStale(dataDir, key, stageIDs(names, 'flushing', key), now()))].sort(byStamp), now);
+
+const claimIdle = async (dataDir: string, key: string, names: readonly string[], now: () => number): Promise<Claim> => {
+  const idle = await idleSessions(dataDir, key, stageIDs(names, 'session', key), now());
+  return claimSessions(
+    dataDir,
+    key,
+    [...idle].sort((a, b) => a.mtime - b.mtime).map((session) => session.token),
+    now,
+  );
 };
 
 /**
- * Takes this session's spool under a new batch ID first, so a batch that keeps failing never blocks new turns.
- * Then this project's oldest parked batch, counting the batches of crashed flushes as parked.
+ * In order, this project's: own session spool (new batch ID, so a batch that keeps failing never blocks new turns);
+ * oldest parked batch; oldest batch of a crashed flush; oldest spool of an idle session (new batch ID).
  */
-export const claim = async (dataDir: string, sessionID: string, key: string, now: () => number): Promise<Result<ClaimedBatch | null, SpoolError>> => {
-  const own = await claimFile(dataDir, key, sessionFile(dataDir, sessionID), batchIDOf(sessionID, now()), now);
+export const claim = async (dataDir: string, sessionID: string, key: string, now: () => number): Promise<Claim> => {
+  const own = await claimFile(dataDir, key, stageFile(dataDir, 'session', key, sessionToken(sessionID)), batchIDOf(sessionID, now()), now);
   if (!own.ok || own.value !== null) return own;
-  const names = await fromPromise(readdir(spoolDir(dataDir)), toIOError);
-  if (!names.ok) return isMissing(names.error) ? ok(null) : names;
-  const reclaimed = await parkStale(dataDir, key, stageIDs(names.value, 'flushing', key), now());
-  return claimPending(dataDir, key, [...stageIDs(names.value, 'pending', key), ...reclaimed].sort(byStamp), now);
+  const listed = await fromPromise(readdir(spoolDir(dataDir)), toIOError);
+  if (!listed.ok) return isMissing(listed.error) ? ok(null) : listed;
+  const names = listed.value;
+  const pending = await claimPending(dataDir, key, [...stageIDs(names, 'pending', key)].sort(byStamp), now);
+  return orNext(pending, async () => orNext(await claimCrashed(dataDir, key, names, now), async () => claimIdle(dataDir, key, names, now)));
 };
 
 /** Parks the batch under its project, keeping the batch ID so the re-send uses the same idempotency key. */

@@ -2,9 +2,15 @@
 /**
  * The memory plugin's flush (agent plugins design spec §8.4; plugins/bot-2ch-memory/scripts/flush-machine.ts).
  *
- * Hooks append turn events to a spool file. Each Stop spawns a detached flush process, so two flushes can run at
- * once. A flush claims the spool by renaming it to flushing-<batchID> (only one rename can win), resolves the
- * memory thread, and posts the batch with idempotency_key = "mem-" + batchID. The board keeps one post per
+ * Hooks append turn events to a spool file per session. Each Stop spawns a detached flush process, so two flushes
+ * can run at once. A flush claims by renaming a file to flushing-<batchID> (only one rename can win), in this order
+ * (spool.ts claim): its own session's spool (a new batchID), else a parked batch (its batchID), else the spool of an
+ * idle session (a new batchID). It resolves the memory thread and posts the batch with idempotency_key = "mem-" + batchID.
+ * A flush that holds its batch for STALE_FLUSH_MS is taken to have crashed: reclaim parks that batch while its
+ * holder may still be running (slow, not dead), so two processes can hold the same batchID and share one flushing
+ * file; the holder's later discard or restore then removes or parks the shared entry. Time is abstracted: reclaim
+ * may fire on any held batch and any non-empty other spool may count as idle, which covers every timing.
+ * The board keeps one post per
  * (principal, key) and answers a resend on the same thread as a duplicate, even once the thread is full (the key
  * is looked up before the capacity, packages/domain decidePost); the same key on another thread is key-in-use,
  * which the driver reads as posted (the batch is already on the board).
@@ -17,6 +23,8 @@
  *   Proc variants     <-> FlushState (idle / claimed / posting / rollover / done{batchID} / empty / failed{batchID})
  *   Ev                <-> FlushEvent; flush(p, ev) <-> transition()
  *   claim / resolve / post / rollover / discard / restore <-> fx = claim / resolveThread / post / createNextPart / discard / restore
+ *   reclaim           <-> parkStale in claim (a flushing file older than STALE_FLUSH_MS is renamed back to pending)
+ *   contents          <-> the events read at claim time: a process posts from memory, not from the file
  *
  * Commands (from the repo root, MISE_EXEC_AUTO_INSTALL=0):
  *   mise exec -- quint typecheck specs/memory-flush.qnt
@@ -27,6 +35,9 @@
  *   mise exec -- quint run specs/memory-flush.qnt --main=flushCorrect --invariant=neverDedup --max-samples 10000 --max-steps 30        # violated by design (witness)
  *   mise exec -- quint run specs/memory-flush.qnt --main=flushCorrect --invariant=neverReclaimed --max-samples 10000 --max-steps 30    # violated by design (witness)
  *   mise exec -- quint run specs/memory-flush.qnt --main=flushCorrect --invariant=neverRolledOver --max-samples 10000 --max-steps 30   # violated by design (witness)
+ *   mise exec -- quint run specs/memory-flush.qnt --main=flushCorrect --invariant=neverStaleReclaimed --max-samples 10000 --max-steps 30 # violated by design (witness)
+ *   mise exec -- quint run specs/memory-flush.qnt --main=flushCorrect --invariant=neverSharedHold --max-samples 10000 --max-steps 30   # violated by design (witness)
+ *   mise exec -- quint run specs/memory-flush.qnt --main=flushCorrect --invariant=neverIdleTaken --max-samples 10000 --max-steps 30    # violated by design (witness)
  */
 module memoryFlush {
   /** true models a claim that copies the spool and clears it only after posting, instead of renaming it. */
@@ -35,6 +46,7 @@ module memoryFlush {
   const RESTORE_KEEPS_ID: bool
 
   pure val PIDS = Set("A", "B")
+  pure val SIDS = Set("S1", "S2")
   pure val MAX_EVENTS = 4
   pure val MAX_BATCHES = 6
   pure val MAX_ATTEMPTS = 3
@@ -49,7 +61,10 @@ module memoryFlush {
   type Post = { key: int, events: Set[int], part: int }
 
   type World = {
-    spool: Set[int],
+    /** session-<key>-<session>.jsonl files. */
+    spools: str -> Set[int],
+    /** the events each batchID was minted with; they never change. */
+    contents: int -> Set[int],
     appended: int,
     batches: int,
     /** flushing-<batchID> files: claimed and not yet posted or restored. */
@@ -61,8 +76,11 @@ module memoryFlush {
     lost: int,
     /** calls the board answered from an earlier post with the same key (a resend after a lost response). */
     dedups: int,
+    /** claims of a parked batch. */
     reclaims: int,
     rollovers: int,
+    staleReclaims: int,
+    idleTakes: int,
   }
 
   var w: World
@@ -116,7 +134,7 @@ module memoryFlush {
   pure def settle(st: World, pid: str, after: Proc): World = { ...st, procs: st.procs.set(pid, after) }
 
   pure def call(st: World, pid: str, s: Attempt, create: bool, net: Net): World =
-    val served = serve(st.board, { key: s.batch, events: st.flushing.get(s.batch), part: s.part }, create)
+    val served = serve(st.board, { key: s.batch, events: st.contents.get(s.batch), part: s.part }, create)
     val proc = st.procs.get(pid)
     val dedups = if (served.dedup) st.dedups + 1 else st.dedups
     match net {
@@ -136,10 +154,25 @@ module memoryFlush {
   pure def failedBatch(p: Proc): int = match p { | Failed(b) => b | _ => -1 }
   /** The batch a done process posted, or -1. */
   pure def doneBatch(p: Proc): int = match p { | Done(b) => b | _ => -1 }
+  /** The batch a process holds, or -1. */
+  pure def heldBatch(p: Proc): int = match p { | Claimed(b) => b | Posting(s) => s.batch | Rollover(s) => s.batch | Done(b) => b | Failed(b) => b | _ => -1 }
+  pure def anySpool(st: World, e: int): bool = SIDS.exists(sid => st.spools.get(sid).contains(e))
+
+  /** A spool becomes a new batch (renamed away, or copied under CLAIM_BY_COPY). */
+  pure def mint(st: World, pid: str, sid: str, idle: bool): World = {
+    ...st,
+    flushing: st.flushing.put(st.batches, st.spools.get(sid)),
+    contents: st.contents.put(st.batches, st.spools.get(sid)),
+    spools: if (CLAIM_BY_COPY) st.spools else st.spools.set(sid, Set()),
+    batches: st.batches + 1,
+    procs: st.procs.set(pid, Claimed(st.batches)),
+    idleTakes: if (idle) st.idleTakes + 1 else st.idleTakes,
+  }
 
   action init = all {
     w' = {
-      spool: Set(),
+      spools: SIDS.mapBy(_ => Set()),
+      contents: Map(),
       appended: 0,
       batches: 0,
       flushing: Map(),
@@ -150,21 +183,31 @@ module memoryFlush {
       dedups: 0,
       reclaims: 0,
       rollovers: 0,
+      staleReclaims: 0,
+      idleTakes: 0,
     },
   }
 
-  /** A hook records one event in the spool. */
-  action record = all {
-    w.appended < MAX_EVENTS,
-    w' = { ...w, spool: w.spool.union(Set(w.appended)), appended: w.appended + 1 },
+  /** A hook records one event in its session's spool. */
+  action record = {
+    nondet sid = SIDS.oneOf()
+    all {
+      w.appended < MAX_EVENTS,
+      w' = { ...w, spools: w.spools.set(sid, w.spools.get(sid).union(Set(w.appended))), appended: w.appended + 1 },
+    }
   }
 
-  /** fx(idle) = claim: a parked batch keeps its id; the spool becomes a new batch; nothing to claim ends the run. */
+  /** fx(idle) = claim for session sid: its own spool, else a parked batch (keeping its id), else an idle session's spool. */
   action claim = {
     nondet pid = PIDS.oneOf()
+    nondet sid = SIDS.oneOf()
+    nondet other = SIDS.oneOf()
+    nondet idle = Set(true, false).oneOf()
     all {
       isIdle(w.procs.get(pid)),
-      if (w.parked.keys().size() > 0) {
+      if (w.spools.get(sid).size() > 0) {
+        if (w.batches < MAX_BATCHES) w' = mint(w, pid, sid, false) else w' = { ...w, procs: w.procs.set(pid, Empty) }
+      } else if (w.parked.keys().size() > 0) {
         nondet b = w.parked.keys().oneOf()
         w' = {
           ...w,
@@ -173,18 +216,21 @@ module memoryFlush {
           procs: w.procs.set(pid, Claimed(b)),
           reclaims: w.reclaims + 1,
         }
-      } else if (w.spool.size() > 0 and w.batches < MAX_BATCHES) {
-        w' = {
-          ...w,
-          flushing: w.flushing.put(w.batches, w.spool),
-          spool: if (CLAIM_BY_COPY) w.spool else Set(),
-          batches: w.batches + 1,
-          procs: w.procs.set(pid, Claimed(w.batches)),
-        }
+      } else if (idle and other != sid and w.spools.get(other).size() > 0 and w.batches < MAX_BATCHES) {
+        w' = mint(w, pid, other, true)
       } else {
         w' = { ...w, procs: w.procs.set(pid, Empty) }
       },
     }
+  }
+
+  /** parkStale: a held batch is taken for a crashed flush and parked under its id; its holder keeps running. */
+  action reclaim = all {
+    w.flushing.keys().size() > 0,
+    {
+      nondet b = w.flushing.keys().oneOf()
+      w' = { ...w, flushing: without(w.flushing, b), parked: w.parked.put(b, w.flushing.get(b)), staleReclaims: w.staleReclaims + 1 }
+    },
   }
 
   /** fx(claimed) = resolveThread: the latest Part, or a failure. */
@@ -209,23 +255,24 @@ module memoryFlush {
     all { isRollover(w.procs.get(pid)), w' = call({ ...w, rollovers: w.rollovers + 1 }, pid, attemptOf(w.procs.get(pid)), true, net) }
   }
 
-  /** fx(failed) = restore{batchID}; the run ends and the next Stop starts a new one. */
+  /** fx(failed) = restore{batchID}: rename the (possibly shared) flushing file to pending; gone (reclaimed) is a no-op. */
   action restore = {
     nondet pid = PIDS.oneOf()
     val b = failedBatch(w.procs.get(pid))
+    val held = w.flushing.keys().contains(b)
     all {
       b >= 0,
       w' = {
         ...w,
         flushing: without(w.flushing, b),
-        parked: if (RESTORE_KEEPS_ID) w.parked.put(b, w.flushing.get(b)) else w.parked,
-        spool: if (RESTORE_KEEPS_ID) w.spool else w.spool.union(w.flushing.get(b)),
+        parked: if (RESTORE_KEEPS_ID and held) w.parked.put(b, w.flushing.get(b)) else w.parked,
+        spools: if (not(RESTORE_KEEPS_ID) and held) w.spools.set("S1", w.spools.get("S1").union(w.flushing.get(b))) else w.spools,
         procs: w.procs.set(pid, Idle),
       },
     }
   }
 
-  /** fx(done) = discard{batchID}: delete flushing-<id> (copying: drop those events from the spool); the run ends. */
+  /** fx(done) = discard{batchID}: delete the (possibly shared) flushing-<id> (copying: drop those events from the spools). */
   action discard = {
     nondet pid = PIDS.oneOf()
     val b = doneBatch(w.procs.get(pid))
@@ -234,7 +281,7 @@ module memoryFlush {
       w' = {
         ...w,
         flushing: without(w.flushing, b),
-        spool: if (CLAIM_BY_COPY) w.spool.exclude(w.flushing.get(b)) else w.spool,
+        spools: if (CLAIM_BY_COPY) SIDS.mapBy(sid => w.spools.get(sid).exclude(w.contents.get(b))) else w.spools,
         procs: w.procs.set(pid, Idle),
       },
     }
@@ -246,11 +293,11 @@ module memoryFlush {
     all { w.procs.get(pid) == Empty, w' = { ...w, procs: w.procs.set(pid, Idle) } }
   }
 
-  action step = any { record, claim, resolve, post, rollover, discard, restore, finish }
+  action step = any { record, claim, reclaim, resolve, post, rollover, discard, restore, finish }
 
   // --- invariants ---
-  /** Every appended event is in the spool, in a flushing or parked batch, or on the board. */
-  val noLoss = 0.to(w.appended - 1).forall(e => w.spool.contains(e) or heldIn(w.flushing, e) or heldIn(w.parked, e) or onBoard(w.board, e))
+  /** Every appended event is in a spool, in a flushing or parked batch, or on the board. */
+  val noLoss = 0.to(w.appended - 1).forall(e => anySpool(w, e) or heldIn(w.flushing, e) or heldIn(w.parked, e) or onBoard(w.board, e))
   /** No event appears in two posts on the board. */
   val noDuplicate = w.board.indices().forall(i => w.board.indices().forall(j => i == j or w.board[i].events.intersect(w.board[j].events) == Set()))
   val safety = noLoss and noDuplicate
@@ -260,6 +307,10 @@ module memoryFlush {
   val neverDedup = w.dedups == 0
   val neverReclaimed = w.reclaims == 0
   val neverRolledOver = w.rollovers == 0
+  val neverStaleReclaimed = w.staleReclaims == 0
+  /** Two processes hold the same batch at once (a slow holder and the flush that reclaimed its batch). */
+  val neverSharedHold = not(PIDS.exists(p => PIDS.exists(q => p != q and heldBatch(w.procs.get(p)) >= 0 and heldBatch(w.procs.get(p)) == heldBatch(w.procs.get(q)))))
+  val neverIdleTaken = w.idleTakes == 0
 }
 
 module flushCorrect {

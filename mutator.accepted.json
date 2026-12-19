@@ -743,10 +743,6 @@
     "reason": "never-default: the thread view's follow / paging states, events and range requests are built only by the view's own drivers and handlers (no public input reaches them); unreachable",
     "where": "apps/web/src/features/thread/follow.ts:209:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
-  "2e1l9qy9r4t": {
-    "reason": "not testable: without the await the rename to pending still runs and finishes before any later fs call; runFlush's outcome is failed either way",
-    "where": "plugins/bot-2ch-memory/scripts/flush.ts:144:7 await restore(deps.dataDir, effect.batchID, deps.key) -> restore(deps.dataDir, effect.batchID, deps.key)"
-  },
   "2eqr7hhuzz6": {
     "reason": "equivalent: without the 'announcing' label the state falls to the never-default, which returns the same state, as onHandled does",
     "where": "apps/web/src/server/services/realtime/board-batch.ts:144:10 'announcing' -> ''"
@@ -871,10 +867,6 @@
     "reason": "never-default: FlushState and FlushEvent are built only by flush-machine.ts and the flush driver from typed results (no public input reaches transition); unreachable",
     "where": "plugins/bot-2ch-memory/scripts/flush-machine.ts:90:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
-  "9kqqs3150t": {
-    "reason": "not testable: without the await the best-effort rename back to pending still runs and finishes before any later fs call the caller makes; nothing observable depends on its ordering",
-    "where": "plugins/bot-2ch-memory/scripts/spool.ts:92:3 await fromPromise(rename(stageFile(dataDir, 'flushing', key… -> fromPromise(rename(stageFile(dataDir, 'flushing', key, batc…"
-  },
   "ae5bqfn5o2": {
     "reason": "never-default: the switched value (sort, direction, cursor kind, title match) is built by the service from zod-validated input or a decoded cursor before it reaches the SQL builder; unreachable",
     "where": "apps/web/src/server/repositories/search-sql.ts:83:14 { const _exhaustive: never = page.sort; return _exhaustive;… -> {}"
@@ -959,10 +951,6 @@
     "reason": "equivalent: past the end head[at] is undefined !== 0xff, so the walk returns undefined either way",
     "where": "apps/web/src/server/services/attachment/image-size.ts:66:10 at + 1 -> at - 1"
   },
-  "fjzwnlcglq": {
-    "reason": "not testable: without the await the utimes still runs and lands before any other claimer's stat in the same process; the staleness window is minutes, so the ordering is not observable",
-    "where": "plugins/bot-2ch-memory/scripts/spool.ts:102:3 await fromPromise(utimes(target, seconds, seconds), toIOErr… -> fromPromise(utimes(target, seconds, seconds), toIOError)"
-  },
   "fqi7u0pufj": {
     "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
     "where": "apps/web/src/server/services/attachment/url-fetch.ts:41:14 { const _exhaustive: never = response; return _exhaustive; } -> {}"
@@ -1046,6 +1034,10 @@
   "mhkr2tqfzk": {
     "reason": "equivalent: a stdin line without a space has no sha; '' and any other non-zero, non-HEAD string both classify the push as 'other'",
     "where": "scripts/lib/pre-push.ts:45:58 '' -> 'Stryker was here!'"
+  },
+  "mo2grwxvrq": {
+    "reason": "equivalent: a placeholder entry in the idle list has no mtime or token, so it names session-<key>-undefined.jsonl, which does not exist; its rename is ENOENT and claimSessions moves on",
+    "where": "plugins/bot-2ch-memory/scripts/spool.ts:138:35 [] -> [\"Stryker was here!\"]"
   },
   "my1v4cmfx5": {
     "reason": "unreachable: drive() never rejects (every effect catches its own failure), so the fromPromise mapper never runs",

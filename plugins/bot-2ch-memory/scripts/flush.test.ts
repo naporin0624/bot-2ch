@@ -81,7 +81,7 @@ const depsWith = (client: MCPClient, cache: ThreadCache, overrides: Partial<Flus
 });
 const spoolFiles = (): string[] => (existsSync(join(dataDir, 'spool')) ? readdirSync(join(dataDir, 'spool')).sort() : []);
 const spool = async (items: readonly SpoolEvent[] = events): Promise<void> => {
-  for (const event of items) await appendEvent(dataDir, 's1', event);
+  for (const event of items) await appendEvent(dataDir, 's1', KEY, event);
 };
 const tool = (code: string, body: object = {}): ToolError => ({ kind: 'tool', code, body: { code, ...body } });
 const keyInUse = tool('VALIDATION_FAILED', { message: 'invalid input: idempotency_key' });
@@ -291,17 +291,26 @@ describe('runFlush', () => {
   it('posts this session’s spool before a pending batch from another session', async () => {
     await spool();
     await runFlush(depsWith(fakeClient(() => err({ kind: 'http', status: 401 })).client, cached()));
-    await appendEvent(dataDir, 's2', { kind: 'command', command: 'pnpm lint' });
+    await appendEvent(dataDir, 's2', KEY, { kind: 'command', command: 'pnpm lint' });
     const { calls, client } = fakeClient(() => ok({}));
     await runFlush(depsWith(client, cached(), { sessionID: 's2', now: () => 3000 }));
     await runFlush(depsWith(client, cached(), { sessionID: 's2', now: () => 3000 }));
     expect(calls.map((call) => call.args['idempotency_key'])).toEqual(['mem-s2-3000', SENT_KEY]);
   });
 
+  it('posts the spool a session left behind once it has been idle long enough', async () => {
+    for (const event of events) await appendEvent(dataDir, 's2', KEY, event);
+    const idleAt = Date.now() + STALE_FLUSH_MS + 1000;
+    const { calls, client } = fakeClient(() => ok({}));
+    expect(await runFlush(depsWith(client, cached(), { now: () => idleAt }))).toEqual({ kind: 'posted', trip: null });
+    expect(calls).toEqual([{ ...postCall(), args: { ...postCall().args, idempotency_key: `mem-s2-${idleAt}` } }]);
+    expect(spoolFiles()).toEqual([]);
+  });
+
   it('keeps posting new turns while a parked batch keeps failing', async () => {
     await spool();
     await runFlush(depsWith(fakeClient(() => err({ kind: 'http', status: 403 })).client, cached()));
-    await appendEvent(dataDir, 's2', { kind: 'command', command: 'pnpm lint' });
+    await appendEvent(dataDir, 's2', KEY, { kind: 'command', command: 'pnpm lint' });
     const { calls, client } = fakeClient(({ args }) => (args['idempotency_key'] === SENT_KEY ? err({ kind: 'http', status: 403 }) : ok({ no: 3 })));
     expect(await runFlush(depsWith(client, cached(), { sessionID: 's2', now: () => 2000 }))).toEqual({ kind: 'posted', trip: null });
     expect(calls.map((call) => call.args['idempotency_key'])).toEqual(['mem-s2-2000']);
