@@ -3,6 +3,7 @@ import type { AttachmentID, FileAttachment, ImageAttachment, VideoAttachment } f
 export const IMAGE_ID = '01JFZ8Y3X5K7M9N0P1Q2R3S4T5' as AttachmentID;
 export const FILE_ID = '01JFZ8Y3X5K7M9N0P1Q2R3S4T6' as AttachmentID;
 export const VIDEO_ID = '01JFZ8Y3X5K7M9N0P1Q2R3S4T7' as AttachmentID;
+export const SECOND_IMAGE_ID = '01JFZ8Y3X5K7M9N0P1Q2R3S4T8' as AttachmentID;
 
 export const imageAttachment: ImageAttachment = {
   id: IMAGE_ID,
