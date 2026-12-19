@@ -21,7 +21,10 @@ const MAX_CHARS = 10_000;
 const OTHER_EXCERPT = 300;
 const SELF_EXCERPT = 1500;
 const TAIL_LIMIT = 5;
-const LINE_BREAK = /\r\n?|\n|\u2028|\u2029/;
+// CR, LF, VT, FF, NEL, LS and PS: every character a line splitter or a terminal may treat as a break.
+const LINE_BREAK = new RegExp('\\r\\n?|[\\n\\v\\f\\u0085\\u2028\\u2029]');
+const TRIP_PATTERN = /^[A-Za-z0-9_-]{10}$/;
+const MAX_NAME_CHARS = 64;
 
 export const notRecordedNotice = (key: string): string => `${key} は記録していません。有効にするには git の root に .bot2ch-memory を置いてください`;
 
@@ -41,16 +44,22 @@ const quote = (body: string, limit: number): string =>
     .map((line) => `> ${neutralize(line)}`)
     .join('\n');
 
-const displayName = (author: string, trip: string | null): string => (trip === null || author.includes(`◆${trip}`) ? oneLine(author) : `${oneLine(author)} ◆${trip}`);
+// A name is board text too: one line, capped, and neutralized like a body line.
+const safeName = (author: string): string => neutralize(excerpt(oneLine(author), MAX_NAME_CHARS));
+
+const displayName = (author: string, trip: string | null): string => {
+  const name = safeName(author);
+  return trip === null || !TRIP_PATTERN.test(trip) || name.includes(`◆${trip}`) ? name : `${name} ◆${trip}`;
+};
 
 // -Infinity when there is none, which no post number equals.
 const newestOwnNo = (posts: readonly RecallPost[], selfTrip: string | null): number => Math.max(...posts.filter((p) => selfTrip !== null && p.trip === selfTrip).map((p) => p.no));
 
-const postBlock = (post: RecallPost, ownNo: number): string => `${displayName(post.author, post.trip)} >>${post.no}\n${quote(post.body, post.no === ownNo ? SELF_EXCERPT : OTHER_EXCERPT)}`;
+const postBlock = (post: RecallPost, ownNo: number): string => `> ${displayName(post.author, post.trip)} >>${post.no}\n${quote(post.body, post.no === ownNo ? SELF_EXCERPT : OTHER_EXCERPT)}`;
 
 const mentionURL = (boardURL: string, mention: Mention): string => `${boardURL.replace(/\/+$/, '')}/${encodeURIComponent(mention.board)}/${encodeURIComponent(mention.threadID)}#res-${mention.no}`;
 
-const mentionBlock = (boardURL: string, mention: Mention): string => `呼びかけ ${oneLine(mention.author)} ${mentionURL(boardURL, mention)}\n${quote(mention.body, OTHER_EXCERPT)}`;
+const mentionBlock = (boardURL: string, mention: Mention): string => `> 呼びかけ ${safeName(mention.author)} ${mentionURL(boardURL, mention)}\n${quote(mention.body, OTHER_EXCERPT)}`;
 
 const assemble = (notices: readonly string[], blocks: readonly string[]): string => {
   const head = blocks.length > 0 ? [PREAMBLE, ...notices] : notices;

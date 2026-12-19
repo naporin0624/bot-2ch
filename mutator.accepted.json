@@ -951,6 +951,10 @@
     "reason": "never-default: the board-delete state and events are built only by its own driver and the dialog's typed callbacks, never taken from public input; unreachable",
     "where": "apps/web/src/features/board/board-delete/machine.ts:73:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
+  "er4bdo3hbl": {
+    "reason": "equivalent: for a null trip TRIP_PATTERN.test(null) tests the string 'null', which is not 10 characters, so the result is the same",
+    "where": "plugins/bot-2ch-memory/scripts/recall.ts:52:10 trip === null -> false"
+  },
   "ezvmgq6wqb": {
     "reason": "equivalent: any sentinel other than webm / matroska is treated the same (not a video)",
     "where": "packages/domain/src/attachment-kind.ts:90:25 '' -> 'Stryker was here!'"
