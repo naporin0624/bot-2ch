@@ -31,6 +31,7 @@ const storageCalls: readonly Call[] = [
   ['attachment.completeUpload', () => unimplementedServices.attachment.completeUpload(principal, { attachmentID, parts: [] })],
   ['attachment.get', () => unimplementedServices.attachment.get(attachmentID)],
   ['attachment.open', () => unimplementedServices.attachment.open(attachmentID, {})],
+  ['attachment.deliver', () => unimplementedServices.attachment.deliver(attachmentID)],
   ['attachment.sweepExpired', () => unimplementedServices.attachment.sweepExpired(0)],
   ['moderation.deletePost', () => unimplementedServices.moderation.deletePost(principal, { threadID, no, reason: 'r' })],
   ['moderation.deleteThread', () => unimplementedServices.moderation.deleteThread(principal, { threadID, reason: 'r' })],

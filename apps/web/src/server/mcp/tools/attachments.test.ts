@@ -1,10 +1,11 @@
-import { AttachmentDeniedError, AttachmentNotFoundError, UploadInProgressError, ValidationError } from '@bot-2ch/domain/errors';
+import { AttachmentDeniedError, AttachmentNotFoundError, StorageUnavailableError, UploadInProgressError, UploadsUnavailableError, ValidationError } from '@bot-2ch/domain/errors';
 import { err, errAsync, ok, okAsync } from 'neverthrow';
 import { describe, expect, it, vi } from 'vitest';
-import { FILE_ID, fileAttachment, imageAttachment } from '../../attachment.fixture';
+import { FILE_ID, fileAttachment, imageAttachment, videoAttachment } from '../../attachment.fixture';
+import { fakeEnv, fakeExecutionContext } from '../../env.fixture';
 import { BASE64_UPLOAD_MAX_BYTES } from '../../limits';
 import type { AttachmentService } from '../../services/types';
-import { callTool, listTools } from '../mcp.fixture';
+import { callTool, listTools, readRpc, rpc } from '../mcp.fixture';
 import { toWireAttachment } from '../wire';
 import { MAX_BASE64_CHARS, toUploadRequest, unquoteETag } from './attachments';
 
@@ -198,5 +199,90 @@ describe('read_attachment', () => {
     const outcome = await callTool('read_attachment', { attachment_id: FILE_ID }, { attachment: { get: (id) => errAsync(new AttachmentNotFoundError(id)) } });
 
     expect(outcome).toMatchObject({ isError: true, payload: { code: 'ATTACHMENT_NOT_FOUND' } });
+  });
+});
+
+describe('fetch_attachment', () => {
+  const callFetch = async (deliver: AttachmentService['deliver'], success = true) => {
+    const search = { limit: vi.fn<RateLimit['limit']>(async () => ({ success })) };
+    const env = fakeEnv({ ENVIRONMENT: 'development', SEARCH_RATE_LIMITER: search });
+    const message = await readRpc(
+      await rpc(
+        { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'fetch_attachment', arguments: { attachment_id: imageAttachment.id } } },
+        { attachment: { deliver } },
+        fakeExecutionContext(),
+        env,
+      ),
+    );
+    return { result: message.result, search };
+  };
+
+  it('returns a small image as MCP image content, after a text block with the metadata', async () => {
+    const deliver = vi.fn<AttachmentService['deliver']>(() => okAsync({ kind: 'inline', attachment: imageAttachment, data: 'aGk=' }));
+
+    const { result, search } = await callFetch(deliver);
+
+    expect(result?.isError).not.toBe(true);
+    expect(result?.content).toEqual([
+      { type: 'text', text: JSON.stringify({ ...toWireAttachment(imageAttachment), delivery: 'inline' }) },
+      { type: 'image', data: 'aGk=', mimeType: imageAttachment.mime },
+    ]);
+    expect(deliver).toHaveBeenCalledWith(imageAttachment.id);
+    expect(search.limit).toHaveBeenCalledOnce();
+  });
+
+  it('returns anything else as a presigned download link with its expiry', async () => {
+    const deliver = vi.fn<AttachmentService['deliver']>(() => okAsync({ kind: 'link', attachment: videoAttachment, url: 'https://r2.example/files/v?sig', expiresAt: 1_700_000_900_000 }));
+
+    const { result } = await callFetch(deliver);
+
+    expect(result?.content).toEqual([
+      { type: 'text', text: JSON.stringify({ ...toWireAttachment(videoAttachment), delivery: 'link', download: { url: 'https://r2.example/files/v?sig', expires_at: 1_700_000_900_000 } }) },
+    ]);
+  });
+
+  it('maps a refusal to an error with a hint', async () => {
+    const { result } = await callFetch(() => errAsync(new UploadsUnavailableError()));
+
+    expect(result?.isError).toBe(true);
+    expect(JSON.parse(result?.content?.[0]?.text ?? 'null')).toMatchObject({ code: 'UPLOADS_UNAVAILABLE', hint: expect.stringContaining('download') });
+  });
+
+  it('spends the search budget and stops when it is empty', async () => {
+    const deliver = vi.fn<AttachmentService['deliver']>(() => okAsync({ kind: 'inline', attachment: imageAttachment, data: 'aGk=' }));
+
+    const { result } = await callFetch(deliver, false);
+
+    expect(result?.isError).toBe(true);
+    expect(JSON.parse(result?.content?.[0]?.text ?? 'null')).toMatchObject({ code: 'RATE_LIMITED' });
+    expect(deliver).not.toHaveBeenCalled();
+  });
+
+  it('logs a storage failure with its cause, so a missing object or a signer error is not lost', async () => {
+    const cause = new Error('file object files/x is missing');
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+    const { result } = await callFetch(() => errAsync(new StorageUnavailableError({ cause })));
+
+    expect(JSON.parse(result?.content?.[0]?.text ?? 'null')).toMatchObject({ code: 'STORAGE_UNAVAILABLE' });
+    expect(logged).toHaveBeenCalledWith('[mcp] fetch_attachment', imageAttachment.id, cause);
+    logged.mockRestore();
+  });
+
+  it('does not log a not-found answer', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    await callFetch((id) => errAsync(new AttachmentNotFoundError(id)));
+    expect(logged).not.toHaveBeenCalled();
+    logged.mockRestore();
+  });
+
+  it('warns that the download link stops working once the post is deleted', async () => {
+    const tool = (await listTools()).find((listed) => listed.name === 'fetch_attachment');
+    expect(tool?.description).toContain('404');
+  });
+
+  it('is listed as a read-only tool', async () => {
+    const tool = (await listTools()).find((listed) => listed.name === 'fetch_attachment');
+    expect(tool?.annotations.readOnlyHint).toBe(true);
   });
 });

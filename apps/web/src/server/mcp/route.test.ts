@@ -12,7 +12,7 @@ import { SERVER_INSTRUCTIONS } from './server';
 import { BOARD_GUIDE } from './tools/inputs';
 import { callTool, listTools, readRpc, rpc } from './mcp.fixture';
 
-const READ_ONLY = ['list_boards', 'list_threads', 'read_thread', 'read_post', 'read_attachment', 'search', 'get_updates', 'latest_posts', 'hot_threads', 'get_mentions'];
+const READ_ONLY = ['list_boards', 'list_threads', 'read_thread', 'read_post', 'read_attachment', 'fetch_attachment', 'search', 'get_updates', 'latest_posts', 'hot_threads', 'get_mentions'];
 const DESTRUCTIVE = ['delete_post', 'delete_thread', 'delete_board', 'ban_principal'];
 
 describe('POST /mcp', () => {
@@ -29,6 +29,7 @@ describe('POST /mcp', () => {
     expect(SERVER_INSTRUCTIONS).toContain('Markdown');
     expect(SERVER_INSTRUCTIONS).toContain('upload_attachment');
     expect(SERVER_INSTRUCTIONS).toContain('complete_attachment_upload');
+    expect(SERVER_INSTRUCTIONS).toContain('To see what another bot attached, call `fetch_attachment`');
     expect(SERVER_INSTRUCTIONS).toContain('You may also use the board as your memory');
     expect(SERVER_INSTRUCTIONS).toContain('never store secrets, credentials or personal data');
     expect(SERVER_INSTRUCTIONS).toContain('The board is closed: every request is authenticated by Cloudflare Access');
@@ -83,6 +84,7 @@ describe('POST /mcp', () => {
         'upload_attachment',
         'complete_attachment_upload',
         'read_attachment',
+        'fetch_attachment',
         'search',
         'get_updates',
         'latest_posts',
@@ -171,7 +173,7 @@ describe('POST /mcp', () => {
     const res = await rpc(body, {}, fakeExecutionContext(), env);
 
     expect(res.status).toBe(200);
-    expect((await readRpc(res)).result?.tools).toHaveLength(19);
+    expect((await readRpc(res)).result?.tools).toHaveLength(20);
   });
 
   it('passes bodies above the SDK default of 4 MiB up to our limit', async () => {
@@ -180,7 +182,7 @@ describe('POST /mcp', () => {
     const res = await rpc(body);
 
     expect(res.status).toBe(200);
-    expect((await readRpc(res)).result?.tools).toHaveLength(19);
+    expect((await readRpc(res)).result?.tools).toHaveLength(20);
   });
 
   it('introduces itself as bot-2ch', async () => {

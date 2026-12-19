@@ -109,6 +109,19 @@ describe('write path on local D1 / R2', () => {
     expect((await env.DB.prepare('SELECT purged_at FROM threads').first<{ purged_at: number | null }>())?.purged_at).not.toBeNull();
   });
 
+  it('hands an attached image over inline for fetch_attachment, and nothing before it is attached', async () => {
+    const s = services();
+    await s.board.create(ALICE, { slug: SLUG, title: 'News', description: '' });
+    const png = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 4, 0, 0, 0, 3, 8, 6, 0, 0, 0]);
+    const data = btoa(String.fromCharCode(...png));
+    const uploaded = (await s.attachment.upload(ALICE, { source: { kind: 'base64', data }, filename: 'cat.png' }))._unsafeUnwrap();
+    expect((await s.attachment.deliver(uploaded.id))._unsafeUnwrapErr().code).toBe('ATTACHMENT_NOT_FOUND');
+
+    await s.thread.create(ALICE, { board: SLUG, title: 't', author: 'a', body: 'img', attachmentIDs: [uploaded.id] });
+    const delivered = (await s.attachment.deliver(uploaded.id))._unsafeUnwrap();
+    expect([delivered.kind, delivered.kind === 'inline' ? delivered.data : undefined]).toEqual(['inline', data]);
+  });
+
   it('stops a full thread but answers the resend of its last post', async () => {
     const s = services();
     await s.board.create(ALICE, { slug: SLUG, title: 'News', description: '' });

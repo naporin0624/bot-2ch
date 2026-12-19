@@ -47,6 +47,10 @@
     "reason": "never-default: the stream state, events and effects are built by the stream driver from typed callbacks (WS frames are zod-parsed first), never taken from public input; unreachable",
     "where": "packages/domain/src/thread-stream.ts:560:14 { const _exhaustive: never = step; return _exhaustive; } -> {}"
   },
+  "13o1mk986zn": {
+    "reason": "equivalent: with an empty region aws4fetch infers auto from the r2.cloudflarestorage.com host (the GET signature test checks the scope)",
+    "where": "apps/web/src/server/services/attachment/presign.ts:51:141 'auto' -> ''"
+  },
   "13orb4t5qom": {
     "reason": "never-default: the board-delete state and events are built only by its own driver and the dialog's typed callbacks, never taken from public input; unreachable",
     "where": "apps/web/src/features/board/board-delete/machine.ts:209:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
@@ -126,6 +130,10 @@
   "19ra2g7nckm": {
     "reason": "not reachable under node, not equivalent: the .client() branch (the browser fetch) exists only in the browser bundle the Start compiler builds; vitest runs createIsomorphicFn's .server() branch. Covered only by a browser/E2E run",
     "where": "apps/web/src/features/api/api-fetch.ts:10:27 browserFetch -> undefined"
+  },
+  "1aad9ne4rn4": {
+    "reason": "equivalent: with an empty service aws4fetch infers s3 from the r2.cloudflarestorage.com host (the GET signature test checks the scope)",
+    "where": "apps/web/src/server/services/attachment/presign.ts:51:127 's3' -> ''"
   },
   "1aai5kr29i6": {
     "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
@@ -258,6 +266,10 @@
   "1l5ty8xi0i4": {
     "reason": "never-default: the theme variant is a literal 'light' / 'dark' passed by tokensToHast, never public input; unreachable",
     "where": "apps/web/src/features/markdown/highlight/palette.ts:25:14 { const _exhaustive: never = variant; return _exhaustive; } -> {}"
+  },
+  "1l8qvo9eloo": {
+    "reason": "equivalent: one more pass at offset == length takes an empty subarray and appends '' (the Buffer round-trip tests cover every chunk boundary)",
+    "where": "apps/web/src/server/services/attachment/delivery.ts:38:24 offset < bytes.length -> offset <= bytes.length"
   },
   "1lejmy705td": {
     "reason": "never-default: the heartbeat is built by the stream automaton (quietFrom / heartbeatOnFrame / onHeartbeatDue), never taken from public input; unreachable",
@@ -778,6 +790,10 @@
   "6uyspmn6b5": {
     "reason": "never-default: the thread view's follow / paging states, events and range requests are built only by the view's own drivers and handlers (no public input reaches them); unreachable",
     "where": "apps/web/src/features/thread/follow.ts:340:14 { const _exhaustive: never = event.where; return _exhaustiv… -> {}"
+  },
+  "6wenmtdnha": {
+    "reason": "equivalent: a Request without a method is a GET (the signature test signs the canonical request with GET)",
+    "where": "apps/web/src/server/services/attachment/presign.ts:53:82 { method: 'GET' } -> {}"
   },
   "6x12ffh6g4": {
     "reason": "never-default: the switched value (sort, direction, cursor kind, title match) is built by the service from zod-validated input or a decoded cursor before it reaches the SQL builder; unreachable",

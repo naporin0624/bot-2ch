@@ -31,6 +31,7 @@ const app = createApp(
       defer: () => undefined,
       sweep: () => okAsync(undefined),
       presigned: { issue: () => errAsync(new UploadsUnavailableError()), complete: () => errAsync(new StorageUnavailableError()) },
+      deliver: () => errAsync(new UploadsUnavailableError()),
     }),
   }),
   { verifyAccessToken: () => errAsync(new UnauthorizedError()), print: () => undefined, renderPage: () => new Response('page') },

@@ -14,6 +14,7 @@ import type { FileStore } from '../../repositories/ports';
 import type { WriteGuard } from '../moderation/write-guard';
 import { A1, ALICE, fakeAttachments, NOW, pendingAttachment } from '../write.fixture';
 import { createAttachmentService, decodeBase64, fileKey, toAttachment } from './index';
+import type { AttachmentServiceDeps } from './index';
 import type { FetchPorts } from './fetcher';
 import type { PresignedUploads } from './presigned';
 
@@ -48,6 +49,7 @@ const setup = (guard: WriteGuard = () => okAsync(undefined)) => {
     complete: vi.fn<PresignedUploads['complete']>(() => errAsync(new StorageUnavailableError())),
   };
   const sweep = vi.fn<(now: number) => ReturnType<FileStore['delete']>>(() => okAsync(undefined));
+  const deliver = vi.fn<AttachmentServiceDeps['deliver']>(() => errAsync(new UploadsUnavailableError()));
   const service = createAttachmentService({
     attachments,
     files,
@@ -61,8 +63,9 @@ const setup = (guard: WriteGuard = () => okAsync(undefined)) => {
     },
     sweep,
     presigned,
+    deliver,
   });
-  return { service, attachments, files, request, sweep, presigned, deferred: () => deferred, written: () => written };
+  return { service, attachments, files, request, sweep, presigned, deliver, deferred: () => deferred, written: () => written };
 };
 
 const image = {
@@ -373,6 +376,14 @@ describe('attachment.issueUpload / completeUpload', () => {
     await service.issueUpload(ALICE, { filename: 'a', bytes: 1 });
     await service.completeUpload(ALICE, { attachmentID: A1, parts: [] });
     expect([presigned.issue.mock.calls, presigned.complete.mock.calls]).toEqual([[[ALICE, { filename: 'a', bytes: 1 }]], [[ALICE, { attachmentID: A1, parts: [] }]]]);
+  });
+});
+
+describe('attachment.deliver', () => {
+  it('hands the attachment over through the delivery (fetch_attachment)', async () => {
+    const { service, deliver } = setup();
+    expect(await service.deliver(A1)).toEqual(err(new UploadsUnavailableError()));
+    expect(deliver.mock.calls).toEqual([[A1]]);
   });
 });
 
