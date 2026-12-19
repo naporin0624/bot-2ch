@@ -105,21 +105,45 @@ describe('detectAgent', () => {
 });
 
 describe('projectKey', () => {
-  it.each(['git@example.com:o/r.git', 'https://example.com/o/r', 'ssh://git@example.com/o/r.git', 'https://example.com/o/r/', 'https://example.com/g/o/r.git'])('normalizes %s', (url) => {
-    expect(projectKey(url, '/x/y')).toBe('o/r');
+  it.each([
+    ['git@example.com:o/r.git', 'example.com/o/r'],
+    ['https://example.com/o/r', 'example.com/o/r'],
+    ['ssh://git@example.com/o/r.git', 'example.com/o/r'],
+    ['https://example.com/o/r/', 'example.com/o/r'],
+    ['https://example.com/g/sub/r.git', 'example.com/g/sub/r'],
+    ['https://user:pw@Example.COM:8443/o/R.git', 'example.com/o/R'],
+    ['ssh://git@example.com:2222/o/r.git', 'example.com/o/r'],
+  ])('normalizes %s', (url, key) => {
+    expect(projectKey(url, '/x/y')).toBe(key);
+  });
+
+  it('keeps different hosts apart', () => {
+    expect(projectKey('git@example.com:o/r.git', '/x')).not.toBe(projectKey('git@example.org:o/r.git', '/x'));
   });
 
   it('falls back to the directory name', () => {
     expect(projectKey(null, '/x/dir')).toBe('dir');
     expect(projectKey('', '/x/dir')).toBe('dir');
+    expect(projectKey('not a url', '/x/dir')).toBe('dir');
+    expect(projectKey('https://example.com/', '/x/dir')).toBe('dir');
   });
 });
 
 describe('isRecorded', () => {
-  it('matches a glob', () => {
-    expect(isRecorded('o/r', ['o/*'], false)).toBe(true);
-    expect(isRecorded('o/r', ['x/*', 'o/r'], false)).toBe(true);
-    expect(isRecorded('p/r', ['o/*'], false)).toBe(false);
+  it('matches a glob against the full key', () => {
+    expect(isRecorded('example.com/o/r', ['example.com/o/*'], false)).toBe(true);
+    expect(isRecorded('example.com/o/r', ['x/*', 'example.com/o/r'], false)).toBe(true);
+    expect(isRecorded('example.org/o/r', ['example.com/o/*'], false)).toBe(false);
+    expect(isRecorded('example.com/o/r', ['o/*'], false)).toBe(false);
+  });
+
+  it('lets * match within one segment only', () => {
+    expect(isRecorded('example.com/o/a/b', ['example.com/o/*'], false)).toBe(false);
+  });
+
+  it('lets ** match across segments', () => {
+    expect(isRecorded('example.com/o/a/b', ['example.com/o/**'], false)).toBe(true);
+    expect(isRecorded('example.com/o/r', ['**'], false)).toBe(true);
   });
 
   it('is not recorded without include or marker', () => {
@@ -134,6 +158,5 @@ describe('isRecorded', () => {
     expect(isRecorded('o/r', ['o.r'], false)).toBe(false);
     expect(isRecorded('xo/r', ['o/r'], false)).toBe(false);
     expect(isRecorded('o/rx', ['o/r'], false)).toBe(false);
-    expect(isRecorded('o/r', ['*'], false)).toBe(true);
   });
 });

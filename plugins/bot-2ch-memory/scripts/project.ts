@@ -27,11 +27,24 @@ const gitOutput = (outcome: GitOutcome): Result<string | null, ProjectError> =>
 
 const exists = async (path: string): Promise<boolean> => (await fromPromise(access(path), String)).ok;
 
+// A marker committed to the repository is repository content, not the user's opt-in.
+const isUntracked = async (root: string): Promise<Result<boolean, ProjectError>> => {
+  const outcome = await runGit(root, ['ls-files', '--error-unmatch', MARKER]);
+  return typeof outcome.code === 'string' || outcome.code === null ? err({ kind: 'git', message: outcome.message }) : ok(outcome.code !== 0);
+};
+
+const hasOwnMarker = async (root: string, inGit: boolean): Promise<Result<boolean, ProjectError>> => {
+  if (!(await exists(join(root, MARKER)))) return ok(false);
+  return inGit ? isUntracked(root) : ok(true);
+};
+
 export const readProject = async (cwd: string): Promise<Result<Project, ProjectError>> => {
   const top = gitOutput(await runGit(cwd, ['rev-parse', '--show-toplevel']));
   if (!top.ok) return top;
   const root = top.value ?? cwd;
   const remote = gitOutput(await runGit(root, ['remote', 'get-url', 'origin']));
   if (!remote.ok) return remote;
-  return ok({ key: projectKey(remote.value, root), root, hasMarker: await exists(join(root, MARKER)) });
+  const marker = await hasOwnMarker(root, top.value !== null);
+  if (!marker.ok) return marker;
+  return ok({ key: projectKey(remote.value, root), root, hasMarker: marker.value });
 };

@@ -54,14 +54,24 @@ export const resolveConfig = (env: Env, file: unknown, agent: Agent): MemoryConf
 // Codex sets PLUGIN_ROOT next to CLAUDE_PLUGIN_ROOT; Claude Code sets only the latter.
 export const detectAgent = (env: Env): Agent => (nonEmpty(env['PLUGIN_ROOT']) !== null ? 'codex' : 'claude-code');
 
-export const projectKey = (remoteURL: string | null, rootDir: string): string => {
-  const segments = (remoteURL ?? '').split(/[/:]/).filter((segment) => segment !== '');
-  const [owner, repo] = segments.slice(-2);
-  return owner !== undefined && repo !== undefined && remoteURL !== null && segments.length >= 2 ? `${owner}/${repo.replace(/\.git$/, '')}` : basename(rootDir);
+const REMOTE_PATTERNS = [/^[a-z][a-z0-9+.-]*:\/\/(?:[^@/]+@)?(?<host>[^/:]+)(?::\d+)?\/(?<path>.+)$/i, /^(?:[^@/:]+@)?(?<host>[^/:]+):(?<path>[^/].*)$/];
+
+const parseRemote = (remoteURL: string): string | null => {
+  const groups = REMOTE_PATTERNS.map((pattern) => pattern.exec(remoteURL.trim())?.groups).find((found) => found !== undefined);
+  const path = (groups?.['path'] ?? '').replace(/\/+$/, '').replace(/\.git$/, '');
+  return groups?.['host'] !== undefined && path !== '' ? `${groups['host'].toLowerCase()}/${path}` : null;
 };
+
+export const projectKey = (remoteURL: string | null, rootDir: string): string => (remoteURL === null ? null : parseRemote(remoteURL)) ?? basename(rootDir);
 
 const escapeRegExp = (text: string): string => text.replace(/[.+?^${}()|[\]\\]/g, '\\$&');
 
-const globToRegExp = (glob: string): RegExp => new RegExp(`^${glob.split('*').map(escapeRegExp).join('.*')}$`);
+const globToRegExp = (glob: string): RegExp =>
+  new RegExp(
+    `^${glob
+      .split('**')
+      .map((part) => part.split('*').map(escapeRegExp).join('[^/]*'))
+      .join('.*')}$`,
+  );
 
 export const isRecorded = (key: string, include: readonly string[], hasMarker: boolean): boolean => hasMarker || include.some((glob) => globToRegExp(glob).test(key));

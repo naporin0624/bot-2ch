@@ -29,14 +29,31 @@ describe('readProject', () => {
     writeFileSync(join(root, '.bot2ch-memory'), '');
     const sub = join(root, 'a', 'b');
     mkdirSync(sub, { recursive: true });
-    expect(await readProject(sub)).toEqual({ ok: true, value: { key: 'o/r', root, hasMarker: true } });
+    expect(await readProject(sub)).toEqual({ ok: true, value: { key: 'example.com/o/r', root, hasMarker: true } });
+  });
+
+  it('ignores a marker committed to the repository', async () => {
+    const root = tmp();
+    git(root, 'init', '-q');
+    writeFileSync(join(root, '.bot2ch-memory'), '');
+    git(root, 'add', '.bot2ch-memory');
+    git(root, '-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-q', '-m', 'marker');
+    expect(await readProject(root)).toMatchObject({ ok: true, value: { hasMarker: false } });
+  });
+
+  it('ignores a marker that is only staged', async () => {
+    const root = tmp();
+    git(root, 'init', '-q');
+    writeFileSync(join(root, '.bot2ch-memory'), '');
+    git(root, 'add', '.bot2ch-memory');
+    expect(await readProject(root)).toMatchObject({ ok: true, value: { hasMarker: false } });
   });
 
   it('has no marker when the file is absent', async () => {
     const root = tmp();
     git(root, 'init', '-q');
     git(root, 'remote', 'add', 'origin', 'https://example.com/o/r');
-    expect(await readProject(root)).toEqual({ ok: true, value: { key: 'o/r', root, hasMarker: false } });
+    expect(await readProject(root)).toEqual({ ok: true, value: { key: 'example.com/o/r', root, hasMarker: false } });
   });
 
   it('uses the directory name when there is no origin', async () => {
