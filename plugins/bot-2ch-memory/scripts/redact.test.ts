@@ -73,3 +73,15 @@ describe('redact: ordinary text', () => {
     expect(redact(text)).toBe(text);
   });
 });
+
+describe('redact: secret-named flags', () => {
+  it('hides the value after a space or =, keeping the flag', () => {
+    expect(redact('gh auth login --token abc123')).toBe('gh auth login --token [redacted]');
+    expect(redact('cli --api-key=abc --client-secret "a b" --password x')).toBe('cli --api-key=[redacted] --client-secret [redacted] --password [redacted]');
+  });
+
+  it('leaves similar flags alone', () => {
+    expect(redact('cli --token-file path')).toBe('cli --token-file path');
+    expect(redact('cli -p 8080 --tokens')).toBe('cli -p 8080 --tokens');
+  });
+});

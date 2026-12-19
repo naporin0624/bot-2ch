@@ -151,3 +151,19 @@ describe('toLastEvent', () => {
     expect(toLastEvent({ ...stop('done'), hook_event_name: 'UserPromptSubmit' })).toBeNull();
   });
 });
+
+describe('redact before truncating', () => {
+  const token = 'ghp_' + 'a'.repeat(36);
+
+  it('leaves no token fragment in a cut command', () => {
+    const [event] = toToolEvents(post('Bash', { command: 'x'.repeat(189) + ' ' + token }));
+    expect(event).toEqual({ kind: 'command', command: 'x'.repeat(189) + ' [redacted]' });
+  });
+
+  it('redacts prompt and last text before cutting', () => {
+    const prompt = { ...base, hook_event_name: 'UserPromptSubmit', prompt: 'p'.repeat(489) + ' ' + token };
+    const stop = { ...base, hook_event_name: 'Stop', last_assistant_message: 'l'.repeat(1489) + ' ' + token };
+    expect(toPromptEvent(prompt)).toEqual({ kind: 'prompt', text: 'p'.repeat(489) + ' [redacted]' });
+    expect(toLastEvent(stop)).toEqual({ kind: 'last', text: 'l'.repeat(1489) + ' [redacted]' });
+  });
+});

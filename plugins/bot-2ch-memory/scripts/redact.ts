@@ -12,10 +12,10 @@ const KNOWN_TOKENS = [
   /\bxox[abprs]-[A-Za-z0-9-]{10,}/g,
   /\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/g,
 ];
+const SECRET_FLAG = /(--(?:token|password|passwd|secret|api-key|apikey|access-key|client-secret)(?:=|\s+))(?:"[^"]*"|'[^']*'|(?!-)[^\s"']+)/gi;
 const ASSIGNMENT = /([A-Za-z0-9_.-]*(?:secret|token|password|passwd|api[_-]?key)[A-Za-z0-9_.-]*["']?\s*[=:]\s*)(?:"[^"]*"|'[^']*'|[^\s"']+)/gi;
 
 export const redact = (text: string): string =>
-  KNOWN_TOKENS.reduce(
-    (acc, pattern) => acc.replace(pattern, MARK),
-    text.replace(PRIVATE_KEY, MARK).replace(URL_CREDENTIALS, `$1${MARK}@`).replace(AUTH_HEADER, `$1${MARK}`).replace(BEARER, MARK),
-  ).replace(ASSIGNMENT, `$1${MARK}`);
+  KNOWN_TOKENS.reduce((acc, pattern) => acc.replace(pattern, MARK), text.replace(PRIVATE_KEY, MARK).replace(URL_CREDENTIALS, `$1${MARK}@`).replace(AUTH_HEADER, `$1${MARK}`).replace(BEARER, MARK))
+    .replace(SECRET_FLAG, `$1${MARK}`)
+    .replace(ASSIGNMENT, `$1${MARK}`);

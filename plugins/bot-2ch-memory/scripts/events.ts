@@ -1,3 +1,4 @@
+import { redact } from './redact.ts';
 import { fromThrowable } from './result.ts';
 
 export type HookInput = {
@@ -30,7 +31,10 @@ const field = (value: unknown, key: string): unknown => (typeof value === 'objec
 
 const str = (value: unknown): string | undefined => (typeof value === 'string' ? value : undefined);
 
-const optional = <K extends string>(key: K, value: string | undefined): { readonly [P in K]?: string } => (value === undefined ? {} : ({ [key]: value } as { readonly [P in K]?: string }));
+const optional = <K extends string>(key: K, value: string | undefined): Partial<Record<K, string>> => {
+  const entries: Partial<Record<K, string>> = {};
+  return value === undefined ? entries : { ...entries, [key]: value };
+};
 
 const truncate = (text: string, limit: number): string => {
   const cut = text.slice(0, limit);
@@ -87,7 +91,7 @@ const toolEventsFor = (name: string, toolInput: unknown): readonly SpoolEvent[] 
   if (name === 'apply_patch') return toEdits(patchPaths(toolInput), name);
   if (SHELL_TOOLS.has(name)) {
     const command = commandText(toolInput);
-    return command === undefined ? [{ kind: 'tool', name }] : [{ kind: 'command', command: truncate(command, COMMAND_LIMIT) }];
+    return command === undefined ? [{ kind: 'tool', name }] : [{ kind: 'command', command: truncate(redact(command), COMMAND_LIMIT) }];
   }
   return [{ kind: 'tool', name }];
 };
@@ -95,7 +99,8 @@ const toolEventsFor = (name: string, toolInput: unknown): readonly SpoolEvent[] 
 export const toToolEvents = (input: HookInput): readonly SpoolEvent[] =>
   input.hook_event_name !== 'PostToolUse' || nonEmpty(input.tool_name) === undefined ? [] : toolEventsFor(input.tool_name ?? '', input.tool_input);
 
-const textEvent = (kind: 'prompt' | 'last', text: string | undefined, limit: number): SpoolEvent | null => (text === undefined || text.trim() === '' ? null : { kind, text: truncate(text, limit) });
+const textEvent = (kind: 'prompt' | 'last', text: string | undefined, limit: number): SpoolEvent | null =>
+  text === undefined || text.trim() === '' ? null : { kind, text: truncate(redact(text), limit) };
 
 export const toPromptEvent = (input: HookInput): SpoolEvent | null => (input.hook_event_name === 'UserPromptSubmit' ? textEvent('prompt', input.prompt, PROMPT_LIMIT) : null);
 
