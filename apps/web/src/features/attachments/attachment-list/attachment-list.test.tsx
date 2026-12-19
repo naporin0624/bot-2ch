@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
-import { FILE_ID, IMAGE_ID, VIDEO_ID, fileAttachment, imageAttachment, videoAttachment } from '../../../server/attachment.fixture';
+import { FILE_ID, IMAGE_ID, SECOND_IMAGE_ID, VIDEO_ID, fileAttachment, imageAttachment, videoAttachment } from '../../../server/attachment.fixture';
 import { AttachmentList } from './index';
 
 afterEach(cleanup);
@@ -12,11 +12,23 @@ describe('AttachmentList', () => {
     expect(container.innerHTML).toBe('');
   });
 
-  it('shows an image inline, lazy and sized, linking to the file', () => {
+  it('shows an image inline, lazy and sized, as a button that opens it', () => {
     render(<AttachmentList attachments={[imageAttachment]} />);
     const image = screen.getByRole('img', { name: 'a cat' });
     expect([image.getAttribute('src'), image.getAttribute('width'), image.getAttribute('height'), image.getAttribute('loading')]).toEqual([`/files/${IMAGE_ID}`, '640', '480', 'lazy']);
-    expect(screen.getByRole('link', { name: 'Open image: cat.png' }).getAttribute('href')).toBe(`/files/${IMAGE_ID}`);
+    expect(screen.getByRole('button', { name: 'Open image: cat.png' })).toBeDefined();
+    expect(screen.queryByRole('link', { name: 'Open image: cat.png' })).toBeNull();
+  });
+
+  it("opens the post's images in one gallery, leaving videos and files out", () => {
+    const dog = { ...imageAttachment, id: SECOND_IMAGE_ID, filename: 'dog.png', alt: 'a dog' };
+    render(<AttachmentList attachments={[imageAttachment, videoAttachment, dog, fileAttachment]} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Open image: cat.png' }));
+    const dialog = screen.getByRole('dialog', { name: 'cat.png' });
+    expect(dialog.textContent).toContain('1 / 2');
+    expect(screen.getByRole('link', { name: /Open original/ }).getAttribute('href')).toBe(`/files/${IMAGE_ID}`);
+    fireEvent.click(screen.getByRole('button', { name: 'Next image' }));
+    expect(screen.getByRole('dialog', { name: 'dog.png' }).textContent).toContain('2 / 2');
   });
 
   it('uses an empty alt for an image without one', () => {
