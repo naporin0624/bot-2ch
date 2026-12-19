@@ -2,6 +2,7 @@ import type { MemoryConfig } from './config.ts';
 import { renderDigest, type DigestMeta } from './digest.ts';
 import { fx, transition, type FlushEffect, type FlushEvent, type FlushState } from './flush-machine.ts';
 import { isKeyInUse, postedTrip, type MCPClient, type ToolError } from './mcp.ts';
+import { tildeHome } from './events.ts';
 import { redact } from './redact.ts';
 import { claim, discard, restore } from './spool.ts';
 import { summarize, type RunCommand } from './summarize.ts';
@@ -78,7 +79,7 @@ const eventOnly = (event: FlushEvent): Step => ({ event, outcome: null });
 const bodyOf = async (material: string, deps: FlushDeps): Promise<string> => {
   if (deps.summarizer === 'none') return material;
   const summary = await summarize(material, deps.run);
-  return summary === null ? material : redact(summary);
+  return summary === null ? material : tildeHome(redact(summary), deps.meta.home);
 };
 
 const runClaim = async (deps: FlushDeps): Promise<Step> => {

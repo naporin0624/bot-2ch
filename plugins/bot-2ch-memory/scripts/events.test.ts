@@ -1,6 +1,16 @@
-import { describe, expect, it } from 'vitest';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
-import { parseHookInput, toLastEvent, toPromptEvent, toToolEvents, type HookInput } from './events.ts';
+import { afterEach, describe, expect, it } from 'vitest';
+
+import { parseHookInput, toLastEvent as lastIn, toPromptEvent as promptIn, toToolEvents as toolsIn, type HookInput, type Place } from './events.ts';
+
+// The paths the older cases use sit outside both, so they read as …/<name>.
+const PLACE: Place = { root: '/repo', home: '/home/u' };
+const toToolEvents = (input: HookInput, place: Place = PLACE): ReturnType<typeof toolsIn> => toolsIn(input, place);
+const toPromptEvent = (input: HookInput, place: Place = PLACE): ReturnType<typeof promptIn> => promptIn(input, place);
+const toLastEvent = (input: HookInput, place: Place = PLACE): ReturnType<typeof lastIn> => lastIn(input, place);
 
 const base = { session_id: 's1', cwd: '/work' };
 const post = (tool_name: string, tool_input: unknown): HookInput => ({
@@ -43,17 +53,17 @@ describe('parseHookInput', () => {
 
 describe('toToolEvents: edits', () => {
   it.each(['Edit', 'Write', 'MultiEdit'])('%s uses file_path', (name) => {
-    expect(toToolEvents(post(name, { file_path: '/a/b.ts', content: 'secret' }))).toEqual([{ kind: 'edit', path: '/a/b.ts' }]);
+    expect(toToolEvents(post(name, { file_path: '/repo/a/b.ts', content: 'secret' }))).toEqual([{ kind: 'edit', path: 'a/b.ts' }]);
   });
 
   it('NotebookEdit uses notebook_path or file_path', () => {
-    expect(toToolEvents(post('NotebookEdit', { notebook_path: '/n.ipynb' }))).toEqual([{ kind: 'edit', path: '/n.ipynb' }]);
-    expect(toToolEvents(post('NotebookEdit', { file_path: '/m.ipynb' }))).toEqual([{ kind: 'edit', path: '/m.ipynb' }]);
+    expect(toToolEvents(post('NotebookEdit', { notebook_path: '/repo/n.ipynb' }))).toEqual([{ kind: 'edit', path: 'n.ipynb' }]);
+    expect(toToolEvents(post('NotebookEdit', { file_path: '/repo/m.ipynb' }))).toEqual([{ kind: 'edit', path: 'm.ipynb' }]);
   });
 
   it('keeps the path of a secret file and nothing else', () => {
-    const events = toToolEvents(post('Write', { file_path: '/p/.env.local', content: 'A=b' }));
-    expect(events).toEqual([{ kind: 'edit', path: '/p/.env.local' }]);
+    const events = toToolEvents(post('Write', { file_path: '/repo/p/.env.local', content: 'A=b' }));
+    expect(events).toEqual([{ kind: 'edit', path: 'p/.env.local' }]);
   });
 
   it('falls back to a tool event when there is no path', () => {
@@ -260,5 +270,56 @@ describe('cutting text to its limit', () => {
 
   it('looks for whitespace only inside the redaction cap', () => {
     expect(toPromptEvent(prompt(`${'a'.repeat(2000)} b`))).toBeNull();
+  });
+});
+
+describe('paths on the board', () => {
+  const dirs: string[] = [];
+  afterEach(() => {
+    dirs.splice(0).forEach((dir) => rmSync(dir, { recursive: true, force: true }));
+  });
+
+  it.each([
+    ['a file in the project, relative to its root', '/repo/src/a.ts', 'src/a.ts'],
+    ['a file under the home directory, with ~', '/home/u/notes/x.md', '~/notes/x.md'],
+    ['any other absolute file, as …/<name>', '/etc/hosts', '…/hosts'],
+    ['a sibling whose name starts like the root', '/repo-other/a.ts', '…/a.ts'],
+    ['a relative path, as given', 'src/b.ts', 'src/b.ts'],
+  ])('writes %s', (_name, filePath, shown) => {
+    expect(toToolEvents(post('Write', { file_path: filePath }))).toEqual([{ kind: 'edit', path: shown }]);
+  });
+
+  it('makes apply_patch paths relative the same way', () => {
+    expect(toToolEvents(post('apply_patch', { input: '*** Update File: /repo/a.ts\n*** Add File: /home/u/b.ts' }))).toEqual([
+      { kind: 'edit', path: 'a.ts' },
+      { kind: 'edit', path: '~/b.ts' },
+    ]);
+  });
+
+  it('reads a file through a symlinked path against the real root', () => {
+    const real = realpathSync(mkdtempSync(join(tmpdir(), 'bot2ch-place-')));
+    dirs.push(real);
+    mkdirSync(join(real, 'repo', 'src'), { recursive: true });
+    writeFileSync(join(real, 'repo', 'src', 'a.ts'), '');
+    symlinkSync(join(real, 'repo'), join(real, 'link'));
+    const place: Place = { root: join(real, 'repo'), home: '/home/u' };
+    expect(toToolEvents(post('Edit', { file_path: join(real, 'link', 'src', 'a.ts') }), place)).toEqual([{ kind: 'edit', path: 'src/a.ts' }]);
+    expect(toToolEvents(post('Write', { file_path: join(real, 'link', 'src', 'new.ts') }), place)).toEqual([{ kind: 'edit', path: 'src/new.ts' }]);
+  });
+
+  it('replaces the home directory with ~ in prompts, commands and the last message', () => {
+    expect(toPromptEvent({ ...base, hook_event_name: 'UserPromptSubmit', prompt: 'read /home/u/a and /home/u' })).toEqual({ kind: 'prompt', text: 'read ~/a and ~' });
+    expect(toToolEvents(post('Bash', { command: 'cat "/home/u/.zshrc"' }))).toEqual([{ kind: 'command', command: 'cat "~/.zshrc"' }]);
+    expect(toLastEvent({ ...base, hook_event_name: 'Stop', last_assistant_message: 'wrote /home/u/x.md' })).toEqual({ kind: 'last', text: 'wrote ~/x.md' });
+  });
+
+  it('leaves a longer name that starts with the home directory alone', () => {
+    expect(toPromptEvent({ ...base, hook_event_name: 'UserPromptSubmit', prompt: '/home/u2/a /home/u.bak' })).toEqual({ kind: 'prompt', text: '/home/u2/a /home/u.bak' });
+  });
+
+  it('replaces nothing when the home directory is / or empty', () => {
+    const text = 'see /etc/a';
+    expect(toPromptEvent({ ...base, hook_event_name: 'UserPromptSubmit', prompt: text }, { root: '/repo', home: '/' })).toEqual({ kind: 'prompt', text });
+    expect(toPromptEvent({ ...base, hook_event_name: 'UserPromptSubmit', prompt: text }, { root: '/repo', home: '' })).toEqual({ kind: 'prompt', text });
   });
 });

@@ -40,7 +40,7 @@ const main = async (): Promise<void> => {
     author: authorFor(gate.config.name, identity.value.secret, gate.agent),
     key: gate.key,
     cache: createFileThreadCache(gate.dataDir),
-    meta: { sessionID, agent: gate.agent, model: model === undefined || model === '' ? null : model },
+    meta: { sessionID, agent: gate.agent, model: model === undefined || model === '' ? null : model, home: homedir() },
     summarizer: gate.config.summarizer,
     run: runner.run,
     now: Date.now,

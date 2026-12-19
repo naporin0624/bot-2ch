@@ -10,7 +10,7 @@ type Env = Readonly<Record<string, string | undefined>>;
 export type Gate =
   | { readonly kind: 'off' }
   | { readonly kind: 'notRecorded'; readonly key: string }
-  | { readonly kind: 'recorded'; readonly config: MemoryConfig; readonly agent: Agent; readonly key: string; readonly dataDir: string };
+  | { readonly kind: 'recorded'; readonly config: MemoryConfig; readonly agent: Agent; readonly key: string; readonly root: string; readonly dataDir: string };
 
 const RECALL_SOURCES: ReadonlySet<string> = new Set(['startup', 'resume', 'clear', 'compact']);
 
@@ -45,7 +45,7 @@ export const loadGate = async (env: Env, home: string, cwd: string): Promise<Gat
   if (config === null) return OFF;
   const project = await readProject(cwd);
   if (!project.ok) return OFF;
-  const { key, hasMarker } = project.value;
+  const { key, root, hasMarker } = project.value;
   if (!isRecorded(key, config.include, hasMarker)) return { kind: 'notRecorded', key };
-  return { kind: 'recorded', config, agent, key, dataDir: dataDirOf(env, home) };
+  return { kind: 'recorded', config, agent, key, root, dataDir: dataDirOf(env, home) };
 };

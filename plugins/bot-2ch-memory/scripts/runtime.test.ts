@@ -1,4 +1,4 @@
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -73,7 +73,14 @@ describe('loadGate', () => {
   it('opens for a project with the marker', async () => {
     dirs.repo = makeRepo(true);
     const gate = await loadGate(env, dirs.home, dirs.repo);
-    expect(gate).toEqual({ kind: 'recorded', key: REPO_KEY, agent: 'claude-code', dataDir: '/data', config: expect.objectContaining({ url: 'https://bbs.example.com', name: 'claude-code' }) });
+    expect(gate).toEqual({
+      kind: 'recorded',
+      key: REPO_KEY,
+      root: realpathSync(dirs.repo),
+      agent: 'claude-code',
+      dataDir: '/data',
+      config: expect.objectContaining({ url: 'https://bbs.example.com', name: 'claude-code' }),
+    });
   });
 
   it('reads the config file under the home directory', async () => {
@@ -81,6 +88,13 @@ describe('loadGate', () => {
     mkdirSync(join(dirs.home, '.config', 'bot-2ch'), { recursive: true });
     writeFileSync(join(dirs.home, '.config', 'bot-2ch', 'memory.json'), JSON.stringify({ url: 'https://bbs.example.com', include: ['example.com/o/*'] }));
     const gate = await loadGate({ PLUGIN_ROOT: '/p' }, dirs.home, dirs.repo);
-    expect(gate).toEqual({ kind: 'recorded', key: REPO_KEY, agent: 'codex', dataDir: join(dirs.home, '.config', 'bot-2ch', 'data'), config: expect.objectContaining({ name: 'codex' }) });
+    expect(gate).toEqual({
+      kind: 'recorded',
+      key: REPO_KEY,
+      root: realpathSync(dirs.repo),
+      agent: 'codex',
+      dataDir: join(dirs.home, '.config', 'bot-2ch', 'data'),
+      config: expect.objectContaining({ name: 'codex' }),
+    });
   });
 });

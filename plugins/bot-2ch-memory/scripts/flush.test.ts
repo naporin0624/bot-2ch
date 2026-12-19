@@ -27,7 +27,7 @@ const SENT_KEY = 'mem-s1-1000';
 const PENDING = 'pending-964584196b5c2751-';
 const FLUSHING = 'flushing-964584196b5c2751-';
 const SESSION = 'session-964584196b5c2751-';
-const meta: DigestMeta = { sessionID: 's1', agent: 'claude-code', model: 'opus' };
+const meta: DigestMeta = { sessionID: 's1', agent: 'claude-code', model: 'opus', home: '/home/u' };
 const events: SpoolEvent[] = [
   { kind: 'prompt', text: 'テストを直して' },
   { kind: 'edit', path: 'a.ts' },
@@ -400,6 +400,14 @@ describe('runFlush', () => {
       expect(inputs).toHaveLength(1);
       expect(inputs[0]).toContain(digest);
       expect(calls[0]?.args['body']).toBe('**依頼**: 直した [redacted]');
+    });
+
+    it('writes the home directory in the summary as ~', async () => {
+      await spool();
+      const { run } = runReturning(ok('**変更**: /home/u/a.ts'));
+      const { calls, client } = fakeClient(() => ok({}));
+      await runFlush(depsWith(client, cached(), { summarizer: 'claude', run }));
+      expect(calls[0]?.args['body']).toBe('**変更**: ~/a.ts');
     });
 
     it('falls back to the digest when the summarizer fails', async () => {

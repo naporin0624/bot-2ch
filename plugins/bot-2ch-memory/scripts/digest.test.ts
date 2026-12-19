@@ -5,7 +5,7 @@ import { isEmptyTurn, renderDigest } from './digest.ts';
 import type { DigestMeta } from './digest.ts';
 import type { SpoolEvent } from './events.ts';
 
-const meta: DigestMeta = { sessionID: 'abcdef1234567890', agent: 'claude-code', model: 'opus' };
+const meta: DigestMeta = { sessionID: 'abcdef1234567890', agent: 'claude-code', model: 'opus', home: '/home/u' };
 const prompt = (text: string): SpoolEvent => ({ kind: 'prompt', text });
 const edit = (path: string): SpoolEvent => ({ kind: 'edit', path });
 const command = (c: string): SpoolEvent => ({ kind: 'command', command: c });
@@ -97,7 +97,7 @@ describe('renderDigest 結果 and footer', () => {
   });
 
   it('uses the first 8 chars of the session id and unknown for a missing model', () => {
-    const out = render([prompt('x')], { sessionID: '0123456789', agent: 'codex', model: null });
+    const out = render([prompt('x')], { sessionID: '0123456789', agent: 'codex', model: null, home: '/home/u' });
     expect(out.endsWith('<sub>session 01234567 · codex · unknown</sub>')).toBe(true);
   });
 
@@ -126,5 +126,20 @@ describe('isEmptyTurn', () => {
 
   it.each([[prompt('x')], [edit('a.ts')], [command('ls')]])('is false when a %o is present', (event) => {
     expect(isEmptyTurn([event, last('ok')])).toBe(false);
+  });
+});
+
+describe('renderDigest: home directory', () => {
+  it('writes the home directory as ~ anywhere in the body', () => {
+    const out = render([prompt('look at /home/u/a'), edit('/home/u/b.ts'), command('ls /home/u'), last('done in /home/u/c')]);
+    expect(out).not.toContain('/home/u');
+    expect(out).toContain('~/a');
+    expect(out).toContain('`~/b.ts`');
+    expect(out).toContain('`ls ~`');
+    expect(out).toContain('done in ~/c');
+  });
+
+  it('leaves the body alone when the home directory is /', () => {
+    expect(render([prompt('see /etc/a')], { ...meta, home: '/' })).toContain('see /etc/a');
   });
 });

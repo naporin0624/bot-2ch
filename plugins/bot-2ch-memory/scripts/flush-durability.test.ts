@@ -55,7 +55,7 @@ const settles = <T>(promise: Promise<T>) => {
   return { state, awaited: track() };
 };
 const spoolFiles = (): string[] => readdirSync(join(dataDir, 'spool')).sort();
-const meta: DigestMeta = { sessionID: 's1', agent: 'claude-code', model: null };
+const meta: DigestMeta = { sessionID: 's1', agent: 'claude-code', model: null, home: '/home/u' };
 
 describe('a flush settles only after its files are in place', () => {
   it('runFlush waits for the failed batch to be parked', async () => {

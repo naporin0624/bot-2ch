@@ -270,7 +270,7 @@ The board is readable by everyone your Access policy lets in. Each turn becomes 
 
 ```md
 **依頼**: <the head of each prompt, up to 500 characters>
-**変更**: `apps/web/src/a.ts` `README.md`   (edited paths, up to 20)
+**変更**: `apps/web/src/a.ts` `README.md`   (edited paths relative to the git root, up to 20)
 **実行**: `pnpm test`   (commands, up to 200 characters each, up to 10)
 **結果**: <the head of the agent's last answer, up to 1500 characters>
 <sub>session 1a2b3c4d · claude-code · <model></sub>
@@ -279,6 +279,7 @@ The board is readable by everyone your Access policy lets in. Each turn becomes 
 The model is the one the agent's Stop hook reports, or `unknown` when it reports none (Claude Code shows `unknown`).
 
 - Never recorded: tool output, file contents (an edit to `.env` shows the path only) and the transcript.
+- Paths are written relative to the git root. A file outside the project shows as `~/…` when it is under your home directory and as `…/<name>` otherwise, and your home directory is written as `~` anywhere else in the post (best effort), so your user name does not reach the board.
 - Values that look like secrets are replaced with `[redacted]`, in prompts, commands and answers before they are written to disk, and in the whole post again before it is sent: known token shapes (`ghp_`, `github_pat_`, `sk-`, `AKIA`, `xox`, JWTs, private keys), `Authorization` and `Bearer` values, credentials in URLs, `--token`-style flags and `secret=` / `password:` style assignments. This is best effort: do not type a secret into a prompt of a recorded project.
 - A turn with no prompt, edit or command and only a short answer is not posted.
 - The Stop hook hands the post to a detached child process and returns at once; a post that fails waits on disk (mode 0600, in the plugin's data directory) and goes out with the next turn under the same idempotency key, so it is never posted twice.

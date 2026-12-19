@@ -1,5 +1,11 @@
+import { realpathSync } from 'node:fs';
+import { basename, dirname, isAbsolute, join, relative } from 'node:path';
+
 import { redact } from './redact.ts';
 import { fromThrowable } from './result.ts';
+
+/** Where the session runs: the git root that edit paths are made relative to, and the home directory written as ~. */
+export type Place = { readonly root: string; readonly home: string };
 
 export type HookInput = {
   readonly hook_event_name: string;
@@ -51,7 +57,37 @@ const capForRedaction = (text: string, limit: number): string => {
   return text.length <= cap ? text : text.slice(0, Math.max(lastWhitespace(text.slice(0, cap)), 0));
 };
 
-const redactedHead = (text: string, limit: number): string => truncate(redact(capForRedaction(text, limit)), limit);
+const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** Best effort: the home directory as ~ wherever it is a whole path prefix; a home of / or nothing is left alone. */
+export const tildeHome = (text: string, home: string): string => {
+  const trimmed = home.replace(/\/+$/, '');
+  return trimmed === '' ? text : text.replace(new RegExp(`${escapeRegExp(trimmed)}(?![A-Za-z0-9._-])`, 'g'), '~');
+};
+
+const redactedHead = (text: string, limit: number, place: Place): string => truncate(redact(capForRedaction(tildeHome(text, place.home), limit)), limit);
+
+const within = (base: string, path: string): string | null => {
+  const rel = relative(base, path);
+  return rel !== '' && !rel.startsWith('..') && !isAbsolute(rel) ? rel : null;
+};
+
+// A path the agent wrote through a symlink still names a file under the real root git reported; a new file has only a real parent.
+const realPath = (path: string): string => {
+  const real = fromThrowable(() => realpathSync(path), String);
+  if (real.ok) return real.value;
+  const parent = fromThrowable(() => realpathSync(dirname(path)), String);
+  return parent.ok ? join(parent.value, basename(path)) : path;
+};
+
+/** An edit path as the board shows it: relative to the root, ~/… under home, else only its name. */
+export const displayPath = (path: string, place: Place): string => {
+  if (!isAbsolute(path)) return path;
+  const inRoot = within(place.root, path) ?? within(place.root, realPath(path));
+  if (inRoot !== null) return inRoot;
+  const inHome = place.home.replace(/\/+$/, '') === '' ? null : within(place.home, path);
+  return inHome === null ? `…/${basename(path)}` : `~/${inHome}`;
+};
 
 export const parseHookInput = (raw: string): HookInput | null => {
   const parsed = fromThrowable(
@@ -92,29 +128,30 @@ const patchPaths = (toolInput: unknown): readonly string[] => {
   return [...new Set(paths.filter((path) => path !== ''))];
 };
 
-const toEdits = (paths: readonly string[], name: string): readonly SpoolEvent[] => (paths.length === 0 ? [{ kind: 'tool', name }] : paths.map((path): SpoolEvent => ({ kind: 'edit', path })));
+const toEdits = (paths: readonly string[], name: string, place: Place): readonly SpoolEvent[] =>
+  paths.length === 0 ? [{ kind: 'tool', name }] : paths.map((path): SpoolEvent => ({ kind: 'edit', path: displayPath(path, place) }));
 
-const toolEventsFor = (name: string, toolInput: unknown): readonly SpoolEvent[] => {
+const toolEventsFor = (name: string, toolInput: unknown, place: Place): readonly SpoolEvent[] => {
   if (FILE_EDIT_TOOLS.has(name)) {
     const path = nonEmpty(str(field(toolInput, 'file_path')) ?? str(field(toolInput, 'notebook_path')));
-    return toEdits(path === undefined ? [] : [path], name);
+    return toEdits(path === undefined ? [] : [path], name, place);
   }
-  if (name === 'apply_patch') return toEdits(patchPaths(toolInput), name);
+  if (name === 'apply_patch') return toEdits(patchPaths(toolInput), name, place);
   if (SHELL_TOOLS.has(name)) {
     const command = commandText(toolInput);
-    const head = command === undefined ? '' : redactedHead(command, COMMAND_LIMIT);
+    const head = command === undefined ? '' : redactedHead(command, COMMAND_LIMIT, place);
     return head.trim() === '' ? [{ kind: 'tool', name }] : [{ kind: 'command', command: head }];
   }
   return [{ kind: 'tool', name }];
 };
 
-export const toToolEvents = (input: HookInput): readonly SpoolEvent[] =>
-  input.hook_event_name !== 'PostToolUse' || nonEmpty(input.tool_name) === undefined ? [] : toolEventsFor(input.tool_name ?? '', input.tool_input);
+export const toToolEvents = (input: HookInput, place: Place): readonly SpoolEvent[] =>
+  input.hook_event_name !== 'PostToolUse' || nonEmpty(input.tool_name) === undefined ? [] : toolEventsFor(input.tool_name ?? '', input.tool_input, place);
 
 const textEventOf = (kind: 'prompt' | 'last', text: string): SpoolEvent | null => (text.trim() === '' ? null : { kind, text });
 
-const textEvent = (kind: 'prompt' | 'last', text: string | undefined, limit: number): SpoolEvent | null => textEventOf(kind, text === undefined ? '' : redactedHead(text, limit));
+const textEvent = (kind: 'prompt' | 'last', text: string | undefined, limit: number, place: Place): SpoolEvent | null => textEventOf(kind, text === undefined ? '' : redactedHead(text, limit, place));
 
-export const toPromptEvent = (input: HookInput): SpoolEvent | null => (input.hook_event_name === 'UserPromptSubmit' ? textEvent('prompt', input.prompt, PROMPT_LIMIT) : null);
+export const toPromptEvent = (input: HookInput, place: Place): SpoolEvent | null => (input.hook_event_name === 'UserPromptSubmit' ? textEvent('prompt', input.prompt, PROMPT_LIMIT, place) : null);
 
-export const toLastEvent = (input: HookInput): SpoolEvent | null => (input.hook_event_name === 'Stop' ? textEvent('last', input.last_assistant_message, LAST_LIMIT) : null);
+export const toLastEvent = (input: HookInput, place: Place): SpoolEvent | null => (input.hook_event_name === 'Stop' ? textEvent('last', input.last_assistant_message, LAST_LIMIT, place) : null);

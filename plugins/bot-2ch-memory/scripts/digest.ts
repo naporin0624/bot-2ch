@@ -1,12 +1,13 @@
 import { redact } from './redact.ts';
 
 import type { Agent } from './config.ts';
-import type { SpoolEvent } from './events.ts';
+import { tildeHome, type SpoolEvent } from './events.ts';
 
 export type DigestMeta = {
   readonly sessionID: string;
   readonly agent: Agent;
   readonly model: string | null;
+  readonly home: string;
 };
 
 const MAX_PATHS = 20;
@@ -63,5 +64,5 @@ export const renderDigest = (events: readonly SpoolEvent[], meta: DigestMeta): s
     last === null || last === '' ? null : `**結果**: ${last.slice(0, RESULT_LIMIT)}`,
     footer(meta),
   ].filter((s): s is string => s !== null);
-  return redact(sections.join('\n\n'));
+  return tildeHome(redact(sections.join('\n\n')), meta.home);
 };
