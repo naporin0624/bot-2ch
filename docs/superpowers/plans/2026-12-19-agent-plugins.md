@@ -69,7 +69,7 @@
   - `type MemoryConfig = { readonly url: string; readonly clientID: string | null; readonly clientSecret: string | null; readonly board: string; readonly name: string; readonly summarizer: 'none' | 'claude' | 'codex'; readonly include: readonly string[]; readonly secret: string | null }`
   - `resolveConfig(env: Readonly<Record<string, string | undefined>>, file: unknown, agent: Agent): MemoryConfig | null` — 優先順位は `CLAUDE_PLUGIN_OPTION_<KEY>` → `BOT2CH_*` → `file`。`url` が無い、または `BOT2CH_MEMORY_DISABLED=1` なら `null`。`name` の既定は `agent`
   - `detectAgent(env): Agent` — Codex は `PLUGIN_ROOT` を渡す（spec §8.2）。判定に使う変数は両方で実際に確かめ、テストに固定する
-  - `projectKey(remoteURL: string | null, rootDir: string): string` — `git@github.com:o/r.git`・`https://github.com/o/r`・`ssh://git@host/o/r.git` → `o/r`。remote が無ければ `basename(rootDir)`
+  - `projectKey(remoteURL: string | null, rootDir: string): string` — `git@example.com:o/r.git`・`https://example.com/o/r`・`ssh://git@example.com/o/r.git` → `o/r`。remote が無ければ `basename(rootDir)`
   - `isRecorded(key: string, include: readonly string[], hasMarker: boolean): boolean` — glob は `*` だけ（`o/*`）
   - `readProject(cwd: string): Promise<Result<{ key: string; root: string; hasMarker: boolean }, ProjectError>>` — `git rev-parse --show-toplevel` と `git remote get-url origin` を `execFile` で。git でなければ root = cwd
 
