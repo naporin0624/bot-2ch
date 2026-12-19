@@ -137,6 +137,48 @@ describe('parseSpecCommands: narrowed steps', () => {
     expect(parseSpecCommands('specs/m.qnt', header(odd))).toMatchObject({ kind: 'parsed' });
   });
 
+  it('refuses --step without `=`, which would skip the subset check', () => {
+    const spaced = 'mise exec -- quint run specs/m.qnt --main=correct --step pathStep --invariant=safety # holds';
+    expect(parseSpecCommands('specs/m.qnt', header(spaced))).toEqual({
+      kind: 'invalid',
+      problems: [`specs/m.qnt: write the step as --step=<name> so the gate can check it: ${spaced}`],
+    });
+  });
+
+  it('reads the definitions outside comments', () => {
+    const body = ['  // action step = any { a, lossless }', '  /* action step = any { a, lossless } */', '  action step = any { a, b }', '  action pathStep = any { a, lossless }'].join('\n');
+    expect(parseSpecCommands('specs/m.qnt', withBody(body))).toEqual({
+      kind: 'invalid',
+      problems: ['specs/m.qnt: --step=pathStep takes actions that step does not (lossless), so its traces need not be traces of the model'],
+    });
+  });
+
+  it('reads a list with a comment inside it', () => {
+    const body = ['  action step = any { a, /* lossless, */ b }', '  action pathStep = any { a, b }'].join('\n');
+    expect(parseSpecCommands('specs/m.qnt', withBody(body))).toMatchObject({ kind: 'parsed' });
+  });
+
+  it('reads a list with a line comment inside it', () => {
+    const body = ['  action step = any { a, // lossless,', '    b }', '  action pathStep = any { a, b }'].join('\n');
+    expect(parseSpecCommands('specs/m.qnt', withBody(body))).toMatchObject({ kind: 'parsed' });
+  });
+
+  it('refuses a step defined more than once', () => {
+    const body = ['  action step = any { a, b }', '  action step = any { a, lossless }', '  action pathStep = any { a }'].join('\n');
+    expect(parseSpecCommands('specs/m.qnt', withBody(body))).toEqual({
+      kind: 'invalid',
+      problems: ['specs/m.qnt: `action step` is defined more than once, so the gate cannot tell which one --step=pathStep is checked against'],
+    });
+  });
+
+  it('refuses a narrowed step that is not a flat list of action names', () => {
+    const body = ['  action step = any { a, b }', '  action pathStep = any { a, all { b } }'].join('\n');
+    expect(parseSpecCommands('specs/m.qnt', withBody(body))).toEqual({
+      kind: 'invalid',
+      problems: ['specs/m.qnt: `action pathStep` could not be read as a flat `any { a, b }` list of action names'],
+    });
+  });
+
   it('leaves --step=step to quint', () => {
     const plain = 'mise exec -- quint run specs/m.qnt --main=correct --step=step --invariant=safety # holds';
     expect(parseSpecCommands('specs/m.qnt', header(plain))).toMatchObject({ kind: 'parsed' });
