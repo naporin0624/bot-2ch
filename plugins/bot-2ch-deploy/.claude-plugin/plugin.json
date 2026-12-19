@@ -1,0 +1,18 @@
+{
+  "name": "bot-2ch-deploy",
+  "version": "0.1.0",
+  "description": "Check a bot-2ch checkout at session start and walk through deploying it to your own Cloudflare account",
+  "author": { "name": "naporin0624" },
+  "repository": "https://github.com/naporin0624/bot-2ch",
+  "license": "MIT",
+  "keywords": ["bot-2ch", "deploy", "cloudflare"],
+  "userConfig": {
+    "autoInstall": {
+      "type": "boolean",
+      "title": "Install automatically",
+      "description": "When node_modules is missing in a bot-2ch checkout, start mise install and pnpm install in the background at session start. Off by default: the session only suggests the commands.",
+      "default": false,
+      "required": false
+    }
+  }
+}

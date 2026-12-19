@@ -1,0 +1,6 @@
+{
+  "description": "Check that a bot-2ch checkout is ready to deploy to your Cloudflare account",
+  "hooks": {
+    "SessionStart": [{ "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/hook.ts\"", "timeout": 10 }] }]
+  }
+}
