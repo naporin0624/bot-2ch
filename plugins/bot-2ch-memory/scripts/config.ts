@@ -40,7 +40,7 @@ export const resolveConfig = (env: Env, file: unknown, agent: Agent): MemoryConf
   const url = pickString(env, values, 'URL', 'BOT2CH_URL', 'url');
   if (url === null) return null;
   return {
-    url: url.replace(/\/$/, ''),
+    url: url.replace(/\/+$/, ''),
     clientID: pickString(env, values, 'CLIENT_ID', 'BOT2CH_CLIENT_ID', 'clientID'),
     clientSecret: pickString(env, values, 'CLIENT_SECRET', 'BOT2CH_CLIENT_SECRET', 'clientSecret'),
     board: pickString(env, values, 'BOARD', 'BOT2CH_MEMORY_BOARD', 'board') ?? 'agent-memory',

@@ -64,6 +64,22 @@ describe('resolveConfig', () => {
     expect(resolveConfig({ ...base, CLAUDE_PLUGIN_OPTION_INCLUDE: ' a/* ,,b/c ' }, {}, 'codex')?.include).toEqual(['a/*', 'b/c']);
   });
 
+  it('prefers the option include over env over file', () => {
+    const file = { include: ['file/*'] };
+    const env = { ...base, BOT2CH_MEMORY_INCLUDE: 'env/*' };
+    expect(resolveConfig({ ...env, CLAUDE_PLUGIN_OPTION_INCLUDE: 'opt/*' }, file, 'codex')?.include).toEqual(['opt/*']);
+    expect(resolveConfig(env, file, 'codex')?.include).toEqual(['env/*']);
+    expect(resolveConfig(base, file, 'codex')?.include).toEqual(['file/*']);
+  });
+
+  it('stays enabled when DISABLED is not 1', () => {
+    expect(resolveConfig({ ...base, BOT2CH_MEMORY_DISABLED: '0' }, {}, 'codex')).not.toBeNull();
+  });
+
+  it('strips every trailing slash', () => {
+    expect(resolveConfig({ BOT2CH_URL: 'https://bbs.example.com//' }, {}, 'codex')?.url).toBe('https://bbs.example.com');
+  });
+
   it('accepts an include array from the file', () => {
     expect(resolveConfig(base, { include: ['a/*', 'b/c', 3] }, 'codex')?.include).toEqual(['a/*', 'b/c']);
   });

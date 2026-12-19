@@ -37,7 +37,7 @@ describe('readProject', () => {
     git(root, 'init', '-q');
     writeFileSync(join(root, '.bot2ch-memory'), '');
     git(root, 'add', '.bot2ch-memory');
-    git(root, '-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-q', '-m', 'marker');
+    git(root, '-c', 'commit.gpgsign=false', '-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-q', '-m', 'marker');
     expect(await readProject(root)).toMatchObject({ ok: true, value: { hasMarker: false } });
   });
 
@@ -47,6 +47,20 @@ describe('readProject', () => {
     writeFileSync(join(root, '.bot2ch-memory'), '');
     git(root, 'add', '.bot2ch-memory');
     expect(await readProject(root)).toMatchObject({ ok: true, value: { hasMarker: false } });
+  });
+
+  it('fails closed when git cannot read the index', async () => {
+    const root = tmp();
+    git(root, 'init', '-q');
+    writeFileSync(join(root, '.bot2ch-memory'), '');
+    writeFileSync(join(root, '.git', 'index'), 'garbage');
+    expect(await readProject(root)).toMatchObject({ value: { hasMarker: false } });
+  });
+
+  it('returns an error once the shared deadline has passed', async () => {
+    const root = tmp();
+    git(root, 'init', '-q');
+    expect((await readProject(root, 0)).ok).toBe(false);
   });
 
   it('has no marker when the file is absent', async () => {

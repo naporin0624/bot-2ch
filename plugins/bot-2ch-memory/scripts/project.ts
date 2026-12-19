@@ -12,14 +12,22 @@ type Project = { readonly key: string; readonly root: string; readonly hasMarker
 
 type GitOutcome = { readonly code: number | string | null; readonly stdout: string; readonly message: string };
 
+type RunGit = (cwd: string, args: readonly string[]) => Promise<GitOutcome>;
+
 const MARKER = '.bot2ch-memory';
 
-const runGit = (cwd: string, args: readonly string[]): Promise<GitOutcome> =>
-  new Promise((resolve) => {
-    execFile('git', [...args], { cwd, timeout: 3000 }, (error, stdout) => {
-      resolve({ code: error === null ? 0 : (error.code ?? null), stdout: stdout.trim(), message: error?.message ?? '' });
+const DEFAULT_TIMEOUT_MS = 1500;
+
+// Every call shares the one deadline, so the calls together never outlast it.
+const makeRunGit =
+  (deadline: number): RunGit =>
+  (cwd, args) =>
+    new Promise((resolve) => {
+      const timeout = Math.max(1, deadline - Date.now());
+      execFile('git', [...args], { cwd, timeout }, (error, stdout) => {
+        resolve({ code: error === null ? 0 : (error.code ?? null), stdout: stdout.trim(), message: error?.message ?? '' });
+      });
     });
-  });
 
 // A non-zero exit (not a repo, no origin) is an answer; only a failure to run git is an error.
 const gitOutput = (outcome: GitOutcome): Result<string | null, ProjectError> =>
@@ -27,24 +35,26 @@ const gitOutput = (outcome: GitOutcome): Result<string | null, ProjectError> =>
 
 const exists = async (path: string): Promise<boolean> => (await fromPromise(access(path), String)).ok;
 
+// Only exit 1 means "not tracked"; any other failure must not opt the user in.
 // A marker committed to the repository is repository content, not the user's opt-in.
-const isUntracked = async (root: string): Promise<Result<boolean, ProjectError>> => {
+const isUntracked = async (runGit: RunGit, root: string): Promise<Result<boolean, ProjectError>> => {
   const outcome = await runGit(root, ['ls-files', '--error-unmatch', MARKER]);
-  return typeof outcome.code === 'string' || outcome.code === null ? err({ kind: 'git', message: outcome.message }) : ok(outcome.code !== 0);
+  return typeof outcome.code === 'string' || outcome.code === null ? err({ kind: 'git', message: outcome.message }) : ok(outcome.code === 1);
 };
 
-const hasOwnMarker = async (root: string, inGit: boolean): Promise<Result<boolean, ProjectError>> => {
+const hasOwnMarker = async (runGit: RunGit, root: string, inGit: boolean): Promise<Result<boolean, ProjectError>> => {
   if (!(await exists(join(root, MARKER)))) return ok(false);
-  return inGit ? isUntracked(root) : ok(true);
+  return inGit ? isUntracked(runGit, root) : ok(true);
 };
 
-export const readProject = async (cwd: string): Promise<Result<Project, ProjectError>> => {
+export const readProject = async (cwd: string, timeoutMS: number = DEFAULT_TIMEOUT_MS): Promise<Result<Project, ProjectError>> => {
+  const runGit = makeRunGit(Date.now() + timeoutMS);
   const top = gitOutput(await runGit(cwd, ['rev-parse', '--show-toplevel']));
   if (!top.ok) return top;
   const root = top.value ?? cwd;
   const remote = gitOutput(await runGit(root, ['remote', 'get-url', 'origin']));
   if (!remote.ok) return remote;
-  const marker = await hasOwnMarker(root, top.value !== null);
+  const marker = await hasOwnMarker(runGit, root, top.value !== null);
   if (!marker.ok) return marker;
   return ok({ key: projectKey(remote.value, root), root, hasMarker: marker.value });
 };
