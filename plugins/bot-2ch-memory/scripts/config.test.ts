@@ -1,0 +1,139 @@
+import { describe, expect, it } from 'vitest';
+
+import { detectAgent, isRecorded, projectKey, resolveConfig } from './config.ts';
+
+const base = { BOT2CH_URL: 'https://bbs.example.com' };
+
+describe('resolveConfig', () => {
+  it('returns null without a url', () => {
+    expect(resolveConfig({}, {}, 'codex')).toBeNull();
+    expect(resolveConfig({ BOT2CH_URL: '' }, {}, 'codex')).toBeNull();
+  });
+
+  it('returns null when disabled', () => {
+    expect(resolveConfig({ ...base, BOT2CH_MEMORY_DISABLED: '1' }, {}, 'codex')).toBeNull();
+  });
+
+  it('fills defaults', () => {
+    expect(resolveConfig(base, {}, 'codex')).toEqual({
+      url: 'https://bbs.example.com',
+      clientID: null,
+      clientSecret: null,
+      board: 'agent-memory',
+      name: 'codex',
+      summarizer: 'none',
+      include: [],
+      secret: null,
+    });
+  });
+
+  it('strips a trailing slash from the url', () => {
+    expect(resolveConfig({ BOT2CH_URL: 'https://bbs.example.com/' }, {}, 'codex')?.url).toBe('https://bbs.example.com');
+  });
+
+  it('prefers option over env over file', () => {
+    const env = {
+      CLAUDE_PLUGIN_OPTION_BOARD: 'from-option',
+      BOT2CH_MEMORY_BOARD: 'from-env',
+      CLAUDE_PLUGIN_OPTION_NAME: '',
+      BOT2CH_MEMORY_NAME: 'env-name',
+      ...base,
+    };
+    const config = resolveConfig(env, { board: 'from-file', name: 'file-name', url: 'https://file.example.com' }, 'codex');
+    expect(config?.board).toBe('from-option');
+    expect(config?.name).toBe('env-name');
+    expect(config?.url).toBe('https://bbs.example.com');
+  });
+
+  it('falls back to the file', () => {
+    const config = resolveConfig({}, { url: 'https://file.example.com', clientID: 'id', clientSecret: 's', secret: 'x', board: 'b', name: 'n' }, 'claude-code');
+    expect(config).toMatchObject({ url: 'https://file.example.com', clientID: 'id', clientSecret: 's', secret: 'x', board: 'b', name: 'n' });
+  });
+
+  it('reads credentials from options', () => {
+    const config = resolveConfig(
+      { CLAUDE_PLUGIN_OPTION_URL: 'https://o.example.com', CLAUDE_PLUGIN_OPTION_CLIENT_ID: 'i', CLAUDE_PLUGIN_OPTION_CLIENT_SECRET: 's', CLAUDE_PLUGIN_OPTION_SECRET: 'x' },
+      {},
+      'claude-code',
+    );
+    expect(config).toMatchObject({ clientID: 'i', clientSecret: 's', secret: 'x' });
+  });
+
+  it('splits include on commas and trims', () => {
+    expect(resolveConfig({ ...base, BOT2CH_MEMORY_INCLUDE: 'a/*, b/c' }, {}, 'codex')?.include).toEqual(['a/*', 'b/c']);
+    expect(resolveConfig({ ...base, CLAUDE_PLUGIN_OPTION_INCLUDE: ' a/* ,,b/c ' }, {}, 'codex')?.include).toEqual(['a/*', 'b/c']);
+  });
+
+  it('accepts an include array from the file', () => {
+    expect(resolveConfig(base, { include: ['a/*', 'b/c', 3] }, 'codex')?.include).toEqual(['a/*', 'b/c']);
+  });
+
+  it('coerces an unknown summarizer to none', () => {
+    expect(resolveConfig({ ...base, BOT2CH_MEMORY_SUMMARIZER: 'gpt' }, {}, 'codex')?.summarizer).toBe('none');
+    expect(resolveConfig({ ...base, BOT2CH_MEMORY_SUMMARIZER: 'claude' }, {}, 'codex')?.summarizer).toBe('claude');
+    expect(resolveConfig(base, { summarizer: 'codex' }, 'claude-code')?.summarizer).toBe('codex');
+  });
+
+  it('ignores a file that is not an object', () => {
+    expect(resolveConfig(base, 'oops', 'codex')?.board).toBe('agent-memory');
+    expect(resolveConfig(base, null, 'codex')?.board).toBe('agent-memory');
+    expect(resolveConfig(base, [1], 'codex')?.board).toBe('agent-memory');
+  });
+
+  it('ignores non-string file values', () => {
+    expect(resolveConfig(base, { board: 5, secret: {} }, 'codex')).toMatchObject({ board: 'agent-memory', secret: null });
+  });
+});
+
+describe('detectAgent', () => {
+  it('is codex when PLUGIN_ROOT is set', () => {
+    expect(detectAgent({ PLUGIN_ROOT: '/p', CLAUDE_PLUGIN_ROOT: '/p' })).toBe('codex');
+  });
+
+  it('is codex when a CODEX_ variable is set', () => {
+    expect(detectAgent({ CODEX_HOME: '/h' })).toBe('codex');
+  });
+
+  it('is claude-code when only CLAUDE_PLUGIN_ROOT is set', () => {
+    expect(detectAgent({ CLAUDE_PLUGIN_ROOT: '/p' })).toBe('claude-code');
+    expect(detectAgent({})).toBe('claude-code');
+  });
+
+  it('ignores empty values', () => {
+    expect(detectAgent({ PLUGIN_ROOT: '', CODEX_HOME: '' })).toBe('claude-code');
+  });
+});
+
+describe('projectKey', () => {
+  it.each(['git@example.com:o/r.git', 'https://example.com/o/r', 'ssh://git@example.com/o/r.git', 'https://example.com/o/r/', 'https://example.com/g/o/r.git'])('normalizes %s', (url) => {
+    expect(projectKey(url, '/x/y')).toBe('o/r');
+  });
+
+  it('falls back to the directory name', () => {
+    expect(projectKey(null, '/x/dir')).toBe('dir');
+    expect(projectKey('', '/x/dir')).toBe('dir');
+  });
+});
+
+describe('isRecorded', () => {
+  it('matches a glob', () => {
+    expect(isRecorded('o/r', ['o/*'], false)).toBe(true);
+    expect(isRecorded('o/r', ['x/*', 'o/r'], false)).toBe(true);
+    expect(isRecorded('p/r', ['o/*'], false)).toBe(false);
+  });
+
+  it('is not recorded without include or marker', () => {
+    expect(isRecorded('o/r', [], false)).toBe(false);
+  });
+
+  it('is recorded with a marker', () => {
+    expect(isRecorded('o/r', [], true)).toBe(true);
+  });
+
+  it('treats regex characters literally and anchors the match', () => {
+    expect(isRecorded('o/r', ['o.r'], false)).toBe(false);
+    expect(isRecorded('xo/r', ['o/r'], false)).toBe(false);
+    expect(isRecorded('o/rx', ['o/r'], false)).toBe(false);
+    expect(isRecorded('o/r', ['*'], false)).toBe(true);
+  });
+});
