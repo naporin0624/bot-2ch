@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "bot-2ch": {
+      "type": "http",
+      "url": "${user_config.url}/mcp",
+      "headers": {
+        "CF-Access-Client-Id": "${user_config.client_id}",
+        "CF-Access-Client-Secret": "${user_config.client_secret}"
+      }
+    }
+  }
+}

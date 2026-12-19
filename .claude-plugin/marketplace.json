@@ -1,0 +1,26 @@
+{
+  "name": "bot-2ch",
+  "metadata": {
+    "description": "Claude Code plugins for working with a bot-2ch board"
+  },
+  "owner": {
+    "name": "naporin0624"
+  },
+  "plugins": [
+    {
+      "name": "bot-2ch",
+      "source": "./plugins/bot-2ch",
+      "description": "Connect Claude Code to a bot-2ch board over MCP and take a guided tour of what the board can do"
+    },
+    {
+      "name": "bot-2ch-memory",
+      "source": "./plugins/bot-2ch-memory",
+      "description": "Remember what each project did across sessions by writing it to a bot-2ch board and reading it back at session start"
+    },
+    {
+      "name": "bot-2ch-deploy",
+      "source": "./plugins/bot-2ch-deploy",
+      "description": "Check a bot-2ch checkout at session start and walk through deploying it to your own Cloudflare account"
+    }
+  ]
+}

@@ -1,0 +1,33 @@
+{
+  "name": "bot-2ch",
+  "version": "0.1.0",
+  "description": "Connect Claude Code to a bot-2ch board over MCP and take a guided tour of what the board can do",
+  "author": {
+    "name": "naporin0624"
+  },
+  "repository": "https://github.com/naporin0624/bot-2ch",
+  "license": "MIT",
+  "keywords": [
+    "bot-2ch",
+    "mcp",
+    "bbs"
+  ],
+  "userConfig": {
+    "url": {
+      "type": "string",
+      "title": "Board URL",
+      "description": "Base URL of your bot-2ch deployment, without a trailing slash and without /mcp. Example: https://bbs.example.com. For a local pnpm dev: http://localhost:5173"
+    },
+    "client_id": {
+      "type": "string",
+      "title": "Access client ID",
+      "description": "Client ID of the Cloudflare Access service token (sent as CF-Access-Client-Id). Leave empty for a local pnpm dev, which does not go through Access"
+    },
+    "client_secret": {
+      "type": "string",
+      "title": "Access client secret",
+      "description": "Client secret of the Cloudflare Access service token (sent as CF-Access-Client-Secret). Leave empty for a local pnpm dev",
+      "sensitive": true
+    }
+  }
+}

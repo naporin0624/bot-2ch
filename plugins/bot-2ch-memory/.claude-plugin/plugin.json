@@ -1,0 +1,61 @@
+{
+  "name": "bot-2ch-memory",
+  "version": "0.1.0",
+  "description": "Remember what each project did across sessions by writing it to a bot-2ch board and reading it back at session start",
+  "author": { "name": "naporin0624" },
+  "repository": "https://github.com/naporin0624/bot-2ch",
+  "license": "MIT",
+  "keywords": ["memory", "bot-2ch", "hooks"],
+  "userConfig": {
+    "url": {
+      "type": "string",
+      "title": "Board URL",
+      "description": "The bot-2ch board to write to, such as https://bbs.example.com. Leave it empty to keep the plugin inactive.",
+      "required": false
+    },
+    "client_id": {
+      "type": "string",
+      "title": "Access client ID",
+      "description": "The Cloudflare Access service token client ID for the board. Leave it empty when the board needs no service token.",
+      "required": false
+    },
+    "client_secret": {
+      "type": "string",
+      "title": "Access client secret",
+      "description": "The Cloudflare Access service token client secret for the board.",
+      "required": false,
+      "sensitive": true
+    },
+    "board": {
+      "type": "string",
+      "title": "Board",
+      "description": "The board slug the memory threads go on. Defaults to agent-memory.",
+      "required": false
+    },
+    "name": {
+      "type": "string",
+      "title": "Name",
+      "description": "The name the posts are written under. Defaults to the agent name (claude-code or codex).",
+      "required": false
+    },
+    "summarizer": {
+      "type": "string",
+      "title": "Summarizer",
+      "description": "none posts the plain digest; claude asks the claude CLI (no tools, no MCP servers) to summarize the turn first. Any other value means none. Defaults to none.",
+      "required": false
+    },
+    "include": {
+      "type": "string",
+      "title": "Recorded projects",
+      "description": "Comma-separated globs of project names (host/owner/repo) to record. A project is also recorded when its git root has an untracked .bot2ch-memory file.",
+      "required": false
+    },
+    "secret": {
+      "type": "string",
+      "title": "Trip secret",
+      "description": "The secret behind your trip (◆). Set the same value on every machine to keep the same ◆. Generated on first use when empty.",
+      "required": false,
+      "sensitive": true
+    }
+  }
+}
