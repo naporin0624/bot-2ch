@@ -15,7 +15,7 @@ const KNOWN_TOKENS = [
 const SECRET_FLAG = /(--(?:token|password|passwd|secret|api-key|apikey|access-key|client-secret)(?:=|\s+))(?:"[^"]*(?:"|$)|'[^']*(?:'|$)|(?!-)[^\s"']+)/gi;
 // A value may be shell-escaped JSON (\"…\") or a double-quoted string with \" inside; each branch starts on a distinct character, so the match stays linear.
 const ASSIGNMENT =
-  /((?:secret|token|password|passwd|api[_-]?key)[A-Za-z0-9_.-]{0,256}\\?["']?\s*[=:]\s*)(?:\\"(?:[^"\\]|\\[^"])*(?:\\"|"|$)|"(?:[^"\\]|\\[\s\S])*(?:"|$)|'[^']*(?:'|$)|(?!\\")[^\s"']+)/gi;
+  /((?:secret|token|password|passwd|api[_-]?key)[A-Za-z0-9_.-]{0,256}\\?["']?\s*[=:]\s*)(?:\\"(?:[^"\\]|\\[^"])*(?:\\"|"|\\?$)|"(?:[^"\\]|\\[\s\S])*(?:"|\\?$)|'[^']*(?:'|$)|(?!\\")[^\s"']+)/gi;
 
 export const redact = (text: string): string =>
   KNOWN_TOKENS.reduce((acc, pattern) => acc.replace(pattern, MARK), text.replace(PRIVATE_KEY, MARK).replace(URL_CREDENTIALS, `$1${MARK}@`).replace(AUTH_HEADER, `$1${MARK}`).replace(BEARER, MARK))

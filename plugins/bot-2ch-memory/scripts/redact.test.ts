@@ -128,6 +128,11 @@ describe('redact: shell-escaped quotes', () => {
     expect(redact('{\\"token\\":\\"abc def')).toBe('{\\"token\\":[redacted]');
   });
 
+  it('hides a quoted value cut right after a backslash', () => {
+    expect(redact('password="abc\\')).toBe('password=[redacted]');
+    expect(redact('{\\"token\\":\\"abc\\')).toBe('{\\"token\\":[redacted]');
+  });
+
   it('stays fast on long escaped values and repeated escaped openings', () => {
     const start = performance.now();
     redact('password=\\"' + 'a\\\\b '.repeat(25_000));
