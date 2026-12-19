@@ -1,14 +1,21 @@
 import { execFile, type ExecFileException } from 'node:child_process';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
-import { err, ok, type Result } from './result.ts';
+import { err, fromPromise, ok, type Result } from './result.ts';
 
 export type RunError = { readonly kind: 'timeout' } | { readonly kind: 'failed'; readonly message: string };
 
+/** env is the child's whole environment, not an addition to this process's. */
 export type RunOptions = {
   readonly input: string;
   readonly env: Readonly<Record<string, string>>;
+  readonly cwd: string;
   readonly timeoutMS: number;
 };
+
+type Env = Readonly<Record<string, string | undefined>>;
 
 export type RunCommand = (cmd: string, args: readonly string[], options: RunOptions) => Promise<Result<string, RunError>>;
 
@@ -18,7 +25,8 @@ const SUMMARIZE_TIMEOUT_MS = 60_000;
 const MAX_OUTPUT_BYTES = 1024 * 1024;
 
 const COMMANDS: Readonly<Record<Summarizer, { readonly cmd: string; readonly args: readonly string[] }>> = {
-  claude: { cmd: 'claude', args: ['-p', '--model', 'haiku'] },
+  // No built-in tools and no MCP servers: the material may carry injected text.
+  claude: { cmd: 'claude', args: ['-p', '--model', 'haiku', '--tools', '', '--strict-mcp-config'] },
   codex: { cmd: 'codex', args: ['exec', '--ephemeral', '-s', 'read-only', '--skip-git-repo-check', '-'] },
 };
 
@@ -36,11 +44,28 @@ const INSTRUCTIONS = [
 
 export const summaryPrompt = (material: string): string => `${INSTRUCTIONS}\n\n---\n\n${material}`;
 
-/** null on failure, timeout or empty output: the caller then posts the plain digest. */
-export const summarize = async (material: string, summarizer: Summarizer, run: RunCommand): Promise<string | null> => {
+const WITHHELD_PREFIXES = ['BOT2CH_', 'CLAUDE_PLUGIN_OPTION_', 'CF_ACCESS_'];
+
+const isWithheld = (name: string): boolean => WITHHELD_PREFIXES.some((prefix) => name.startsWith(prefix));
+
+/** The parent's environment without the board's credentials, plus the guard that keeps the CLI's own hooks quiet. */
+export const summarizerEnv = (parent: Env): Readonly<Record<string, string>> => ({
+  ...Object.fromEntries(Object.entries(parent).filter((entry): entry is [string, string] => entry[1] !== undefined && !isWithheld(entry[0]))),
+  BOT2CH_MEMORY_DISABLED: '1',
+});
+
+const runIn = async (cwd: string, material: string, summarizer: Summarizer, run: RunCommand, parent: Env): Promise<string> => {
   const { cmd, args } = COMMANDS[summarizer];
-  const output = await run(cmd, args, { input: summaryPrompt(material), env: { BOT2CH_MEMORY_DISABLED: '1' }, timeoutMS: SUMMARIZE_TIMEOUT_MS });
-  const summary = output.ok ? output.value.trim() : '';
+  const output = await run(cmd, args, { input: summaryPrompt(material), env: summarizerEnv(parent), cwd, timeoutMS: SUMMARIZE_TIMEOUT_MS });
+  return output.ok ? output.value.trim() : '';
+};
+
+/** null on failure, timeout or empty output: the caller then posts the plain digest. Runs in a fresh temp dir, not the project. */
+export const summarize = async (material: string, summarizer: Summarizer, run: RunCommand, parent: Env = process.env, tempRoot: string = tmpdir()): Promise<string | null> => {
+  const dir = await fromPromise(mkdtemp(join(tempRoot, 'bot2ch-sum-')), String);
+  if (!dir.ok) return null;
+  const summary = await runIn(dir.value, material, summarizer, run, parent);
+  await fromPromise(rm(dir.value, { recursive: true }), String);
   return summary === '' ? null : summary;
 };
 
@@ -49,9 +74,9 @@ const toRunError = (error: ExecFileException): RunError => (error.killed === tru
 
 const ignore = (): void => undefined;
 
-export const runCommand: RunCommand = (cmd, args, { input, env, timeoutMS }) =>
+export const runCommand: RunCommand = (cmd, args, { input, env, cwd, timeoutMS }) =>
   new Promise((resolve) => {
-    const child = execFile(cmd, [...args], { env: { ...process.env, ...env }, timeout: timeoutMS, maxBuffer: MAX_OUTPUT_BYTES, encoding: 'utf8' }, (error, stdout) =>
+    const child = execFile(cmd, [...args], { env, cwd, timeout: timeoutMS, maxBuffer: MAX_OUTPUT_BYTES, encoding: 'utf8' }, (error, stdout) =>
       resolve(error === null ? ok(stdout) : err(toRunError(error))),
     );
     child.stdin?.on('error', ignore);

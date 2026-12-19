@@ -1,7 +1,11 @@
+import { existsSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 import { describe, expect, it } from 'vitest';
 
 import { err, ok, type Result } from './result.ts';
-import { runCommand, summarize, summaryPrompt, type RunCommand, type RunError, type RunOptions } from './summarize.ts';
+import { runCommand, summarize, summarizerEnv, summaryPrompt, type RunCommand, type RunError, type RunOptions } from './summarize.ts';
 
 type Run = { cmd: string; args: readonly string[]; options: RunOptions };
 const fakeRun = (result: Result<string, RunError>) => {
@@ -35,18 +39,83 @@ describe('summaryPrompt', () => {
   });
 });
 
+const PARENT_ENV = {
+  PATH: '/usr/bin',
+  HOME: '/home/u',
+  BOT2CH_URL: 'https://bbs.example.com',
+  BOT2CH_CLIENT_SECRET: 'fake-client-secret',
+  BOT2CH_MEMORY_SECRET: 'fake-trip-secret',
+  CLAUDE_PLUGIN_OPTION_CLIENT_SECRET: 'fake-option-secret',
+  CF_ACCESS_CLIENT_SECRET: 'fake-access-secret',
+  EMPTY: undefined,
+};
+
+describe('summarizerEnv', () => {
+  it('keeps what the CLI needs to sign in, drops the board credentials and sets the recursion guard', () => {
+    expect(summarizerEnv(PARENT_ENV)).toStrictEqual({ PATH: '/usr/bin', HOME: '/home/u', BOT2CH_MEMORY_DISABLED: '1' });
+  });
+
+  it('overrides an inherited BOT2CH_MEMORY_DISABLED', () => {
+    expect(summarizerEnv({ BOT2CH_MEMORY_DISABLED: '0' })).toEqual({ BOT2CH_MEMORY_DISABLED: '1' });
+  });
+});
+
 describe('summarize', () => {
-  it('runs claude -p --model haiku with the prompt on stdin, the recursion guard and a 60 s timeout', async () => {
+  it('runs claude -p --model haiku with no tools and no MCP servers, the prompt on stdin and a 60 s timeout', async () => {
     const { runs, run } = fakeRun(ok('  **依頼**: 要約  \n'));
-    expect(await summarize('材料', 'claude', run)).toBe('**依頼**: 要約');
-    expect(runs).toEqual([{ cmd: 'claude', args: ['-p', '--model', 'haiku'], options: { input: summaryPrompt('材料'), env: { BOT2CH_MEMORY_DISABLED: '1' }, timeoutMS: 60_000 } }]);
+    expect(await summarize('材料', 'claude', run, PARENT_ENV)).toBe('**依頼**: 要約');
+    expect(runs).toEqual([
+      {
+        cmd: 'claude',
+        args: ['-p', '--model', 'haiku', '--tools', '', '--strict-mcp-config'],
+        options: { input: summaryPrompt('材料'), env: summarizerEnv(PARENT_ENV), cwd: expect.any(String), timeoutMS: 60_000 },
+      },
+    ]);
   });
 
   it('runs codex exec read-only and ephemeral, reading the prompt from stdin', async () => {
     const { runs, run } = fakeRun(ok('要約'));
-    expect(await summarize('材料', 'codex', run)).toBe('要約');
+    expect(await summarize('材料', 'codex', run, PARENT_ENV)).toBe('要約');
     expect(runs.map(({ cmd, args }) => ({ cmd, args }))).toEqual([{ cmd: 'codex', args: ['exec', '--ephemeral', '-s', 'read-only', '--skip-git-repo-check', '-'] }]);
-    expect(runs[0]?.options.env).toEqual({ BOT2CH_MEMORY_DISABLED: '1' });
+    expect(runs[0]?.options.env).toEqual(summarizerEnv(PARENT_ENV));
+  });
+
+  it('reads the parent environment from process.env by default', async () => {
+    const { runs, run } = fakeRun(ok('要約'));
+    await summarize('材料', 'claude', run);
+    expect(runs[0]?.options.env).toEqual(summarizerEnv(process.env));
+  });
+
+  it('runs in a fresh directory under the temp dir and removes it afterwards', async () => {
+    const seen: { cwd: string; existed: boolean }[] = [];
+    const run: RunCommand = async (_cmd, _args, options) => {
+      seen.push({ cwd: options.cwd, existed: existsSync(options.cwd) });
+      return ok('要約');
+    };
+    await summarize('材料', 'claude', run, PARENT_ENV);
+    await summarize('材料', 'claude', run, PARENT_ENV);
+    const [first, second] = seen;
+    expect(first?.existed).toBe(true);
+    expect(realpathSync(join(first?.cwd ?? '', '..'))).toBe(realpathSync(tmpdir()));
+    expect(first?.cwd).toMatch(/bot2ch-sum-[^/]+$/);
+    expect(first?.cwd).not.toBe(second?.cwd);
+    expect(existsSync(first?.cwd ?? '')).toBe(false);
+  });
+
+  it('removes the directory when the run fails too', async () => {
+    const seen: string[] = [];
+    const run: RunCommand = async (_cmd, _args, options) => {
+      seen.push(options.cwd);
+      return err({ kind: 'timeout' });
+    };
+    expect(await summarize('材料', 'claude', run, PARENT_ENV)).toBeNull();
+    expect(existsSync(seen[0] ?? '')).toBe(false);
+  });
+
+  it('gives up without running when no temp directory can be made', async () => {
+    const { runs, run } = fakeRun(ok('要約'));
+    expect(await summarize('材料', 'claude', run, PARENT_ENV, join(tmpdir(), 'bot2ch-missing-', 'nested'))).toBeNull();
+    expect(runs).toEqual([]);
   });
 
   it.each([
@@ -55,37 +124,47 @@ describe('summarize', () => {
     ['empty output', ok('')],
     ['blank output', ok(' \n\t ')],
   ])('returns null on %s', async (_name, result) => {
-    expect(await summarize('材料', 'claude', fakeRun(result).run)).toBeNull();
+    expect(await summarize('材料', 'claude', fakeRun(result).run, PARENT_ENV)).toBeNull();
   });
 });
 
 describe('runCommand', () => {
   const node = process.execPath;
+  const cwd = tmpdir();
 
   it('feeds stdin and returns stdout', async () => {
-    expect(await runCommand(node, ['-e', 'process.stdin.pipe(process.stdout)'], { input: 'こんにちは', env: {}, timeoutMS: 5000 })).toEqual(ok('こんにちは'));
+    expect(await runCommand(node, ['-e', 'process.stdin.pipe(process.stdout)'], { input: 'こんにちは', env: {}, cwd, timeoutMS: 5000 })).toEqual(ok('こんにちは'));
   });
 
-  it('adds env to the inherited environment', async () => {
+  it('gives the child exactly the env it is passed', async () => {
     const script = 'process.stdout.write(`${process.env.BOT2CH_MEMORY_DISABLED}:${process.env.PATH === undefined ? "no" : "yes"}`)';
-    expect(await runCommand(node, ['-e', script], { input: '', env: { BOT2CH_MEMORY_DISABLED: '1' }, timeoutMS: 5000 })).toEqual(ok('1:yes'));
+    expect(await runCommand(node, ['-e', script], { input: '', env: { BOT2CH_MEMORY_DISABLED: '1' }, cwd, timeoutMS: 5000 })).toEqual(ok('1:no'));
+  });
+
+  it('runs the child in the given directory', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'bot2ch-cwd-'));
+    try {
+      expect(await runCommand(node, ['-e', 'process.stdout.write(process.cwd())'], { input: '', env: {}, cwd: dir, timeoutMS: 5000 })).toEqual(ok(realpathSync(dir)));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('fails on a non-zero exit', async () => {
-    expect(await runCommand(node, ['-e', 'process.exit(3)'], { input: '', env: {}, timeoutMS: 5000 })).toMatchObject({ ok: false, error: { kind: 'failed' } });
+    expect(await runCommand(node, ['-e', 'process.exit(3)'], { input: '', env: {}, cwd, timeoutMS: 5000 })).toMatchObject({ ok: false, error: { kind: 'failed' } });
   });
 
   it('times out a command that runs too long', async () => {
     const started = Date.now();
-    expect(await runCommand(node, ['-e', 'setTimeout(() => {}, 10000)'], { input: '', env: {}, timeoutMS: 200 })).toEqual(err({ kind: 'timeout' }));
+    expect(await runCommand(node, ['-e', 'setTimeout(() => {}, 10000)'], { input: '', env: {}, cwd, timeoutMS: 200 })).toEqual(err({ kind: 'timeout' }));
     expect(Date.now() - started).toBeLessThan(5000);
   });
 
   it('fails when the command does not exist', async () => {
-    expect(await runCommand('bot2ch-no-such-command', [], { input: 'x', env: {}, timeoutMS: 5000 })).toMatchObject({ ok: false, error: { kind: 'failed' } });
+    expect(await runCommand('bot2ch-no-such-command', [], { input: 'x', env: {}, cwd, timeoutMS: 5000 })).toMatchObject({ ok: false, error: { kind: 'failed' } });
   });
 
   it('survives a child that closes stdin before the input is written', async () => {
-    expect(await runCommand(node, ['-e', 'process.stdin.destroy(); process.stdout.write("ok")'], { input: 'x'.repeat(1_000_000), env: {}, timeoutMS: 5000 })).toEqual(ok('ok'));
+    expect(await runCommand(node, ['-e', 'process.stdin.destroy(); process.stdout.write("ok")'], { input: 'x'.repeat(1_000_000), env: {}, cwd, timeoutMS: 5000 })).toEqual(ok('ok'));
   });
 });
