@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { appendFileSync, existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -6,7 +7,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { renderDigest, type DigestMeta } from './digest.ts';
 import type { SpoolEvent } from './events.ts';
-import { failureEvent, isTransient, postFailureEvent, rolloverFailureEvent, runFlush, type FlushDeps } from './flush.ts';
+import { MAX_RESOLVES } from './flush-machine.ts';
+import { failureEvent, isTransient, postFailureEvent, runFlush, type FlushDeps } from './flush.ts';
 import type { MCPClient, ToolError } from './mcp.ts';
 import { err, ok, type Result } from './result.ts';
 import { appendEvent, claim, STALE_FLUSH_MS } from './spool.ts';
@@ -27,6 +29,8 @@ const SENT_KEY = 'mem-s1-1000';
 const PENDING = 'pending-964584196b5c2751-';
 const FLUSHING = 'flushing-964584196b5c2751-';
 const SESSION = 'session-964584196b5c2751-';
+const KEY_HASH = '964584196b5c2751';
+const sha16 = (text: string): string => createHash('sha256').update(text).digest('hex').slice(0, 16);
 const meta: DigestMeta = { sessionID: 's1', agent: 'claude-code', model: 'opus', home: '/home/u' };
 const events: SpoolEvent[] = [
   { kind: 'prompt', text: 'テストを直して' },
@@ -119,20 +123,14 @@ describe('event mapping', () => {
     expect(failureEvent({ kind: 'http', status: 403 })).toEqual({ kind: 'fatalError' });
   });
 
-  it('postFailureEvent reads key-in-use as posted, THREAD_FULL as the next part, then transient or fatal', () => {
-    expect(postFailureEvent(keyInUse, SENT_KEY, 2)).toEqual({ kind: 'posted' });
-    expect(postFailureEvent(tool('THREAD_FULL'), SENT_KEY, 2)).toEqual({ kind: 'threadFull', part: 3 });
-    expect(postFailureEvent({ kind: 'network', message: 'x' }, SENT_KEY, 2)).toEqual({ kind: 'transientError' });
-    expect(postFailureEvent(tool('VALIDATION_FAILED', { message: 'invalid input: body' }), SENT_KEY, 2)).toEqual({ kind: 'fatalError' });
-    expect(postFailureEvent(tool('THREAD_NOT_FOUND', { retryable: true }), SENT_KEY, 2)).toEqual({ kind: 'fatalError' });
-    expect(postFailureEvent(tool('THREAD_ARCHIVED', { retryable: true }), SENT_KEY, 2)).toEqual({ kind: 'fatalError' });
-    expect(postFailureEvent({ kind: 'http', status: 429 }, SENT_KEY, 2)).toEqual({ kind: 'transientError' });
-  });
-
-  it('rolloverFailureEvent never answers threadFull', () => {
-    expect(rolloverFailureEvent(keyInUse, SENT_KEY)).toEqual({ kind: 'posted' });
-    expect(rolloverFailureEvent(tool('THREAD_FULL'), SENT_KEY)).toEqual({ kind: 'fatalError' });
-    expect(rolloverFailureEvent({ kind: 'http', status: 500 }, SENT_KEY)).toEqual({ kind: 'transientError' });
+  it('postFailureEvent reads key-in-use as posted, THREAD_FULL as full, a gone thread as gone, then transient or fatal', () => {
+    expect(postFailureEvent(keyInUse, SENT_KEY)).toEqual({ kind: 'posted' });
+    expect(postFailureEvent(tool('THREAD_FULL'), SENT_KEY)).toEqual({ kind: 'threadFull' });
+    expect(postFailureEvent({ kind: 'network', message: 'x' }, SENT_KEY)).toEqual({ kind: 'transientError' });
+    expect(postFailureEvent(tool('VALIDATION_FAILED', { message: 'invalid input: body' }), SENT_KEY)).toEqual({ kind: 'fatalError' });
+    expect(postFailureEvent(tool('THREAD_NOT_FOUND', { retryable: true }), SENT_KEY)).toEqual({ kind: 'threadGone' });
+    expect(postFailureEvent(tool('THREAD_ARCHIVED', { retryable: true }), SENT_KEY)).toEqual({ kind: 'threadGone' });
+    expect(postFailureEvent({ kind: 'http', status: 429 }, SENT_KEY)).toEqual({ kind: 'transientError' });
   });
 });
 
@@ -174,64 +172,69 @@ describe('runFlush', () => {
     expect(spoolFiles()).toEqual([]);
   });
 
-  it('rolls over to the next part on THREAD_FULL, posts there with the same key and caches it', async () => {
+  it('on THREAD_FULL lists again and posts to the part another participant opened, with the same key', async () => {
     await spool();
-    const cache = memoryCache({ [KEY]: { threadID: 'T1', part: 2 } });
-    const { calls, client } = fakeClient(({ name }) => (name === 'post' ? err(tool('THREAD_FULL')) : ok({ thread_id: 'T3', no: 1, trip: 'tripTRIP01' })));
+    const cache = cached();
+    const { calls, client } = fakeClient(({ name, args }) => {
+      if (name === 'list_threads')
+        return ok({
+          threads: [
+            { id: 'T1', title: 'memory: o/r', state: 'full' },
+            { id: 'T2', title: 'memory: o/r Part2', state: 'open' },
+          ],
+        });
+      return args['thread_id'] === 'T1' ? err(tool('THREAD_FULL')) : ok({ no: 1, trip: 'tripTRIP01' });
+    });
     expect(await runFlush(depsWith(client, cache))).toEqual({ kind: 'posted', trip: 'tripTRIP01' });
-    expect(calls).toEqual([
-      postCall(),
-      { name: 'create_thread', args: { board: 'agent-memory', title: 'memory: o/r Part3', author: 'claude-code#secret:claude-code', body: digest, idempotency_key: SENT_KEY } },
+    expect(calls.map((call) => [call.name, call.args['thread_id'] ?? null, call.args['idempotency_key'] ?? null])).toEqual([
+      ['post', 'T1', SENT_KEY],
+      ['list_threads', null, null],
+      ['post', 'T2', SENT_KEY],
     ]);
-    expect(cache.sets).toEqual([[KEY, { threadID: 'T3', part: 3 }]]);
+    expect(cache.deletes).toEqual([KEY]);
+    expect(cache.sets).toEqual([[KEY, { threadID: 'T2', part: 2 }]]);
     expect(spoolFiles()).toEqual([]);
   });
 
-  it('rolls over to Part2 when the full thread is not in the cache', async () => {
+  it('on THREAD_FULL opens the next part when nobody has, then posts the batch there', async () => {
     await spool();
-    const cache = memoryCache();
-    const { calls, client } = fakeClient(({ name }) => {
-      if (name === 'list_threads') return ok({ threads: [{ id: 'T1', title: 'memory: o/r', state: 'open' }] });
-      return name === 'post' ? err(tool('THREAD_FULL')) : ok({ thread_id: 'T2' });
+    const { calls, client } = fakeClient(({ name, args }) => {
+      if (name === 'list_threads') return ok({ threads: [{ id: 'T1', title: 'memory: o/r', state: 'full' }] });
+      if (name === 'create_thread') return ok({ thread_id: 'T2' });
+      return args['thread_id'] === 'T1' ? err(tool('THREAD_FULL')) : ok({});
     });
-    const cacheWithoutRef: ThreadCache = { get: () => null, set: cache.set, delete: cache.delete };
-    expect(await runFlush(depsWith(client, cacheWithoutRef))).toEqual({ kind: 'posted', trip: null });
-    expect(calls.at(-1)?.args['title']).toBe('memory: o/r Part2');
+    expect(await runFlush(depsWith(client, cached()))).toEqual({ kind: 'posted', trip: null });
+    expect(calls.map((call) => call.name)).toEqual(['post', 'list_threads', 'create_thread', 'post']);
+    expect(calls[2]?.args).toMatchObject({ title: 'memory: o/r Part2', idempotency_key: `mem-thread-${KEY_HASH}-2` });
+    expect(calls[3]?.args).toMatchObject({ thread_id: 'T2', body: digest, idempotency_key: SENT_KEY });
   });
 
-  it.each([
-    ['an object without it', {}],
-    ['null', null],
-    ['a string', 'T3'],
-    ['a numeric thread_id', { thread_id: 3 }],
-  ])('counts the rollover as posted but caches nothing when create_thread returns %s', async (_name, response) => {
+  it('treats a key already in use after THREAD_FULL as posted', async () => {
     await spool();
-    const cache = cached();
-    const { client } = fakeClient(({ name }) => (name === 'post' ? err(tool('THREAD_FULL')) : ok(response)));
-    expect(await runFlush(depsWith(client, cache))).toEqual({ kind: 'posted', trip: null });
-    expect(cache.sets).toEqual([]);
-  });
-
-  it('treats a rollover whose key is already in use as posted', async () => {
-    await spool();
-    const { client } = fakeClient(({ name }) => err(name === 'post' ? tool('THREAD_FULL') : keyInUse));
+    const { client } = fakeClient(({ name, args }) => {
+      if (name === 'list_threads') return ok({ threads: [{ id: 'T2', title: 'memory: o/r Part2', state: 'open' }] });
+      return err(args['thread_id'] === 'T1' ? tool('THREAD_FULL') : keyInUse);
+    });
     expect(await runFlush(depsWith(client, cached()))).toEqual({ kind: 'posted', trip: null });
     expect(spoolFiles()).toEqual([]);
   });
 
-  it('fails a rollover that comes back THREAD_FULL instead of looping', async () => {
+  it(`fails after ${MAX_RESOLVES} resolutions that keep meeting THREAD_FULL instead of looping`, async () => {
     await spool();
-    const { calls, client } = fakeClient(() => err(tool('THREAD_FULL')));
+    const { calls, client } = fakeClient(({ name }) => {
+      if (name === 'list_threads') return ok({ threads: [{ id: 'T1', title: 'memory: o/r', state: 'open' }] });
+      return name === 'create_thread' ? ok({ thread_id: 'T2' }) : err(tool('THREAD_FULL'));
+    });
     expect(await runFlush(depsWith(client, cached()))).toEqual({ kind: 'failed' });
-    expect(calls.map((call) => call.name)).toEqual(['post', 'create_thread']);
+    expect(calls.filter((call) => call.name === 'post')).toHaveLength(MAX_RESOLVES);
     expect(spoolFiles()).toEqual([`${PENDING}s1-1000.jsonl`]);
   });
 
-  it('retries a failed rollover up to the attempt limit', async () => {
+  it('restores the batch when the thread after THREAD_FULL cannot be resolved', async () => {
     await spool();
     const { calls, client } = fakeClient(({ name }) => err(name === 'post' ? tool('THREAD_FULL') : { kind: 'http', status: 502 }));
     expect(await runFlush(depsWith(client, cached()))).toEqual({ kind: 'failed' });
-    expect(calls.map((call) => call.name)).toEqual(['post', 'create_thread', 'create_thread', 'create_thread']);
+    expect(calls.map((call) => call.name)).toEqual(['post', 'list_threads']);
   });
 
   it('restores the batch on 403 without retrying, so the next flush re-sends the same key', async () => {
@@ -365,21 +368,46 @@ describe('runFlush', () => {
     expect(spoolFiles()).toEqual([]);
   });
 
-  it.each(['THREAD_NOT_FOUND', 'THREAD_ARCHIVED'])('forgets the cached thread on %s, parks the batch, and resolves the thread again next time', async (code) => {
+  // The board keeps a deleted thread's rows: list_threads hides it, but create_thread with its key answers its ID again.
+  const boardWithDeletedThread = () =>
+    fakeClient(({ name, args }) => {
+      if (name === 'list_threads') return ok({ threads: [] });
+      if (name === 'create_thread') return ok({ thread_id: args['idempotency_key'] === `mem-thread-${KEY_HASH}-1` ? 'T1' : 'T9', duplicate: args['idempotency_key'] === `mem-thread-${KEY_HASH}-1` });
+      return args['thread_id'] === 'T1' ? err(tool('THREAD_NOT_FOUND')) : ok({});
+    });
+
+  it('creates a fresh thread when the cached one was deleted', async () => {
     await spool();
     const cache = cached();
-    const gone = fakeClient(() => err(tool(code)));
-    expect(await runFlush(depsWith(gone.client, cache))).toEqual({ kind: 'failed' });
-    expect(gone.calls).toEqual([postCall()]);
-    expect(cache.deletes).toEqual([KEY]);
-    expect(cache.get(KEY)).toBeNull();
-    expect(spoolFiles()).toEqual([`${PENDING}s1-1000.jsonl`]);
-    const next = fakeClient(({ name }) => (name === 'list_threads' ? ok({ threads: [{ id: 'T7', title: 'memory: o/r', state: 'open' }] }) : ok({})));
-    expect(await runFlush(depsWith(next.client, cache, { now: () => 2000 }))).toEqual({ kind: 'posted', trip: null });
-    expect(next.calls.map((call) => [call.name, call.args['thread_id'] ?? null])).toEqual([
+    const { calls, client } = boardWithDeletedThread();
+    expect(await runFlush(depsWith(client, cache))).toEqual({ kind: 'posted', trip: null });
+    expect(calls.map((call) => [call.name, call.args['thread_id'] ?? call.args['idempotency_key'] ?? null])).toEqual([
+      ['post', 'T1'],
       ['list_threads', null],
-      ['post', 'T7'],
+      ['create_thread', `mem-thread-${KEY_HASH}-1-${sha16('T1')}`],
+      ['post', 'T9'],
     ]);
+    expect(cache.get(KEY)).toEqual({ threadID: 'T9', part: 1 });
+    expect(spoolFiles()).toEqual([]);
+  });
+
+  it('gets past a deleted thread that its key still names when nothing is cached', async () => {
+    await spool();
+    const { calls, client } = boardWithDeletedThread();
+    expect(await runFlush(depsWith(client, memoryCache()))).toEqual({ kind: 'posted', trip: null });
+    expect(calls.filter((call) => call.name === 'post').map((call) => call.args['thread_id'])).toEqual(['T1', 'T9']);
+  });
+
+  it('opens the next part past an archived thread', async () => {
+    await spool();
+    const { calls, client } = fakeClient(({ name, args }) => {
+      if (name === 'list_threads') return ok({ threads: [{ id: 'T1', title: 'memory: o/r', state: 'archived' }] });
+      if (name === 'create_thread') return ok({ thread_id: 'T2' });
+      return args['thread_id'] === 'T1' ? err(tool('THREAD_ARCHIVED')) : ok({});
+    });
+    expect(await runFlush(depsWith(client, cached()))).toEqual({ kind: 'posted', trip: null });
+    expect(calls[2]?.args).toMatchObject({ title: 'memory: o/r Part2', idempotency_key: `mem-thread-${KEY_HASH}-2-${sha16('T1')}` });
+    expect(calls[3]?.args['thread_id']).toBe('T2');
   });
 
   describe('with a summarizer', () => {

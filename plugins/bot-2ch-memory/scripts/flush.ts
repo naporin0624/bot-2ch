@@ -6,7 +6,7 @@ import { tildeHome } from './events.ts';
 import { redact } from './redact.ts';
 import { claim, discard, restore } from './spool.ts';
 import { summarize, type RunCommand } from './summarize.ts';
-import { ensureThread, nextPartTitle, type ThreadCache } from './thread.ts';
+import { ensureThread, type ThreadCache } from './thread.ts';
 
 export type FlushOutcome = { readonly kind: 'posted'; readonly trip: string | null } | { readonly kind: 'empty' } | { readonly kind: 'nothing' } | { readonly kind: 'failed' };
 
@@ -25,8 +25,7 @@ export type FlushDeps = {
 };
 
 type Failure = Extract<FlushEvent, { readonly kind: 'transientError' | 'fatalError' }>;
-type PostEvent = Extract<FlushEvent, { readonly kind: 'posted' | 'threadFull' }> | Failure;
-type RolloverEvent = Extract<FlushEvent, { readonly kind: 'posted' }> | Failure;
+type PostEvent = Extract<FlushEvent, { readonly kind: 'posted' | 'threadFull' | 'threadGone' }> | Failure;
 type Terminal = Extract<FlushEffect, { readonly kind: 'discard' | 'restore' | 'none' }>;
 type Working = Exclude<FlushEffect, Terminal>;
 
@@ -61,16 +60,13 @@ const isThreadFull = (error: ToolError): boolean => error.kind === 'tool' && err
 
 const isThreadGone = (error: ToolError): boolean => error.kind === 'tool' && (error.code === 'THREAD_NOT_FOUND' || error.code === 'THREAD_ARCHIVED');
 
-/** A key already in use means the batch is on the board; THREAD_FULL moves to the part after the current one; a gone thread is fatal. */
-export const postFailureEvent = (error: ToolError, sentKey: string, currentPart: number): PostEvent => {
+/** A key already in use means the batch is on the board; a full or gone thread sends the batch back to resolving one. */
+export const postFailureEvent = (error: ToolError, sentKey: string): PostEvent => {
   if (isKeyInUse(error, sentKey)) return { kind: 'posted' };
-  if (isThreadFull(error)) return { kind: 'threadFull', part: currentPart + 1 };
-  if (isThreadGone(error)) return { kind: 'fatalError' };
+  if (isThreadFull(error)) return { kind: 'threadFull' };
+  if (isThreadGone(error)) return { kind: 'threadGone' };
   return failureEvent(error);
 };
-
-/** rollover ignores threadFull, so answering it here would spin the driver forever. */
-export const rolloverFailureEvent = (error: ToolError, sentKey: string): RolloverEvent => (isKeyInUse(error, sentKey) ? { kind: 'posted' } : failureEvent(error));
 
 const posted = (result: unknown): Step => ({ event: { kind: 'posted' }, outcome: { kind: 'posted', trip: postedTrip(result) } });
 
@@ -94,32 +90,14 @@ const runClaim = async (deps: FlushDeps): Promise<Step> => {
   return { event: { kind: 'claimed', batchID, body: await bodyOf(material, deps) }, outcome: null, bytes };
 };
 
-const runResolve = async (deps: FlushDeps): Promise<Step> => {
-  const resolved = await ensureThread(deps.client, deps.board, deps.author, deps.key, deps.cache);
+const runResolve = async (deps: FlushDeps, effect: Extract<FlushEffect, { readonly kind: 'resolveThread' }>): Promise<Step> => {
+  const resolved = await ensureThread(deps.client, deps.board, deps.author, deps.key, deps.cache, effect.past);
   return { event: resolved.ok ? { kind: 'threadResolved', threadID: resolved.value.threadID } : failureEvent(resolved.error), outcome: null };
 };
 
 const runPost = async (deps: FlushDeps, effect: Extract<FlushEffect, { readonly kind: 'post' }>): Promise<Step> => {
   const sent = await deps.client.call('post', { thread_id: effect.threadID, author: deps.author, body: effect.body, idempotency_key: effect.idempotencyKey });
-  if (sent.ok) return posted(sent.value);
-  const event = postFailureEvent(sent.error, effect.idempotencyKey, deps.cache.get(deps.key)?.part ?? 1);
-  // The batch is parked; forgetting the thread makes the next flush resolve it again.
-  if (isThreadGone(sent.error)) deps.cache.delete(deps.key);
-  return eventOnly(event);
-};
-
-const runCreateNextPart = async (deps: FlushDeps, effect: Extract<FlushEffect, { readonly kind: 'createNextPart' }>): Promise<Step> => {
-  const created = await deps.client.call('create_thread', {
-    board: deps.board,
-    title: nextPartTitle(deps.key, effect.part),
-    author: deps.author,
-    body: effect.body,
-    idempotency_key: effect.idempotencyKey,
-  });
-  if (!created.ok) return eventOnly(rolloverFailureEvent(created.error, effect.idempotencyKey));
-  const threadID = fieldOf(created.value, 'thread_id');
-  if (typeof threadID === 'string') deps.cache.set(deps.key, { threadID, part: effect.part });
-  return posted(created.value);
+  return sent.ok ? posted(sent.value) : eventOnly(postFailureEvent(sent.error, effect.idempotencyKey));
 };
 
 const runWorking = async (deps: FlushDeps, effect: Working): Promise<Step> => {
@@ -127,11 +105,9 @@ const runWorking = async (deps: FlushDeps, effect: Working): Promise<Step> => {
     case 'claim':
       return runClaim(deps);
     case 'resolveThread':
-      return runResolve(deps);
+      return runResolve(deps, effect);
     case 'post':
       return runPost(deps, effect);
-    case 'createNextPart':
-      return runCreateNextPart(deps, effect);
     default: {
       const _exhaustive: never = effect;
       return _exhaustive;

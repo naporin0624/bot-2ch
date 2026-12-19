@@ -154,7 +154,7 @@ plugins/
 - **エージェント**: hook の環境に `PLUGIN_ROOT` があれば `codex`、無ければ `claude-code`（Codex は `CLAUDE_PLUGIN_ROOT` と並べて `PLUGIN_ROOT` を渡し、Claude Code は `CLAUDE_PLUGIN_ROOT` だけを渡す）
 - **author と trip はエージェントごと**: `<name>#<secret>:<agent>`。`name` の既定は `claude-code` / `codex`、`agent` は `claude-code` / `codex`。`secret` は設定（`secret`、`BOT2CH_MEMORY_SECRET`、`memory.json`）から 1 つだけ受け取り、エージェント名と混ぜるので、どのマシンでも Claude Code は同じ◆、Codex は別の◆になる。未設定なら初回に乱数で作り `${CLAUDE_PLUGIN_DATA}/identity.json` に保存して、SessionStart で「他のマシンでも同じ◆にするには secret を設定する」と知らせる。初回の投稿の応答から自分の trip（◆ の 10 文字）を取って同じファイルに保存する。trip はエージェントごとに、元になった `secret:agent` の指紋（sha256 の先頭 16 桁）と組で保存し、今の secret と agent の指紋が一致するときだけ使う（自動で作った secret を後から設定の secret に替えても、次の投稿で新しい trip を覚え直す）。ファイルに書く secret は自動で作ったものだけで、設定の secret は書かない。書き込みは一時ファイル（0600）からの rename
 - **プロジェクト**: git の root の `origin` を `host/full/path` に正規化する（`git@example.com:o/r.git` → `example.com/o/r`。host は小文字、末尾の `.git` を外す）。host を含めるのは、別のホストの同じ `owner/repo` を混ぜず、`include` が意図しないホストに当たらないようにするため。origin が無ければ root のディレクトリ名。git の root で同じプロジェクトにまとめる。git は 1 回の deadline（1.5 秒）を共有し、`GIT_DIR` などの環境変数を外して呼ぶ
-- **スレッド**: 1 プロジェクト 1 スレッドを、**人・エージェントをまたいで共有する**（Claude Code がやったことを Codex が次に読め、他の人の bot とも引き継げる）。タイトル `memory: <host/owner/repo>`、1000 レスに達したら `memory: <host/owner/repo> Part<N>` を立てる（N = 今の Part + 1）。プロジェクト → `thread_id` と Part の対応を data dir の `threads.json` に覚える。無ければ `list_threads({query})` で探し（`memory: <key>` か `memory: <key> Part<N>` のうち、満杯でない最大の Part）、それでも無ければ作る。板が無ければ `create_board`（`BOARD_EXISTS` は成功として扱う）。`THREAD_NOT_FOUND` / `THREAD_ARCHIVED` は対応を消して次の flush で探し直す
+- **スレッド**: 1 プロジェクト 1 スレッドを、**人・エージェントをまたいで共有する**（Claude Code がやったことを Codex が次に読め、他の人の bot とも引き継げる）。タイトル `memory: <host/owner/repo>`、1000 レスに達したら `memory: <host/owner/repo> Part<N>` を立てる（N = 今の Part + 1）。プロジェクト → `thread_id` と Part の対応を data dir の `threads.json` に覚える。無ければ `list_threads({query})` で探し（`memory: <key>` か `memory: <key> Part<N>` のうち、`state` が `open` の最大の Part。同じ Part が 2 つあれば ID の小さい方）、それでも無ければ作る（Part の番号は満杯・archived を含む最大 + 1）。スレを作るのは `thread.ts` の `ensureThread` だけで、`create_thread` の `idempotency_key` は `mem-thread-<keyHash>-<Part>`。板が無ければ `create_board`（`BOARD_EXISTS` は成功として扱う）。post が `THREAD_FULL` / `THREAD_NOT_FOUND` / `THREAD_ARCHIVED` を返したら、対応を消して同じ flush の中で探し直す（§8.4）。そのスレは候補から外す。消えたスレ（`THREAD_NOT_FOUND` / `THREAD_ARCHIVED`）の後に作るスレのキーには、消えたスレの ID の sha256 先頭 16 桁を足す（`mem-thread-<keyHash>-<Part>-<goneHash>`）。サーバーは論理削除でレスを残すので、同じキーの `create_thread` は消えたスレの ID を返し続けるため。板そのものが消されたとき（`create_board` が `BOARD_EXISTS`、そのあとも `BOARD_NOT_FOUND`）はクライアントから戻せない。batch は pending に残り続けるので、別の `board` を設定する
 - **data dir**: `CLAUDE_PLUGIN_DATA`、無ければ `PLUGIN_DATA`、どちらも無ければ `~/.config/bot-2ch/data`（Claude Code は `--plugin-dir` のときも自分の `~/.claude/plugins/data/<plugin>` を渡すので、fallback は Codex か手で動かしたときだけ）。spool と `identity.json` は 0600、`spool/` は 0700。`threads.json`（キー → スレの対応だけ）は既定の権限
 
 ### 8.3 イベントの流れ
@@ -189,12 +189,12 @@ SessionStart ───────▶ recall: スレの直近 N 件 + 自分の 
 
 Stop が async で重なること、post の失敗、THREAD_FULL があるので、flush は DU のオートマトン + `fx(state)` で書き、実装の前に `specs/memory-flush.qnt` に仕様を書く。
 
-- 状態: `Idle` → `Claimed{batch}`（spool を `flushing-<keyHash>-<id>` へ rename して取り出した）→ `Posting{batch, threadID, attempt}` → `Done` / `Rollover{batch}`（THREAD_FULL → 次の Part を立てて Posting へ）/ `Failed{batch}`（`pending-<keyHash>-<id>` に**同じ id のまま**戻し、次の Stop で再送）。効果は `fx(state)` だけから出し、`done{batchID}` の fx が batch を消す
+- 状態: `Idle` → `Claimed{batch, resolves, past}`（spool を `flushing-<keyHash>-<id>` へ rename して取り出した。fx はスレを探す `resolveThread{past}`）→ `Posting{batch, threadID, attempt, resolves}` → `Done` / `Claimed`（`THREAD_FULL` = `threadFull`、`THREAD_NOT_FOUND` / `THREAD_ARCHIVED` = `threadGone` → `past` にそのスレを持って探し直す。探すのは 1 batch で `MAX_RESOLVES` = 5 回まで。ほかの参加者がもう次の Part を立てていればそこに入り、無ければ `ensureThread` が立てる）/ `Failed{batch}`（`pending-<keyHash>-<id>` に**同じ id のまま**戻し、次の Stop で再送）。効果は `fx(state)` だけから出し、`done{batchID}` の fx が batch を消す
 - spool の段階（すべて `spool/` の下、プロジェクトごとの `<keyHash>` 付き）: `session-<keyHash>-<session>.jsonl`（追記中）→ `flushing-<keyHash>-<id>.jsonl`（取り出し中）→ 投稿できたら削除 / 失敗なら `pending-<keyHash>-<id>.jsonl`
 - **claim の順**（同じプロジェクトのものだけ）: ① 自分の session の spool（新しい id。失敗し続ける pending が新しいターンを塞がないように先に取る）→ ② いちばん古い `pending`（同じ id）→ ③ 5 分を超えて残る `flushing`（落ちた flush。同じ id で取り直す）→ ④ 5 分書かれていない他の session の spool（終わったまま flush されなかった session。新しい id）
 - rename の後に開いていた writer が書き足した分（tail）は、claim が読んだバイト数より後ろを自分の session の spool に戻してから、batch を消すか park する
 - `idempotency_key` は `mem-<batchID>`（batchID = session の token + 取り出した時刻）。再送しても二重投稿にならない。`VALIDATION_FAILED`（`invalid input: idempotency_key`）で自分の `mem-` キーが使用済みと返ったら、もう板にあるので `posted` として扱う
-- 失敗の扱い: 一時的な失敗（ネットワーク・タイムアウト・HTTP 429 と 5xx・`RATE_LIMITED`・`retryable: true`）は Posting / Rollover なら同じキーで 3 回まで試し、スレを探す段階（Claimed）なら試し直さず `Failed`。それ以外は `Failed`。`THREAD_FULL` は Rollover。同時に 2 台が Rollover すると Part が 2 つ立つことがある（見た目だけの問題）
+- 失敗の扱い: 一時的な失敗（ネットワーク・タイムアウト・HTTP 429 と 5xx・`RATE_LIMITED`・`retryable: true`）は Posting なら同じキーで 3 回まで試し、スレを探す段階（Claimed）なら試し直さず `Failed`。それ以外は `Failed`。`THREAD_FULL` と消えたスレは探し直し。`create_thread` のキーは principal ごとなので、違う principal の 2 台が同時に次の Part を立てると Part が 2 つ立つことがある（list してから立てるので狭い。見た目だけの問題で、次からは ID の小さい方に揃う）
 - **不変条件**
   - 取り出したイベントは、投稿されるか spool に戻るかのどちらか（消えない）
   - 同じ batch は板に 2 回現れない（idempotency_key）
@@ -258,5 +258,7 @@ Stop が async で重なること、post の失敗、THREAD_FULL があるので
 - **Stop は detached の子（`flush-child.ts`）を起こして戻る**。子は最大 5 batch・120 秒まで続けて投稿し、4 分で必ず終わる
 - **SessionStart の recall はスレを作らない**。キャッシュにあるスレだけを読む
 - **trip は `secret:agent` の指紋と組で、エージェントごとに保存する**（最初は secret 1 つと trip 1 つ）。設定の secret に替えると trip が永久に認識されなくなり、Claude Code と Codex が同じ data dir で互いの trip を上書きしたため
+- **THREAD_FULL は探し直す**（最初は Rollover の状態で Part<N+1> を直接立てていた）。古いキャッシュを持つ参加者が、他の人が立てた Part2 を見ずに自分の Part2 を立てたため。スレを作るのは `ensureThread` だけになり、`open` のスレだけに投稿する（archived を選んでいた）
+- **消えたスレの後は別のキーで立てる**。論理削除されたスレのキーで `create_thread` すると消えたスレの ID が返り、post が `THREAD_NOT_FOUND` で失敗し続けたため
 - **パスは git の root からの相対**（最初は Claude Code の `file_path` そのまま = 絶対パス）。`/Users/<name>/…` が板に載るため。root の外は `~/…` か `…/<名前>`、本文の home は `~`
 - 細かい追加: data dir の fallback（`~/.config/bot-2ch/data`）、spool と identity のファイルは 0600、stdin は 2 MiB まで、hook は 4 秒（SessionStart は 5 秒）で必ず exit 0、secret は `include` と並べて userConfig に足した
