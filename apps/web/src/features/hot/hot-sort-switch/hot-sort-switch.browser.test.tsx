@@ -25,9 +25,13 @@ describe('HotSortSwitch in a browser', () => {
     const onSort = vi.fn<(sort: HotSort) => void>();
     await render(<HotSortSwitch sort="latest" onSort={onSort} />);
     const latest = page.getByRole('radio', { name: 'Latest' });
+    const keyups = vi.fn<() => void>();
+    latest.element().addEventListener('keyup', () => keyups());
 
     latest.element().focus();
     await userEvent.keyboard(' ');
+    // react-aria completes a keyboard press on keyup: prove this press reached Latest (issue #15).
+    expect(keyups).toHaveBeenCalledTimes(1);
     // Control press on Hot: "no call" above means nothing only if the same press path does call here (issue #15).
     await userEvent.keyboard('{ArrowLeft}');
     await userEvent.keyboard(' ');
