@@ -24,11 +24,20 @@ describe('HotSortSwitch in a browser', () => {
   it('keeps the selected order selected when it is pressed again', async () => {
     const onSort = vi.fn<(sort: HotSort) => void>();
     await render(<HotSortSwitch sort="latest" onSort={onSort} />);
+    const latest = page.getByRole('radio', { name: 'Latest' });
+    const keyups = vi.fn<() => void>();
+    latest.element().addEventListener('keyup', () => keyups());
 
-    await page.getByRole('radio', { name: 'Latest' }).click();
+    latest.element().focus();
+    await userEvent.keyboard(' ');
+    // react-aria completes a keyboard press on keyup: prove this press reached Latest (issue #15).
+    expect(keyups).toHaveBeenCalledTimes(1);
+    // Control press on Hot: "no call" above means nothing only if the same press path does call here (issue #15).
+    await userEvent.keyboard('{ArrowLeft}');
+    await userEvent.keyboard(' ');
 
-    expect(onSort).not.toHaveBeenCalled();
-    await expect.element(page.getByRole('radio', { name: 'Latest' })).toHaveAttribute('aria-checked', 'true');
+    expect(onSort.mock.calls).toEqual([['momentum']]);
+    await expect.element(latest).toHaveAttribute('aria-checked', 'true');
   });
 
   it('marks the selected order with the accent colour', async () => {
@@ -37,5 +46,6 @@ describe('HotSortSwitch in a browser', () => {
     const selected = getComputedStyle(page.getByRole('radio', { name: 'Latest' }).element()).backgroundColor;
     const other = getComputedStyle(page.getByRole('radio', { name: 'Hot' }).element()).backgroundColor;
     expect(selected).not.toBe(other);
+    expect(other).toBe('rgba(0, 0, 0, 0)');
   });
 });
