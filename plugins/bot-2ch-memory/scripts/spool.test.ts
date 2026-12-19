@@ -1,0 +1,319 @@
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+
+import type { SpoolEvent } from './events.ts';
+import { isValidIdempotencyKey } from './mcp.ts';
+import { err, ok } from './result.ts';
+import { appendEvent, batchIDOf, claim, createFileThreadCache, discard, restore } from './spool.ts';
+
+let dataDir = '';
+beforeEach(() => {
+  dataDir = mkdtempSync(join(tmpdir(), 'bot2ch-spool-'));
+});
+afterEach(() => {
+  rmSync(dataDir, { recursive: true, force: true });
+});
+
+const spoolFiles = (): string[] => (existsSync(join(dataDir, 'spool')) ? readdirSync(join(dataDir, 'spool')).sort() : []);
+const at = (ms: number) => () => ms;
+const prompt: SpoolEvent = { kind: 'prompt', text: 'テストを直して' };
+const edit: SpoolEvent = { kind: 'edit', path: 'a.ts' };
+const writeSpool = (name: string, lines: readonly string[]): void => {
+  mkdirSync(join(dataDir, 'spool'), { recursive: true });
+  writeFileSync(join(dataDir, 'spool', name), lines.map((line) => `${line}\n`).join(''));
+};
+
+describe('appendEvent', () => {
+  it('appends one JSON line per event to spool/<sessionID>.jsonl', async () => {
+    expect(await appendEvent(dataDir, 's1', prompt)).toEqual(ok(undefined));
+    expect(await appendEvent(dataDir, 's1', edit)).toEqual(ok(undefined));
+    expect(readFileSync(join(dataDir, 'spool', 's1.jsonl'), 'utf8')).toBe(`${JSON.stringify(prompt)}\n${JSON.stringify(edit)}\n`);
+  });
+
+  it('creates missing parent directories of the spool', async () => {
+    const nested = join(dataDir, 'a', 'b');
+    expect(await appendEvent(nested, 's1', prompt)).toEqual(ok(undefined));
+    expect(readFileSync(join(nested, 'spool', 's1.jsonl'), 'utf8')).toBe(`${JSON.stringify(prompt)}\n`);
+  });
+
+  it('fails as a value when the data dir is a file', async () => {
+    const file = join(dataDir, 'file');
+    writeFileSync(file, '');
+    expect(await appendEvent(file, 's1', prompt)).toMatchObject({ ok: false, error: { kind: 'io' } });
+  });
+});
+
+describe('batchIDOf', () => {
+  it('joins the session ID and the claim time', () => {
+    expect(batchIDOf('s1', 1000)).toBe('s1-1000');
+  });
+
+  it.each([
+    ['a/b', 'slash'],
+    ['a.b', 'dot'],
+    ['日本語', 'non-ASCII'],
+    ['pending-x', 'the pending prefix'],
+    ['flushing-x', 'the flushing prefix'],
+    ['x'.repeat(65), 'over 64 characters'],
+    ['', 'empty'],
+    ['pending-', 'the bare pending prefix'],
+  ])('hashes %j (%s) to 16 hex characters and keeps the time', (sessionID) => {
+    expect(batchIDOf(sessionID, 1000)).toMatch(/^[0-9a-f]{16}-1000$/);
+  });
+
+  it('keeps an ID that only contains a reserved word after its start', () => {
+    expect(batchIDOf('my-pending-x', 1)).toBe('my-pending-x-1');
+    expect(batchIDOf('my-flushing-x', 1)).toBe('my-flushing-x-1');
+  });
+
+  it('keeps a 64-character safe ID as it is', () => {
+    const id = `${'A'.repeat(32)}_${'z'.repeat(29)}-9`;
+    expect(id).toHaveLength(64);
+    expect(batchIDOf(id, 1)).toBe(`${id}-1`);
+  });
+
+  it('hashes different unsafe IDs apart and the same one alike', () => {
+    expect(batchIDOf('a/b', 1)).toBe(batchIDOf('a/b', 1));
+    expect(batchIDOf('a/b', 1)).not.toBe(batchIDOf('a/c', 1));
+  });
+
+  it('always makes a valid idempotency key', () => {
+    expect(isValidIdempotencyKey(`mem-${batchIDOf('x'.repeat(200), Date.now())}`)).toBe(true);
+    expect(isValidIdempotencyKey(`mem-${batchIDOf('A'.repeat(64), Date.now())}`)).toBe(true);
+  });
+});
+
+describe('claim', () => {
+  it('returns null when nothing was spooled', async () => {
+    expect(await claim(dataDir, 's1', at(1000))).toEqual(ok(null));
+  });
+
+  it('renames the session spool to flushing-<batchID> and returns its events', async () => {
+    await appendEvent(dataDir, 's1', prompt);
+    await appendEvent(dataDir, 's1', edit);
+    expect(await claim(dataDir, 's1', at(1000))).toEqual(ok({ batchID: 's1-1000', events: [prompt, edit] }));
+    expect(spoolFiles()).toEqual(['flushing-s1-1000.jsonl']);
+  });
+
+  it('spools and claims a session whose ID is not filename-safe', async () => {
+    await appendEvent(dataDir, '../evil', prompt);
+    const claimed = await claim(dataDir, '../evil', at(7));
+    expect(claimed).toEqual(ok({ batchID: batchIDOf('../evil', 7), events: [prompt] }));
+    expect(existsSync(join(dataDir, 'evil.jsonl'))).toBe(false);
+  });
+
+  it('gives the events to only one of two concurrent claims', async () => {
+    await appendEvent(dataDir, 's1', prompt);
+    const first = claim(dataDir, 's1', at(1000));
+    const second = claim(dataDir, 's1', at(1001));
+    const results = [await first, await second];
+    const winners = results.filter((result) => result.ok && result.value !== null);
+    expect(winners).toHaveLength(1);
+    expect(results.filter((result) => result.ok && result.value === null)).toHaveLength(1);
+  });
+
+  it('skips lines that are not spool events', async () => {
+    writeSpool('s1.jsonl', [
+      'not json',
+      '',
+      JSON.stringify({ kind: 'prompt' }),
+      JSON.stringify({ kind: 'edit', path: 3 }),
+      JSON.stringify({ kind: 'command', command: null }),
+      JSON.stringify({ kind: 'tool' }),
+      JSON.stringify({ kind: 'last', text: 1 }),
+      JSON.stringify({ kind: 'other', text: 'x' }),
+      JSON.stringify(['prompt']),
+      'null',
+      '"prompt"',
+      '5',
+      JSON.stringify({ kind: 'command', command: 'pnpm test', extra: 1 }),
+      JSON.stringify({ kind: 'tool', name: 'Read' }),
+      JSON.stringify({ kind: 'last', text: 'done' }),
+      JSON.stringify(edit),
+      JSON.stringify(prompt),
+    ]);
+    expect(await claim(dataDir, 's1', at(1))).toEqual(
+      ok({
+        batchID: 's1-1',
+        events: [{ kind: 'command', command: 'pnpm test' }, { kind: 'tool', name: 'Read' }, { kind: 'last', text: 'done' }, edit, prompt],
+      }),
+    );
+  });
+
+  it('takes a restored batch before the session spool, keeping its batch ID', async () => {
+    await appendEvent(dataDir, 's1', prompt);
+    await claim(dataDir, 's1', at(1000));
+    expect(await restore(dataDir, 's1-1000')).toEqual(ok(undefined));
+    expect(spoolFiles()).toEqual(['pending-s1-1000.jsonl']);
+    await appendEvent(dataDir, 's2', edit);
+    expect(await claim(dataDir, 's2', at(2000))).toEqual(ok({ batchID: 's1-1000', events: [prompt] }));
+    expect(await claim(dataDir, 's2', at(3000))).toEqual(ok({ batchID: 's2-3000', events: [edit] }));
+  });
+
+  it('takes the oldest restored batch first by its claim time', async () => {
+    writeSpool('pending-a-10.jsonl', [JSON.stringify(edit)]);
+    writeSpool('pending-b-5.jsonl', [JSON.stringify(prompt)]);
+    writeSpool('pending-c-7.jsonl', [JSON.stringify(prompt)]);
+    writeSpool('flushing-z-1.jsonl', [JSON.stringify(prompt)]);
+    writeSpool('pending-ignored.txt', [JSON.stringify(prompt)]);
+    expect(await claim(dataDir, 's9', at(1))).toEqual(ok({ batchID: 'b-5', events: [prompt] }));
+    expect(await claim(dataDir, 's9', at(1))).toEqual(ok({ batchID: 'c-7', events: [prompt] }));
+    expect(await claim(dataDir, 's9', at(1))).toEqual(ok({ batchID: 'a-10', events: [edit] }));
+    expect(await claim(dataDir, 's9', at(1))).toEqual(ok(null));
+  });
+
+  it('reads the claim time from the last dash of the batch ID, and none as 0', async () => {
+    writeSpool('pending-a-1-10.jsonl', [JSON.stringify(edit)]);
+    writeSpool('pending-b-5.jsonl', [JSON.stringify(prompt)]);
+    writeSpool('pending-c-1.jsonl', [JSON.stringify(prompt)]);
+    writeSpool('pending-nostamp.jsonl', [JSON.stringify(edit)]);
+    const order = [];
+    for (let i = 0; i < 4; i++) {
+      const claimed = await claim(dataDir, 's9', at(1));
+      order.push(claimed.ok ? claimed.value?.batchID : 'error');
+    }
+    expect(order).toEqual(['nostamp', 'c-1', 'b-5', 'a-1-10']);
+  });
+
+  it('moves on to the next restored batch when another flush took the oldest', async () => {
+    writeSpool('pending-a-1.jsonl', [JSON.stringify(prompt)]);
+    writeSpool('pending-b-2.jsonl', [JSON.stringify(edit)]);
+    const first = claim(dataDir, 's9', at(1));
+    const second = claim(dataDir, 's9', at(1));
+    const ids = [await first, await second].map((result) => (result.ok ? result.value?.batchID : 'error'));
+    expect(ids.sort((a, b) => String(a).localeCompare(String(b)))).toEqual(['a-1', 'b-2']);
+  });
+
+  it('fails as a value when the claim rename fails for a reason other than a missing file', async () => {
+    await appendEvent(dataDir, 's1', prompt);
+    mkdirSync(join(dataDir, 'spool', 'flushing-s1-1.jsonl', 'child'), { recursive: true });
+    expect(await claim(dataDir, 's1', at(1))).toEqual(err({ kind: 'io', code: expect.any(String) }));
+    expect(existsSync(join(dataDir, 'spool', 's1.jsonl'))).toBe(true);
+  });
+
+  it('fails as a value when the spool dir cannot be listed', async () => {
+    await appendEvent(dataDir, 's1', prompt);
+    chmodSync(join(dataDir, 'spool'), 0o300);
+    try {
+      expect(await claim(dataDir, 's1', at(1))).toEqual(err({ kind: 'io', code: 'EACCES' }));
+    } finally {
+      chmodSync(join(dataDir, 'spool'), 0o700);
+    }
+  });
+
+  it('fails as a value when the spool path is a file', async () => {
+    writeFileSync(join(dataDir, 'spool'), '');
+    expect(await claim(dataDir, 's1', at(1))).toMatchObject({ ok: false, error: { kind: 'io' } });
+  });
+
+  it('puts a batch it could not read back as pending', async () => {
+    mkdirSync(join(dataDir, 'spool', 's1.jsonl'), { recursive: true });
+    expect(await claim(dataDir, 's1', at(4))).toMatchObject({ ok: false, error: { kind: 'io' } });
+    expect(spoolFiles()).toEqual(['pending-s1-4.jsonl']);
+  });
+});
+
+describe('restore and discard', () => {
+  it('restore is a no-op for a batch that is gone', async () => {
+    expect(await restore(dataDir, 'missing-1')).toEqual(ok(undefined));
+  });
+
+  it('restore fails as a value on other errors', async () => {
+    writeSpool('flushing-s1-1.jsonl', [JSON.stringify(prompt)]);
+    mkdirSync(join(dataDir, 'spool', 'pending-s1-1.jsonl', 'child'), { recursive: true });
+    expect(await restore(dataDir, 's1-1')).toMatchObject({ ok: false, error: { kind: 'io' } });
+  });
+
+  it('discard deletes the flushing file and tolerates a missing one', async () => {
+    await appendEvent(dataDir, 's1', prompt);
+    await claim(dataDir, 's1', at(1));
+    expect(await discard(dataDir, 's1-1')).toEqual(ok(undefined));
+    expect(spoolFiles()).toEqual([]);
+    expect(await discard(dataDir, 's1-1')).toEqual(ok(undefined));
+  });
+
+  it('discard fails as a value on other errors', async () => {
+    mkdirSync(join(dataDir, 'spool', 'flushing-s1-1.jsonl', 'child'), { recursive: true });
+    expect(await discard(dataDir, 's1-1')).toMatchObject({ ok: false, error: { kind: 'io' } });
+  });
+});
+
+describe('createFileThreadCache', () => {
+  it('returns null for an unknown key and when threads.json is missing', () => {
+    expect(createFileThreadCache(dataDir).get('o/r')).toBeNull();
+  });
+
+  it('persists refs in threads.json across instances', () => {
+    createFileThreadCache(dataDir).set('o/r', { threadID: 'T1', part: 1 });
+    createFileThreadCache(dataDir).set('o/s', { threadID: 'T9', part: 2 });
+    const cache = createFileThreadCache(dataDir);
+    expect(cache.get('o/r')).toEqual({ threadID: 'T1', part: 1 });
+    expect(cache.get('o/s')).toEqual({ threadID: 'T9', part: 2 });
+    expect(JSON.parse(readFileSync(join(dataDir, 'threads.json'), 'utf8'))).toEqual({ 'o/r': { threadID: 'T1', part: 1 }, 'o/s': { threadID: 'T9', part: 2 } });
+    expect(readdirSync(dataDir)).toEqual(['threads.json']);
+  });
+
+  it('overwrites the ref of a key', () => {
+    const cache = createFileThreadCache(dataDir);
+    cache.set('o/r', { threadID: 'T1', part: 1 });
+    cache.set('o/r', { threadID: 'T2', part: 2 });
+    expect(cache.get('o/r')).toEqual({ threadID: 'T2', part: 2 });
+  });
+
+  it('creates the data dir when it is missing', () => {
+    const nested = join(dataDir, 'a', 'b');
+    createFileThreadCache(nested).set('o/r', { threadID: 'T1', part: 1 });
+    expect(createFileThreadCache(nested).get('o/r')).toEqual({ threadID: 'T1', part: 1 });
+  });
+
+  it('reads an unreadable threads.json as empty and replaces it on set', () => {
+    writeFileSync(join(dataDir, 'threads.json'), '{not json');
+    const cache = createFileThreadCache(dataDir);
+    expect(cache.get('o/r')).toBeNull();
+    cache.set('o/r', { threadID: 'T1', part: 1 });
+    expect(cache.get('o/r')).toEqual({ threadID: 'T1', part: 1 });
+  });
+
+  it.each([
+    ['an array', []],
+    ['null', null],
+    ['a string', 'x'],
+    ['a number', 5],
+  ])('reads %s as empty', (_name, value) => {
+    writeFileSync(join(dataDir, 'threads.json'), JSON.stringify(value));
+    expect(createFileThreadCache(dataDir).get('0')).toBeNull();
+  });
+
+  it('ignores malformed entries and inherited keys', () => {
+    writeFileSync(
+      join(dataDir, 'threads.json'),
+      JSON.stringify({
+        ok: { threadID: 'T1', part: 1 },
+        noID: { part: 1 },
+        badID: { threadID: 1, part: 1 },
+        zero: { threadID: 'T', part: 0 },
+        fraction: { threadID: 'T', part: 1.5 },
+        text: { threadID: 'T', part: '2' },
+        list: ['T', 1],
+        str: 'T1',
+        none: null,
+      }),
+    );
+    const cache = createFileThreadCache(dataDir);
+    expect(cache.get('ok')).toEqual({ threadID: 'T1', part: 1 });
+    for (const key of ['noID', 'badID', 'zero', 'fraction', 'text', 'list', 'str', 'none', 'constructor', 'toString']) expect(cache.get(key)).toBeNull();
+    cache.set('new', { threadID: 'T2', part: 2 });
+    expect(JSON.parse(readFileSync(join(dataDir, 'threads.json'), 'utf8'))).toEqual({ ok: { threadID: 'T1', part: 1 }, new: { threadID: 'T2', part: 2 } });
+  });
+
+  it('swallows a failed write', () => {
+    const file = join(dataDir, 'file');
+    writeFileSync(file, '');
+    const cache = createFileThreadCache(file);
+    expect(() => cache.set('o/r', { threadID: 'T1', part: 1 })).not.toThrow();
+    expect(cache.get('o/r')).toBeNull();
+  });
+});
