@@ -2,7 +2,7 @@ import type { Post, PostNo, Thread } from '@bot-2ch/domain/model';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Suspense } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
-import { page as browser, userEvent } from 'vitest/browser';
+import { page as browser, userEvent, type Locator } from 'vitest/browser';
 import { render } from 'vitest-browser-react';
 import { THREAD_ID, thread, visiblePost } from '../../../server/domain.fixture';
 import type { ThreadPosts } from '../../../server/services/types';
@@ -28,14 +28,32 @@ const range = (from: number, to: number): readonly number[] => Array.from({ leng
 
 const json = (body: unknown): Response => new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } });
 
-/** Renders the thread with `pages` loaded (the end is the highest postCount); range reads answer `reads` in order. */
-const setup = async (pages: readonly ThreadPosts[], ...reads: readonly ThreadPosts[]) => {
-  let left = reads;
-  let requested: readonly string[] = [];
+/** The post number of a single-post read (`/posts/<no>`); none for a range read (`/posts?…`). */
+const singlePostNo = (url: string): number | undefined => {
+  const found = /\/posts\/(\d+)(?:[?#]|$)/.exec(url)?.[1];
+  return found === undefined ? undefined : Number(found);
+};
+
+const isPost = (read: ThreadPosts | Post): read is Post => !('posts' in read);
+
+/**
+ * Renders the thread with `pages` loaded (the end is the highest postCount). Reads are routed by URL, not by arrival
+ * order: a single-post read (a >>N preview) answers its `Post`, range reads answer the `ThreadPosts` in order.
+ */
+const setup = async (pages: readonly ThreadPosts[], ...reads: readonly (ThreadPosts | Post)[]) => {
+  const posts = reads.filter(isPost);
+  let ranges = reads.filter((read): read is ThreadPosts => !isPost(read));
+  let rangeReads: readonly string[] = [];
   const fetch = async (input: RequestInfo | URL): Promise<Response> => {
-    requested = [...requested, String(input instanceof Request ? input.url : input)];
-    const [next = page([])] = left;
-    left = left.slice(1);
+    const url = String(input instanceof Request ? input.url : input);
+    const no = singlePostNo(url);
+    if (no !== undefined) {
+      const found = posts.find((one) => one.no === no);
+      return found === undefined ? new Response(null, { status: 404 }) : json(found);
+    }
+    rangeReads = [...rangeReads, url];
+    const [next = page([])] = ranges;
+    ranges = ranges.slice(1);
     return json(next);
   };
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -50,7 +68,7 @@ const setup = async (pages: readonly ThreadPosts[], ...reads: readonly ThreadPos
       </ApiClientProvider>
     </QueryClientProvider>,
   );
-  return { queryClient, requests: () => requested };
+  return { queryClient, requests: () => rangeReads };
 };
 
 const arrive = (queryClient: QueryClient, nos: readonly number[]) =>
@@ -80,6 +98,15 @@ const scrollToY = async (y: number): Promise<void> => {
 };
 
 const scrollToBottom = async (): Promise<void> => scrollToY(document.documentElement.scrollHeight);
+
+// WebKit under Playwright sometimes drops a pointer click on the test frame (no pointer event reaches the document).
+// Focus + Enter reaches the control directly; the follow automaton reads Enter as a press, like a click.
+// preventScroll: press without scrolling to the control (a click would scroll it into view first).
+const press = async (control: Locator, { preventScroll = false }: { readonly preventScroll?: boolean } = {}): Promise<void> => {
+  await expect.element(control).toBeVisible();
+  control.element().focus({ preventScroll });
+  await userEvent.keyboard('{Enter}');
+};
 
 const article = (no: number): HTMLElement => {
   const found = document.getElementById(`res-${no}`);
@@ -163,6 +190,9 @@ describe('ThreadView in a browser', () => {
     const box = badge.element().getBoundingClientRect();
     expect(box.bottom).toBeLessThanOrEqual(window.innerHeight);
     expect(box.top).toBeGreaterThan(window.innerHeight - 120);
+    // The presses below go in by keyboard: this keeps the pointer covered (the badge's root lets the pointer through).
+    const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+    expect(badge.element().contains(hit)).toBe(true);
   });
 
   it('jumps from the badge to the first unread post and focuses it', async () => {
@@ -170,7 +200,7 @@ describe('ThreadView in a browser', () => {
     await scrollToY(0);
     arrive(queryClient, [41, 42]);
 
-    await browser.getByRole('button', { name: '2 new posts' }).click();
+    await press(browser.getByRole('button', { name: '2 new posts' }));
 
     await expect.poll(() => Math.abs(article(41).getBoundingClientRect().top) < 80 || inViewport(article(42)), { timeout: 5000 }).toBe(true);
     expect(document.activeElement?.id).toBe('res-41');
@@ -181,7 +211,7 @@ describe('ThreadView in a browser', () => {
     const { queryClient } = await setup([page(range(1, 60))]);
     await scrollToY(0);
     arrive(queryClient, [61, 62]);
-    await browser.getByRole('button', { name: '2 new posts' }).click();
+    await press(browser.getByRole('button', { name: '2 new posts' }));
     await expect.poll(() => document.activeElement?.id, { timeout: 5000 }).toBe('res-61');
     await expect.poll(() => window.scrollY, { timeout: 5000 }).toBeGreaterThan(1000);
     const settled = async (): Promise<number> => {
@@ -220,19 +250,13 @@ describe('ThreadView in a browser', () => {
     expectInPlace(anchor, before);
   });
 
-  /** Presses a button from the keyboard without scrolling to it (a click would scroll it into view first). */
-  const pressInPlace = async (name: string): Promise<void> => {
-    (browser.getByRole('button', { name }).element() as HTMLElement).focus({ preventScroll: true });
-    await userEvent.keyboard('{Enter}');
-  };
-
   it('keeps the reader in place when a gap page is read in above them', async () => {
     await setup([page(range(1, 10), 200), page(range(171, 200), 200)], page(range(121, 170), 200));
     await scrollToY(article(185).getBoundingClientRect().top + window.scrollY - 100);
     const anchor = article(185);
     const before = anchor.getBoundingClientRect().top;
 
-    await pressInPlace('Read 121–170');
+    await press(browser.getByRole('button', { name: 'Read 121–170' }), { preventScroll: true });
     await expect.element(browser.getByText('post 121 line 0')).toBeInTheDocument();
     await nextFrame();
 
@@ -247,7 +271,7 @@ describe('ThreadView in a browser', () => {
     await scrollToY(marker.getBoundingClientRect().top + window.scrollY + 20);
     const before = marker.getBoundingClientRect().top;
 
-    await pressInPlace('Read 121–170');
+    await press(browser.getByRole('button', { name: 'Read 121–170' }), { preventScroll: true });
     await expect.element(browser.getByText('post 121 line 0')).toBeInTheDocument();
     await nextFrame();
 
@@ -259,7 +283,7 @@ describe('ThreadView in a browser', () => {
   it('Latest reads the tail of a long thread, then lands on the newest post', async () => {
     await setup([page(range(1, 30), 200)], page(range(151, 200), 200));
 
-    await browser.getByRole('button', { name: 'Latest' }).click();
+    await press(browser.getByRole('button', { name: 'Latest' }));
 
     await expect.poll(() => document.activeElement?.id, { timeout: 5000 }).toBe('res-200');
     await expect.poll(() => inViewport(article(200)), { timeout: 5000 }).toBe(true);
@@ -284,7 +308,7 @@ describe('ThreadView in a browser', () => {
   it('Latest on a long thread reads only the tail: the gap stays, nothing is read forward while it scrolls past', async () => {
     const { requests } = await setup([page(range(1, 50), 400)], page(range(351, 400), 400));
 
-    await browser.getByRole('button', { name: 'Latest' }).click();
+    await press(browser.getByRole('button', { name: 'Latest' }));
 
     await expect.poll(() => document.activeElement?.id, { timeout: 5000 }).toBe('res-400');
     await expect.poll(() => inViewport(article(400)), { timeout: 8000 }).toBe(true);
@@ -293,10 +317,10 @@ describe('ThreadView in a browser', () => {
   });
 
   it('moves from >>N to a post not loaded: reads from it, then lands on it and focuses it', async () => {
-    const { requests } = await setup([withRef(page(range(1, 50), 400), 3, 200)], post(200) as unknown as ThreadPosts, page(range(200, 249), 400));
+    const { requests } = await setup([withRef(page(range(1, 50), 400), 3, 200)], post(200), page(range(200, 249), 400));
 
-    await browser.getByRole('button', { name: '>>200' }).click();
-    await browser.getByRole('link', { name: 'Go to post 200' }).click();
+    await press(browser.getByRole('button', { name: '>>200' }));
+    await press(browser.getByRole('link', { name: 'Go to post 200' }));
 
     await expect.poll(() => document.activeElement?.id, { timeout: 5000 }).toBe('res-200');
     await expect.poll(() => atTop(200), { timeout: 8000 }).toBe(true);
