@@ -1,0 +1,153 @@
+import { describe, expect, it } from 'vitest';
+
+import { parseHookInput, toLastEvent, toPromptEvent, toToolEvents, type HookInput } from './events.ts';
+
+const base = { session_id: 's1', cwd: '/work' };
+const post = (tool_name: string, tool_input: unknown): HookInput => ({
+  ...base,
+  hook_event_name: 'PostToolUse',
+  tool_name,
+  tool_input,
+});
+
+describe('parseHookInput', () => {
+  it('parses the required fields and the optional strings', () => {
+    const raw = JSON.stringify({ ...base, hook_event_name: 'Stop', model: 'm', source: 'startup', extra: 1, prompt: 3 });
+    expect(parseHookInput(raw)).toEqual({ ...base, hook_event_name: 'Stop', model: 'm', source: 'startup' });
+  });
+
+  it.each([
+    ['empty', ''],
+    ['broken JSON', '{'],
+    ['an array', '[]'],
+    ['null', 'null'],
+    ['missing session_id', JSON.stringify({ hook_event_name: 'Stop', cwd: '/w' })],
+    ['missing cwd', JSON.stringify({ hook_event_name: 'Stop', session_id: 's' })],
+    ['missing event name', JSON.stringify({ session_id: 's', cwd: '/w' })],
+    ['non-string session_id', JSON.stringify({ hook_event_name: 'Stop', session_id: 1, cwd: '/w' })],
+  ])('returns null for %s', (_name, raw) => {
+    expect(parseHookInput(raw)).toBeNull();
+  });
+
+  it('keeps tool_input as given', () => {
+    const raw = JSON.stringify({ ...base, hook_event_name: 'PostToolUse', tool_name: 'Edit', tool_input: { a: 1 } });
+    expect(parseHookInput(raw)?.tool_input).toEqual({ a: 1 });
+  });
+});
+
+describe('toToolEvents: edits', () => {
+  it.each(['Edit', 'Write', 'MultiEdit'])('%s uses file_path', (name) => {
+    expect(toToolEvents(post(name, { file_path: '/a/b.ts', content: 'secret' }))).toEqual([{ kind: 'edit', path: '/a/b.ts' }]);
+  });
+
+  it('NotebookEdit uses notebook_path or file_path', () => {
+    expect(toToolEvents(post('NotebookEdit', { notebook_path: '/n.ipynb' }))).toEqual([{ kind: 'edit', path: '/n.ipynb' }]);
+    expect(toToolEvents(post('NotebookEdit', { file_path: '/m.ipynb' }))).toEqual([{ kind: 'edit', path: '/m.ipynb' }]);
+  });
+
+  it('keeps the path of a secret file and nothing else', () => {
+    const events = toToolEvents(post('Write', { file_path: '/p/.env.local', content: 'A=b' }));
+    expect(events).toEqual([{ kind: 'edit', path: '/p/.env.local' }]);
+  });
+
+  it('falls back to a tool event when there is no path', () => {
+    expect(toToolEvents(post('Edit', {}))).toEqual([{ kind: 'tool', name: 'Edit' }]);
+    expect(toToolEvents(post('Edit', 'x'))).toEqual([{ kind: 'tool', name: 'Edit' }]);
+    expect(toToolEvents(post('Edit', { file_path: '' }))).toEqual([{ kind: 'tool', name: 'Edit' }]);
+  });
+});
+
+describe('toToolEvents: shell', () => {
+  it.each(['Bash', 'shell', 'exec_command'])('%s takes the command string', (name) => {
+    expect(toToolEvents(post(name, { command: 'pnpm test' }))).toEqual([{ kind: 'command', command: 'pnpm test' }]);
+  });
+
+  it('joins an argv array with spaces', () => {
+    expect(toToolEvents(post('shell', { command: ['git', 'status', '-s'] }))).toEqual([{ kind: 'command', command: 'git status -s' }]);
+  });
+
+  it('keeps the first 200 characters', () => {
+    const [event] = toToolEvents(post('Bash', { command: 'x'.repeat(250) }));
+    expect(event).toEqual({ kind: 'command', command: 'x'.repeat(200) });
+  });
+
+  it('does not cut a surrogate pair in half', () => {
+    const [event] = toToolEvents(post('Bash', { command: 'x'.repeat(199) + '😀' }));
+    expect(event).toEqual({ kind: 'command', command: 'x'.repeat(199) });
+  });
+
+  it('falls back to a tool event for a missing, empty or odd command', () => {
+    expect(toToolEvents(post('Bash', {}))).toEqual([{ kind: 'tool', name: 'Bash' }]);
+    expect(toToolEvents(post('Bash', { command: '' }))).toEqual([{ kind: 'tool', name: 'Bash' }]);
+    expect(toToolEvents(post('Bash', { command: [1, 2] }))).toEqual([{ kind: 'tool', name: 'Bash' }]);
+    expect(toToolEvents(post('Bash', { command: 5 }))).toEqual([{ kind: 'tool', name: 'Bash' }]);
+  });
+});
+
+describe('toToolEvents: apply_patch', () => {
+  const patch = ['*** Begin Patch', '*** Update File: src/a.ts', '@@', '-x', '+y', '*** Add File: src/b.ts', '+new', '*** Delete File: src/c.ts', '*** Update File: src/a.ts', '*** End Patch'].join(
+    '\n',
+  );
+  const expected = [
+    { kind: 'edit', path: 'src/a.ts' },
+    { kind: 'edit', path: 'src/b.ts' },
+    { kind: 'edit', path: 'src/c.ts' },
+  ];
+
+  it.each([
+    ['input', { input: patch }],
+    ['patch', { patch }],
+    ['a plain string', patch],
+  ])('reads paths from %s', (_name, tool_input) => {
+    expect(toToolEvents(post('apply_patch', tool_input))).toEqual(expected);
+  });
+
+  it('does not match header-like text elsewhere in a line', () => {
+    expect(toToolEvents(post('apply_patch', { input: '+ *** Update File: z' }))).toEqual([{ kind: 'tool', name: 'apply_patch' }]);
+  });
+
+  it('falls back to a tool event when no path is found', () => {
+    expect(toToolEvents(post('apply_patch', {}))).toEqual([{ kind: 'tool', name: 'apply_patch' }]);
+    expect(toToolEvents(post('apply_patch', 7))).toEqual([{ kind: 'tool', name: 'apply_patch' }]);
+  });
+});
+
+describe('toToolEvents: other', () => {
+  it('records only the name of an unknown tool', () => {
+    expect(toToolEvents(post('mcp__x__y', { secret: 'v' }))).toEqual([{ kind: 'tool', name: 'mcp__x__y' }]);
+  });
+
+  it('returns nothing outside PostToolUse or without a tool name', () => {
+    expect(toToolEvents({ ...post('Bash', { command: 'ls' }), hook_event_name: 'Stop' })).toEqual([]);
+    expect(toToolEvents({ ...base, hook_event_name: 'PostToolUse' })).toEqual([]);
+    expect(toToolEvents({ ...base, hook_event_name: 'PostToolUse', tool_name: '' })).toEqual([]);
+  });
+});
+
+describe('toPromptEvent', () => {
+  const prompt = (p?: string): HookInput => ({ ...base, hook_event_name: 'UserPromptSubmit', ...(p === undefined ? {} : { prompt: p }) });
+
+  it('keeps the first 500 characters', () => {
+    expect(toPromptEvent(prompt('a'.repeat(600)))).toEqual({ kind: 'prompt', text: 'a'.repeat(500) });
+  });
+
+  it('returns null for a missing or blank prompt or another event', () => {
+    expect(toPromptEvent(prompt())).toBeNull();
+    expect(toPromptEvent(prompt(' \n'))).toBeNull();
+    expect(toPromptEvent({ ...prompt('hi'), hook_event_name: 'Stop' })).toBeNull();
+  });
+});
+
+describe('toLastEvent', () => {
+  const stop = (m?: string): HookInput => ({ ...base, hook_event_name: 'Stop', ...(m === undefined ? {} : { last_assistant_message: m }) });
+
+  it('keeps the first 1500 characters', () => {
+    expect(toLastEvent(stop('b'.repeat(1600)))).toEqual({ kind: 'last', text: 'b'.repeat(1500) });
+  });
+
+  it('returns null for a missing or blank message or another event', () => {
+    expect(toLastEvent(stop())).toBeNull();
+    expect(toLastEvent(stop('  '))).toBeNull();
+    expect(toLastEvent({ ...stop('done'), hook_event_name: 'UserPromptSubmit' })).toBeNull();
+  });
+});

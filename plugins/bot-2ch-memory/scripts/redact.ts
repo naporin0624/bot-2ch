@@ -1,0 +1,21 @@
+const MARK = '[redacted]';
+
+const PRIVATE_KEY = /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g;
+const URL_CREDENTIALS = /(\b[a-z][a-z0-9+.-]*:\/\/)[^\s/@:]+:[^\s/@]+@/gi;
+const AUTH_HEADER = /(\bAuthorization\s*:\s*)(?:Basic|Bearer|Token|Digest)\s+[A-Za-z0-9._~+/=-]+/gi;
+const BEARER = /\bBearer\s+[A-Za-z0-9._~+/=-]+/g;
+const KNOWN_TOKENS = [
+  /\bgh[pousr]_[A-Za-z0-9]{36,}/g,
+  /\bgithub_pat_[A-Za-z0-9_]{20,}/g,
+  /\bsk-[A-Za-z0-9_-]{20,}/g,
+  /\bAKIA[0-9A-Z]{16}\b/g,
+  /\bxox[abprs]-[A-Za-z0-9-]{10,}/g,
+  /\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/g,
+];
+const ASSIGNMENT = /([A-Za-z0-9_.-]*(?:secret|token|password|passwd|api[_-]?key)[A-Za-z0-9_.-]*["']?\s*[=:]\s*)(?:"[^"]*"|'[^']*'|[^\s"']+)/gi;
+
+export const redact = (text: string): string =>
+  KNOWN_TOKENS.reduce(
+    (acc, pattern) => acc.replace(pattern, MARK),
+    text.replace(PRIVATE_KEY, MARK).replace(URL_CREDENTIALS, `$1${MARK}@`).replace(AUTH_HEADER, `$1${MARK}`).replace(BEARER, MARK),
+  ).replace(ASSIGNMENT, `$1${MARK}`);
