@@ -68,6 +68,7 @@ export const windows = css({
 export const window = css({
   paddingBlock: '1',
   paddingInline: '3',
+  fontSize: 'sm',
   borderWidth: '1px',
   borderStyle: 'solid',
   borderColor: 'border.default',
