@@ -3,7 +3,7 @@ import { errAsync, okAsync } from 'neverthrow';
 import type { DB } from './d1';
 import { fromStorage } from './d1';
 import { PART_BYTES } from '@bot-2ch/domain/part-plan';
-import type { CappedPut, FileListing, FileStore, StoredObject } from './ports';
+import type { CappedPut, ClaimResult, FileListing, FileStore, StoredObject } from './ports';
 import { createSweepMark } from './sweep-marks';
 import { ownedKeys, parentOf } from '@bot-2ch/domain/frame-sheet';
 
@@ -129,14 +129,25 @@ const putCapped = async (bucket: R2Bucket, key: string, body: ReadableStream<Uin
   }
 };
 
-/** A put only when the key is absent; otherwise a put only over a holder older than the TTL (matching its etag). */
-const claimMarker = async (bucket: R2Bucket, key: string, now: number, staleAfterMs: number): Promise<boolean> => {
-  const body = String(now);
-  if ((await bucket.put(key, body, { onlyIf: { etagDoesNotMatch: '*' } })) !== null) return true;
-  const held = await bucket.head(key);
-  if (held === null || now - held.uploaded.getTime() < staleAfterMs) return false;
-  return (await bucket.put(key, body, { onlyIf: { etagMatches: held.etag } })) !== null;
+const attemptOf = (object: R2Object): number => {
+  const attempt = Number(object.customMetadata?.['attempt']);
+  return Number.isInteger(attempt) && attempt > 0 ? attempt : 1;
 };
+
+const won = (attempt: number): ClaimResult => ({ kind: 'won', attempt });
+const HELD: ClaimResult = { kind: 'held' };
+
+/** A put only when the key is absent; otherwise a put over a holder older than the TTL (matching its etag) as its next attempt. */
+const claimMarker = async (bucket: R2Bucket, key: string, now: number, staleAfterMs: number): Promise<ClaimResult> => {
+  const put = (attempt: number, onlyIf: R2Conditional) => bucket.put(key, String(now), { onlyIf, customMetadata: { attempt: String(attempt) } });
+  if ((await put(1, { etagDoesNotMatch: '*' })) !== null) return won(1);
+  const held = await bucket.head(key);
+  if (held === null || now - held.uploaded.getTime() < staleAfterMs) return HELD;
+  const next = attemptOf(held) + 1;
+  return (await put(next, { etagMatches: held.etag })) === null ? HELD : won(next);
+};
+
+const MARK_BODY = 'no frames';
 
 export const createFileStore = (bucket: R2Bucket): FileStore => ({
   put: (key, body, length, mime) => fromStorage(streamInto(bucket, key, body, length, mime)),
@@ -146,7 +157,8 @@ export const createFileStore = (bucket: R2Bucket): FileStore => ({
       object === null ? errAsync(new StorageUnavailableError({ cause: new Error(`file object ${key} is missing`) })) : okAsync(object.body),
     ),
   find: (key) => fromStorage(bucket.get(key)).map((object) => (object === null ? undefined : object.body)),
-  has: (key) => fromStorage(bucket.head(key)).map((object) => object !== null),
+  head: (key) => fromStorage(bucket.head(key)).map((object) => (object === null ? undefined : { uploadedAt: object.uploaded.getTime(), metadata: object.customMetadata ?? {} })),
+  mark: (key, metadata) => fromStorage(bucket.put(key, MARK_BODY, { customMetadata: { ...metadata } })).map(() => undefined),
   claim: (key, now, staleAfterMs) => fromStorage(claimMarker(bucket, key, now, staleAfterMs)),
   delete: (key) => fromStorage(bucket.delete(key)),
 });

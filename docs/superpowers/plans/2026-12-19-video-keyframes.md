@@ -89,3 +89,18 @@ is not used.
 - quint: `bugNoClaim` violates `atMostOneMake` (racing fetches each make one); `neverClaimLost` is the witness.
 - Tests: two concurrent first fetches → one Media call (node fake and real R2), claim semantics on R2 (one winner,
   stale takeover, released), release on success / failure / abandon, a failed claim or release is logged.
+
+## Last round (PR #8 re-review)
+
+- The failure marker carries a reason in R2 custom metadata: `oversize` blocks for good, `media` (possibly transient:
+  5xx, rate or beta limits) and `died` block for `FRAME_FAILURE_RETRY_MS` (24 h) and then the video is tried again
+  (`markerBlocks`, reading the upload time with `head`).
+- The claim carries `attempt` in its custom metadata; each takeover of a dead make's claim (the 30 s waitUntil limit)
+  counts one more and warns "previous make died". Past `FRAME_MAX_ATTEMPTS` (3) the fetch saves a `died` marker,
+  releases the claim and answers without a preview, so a bot is not told `pending` forever.
+- A make that stops before Media keeps the claim for its TTL: releasing it would reset the attempt count (quint found
+  die, die, abandon, … looping Media calls without a bound).
+- quint: `die` (inflight − 1, claim kept), `expire` (takeover), `giveUp`, `markerExpire`; `oneMakeAtATime` and
+  `boundedAttempts` (Media calls between marker expiries ≤ 3) with `bugNoAttemptCap`; witnesses `neverTakenOver`,
+  `neverGaveUp`. Hard witnesses were checked 5 times each (all found).
+- The tool description says `pending` means "call again later".

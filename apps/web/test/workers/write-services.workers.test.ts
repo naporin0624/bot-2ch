@@ -190,7 +190,7 @@ describe('write path on local D1 / R2', () => {
     }
     await settle();
     expect(asked).toBe(1);
-    expect(await env.FILES.head(`files/${uploaded.id}/frames/none`)).not.toBeNull();
+    expect((await env.FILES.head(`files/${uploaded.id}/frames/none`))?.customMetadata).toEqual({ reason: 'media' });
     logged.mockRestore();
 
     await s.moderation.deleteThread(ROOT, { threadID, reason: 'spam' });

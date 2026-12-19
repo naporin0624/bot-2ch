@@ -257,7 +257,10 @@ describe('fetch_attachment', () => {
           ...toWireAttachment(videoAttachment),
           delivery: 'link',
           download: { url: 'https://r2.example/files/v?sig', expires_at: 1_700_000_900_000 },
-          preview: { kind: 'pending', hint: 'The frames are being made; call fetch_attachment again in a few seconds to see them.' },
+          preview: {
+            kind: 'pending',
+            hint: 'The frames are being made: call fetch_attachment again later (a few seconds to a minute). If they cannot be made, a later call answers without a preview.',
+          },
         }),
       },
     ]);

@@ -42,8 +42,9 @@ const setup = (guard: WriteGuard = () => okAsync(undefined)) => {
     ),
     get: vi.fn<FileStore['get']>(() => okAsync(new ReadableStream())),
     find: vi.fn<FileStore['find']>(() => okAsync(undefined)),
-    has: vi.fn<FileStore['has']>(() => okAsync(false)),
-    claim: vi.fn<FileStore['claim']>(() => okAsync(true)),
+    head: vi.fn<FileStore['head']>(() => okAsync(undefined)),
+    mark: vi.fn<FileStore['mark']>(() => okAsync(undefined)),
+    claim: vi.fn<FileStore['claim']>(() => okAsync({ kind: 'won' as const, attempt: 1 })),
     delete: vi.fn<FileStore['delete']>(() => okAsync(undefined)),
   };
   const request = vi.fn<FetchPorts['request']>(async () => new Response(PNG_HEAD, { headers: { 'content-length': String(PNG_HEAD.length) } }));

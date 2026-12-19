@@ -107,13 +107,14 @@ describe('sweepFiles end to end', () => {
   });
 });
 
-describe('file store find / has', () => {
-  it('tells whether R2 holds an object, without reading it', async () => {
+describe('file store find / head / mark', () => {
+  it('heads an object (upload time and metadata, without reading it), and answers undefined when R2 has none', async () => {
     const files = createFileStore(env.FILES);
-    await env.FILES.put(`files/${OWNED}`, 'abc');
+    expect((await files.mark(`files/${OWNED}`, { reason: 'oversize' })).isOk()).toBe(true);
+    const uploaded = (await env.FILES.head(`files/${OWNED}`))?.uploaded.getTime();
 
-    expect(await files.has(`files/${OWNED}`)).toEqual(ok(true));
-    expect(await files.has(`files/${ORPHAN}`)).toEqual(ok(false));
+    expect(await files.head(`files/${OWNED}`)).toEqual(ok({ uploadedAt: uploaded, metadata: { reason: 'oversize' } }));
+    expect(await files.head(`files/${ORPHAN}`)).toEqual(ok(undefined));
   });
 
   it('reads an object, and answers undefined when R2 has none', async () => {
@@ -129,23 +130,36 @@ describe('file store find / has', () => {
 describe('file store claim (the in-flight frames/making marker, specs/video-frames.qnt)', () => {
   const KEY = frameKeys(`files/${OWNED}`).making;
   const TTL = 60_000;
+  const attemptOf = async () => (await env.FILES.head(KEY))?.customMetadata?.['attempt'];
 
-  it('lets exactly one of two racing claims win', async () => {
+  it('lets exactly one of two racing claims win, as attempt 1', async () => {
     const files = createFileStore(env.FILES);
     const now = Date.now();
 
-    expect(await files.claim(KEY, now, TTL)).toEqual(ok(true));
-    expect(await files.claim(KEY, now, TTL)).toEqual(ok(false));
+    expect(await files.claim(KEY, now, TTL)).toEqual(ok({ kind: 'won', attempt: 1 }));
+    expect(await files.claim(KEY, now, TTL)).toEqual(ok({ kind: 'held' }));
+    expect(await attemptOf()).toBe('1');
   });
 
-  it('takes over a claim older than the TTL (its make died), and a released one', async () => {
+  it('takes over a claim older than the TTL (its make died) as the next attempt, and a released one afresh', async () => {
+    const files = createFileStore(env.FILES);
+    await files.claim(KEY, Date.now(), TTL);
+    const uploaded = (await env.FILES.head(KEY))?.uploaded.getTime() ?? 0;
+
+    expect(await files.claim(KEY, uploaded + TTL - 1, TTL)).toEqual(ok({ kind: 'held' }));
+    expect(await files.claim(KEY, uploaded + TTL, TTL)).toEqual(ok({ kind: 'won', attempt: 2 }));
+    expect(await attemptOf()).toBe('2');
+    const again = (await env.FILES.head(KEY))?.uploaded.getTime() ?? 0;
+    expect(await files.claim(KEY, again + TTL, TTL)).toEqual(ok({ kind: 'won', attempt: 3 }));
+    await files.delete(KEY);
+    expect(await files.claim(KEY, Date.now(), TTL)).toEqual(ok({ kind: 'won', attempt: 1 }));
+  });
+
+  it('counts a claim without an attempt (an older marker) as attempt 1 when taking it over', async () => {
     const files = createFileStore(env.FILES);
     await env.FILES.put(KEY, 'old');
     const uploaded = (await env.FILES.head(KEY))?.uploaded.getTime() ?? 0;
 
-    expect(await files.claim(KEY, uploaded + TTL - 1, TTL)).toEqual(ok(false));
-    expect(await files.claim(KEY, uploaded + TTL, TTL)).toEqual(ok(true));
-    await files.delete(KEY);
-    expect(await files.claim(KEY, Date.now(), TTL)).toEqual(ok(true));
+    expect(await files.claim(KEY, uploaded + TTL, TTL)).toEqual(ok({ kind: 'won', attempt: 2 }));
   });
 });

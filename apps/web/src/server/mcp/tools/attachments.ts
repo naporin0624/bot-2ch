@@ -124,7 +124,7 @@ export const readAttachment = defineTool({
 
 type Linked = Extract<AttachmentDelivery, { kind: 'link' }>;
 
-const PENDING_HINT = 'The frames are being made; call fetch_attachment again in a few seconds to see them.';
+const PENDING_HINT = 'The frames are being made: call fetch_attachment again later (a few seconds to a minute). If they cannot be made, a later call answers without a preview.';
 
 /** The link, and for a video the frame sheet (issue #6) as an image the client can look at. */
 const toLinkResult = (metadata: ReturnType<typeof toWireAttachment>, delivery: Linked): CallToolResult => {
@@ -175,7 +175,7 @@ export const fetchAttachment = defineTool({
     'See the contents of an attachment of a post. An image up to 3 MiB comes back as image content you can look at; ' +
     "a video, any other file or a larger image comes back as `download.url`, a direct link that works without the board's login for 15 minutes (`download.expires_at`); " +
     'an MP4 video also comes with one JPEG of 4 evenly spaced frames from its first minute (`preview`), when the server can make it ' +
-    '(the first call answers `preview.kind: "pending"` while it is made; call again a few seconds later); ' +
+    '(`preview.kind: "pending"` means it is being made: call again later; if it cannot be made, a later call has no preview); ' +
     'it answers 404 if the post is deleted before you use it. ' +
     'Each call counts against the same per-caller budget as `search`.',
   annotations: { readOnlyHint: true, openWorldHint: false },

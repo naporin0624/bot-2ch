@@ -8,6 +8,29 @@ export const FRAME_SHEET_MAX_BYTES = 3 * 1024 * 1024;
 /** A claim older than this belongs to a make that died; ctx.waitUntil gives a make at most 30 s after the response. */
 export const FRAME_CLAIM_TTL_MS = 60_000;
 
+/** Makes (takeovers of dead claims included) before a 'died' marker stops them. */
+export const FRAME_MAX_ATTEMPTS = 3;
+
+/** A 'media' or 'died' marker may be a transient failure (5xx, rate or beta limits): the video is tried again after this. */
+export const FRAME_FAILURE_RETRY_MS = 24 * 60 * 60 * 1000;
+
+/** Why there are no frames. Only 'oversize' is permanent. */
+export type FailureReason = 'media' | 'oversize' | 'died';
+
+/** The reason in the marker's metadata; anything else (an older marker) counts as a retryable Media failure. */
+export const parseReason = (raw: string | undefined): FailureReason => {
+  switch (raw) {
+    case 'oversize':
+    case 'died':
+      return raw;
+    default:
+      return 'media';
+  }
+};
+
+export const markerBlocks = (marker: { readonly reason: FailureReason; readonly uploadedAt: number }, now: number): boolean =>
+  marker.reason === 'oversize' || now - marker.uploadedAt < FRAME_FAILURE_RETRY_MS;
+
 const FRAMES = '/frames/';
 
 export type FrameKeys = { readonly sheet: string; readonly marker: string; readonly making: string };
@@ -45,30 +68,29 @@ export type FrameSheet =
   | { readonly kind: 'absent' }
   /** A make holds the in-flight claim: this fetch's (self, it runs the make) or a racing fetch's (other). */
   | { readonly kind: 'making'; readonly holder: 'self' | 'other' }
-  /** This fetch's make stopped before Media (the video gone, R2 failing): only the claim is released. */
-  | { readonly kind: 'abandoned' }
   | { readonly kind: 'stored'; readonly save: 'pending' | 'done' }
-  | { readonly kind: 'failed'; readonly save: 'pending' | 'done' };
+  | { readonly kind: 'failed'; readonly reason: FailureReason; readonly save: 'pending' | 'done' };
 
 export type FrameSheetEvent =
-  /** The conditional put of the claim won: this fetch makes the sheet. */
-  | { readonly kind: 'claimed' }
+  /** The conditional put of the claim won; `attempt` counts takeovers of dead claims (1 = a fresh claim). */
+  | { readonly kind: 'claimed'; readonly attempt: number }
   /** A racing fetch holds the claim. */
   | { readonly kind: 'claimLost' }
   /** Media made a sheet of `bytes`. */
   | { readonly kind: 'made'; readonly bytes: number }
   /** Media refused the video. */
   | { readonly kind: 'mediaFailed' }
-  /** The video was gone or R2 failed before Media was asked: nothing is recorded. */
+  /** The video was gone or R2 failed before Media was asked: nothing is saved, the claim waits for its TTL. */
   | { readonly kind: 'abandoned' }
   /** The effects of the state reached R2. */
   | { readonly kind: 'saved' };
 
-export type FrameSheetEffect = { readonly kind: 'make' } | { readonly kind: 'saveSheet' } | { readonly kind: 'saveMarker' } | { readonly kind: 'release' };
+export type FrameSheetEffect = { readonly kind: 'make' } | { readonly kind: 'saveSheet' } | { readonly kind: 'saveMarker'; readonly reason: FailureReason } | { readonly kind: 'release' };
 
-export const fromStored = (found: { readonly sheet: boolean; readonly marker: boolean; readonly making: boolean }): FrameSheet => {
+/** `marker` is the reason of a marker that still blocks (markerBlocks), or undefined. */
+export const fromStored = (found: { readonly sheet: boolean; readonly marker: FailureReason | undefined; readonly making: boolean }): FrameSheet => {
   if (found.sheet) return { kind: 'stored', save: 'done' };
-  if (found.marker) return { kind: 'failed', save: 'done' };
+  if (found.marker !== undefined) return { kind: 'failed', reason: found.marker, save: 'done' };
   if (found.making) return { kind: 'making', holder: 'other' };
   return { kind: 'absent' };
 };
@@ -76,7 +98,7 @@ export const fromStored = (found: { readonly sheet: boolean; readonly marker: bo
 const fromAbsent = (state: FrameSheet, event: FrameSheetEvent): FrameSheet => {
   switch (event.kind) {
     case 'claimed':
-      return { kind: 'making', holder: 'self' };
+      return event.attempt > FRAME_MAX_ATTEMPTS ? { kind: 'failed', reason: 'died', save: 'pending' } : { kind: 'making', holder: 'self' };
     case 'claimLost':
       return { kind: 'making', holder: 'other' };
     case 'made':
@@ -94,11 +116,11 @@ const fromAbsent = (state: FrameSheet, event: FrameSheetEvent): FrameSheet => {
 const fromMaking = (state: FrameSheet, event: FrameSheetEvent): FrameSheet => {
   switch (event.kind) {
     case 'made':
-      return event.bytes > FRAME_SHEET_MAX_BYTES ? { kind: 'failed', save: 'pending' } : { kind: 'stored', save: 'pending' };
+      return event.bytes > FRAME_SHEET_MAX_BYTES ? { kind: 'failed', reason: 'oversize', save: 'pending' } : { kind: 'stored', save: 'pending' };
     case 'mediaFailed':
-      return { kind: 'failed', save: 'pending' };
+      return { kind: 'failed', reason: 'media', save: 'pending' };
     case 'abandoned':
-      return { kind: 'abandoned' };
+      return { kind: 'absent' };
     case 'claimed':
     case 'claimLost':
     case 'saved':
@@ -118,8 +140,6 @@ export const transition = (state: FrameSheet, event: FrameSheetEvent): FrameShee
       return fromAbsent(state, event);
     case 'making':
       return state.holder === 'self' ? fromMaking(state, event) : state;
-    case 'abandoned':
-      return event.kind === 'saved' ? { kind: 'absent' } : state;
     case 'stored':
     case 'failed':
       return fromSaving(state, event);
@@ -136,12 +156,10 @@ export const fx = (state: FrameSheet): readonly FrameSheetEffect[] => {
       return [];
     case 'making':
       return state.holder === 'self' ? [{ kind: 'make' }] : [];
-    case 'abandoned':
-      return [{ kind: 'release' }];
     case 'stored':
       return state.save === 'pending' ? [{ kind: 'saveSheet' }, { kind: 'release' }] : [];
     case 'failed':
-      return state.save === 'pending' ? [{ kind: 'saveMarker' }, { kind: 'release' }] : [];
+      return state.save === 'pending' ? [{ kind: 'saveMarker', reason: state.reason }, { kind: 'release' }] : [];
     default: {
       const _exhaustive: never = state;
       return _exhaustive;
