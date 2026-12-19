@@ -82,7 +82,7 @@ describe('ImageGallery', () => {
   it('stops at the last image', async () => {
     await render(<Gallery />);
     await openAt('third.png');
-    await expect.element(page.getByRole('button', { name: 'Next image' })).toBeDisabled();
+    await expect.element(page.getByRole('button', { name: 'Next image' })).toHaveAttribute('aria-disabled', 'true');
     await userEvent.keyboard('{ArrowRight}');
     await expect.element(page.getByText('3 / 3')).toBeInTheDocument();
   });
@@ -90,7 +90,7 @@ describe('ImageGallery', () => {
   it('stops at the first image', async () => {
     await render(<Gallery />);
     await openAt('first.png');
-    await expect.element(page.getByRole('button', { name: 'Previous image' })).toBeDisabled();
+    await expect.element(page.getByRole('button', { name: 'Previous image' })).toHaveAttribute('aria-disabled', 'true');
     await userEvent.keyboard('{ArrowLeft}');
     await expect.element(page.getByText('1 / 3')).toBeInTheDocument();
   });
@@ -126,6 +126,23 @@ describe('ImageGallery', () => {
     expect([element.getAttribute('width'), element.getAttribute('height')]).toEqual(['640', '480']);
   });
 
+  it.each([
+    ['a landscape image', { width: 640, height: 480 }],
+    ['a tall portrait image', { width: 480, height: 1600 }],
+  ])('shows all of %s inside the stage', async (_name, size) => {
+    const item = image('sized', 'red', size);
+    await render(<Gallery images={[item]} />);
+    await openAt('sized.png');
+    await dialogImage().decode();
+    const box = rectOf(dialogImage());
+    const stage = rectOf(page.getByRole('dialog').getByRole('figure').element());
+    expect(box.y).toBeGreaterThanOrEqual(stage.y - 0.5);
+    expect(box.x).toBeGreaterThanOrEqual(stage.x - 0.5);
+    expect(box.y + box.height).toBeLessThanOrEqual(stage.y + stage.height + 0.5);
+    expect(box.x + box.width).toBeLessThanOrEqual(stage.x + stage.width + 0.5);
+    expect(box.width / box.height).toBeCloseTo(size.width / size.height, 1);
+  });
+
   it('keeps the image box while it loads and across same-size images', async () => {
     await render(<Gallery />);
     await openAt('first.png');
@@ -135,7 +152,6 @@ describe('ImageGallery', () => {
     await userEvent.keyboard('{ArrowRight}');
     await expect.element(page.getByText('2 / 3')).toBeInTheDocument();
     expect(rectOf(dialogImage())).toEqual(before);
-    expect(before.width / before.height).toBeCloseTo(640 / 480, 2);
   });
 
   it('reserves the image box before the bytes arrive', async () => {
@@ -154,6 +170,56 @@ describe('ImageGallery', () => {
     await userEvent.keyboard('{ArrowRight}');
     await expect.element(page.getByText('3 / 3')).toBeInTheDocument();
     expect(rectOf(page.getByRole('button', { name: 'Next image' }).element())).toEqual(next);
+  });
+
+  it('keeps focus in the dialog and still closes with Escape after the Next button reaches the end', async () => {
+    await render(<Gallery images={IMAGES.slice(0, 2)} />);
+    await openAt('first.png');
+    await page.getByRole('button', { name: 'Next image' }).click();
+    await expect.element(page.getByText('2 / 2')).toBeInTheDocument();
+    expect(page.getByRole('dialog').element().contains(document.activeElement)).toBe(true);
+    await userEvent.keyboard('{Escape}');
+    await expect.element(page.getByRole('dialog')).not.toBeInTheDocument();
+    await expect.element(page.getByRole('button', { name: 'Open image: first.png' })).toHaveFocus();
+  });
+
+  it('closes when the dark area around the image is clicked', async () => {
+    await render(<Gallery />);
+    await openAt('second.png');
+    const stage = page.getByRole('dialog').getByRole('figure');
+    await stage.click({ position: { x: 4, y: 4 } });
+    await expect.element(page.getByRole('dialog')).not.toBeInTheDocument();
+    await expect.element(page.getByRole('button', { name: 'Open image: second.png' })).toHaveFocus();
+  });
+
+  it('stays open when the image itself is clicked', async () => {
+    await render(<Gallery />);
+    await openAt('second.png');
+    await page.getByRole('dialog').getByRole('img').click();
+    await expect.element(page.getByRole('dialog', { name: 'second.png' })).toBeInTheDocument();
+  });
+
+  it('announces the position politely', async () => {
+    await render(<Gallery />);
+    await openAt('first.png');
+    await expect.element(page.getByText('1 / 3')).toHaveAttribute('aria-live', 'polite');
+  });
+
+  it('names the image by its filename when it has no alt', async () => {
+    const { alt: _alt, ...bare } = image('bare', 'red');
+    await render(<Gallery images={[bare]} />);
+    await openAt('bare.png');
+    await expect.element(page.getByRole('dialog').getByRole('img', { name: 'bare.png' })).toBeInTheDocument();
+  });
+
+  it('refuses a trigger outside a gallery', async () => {
+    await expect(
+      render(
+        <ImageGalleryTrigger imageID="x" aria-label="lonely">
+          x
+        </ImageGalleryTrigger>,
+      ),
+    ).rejects.toThrow(/ImageGalleryProvider/);
   });
 
   it('fills the stage with an image of unknown size', async () => {

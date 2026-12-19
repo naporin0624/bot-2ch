@@ -59,14 +59,16 @@ const control = css.raw({
 
 export const close = css(control);
 
-// At an end the button stays in its column (dimmed and disabled), so the stage never shifts.
+// At an end the button stays in its column (dimmed, still focusable), so the stage never shifts.
 export const step = css(control, {
   alignSelf: 'center',
-  '&[data-disabled]': { opacity: '0.3', cursor: 'default' },
+  '&[data-end]': { opacity: '0.3', cursor: 'default' },
 });
 
+// A size container: the image box is computed from the stage, never the other way round.
 export const stage = css({
   gridColumn: '2',
+  containerType: 'size',
   display: 'grid',
   placeItems: 'center',
   minWidth: '[0]',
@@ -75,14 +77,14 @@ export const stage = css({
   overflow: 'hidden',
 });
 
-// width / height attributes give the aspect ratio before the bytes arrive; contain keeps it inside the stage.
+// The largest box of the image's aspect ratio that fits the stage, known before the bytes arrive.
+// Without a known size the image fills the stage and object-fit keeps it whole.
 export const image = css({
   display: 'block',
-  width: 'full',
+  width: '[min(100cqw, calc(100cqh * var(--gallery-ratio)))]',
   height: 'auto',
-  maxHeight: 'full',
   objectFit: 'contain',
-  '&:not([width])': { height: 'full' },
+  '&:not([width])': { width: '[100cqw]', height: '[100cqh]' },
 });
 
 export const bottomBar = css({

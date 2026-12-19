@@ -2,7 +2,7 @@
 export type GalleryImage = {
   readonly id: string;
   readonly src: string;
-  readonly alt: string;
+  readonly alt?: string;
   readonly filename: string;
   readonly originalHref: string;
   readonly width?: number;

@@ -13,7 +13,7 @@ const fileURL = (attachment: Attachment): string => `/files/${attachment.id}`;
 const toGalleryImage = (image: ImageAttachment): GalleryImage => ({
   id: image.id,
   src: fileURL(image),
-  alt: image.alt ?? '',
+  alt: image.alt ?? undefined,
   filename: image.filename,
   originalHref: fileURL(image),
   width: image.width,
