@@ -15,7 +15,7 @@ const render = (input: Partial<Parameters<typeof renderRecall>[0]> = {}): string
 
 describe('notRecordedNotice', () => {
   it('names the project and how to opt in', () => {
-    expect(notRecordedNotice('owner/repo')).toBe('owner/repo は記録していません。有効にするには git の root に .bot2ch-memory を置いてください');
+    expect(notRecordedNotice('owner/repo')).toBe('owner/repo は記録していません。有効にするには git の root に .bot2ch-memory を置いて git に追跡させないか、設定 include に入れてください');
   });
 });
 

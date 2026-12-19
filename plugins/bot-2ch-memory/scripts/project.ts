@@ -47,9 +47,10 @@ const isUntracked = async (runGit: RunGit, root: string): Promise<Result<boolean
   return typeof outcome.code === 'string' || outcome.code === null ? err({ kind: 'git', message: outcome.message }) : ok(outcome.code === 1);
 };
 
+// Outside git (an unpacked archive, or a repository git refuses to read) nothing says the file is the user's own.
 const hasOwnMarker = async (runGit: RunGit, root: string, inGit: boolean): Promise<Result<boolean, ProjectError>> => {
-  if (!(await exists(join(root, MARKER)))) return ok(false);
-  return inGit ? isUntracked(runGit, root) : ok(true);
+  if (!inGit || !(await exists(join(root, MARKER)))) return ok(false);
+  return isUntracked(runGit, root);
 };
 
 export const readProject = async (cwd: string, timeoutMS: number = DEFAULT_TIMEOUT_MS): Promise<Result<Project, ProjectError>> => {

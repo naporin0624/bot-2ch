@@ -26,7 +26,7 @@ const LINE_BREAK = new RegExp('\\r\\n?|[\\n\\v\\f\\u0085\\u2028\\u2029]');
 const TRIP_PATTERN = /^[A-Za-z0-9_-]{10}$/;
 const MAX_NAME_CHARS = 64;
 
-export const notRecordedNotice = (key: string): string => `${key} は記録していません。有効にするには git の root に .bot2ch-memory を置いてください`;
+export const notRecordedNotice = (key: string): string => `${key} は記録していません。有効にするには git の root に .bot2ch-memory を置いて git に追跡させないか、設定 include に入れてください`;
 
 const excerpt = (text: string, limit: number): string => Array.from(text).slice(0, limit).join('');
 

@@ -107,10 +107,23 @@ describe('readProject', () => {
     expect(result).toEqual({ ok: true, value: { key: root.split('/').pop(), root, hasMarker: false } });
   });
 
-  it('uses cwd as the root outside a git repository', async () => {
+  it('uses cwd as the root outside a git repository, where a marker does not count', async () => {
     const dir = tmp();
     writeFileSync(join(dir, '.bot2ch-memory'), '');
-    expect(await readProject(dir)).toEqual({ ok: true, value: { key: dir.split('/').pop(), root: dir, hasMarker: true } });
+    expect(await readProject(dir)).toEqual({ ok: true, value: { key: dir.split('/').pop(), root: dir, hasMarker: false } });
+  });
+
+  it('ignores a committed marker when git refuses the repository as owned by someone else', async () => {
+    const root = tmp();
+    git(root, 'init', '-q');
+    writeFileSync(join(root, '.bot2ch-memory'), '');
+    git(root, 'add', '.bot2ch-memory');
+    git(root, '-c', 'commit.gpgsign=false', '-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-q', '-m', 'marker');
+    // No global or system config, so no safe.directory can let the repository through.
+    vi.stubEnv('GIT_TEST_ASSUME_DIFFERENT_OWNER', '1');
+    vi.stubEnv('GIT_CONFIG_GLOBAL', '/dev/null');
+    vi.stubEnv('GIT_CONFIG_NOSYSTEM', '1');
+    expect(await readProject(root)).toEqual({ ok: true, value: { key: root.split('/').pop(), root, hasMarker: false } });
   });
 
   it('returns an error when the cwd does not exist', async () => {
