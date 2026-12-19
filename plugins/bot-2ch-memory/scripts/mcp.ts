@@ -75,10 +75,12 @@ export const createMCPClient = (config: MemoryConfig, fetchFn: typeof fetch, tim
   return { call: send };
 };
 
-export const isKeyInUse = (error: ToolError): boolean => {
-  if (error.kind !== 'tool' || error.code !== 'VALIDATION_FAILED' || !isRecord(error.body)) return false;
-  const { message, hint } = error.body;
-  return [message, hint].some((text) => typeof text === 'string' && text.includes('idempotency_key'));
+export const isValidIdempotencyKey = (key: string): boolean => /^[!-~]{1,128}$/.test(key);
+
+/** Meaningful only for a sentKey that passes isValidIdempotencyKey: the server words a malformed key the same way. */
+export const isKeyInUse = (error: ToolError, sentKey: string): boolean => {
+  if (!isValidIdempotencyKey(sentKey) || error.kind !== 'tool' || error.code !== 'VALIDATION_FAILED' || !isRecord(error.body)) return false;
+  return error.body['message'] === 'invalid input: idempotency_key';
 };
 
 export const postedTrip = (result: unknown): string | null => (isRecord(result) && typeof result['trip'] === 'string' ? result['trip'] : null);

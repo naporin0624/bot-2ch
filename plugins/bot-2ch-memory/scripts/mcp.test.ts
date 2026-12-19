@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { MemoryConfig } from './config.ts';
-import { createMCPClient, isKeyInUse, postedTrip } from './mcp.ts';
+import { createMCPClient, isKeyInUse, isValidIdempotencyKey, postedTrip, type ToolError } from './mcp.ts';
 
 const config: MemoryConfig = { url: 'https://bbs.example.com', clientID: 'id', clientSecret: 'secret', board: 'agent-memory', name: 'claude-code', summarizer: 'none', include: [], secret: null };
 const noAccess: MemoryConfig = { ...config, clientID: null, clientSecret: null };
@@ -94,14 +94,31 @@ describe('createMCPClient', () => {
 
 describe('isKeyInUse', () => {
   const body = { code: 'VALIDATION_FAILED', message: 'invalid input: idempotency_key', hint: 'Fix these arguments and call again: idempotency_key.', retryable: false };
-  it('is true for the validation error naming idempotency_key', () => {
-    expect(isKeyInUse({ kind: 'tool', code: 'VALIDATION_FAILED', body })).toBe(true);
+  const tool = (over: object = {}): ToolError => ({ kind: 'tool', code: 'VALIDATION_FAILED', body: { ...body, ...over } });
+  it('is true for the sole idempotency_key failure with a well-formed key', () => {
+    expect(isKeyInUse(tool(), 'mem-thread-abc-1')).toBe(true);
   });
-  it('is false for another validation error, another code and other kinds', () => {
-    expect(isKeyInUse({ kind: 'tool', code: 'VALIDATION_FAILED', body: { ...body, message: 'invalid input: body', hint: 'body' } })).toBe(false);
-    expect(isKeyInUse({ kind: 'tool', code: 'THREAD_FULL', body })).toBe(false);
-    expect(isKeyInUse({ kind: 'network', message: 'idempotency_key' })).toBe(false);
-    expect(isKeyInUse({ kind: 'tool', code: 'VALIDATION_FAILED', body: null })).toBe(false);
+  it('is false for a malformed or oversize sent key', () => {
+    expect(isKeyInUse(tool(), 'has space')).toBe(false);
+    expect(isKeyInUse(tool(), '')).toBe(false);
+    expect(isKeyInUse(tool(), 'k'.repeat(129))).toBe(false);
+    expect(isKeyInUse(tool(), 'k'.repeat(128))).toBe(true);
+  });
+  it('is false for multi-field failures, other codes and other kinds', () => {
+    expect(isKeyInUse(tool({ message: 'invalid input: body, idempotency_key' }), 'k')).toBe(false);
+    expect(isKeyInUse(tool({ message: 'invalid input: body' }), 'k')).toBe(false);
+    expect(isKeyInUse({ kind: 'tool', code: 'THREAD_FULL', body }, 'k')).toBe(false);
+    expect(isKeyInUse({ kind: 'network', message: 'idempotency_key' }, 'k')).toBe(false);
+    expect(isKeyInUse({ kind: 'tool', code: 'VALIDATION_FAILED', body: null }, 'k')).toBe(false);
+  });
+});
+
+describe('isValidIdempotencyKey', () => {
+  it('accepts printable ASCII up to 128 characters', () => {
+    expect(isValidIdempotencyKey('!')).toBe(true);
+    expect(isValidIdempotencyKey('~')).toBe(true);
+    expect(isValidIdempotencyKey('a b')).toBe(false);
+    expect(isValidIdempotencyKey('é')).toBe(false);
   });
 });
 

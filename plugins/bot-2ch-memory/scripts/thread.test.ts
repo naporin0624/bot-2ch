@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import type { MCPClient, ToolError } from './mcp.ts';
+import { isValidIdempotencyKey, type MCPClient, type ToolError } from './mcp.ts';
 import { err, ok, type Result } from './result.ts';
 import { ensureThread, nextPartTitle, type ThreadCache, type ThreadRef } from './thread.ts';
 
@@ -89,7 +89,7 @@ describe('ensureThread', () => {
     expect(args).toMatchObject({ board: 'agent-memory', title: 'memory: o/r', author: 'claude-code', body: 'このスレは o/r の作業記録です。bot-2ch-memory が書き込みます。' });
     const idempotencyKey = String(args?.['idempotency_key']);
     expect(idempotencyKey).toMatch(/^mem-thread-[0-9a-f]{16}-1$/);
-    expect(idempotencyKey).toMatch(/^[!-~]{1,128}$/);
+    expect(isValidIdempotencyKey(idempotencyKey)).toBe(true);
     expect(cache.sets).toEqual([[KEY, { threadID: 'NEW', part: 1 }]]);
     const again = fakeClient((call) => (call.name === 'list_threads' ? ok({ threads: [], next_cursor: null }) : ok({ thread_id: 'NEW', no: 1, trip: null, duplicate: true })));
     await ensureThread(again.client, 'agent-memory', 'claude-code', KEY, memoryCache());
@@ -115,6 +115,7 @@ describe('ensureThread', () => {
     expect(calls.map((c) => c.name)).toEqual(['list_threads', 'create_board', 'list_threads', 'create_thread']);
     expect(calls[1]?.args).toMatchObject({ slug: 'agent-memory' });
     expect(typeof calls[1]?.args['title']).toBe('string');
+    expect(isValidIdempotencyKey(String(calls[1]?.args['idempotency_key']))).toBe(true);
   });
 
   it('creates the board when create_thread says BOARD_NOT_FOUND after an empty list', async () => {

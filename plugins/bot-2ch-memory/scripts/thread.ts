@@ -16,7 +16,9 @@ const LIST_LIMIT = 50;
 
 const baseTitle = (key: string): string => `memory: ${key}`;
 
-export const nextPartTitle = (key: string, part: number): string => `${baseTitle(key)} Part${part}`;
+const partPrefix = (key: string): string => `${baseTitle(key)} Part`;
+
+export const nextPartTitle = (key: string, part: number): string => `${partPrefix(key)}${part}`;
 
 const titleOf = (key: string, part: number): string => (part === 1 ? baseTitle(key) : nextPartTitle(key, part));
 
@@ -34,7 +36,7 @@ const toListedThreads = (result: unknown): readonly Listed[] | null =>
 
 const partOf = (key: string, title: string): number | null => {
   if (title === baseTitle(key)) return 1;
-  const prefix = `${nextPartTitle(key, 0).slice(0, -1)}`;
+  const prefix = partPrefix(key);
   const digits = title.startsWith(prefix) ? title.slice(prefix.length) : '';
   const part = /^[0-9]+$/.test(digits) ? Number(digits) : 0;
   return part >= 2 && title === nextPartTitle(key, part) ? part : null;
