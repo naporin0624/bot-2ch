@@ -1,9 +1,11 @@
-import { ValidationError } from '@bot-2ch/domain/errors';
+import { RateLimitedError, ValidationError } from '@bot-2ch/domain/errors';
 import { MAX_UPLOAD_PARTS } from '@bot-2ch/domain/part-plan';
 import { err, ok, type Result } from 'neverthrow';
 import { z } from 'zod';
 import { BASE64_UPLOAD_MAX_BYTES } from '../../limits';
 import { altSchema, attachmentIDSchema, filenameSchema } from '@bot-2ch/domain/schemas';
+import { SEARCH_RETRY_AFTER_MS } from '../../middleware/search-limit';
+import type { AttachmentDelivery } from '../../services/attachment/delivery';
 import type { IssuedUpload } from '../../services/attachment/presigned';
 import type { AttachmentSource } from '../../services/types';
 import type { CallToolResult } from '@modelcontextprotocol/server';
@@ -118,4 +120,39 @@ export const readAttachment = defineTool({
   annotations: { readOnlyHint: true, openWorldHint: false },
   input: z.object({ attachment_id: attachmentIDSchema }),
   run: async ({ services }, { attachment_id: attachmentID }) => respond(services.attachment.get(attachmentID), toWireAttachment),
+});
+
+/** An image the client can look at, or a link it can download from without passing Access. */
+export const toDeliveryResult = (delivery: AttachmentDelivery): CallToolResult => {
+  const metadata = toWireAttachment(delivery.attachment);
+  switch (delivery.kind) {
+    case 'inline':
+      return {
+        content: [
+          { type: 'text', text: JSON.stringify({ ...metadata, delivery: 'inline' }) },
+          { type: 'image', data: delivery.data, mimeType: delivery.attachment.mime },
+        ],
+      };
+    case 'link':
+      return { content: [{ type: 'text', text: JSON.stringify({ ...metadata, delivery: 'link', download: { url: delivery.url, expires_at: delivery.expiresAt } }) }] };
+    default: {
+      const _exhaustive: never = delivery;
+      return _exhaustive;
+    }
+  }
+};
+
+export const fetchAttachment = defineTool({
+  name: 'fetch_attachment',
+  title: 'Fetch attachment contents',
+  description:
+    'See the contents of an attachment of a post. An image up to 3 MiB comes back as image content you can look at; ' +
+    "a video, any other file or a larger image comes back as `download.url`, a direct link that works without the board's login for 15 minutes (`download.expires_at`). " +
+    'Each call counts against the same per-caller budget as `search`.',
+  annotations: { readOnlyHint: true, openWorldHint: false },
+  input: z.object({ attachment_id: attachmentIDSchema }),
+  run: async ({ services, allowSearch }, { attachment_id: attachmentID }) => {
+    if (!(await allowSearch())) return toolError(new RateLimitedError(SEARCH_RETRY_AFTER_MS));
+    return services.attachment.deliver(attachmentID).match(toDeliveryResult, toolError);
+  },
 });

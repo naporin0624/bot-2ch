@@ -31,6 +31,8 @@ export type AttachmentServiceDeps = {
   readonly defer: (promise: Promise<unknown>) => void;
   /** Presigned multipart uploads (presigned.ts). */
   readonly presigned: Pick<PresignedUploads, 'issue' | 'complete'>;
+  /** fetch_attachment: an attached image inline, anything else as a presigned GET URL (delivery.ts). */
+  readonly deliver: AttachmentService['deliver'];
   /** The Cron sweep (jobs/sweeper). */
   readonly sweep: (now: EpochMillis) => ResultAsync<void, StorageUnavailableError>;
 };
@@ -203,5 +205,6 @@ export const createAttachmentService = (deps: AttachmentServiceDeps): Attachment
   completeUpload: (principal, input) => deps.presigned.complete(principal, input),
   get: (attachmentID) => requireLive(deps, attachmentID).map(({ attachment }) => attachment),
   open: (attachmentID, request) => requireLive(deps, attachmentID).andThen(({ attachment, key }) => serve(deps, attachment, key, request)),
+  deliver: (attachmentID) => deps.deliver(attachmentID),
   sweepExpired: (now) => deps.sweep(now),
 });

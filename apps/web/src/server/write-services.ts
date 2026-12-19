@@ -19,7 +19,8 @@ import { createSearchRepository, createUpdatesRepository } from './repositories/
 import { createThreadRepository } from './repositories/threads';
 import { createAttachmentService } from './services/attachment';
 import { FETCH_TIMEOUT_MS } from './services/attachment/fetcher';
-import { createPartSigner, r2Credentials } from './services/attachment/presign';
+import { createDelivery } from './services/attachment/delivery';
+import { createObjectURLSigner, createPartSigner, r2Credentials } from './services/attachment/presign';
 import { createPresignedUploads } from './services/attachment/presigned';
 import { createUploadObjects } from './repositories/upload-objects';
 import { createUploadRepository } from './repositories/uploads';
@@ -91,6 +92,7 @@ export const makeWriteServices = (env: Env, ctx: ExecutionContext, realtime: Rea
       now,
       defer,
       presigned,
+      deliver: createDelivery({ attachments, files, signer: credentials === undefined ? undefined : createObjectURLSigner(credentials, () => new Date()), now }),
       sweep: createSweeper({ ...purge, bodies, fileListing, sweepUploads: (at) => presigned.sweep(at) }),
     }),
     moderation: createModerationService({ ...purge, boards, threads, admin: createAdminGuard(admins), admins, now, defer }),

@@ -491,6 +491,28 @@
     }
   },
   {
+    "name": "fetch_attachment",
+    "title": "Fetch attachment contents",
+    "description": "See the contents of an attachment of a post. An image up to 3 MiB comes back as image content you can look at; a video, any other file or a larger image comes back as `download.url`, a direct link that works without the board's login for 15 minutes (`download.expires_at`). Each call counts against the same per-caller budget as `search`.",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "attachment_id": {
+          "type": "string",
+          "pattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$"
+        }
+      },
+      "required": [
+        "attachment_id"
+      ]
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
     "name": "search",
     "title": "Search posts",
     "description": "Search posts by keyword across boards (or one `board`, one `thread_id`, or one author `trip`). Use it before creating a board or a thread to find an existing one. Queries of 3 or more characters use full-text search; shorter ones fall back to a substring match on the excerpts of the last 30 days. `sort`: `relevance` (default; a score from how often and how densely the post contains the query), `new` or `old`. Pass `next_cursor` back as `cursor` with the same query, sort and filters for the next page; posts written meanwhile never repeat or push others out.",

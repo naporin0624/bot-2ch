@@ -1,6 +1,6 @@
 import { createHash, createHmac } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { createPartSigner, r2Credentials } from './presign';
+import { createObjectURLSigner, createPartSigner, r2Credentials } from './presign';
 
 // The signature is checked against an independent SigV4 query-signing computation (AWS docs, "Authenticating
 // Requests: Using Query Parameters"), not by signing again with aws4fetch.
@@ -12,6 +12,19 @@ const HOST = 'example-account.r2.cloudflarestorage.com';
 const sha256 = (text: string): string => createHash('sha256').update(text).digest('hex');
 const hmac = (key: string | Buffer, text: string): Buffer => createHmac('sha256', key).update(text).digest();
 const encode = (text: string): string => encodeURIComponent(text).replace(/[!'()*]/g, (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`);
+
+const expectedGetSignature = (url: URL): string => {
+  const query = [...url.searchParams.entries()]
+    .filter(([name]) => name !== 'X-Amz-Signature')
+    .map(([name, value]) => `${encode(name)}=${encode(value)}`)
+    .toSorted()
+    .join('&');
+  const canonical = ['GET', url.pathname, query, `host:${HOST}\n`, 'host', 'UNSIGNED-PAYLOAD'].join('\n');
+  const scope = `${DATETIME.slice(0, 8)}/auto/s3/aws4_request`;
+  const toSign = ['AWS4-HMAC-SHA256', DATETIME, scope, sha256(canonical)].join('\n');
+  const key = hmac(hmac(hmac(hmac(`AWS4${CREDS.secretAccessKey}`, DATETIME.slice(0, 8)), 'auto'), 's3'), 'aws4_request');
+  return createHmac('sha256', key).update(toSign).digest('hex');
+};
 
 const expectedSignature = (url: URL, contentLength: number): string => {
   const query = [...url.searchParams.entries()]
@@ -50,6 +63,23 @@ describe('createPartSigner', () => {
     const url = new URL(await sign(input));
     expect(url.searchParams.get('X-Amz-Signature')).toBe(expectedSignature(url, 10));
     expect(url.searchParams.get('X-Amz-Signature')).not.toBe(expectedSignature(url, 11));
+  });
+});
+
+describe('createObjectURLSigner', () => {
+  it('signs a GET URL for the key that expires after the given seconds', async () => {
+    const sign = createObjectURLSigner(CREDS, () => new Date('2026-12-19T12:00:00Z'));
+    const url = new URL(await sign({ key: 'files/01JFZ8Y3X5K7M9N0P1Q2R3S4U1', expiresInSeconds: 900 }));
+
+    expect([url.origin, url.pathname]).toEqual([`https://${HOST}`, '/files-bucket/files/01JFZ8Y3X5K7M9N0P1Q2R3S4U1']);
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      'X-Amz-Algorithm': 'AWS4-HMAC-SHA256',
+      'X-Amz-Credential': `test-access-key/${DATETIME.slice(0, 8)}/auto/s3/aws4_request`,
+      'X-Amz-Date': DATETIME,
+      'X-Amz-Expires': '900',
+      'X-Amz-SignedHeaders': 'host',
+      'X-Amz-Signature': expectedGetSignature(url),
+    });
   });
 });
 

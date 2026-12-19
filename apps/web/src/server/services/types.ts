@@ -1,3 +1,4 @@
+import type { AttachmentDelivery, DeliveryError } from './attachment/delivery';
 import type { PresignedUploads } from './attachment/presigned';
 import type {
   AttachmentDeniedError,
@@ -273,6 +274,8 @@ export interface AttachmentService {
   completeUpload: PresignedUploads['complete'];
   get(attachmentID: AttachmentID): ResultAsync<Attachment, AttachmentNotFoundError | StorageUnavailableError>;
   open(attachmentID: AttachmentID, request: RangeRequest): ResultAsync<AttachmentContent, AttachmentNotFoundError | StorageUnavailableError>;
+  /** fetch_attachment: the contents of an attachment of a post, for MCP clients that cannot pass Access. */
+  deliver(attachmentID: AttachmentID): ResultAsync<AttachmentDelivery, DeliveryError>;
   /** Cron: deletes uploads still pending at `now`, and orphaned body objects. */
   sweepExpired(now: EpochMillis): ResultAsync<void, StorageUnavailableError>;
 }

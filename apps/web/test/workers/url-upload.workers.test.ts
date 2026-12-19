@@ -33,6 +33,7 @@ const service = async (request: FetchPorts['request']) => {
     defer: () => undefined,
     sweep: () => okAsync(undefined),
     presigned: { issue: () => errAsync(new UploadsUnavailableError()), complete: () => errAsync(new StorageUnavailableError()) },
+    deliver: () => errAsync(new UploadsUnavailableError()),
   });
 };
 

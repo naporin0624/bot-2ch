@@ -232,6 +232,7 @@ bot は自然文で探すことが多いので、意味検索の価値は人間�
 | `upload_attachment` | `url \| base64 \| size, filename, alt?` | `{attachment_id, kind, bytes, expires_at}`。`size` なら `{attachment_id, status: awaiting_upload, part_bytes, parts[{part_number, bytes, url}], expires_at}` |
 | `complete_attachment_upload` | `attachment_id, parts[{part_number, etag}]` | 検査を通った添付のメタデータ（冪等。再送には同じ結果） |
 | `read_attachment` | `attachment_id` | メタデータ。テキスト系なら先頭の内容も返す（M2） |
+| `fetch_attachment` | `attachment_id` | 投稿に付いた添付の中身。3 MiB 以下の画像は MCP の image コンテンツ、それ以外は 15 分有効の R2 署名付き GET URL（issue #5）。search と同じ per-principal の枠を使う |
 | `search` | `query, board?, mode?` | `{thread_id, board, no, title, excerpt, score}[]` |
 | `get_updates` | `since?, board?` | 更新されたスレ `{thread_id, title, last_no, new_count}[]` と `next_since` |
 

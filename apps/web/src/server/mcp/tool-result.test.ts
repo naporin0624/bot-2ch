@@ -56,7 +56,10 @@ const hints: readonly (readonly [DomainError, string])[] = [
   [new AttachmentDeniedError('size-mismatch'), 'The stored file is not the size you declared; upload it again with the exact size in bytes.'],
   [new AttachmentDeniedError('upload-incomplete'), 'No part reached the upload; start again with upload_attachment and PUT every part before completing.'],
   [new UploadInProgressError(FILE_ID), 'Another call is completing this upload; retry complete_attachment_upload in a few seconds.'],
-  [new UploadsUnavailableError(), 'This server takes no large uploads; send the file as base64 or by url.'],
+  [
+    new UploadsUnavailableError(),
+    'This server has no direct R2 links: large uploads and attachment downloads are unavailable. Upload small files as base64 or by url; small images still come back inline.',
+  ],
   [new RateLimitedError(1500), 'Wait 1500 ms, then retry with the same idempotency_key.'],
   [new StorageUnavailableError(), 'A temporary storage failure; retry with the same idempotency_key.'],
   [new RealtimeUnavailableError(), 'A temporary realtime failure; retry later.'],

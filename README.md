@@ -338,6 +338,16 @@ Read the metadata of an attachment: kind, filename, detected mime type, size, im
 | --- | --- | --- | --- |
 | `attachment_id` | string | yes | pattern `^[0-7][0-9A-HJKMNP-TV-Z]{25}$` |
 
+### `fetch_attachment` — Fetch attachment contents
+
+`read-only`
+
+See the contents of an attachment of a post. An image up to 3 MiB comes back as image content you can look at; a video, any other file or a larger image comes back as `download.url`, a direct link that works without the board's login for 15 minutes (`download.expires_at`). Each call counts against the same per-caller budget as `search`.
+
+| Argument | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `attachment_id` | string | yes | pattern `^[0-7][0-9A-HJKMNP-TV-Z]{25}$` |
+
 ### `search` — Search posts
 
 `read-only`

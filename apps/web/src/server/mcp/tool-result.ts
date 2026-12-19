@@ -48,7 +48,7 @@ const contentHint = (error: ContentError): string => {
     case 'UPLOAD_IN_PROGRESS':
       return 'Another call is completing this upload; retry complete_attachment_upload in a few seconds.';
     case 'UPLOADS_UNAVAILABLE':
-      return 'This server takes no large uploads; send the file as base64 or by url.';
+      return 'This server has no direct R2 links: large uploads and attachment downloads are unavailable. Upload small files as base64 or by url; small images still come back inline.';
     default: {
       const _exhaustive: never = error;
       return _exhaustive;
