@@ -39,10 +39,6 @@
     "reason": "never-default: the once slot's state, event and effect are built only by its own driver (once), never taken from public input; unreachable",
     "where": "apps/web/src/features/markdown/highlight/once.ts:26:14 { const _exhaustive: never = event.kind; return _exhaustive… -> {}"
   },
-  "12v0vl0mny2": {
-    "reason": "equivalent: a placeholder batch ID for a name that is not this project's pending file names a pending file that does not exist; its rename is ENOENT and claimPending moves on",
-    "where": "plugins/bot-2ch-memory/scripts/spool.ts:106:61 [] -> [\"Stryker was here!\"]"
-  },
   "12v20vs3b43": {
     "reason": "never-default: DetectedKind is built only by detectKind (domain); not reachable from public input",
     "where": "apps/web/src/server/services/attachment/index.ts:96:14 { const _exhaustive: never = detected; return _exhaustive; } -> {}"
@@ -74,6 +70,10 @@
   "16etoy5bz0n": {
     "reason": "equivalent: Hono registers a sub-app route path of empty string the same as slash, so the mounted path is unchanged",
     "where": "apps/web/src/server/mcp/route.ts:11:8 '/' -> ''"
+  },
+  "16oqygke4vh": {
+    "reason": "equivalent: a placeholder batch ID for a name that is not this project's file names a file that does not exist; stat fails (not stale) or the pending rename is ENOENT, so it is skipped",
+    "where": "plugins/bot-2ch-memory/scripts/spool.ts:115:61 [] -> [\"Stryker was here!\"]"
   },
   "16pwecuaryu": {
     "reason": "never-default: the PostWindow is built only by toPostWindow (post-window.ts) from validated MCP / REST inputs; unreachable",
@@ -110,6 +110,10 @@
   "184eok6q2kp": {
     "reason": "equivalent: with no records the bound is undefined, and undefined < postCount / undefined > 1 are both false, so the answer is null either way; the check only narrows the type",
     "where": "apps/web/src/server/services/thread/window.ts:82:10 lowest !== undefined -> true"
+  },
+  "18fjchms7c0": {
+    "reason": "equivalent: a placeholder ID in the reclaimed list names a pending file that does not exist; its rename is ENOENT and claimPending moves on",
+    "where": "plugins/bot-2ch-memory/scripts/spool.ts:126:35 [] -> [\"Stryker was here!\"]"
   },
   "18qtdfl37m3": {
     "reason": "never-default: the stream state, events and effects are built by the stream driver from typed callbacks (WS frames are zod-parsed first), never taken from public input; unreachable",
@@ -162,10 +166,6 @@
   "1d7dfoz5hci": {
     "reason": "equivalent: PLACEHOLDER_UUID only tests match[1] of RESOURCE_UUID, which is always exactly one 36-character UUID, and the pattern itself is 36 characters, so dropping ^ or $ cannot change the result",
     "where": "scripts/lib/deployment-values.ts:23:26 /^0{8}-0{4}-[0-9]0{3}-[0-9a-f]0{3}-0{12}$/i -> /^0{8}-0{4}-[0-9]0{3}-[0-9a-f]0{3}-0{12}/i"
-  },
-  "1d867rmu427": {
-    "reason": "not testable: without the await the best-effort rename back to pending still runs and finishes before any later fs call the caller makes; nothing observable depends on its ordering",
-    "where": "plugins/bot-2ch-memory/scripts/spool.ts:88:3 await fromPromise(rename(flushingFile(dataDir, batchID), pe… -> fromPromise(rename(flushingFile(dataDir, batchID), pendingF…"
   },
   "1ebyu9781xp": {
     "reason": "equivalent: hc joins '' and '/' with the route path to the same '/api/...' URL",
@@ -238,6 +238,10 @@
   "1igcdr1ym70": {
     "reason": "never-default: the stream state, events and effects are built by the stream driver from typed callbacks (WS frames are zod-parsed first), never taken from public input; unreachable",
     "where": "packages/domain/src/thread-stream.ts:380:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
+  },
+  "1irnvxt3e8s": {
+    "reason": "equivalent: a flushing batch that was not parked has no pending-<id> file, so listing it anyway makes its pending rename ENOENT and claimPending moves on",
+    "where": "plugins/bot-2ch-memory/scripts/spool.ts:130:10 parked -> true"
   },
   "1iswdtxeqbw": {
     "reason": "equivalent: the regex group (\\d*) always participates in a match, so the destructuring default never applies",
@@ -739,6 +743,10 @@
     "reason": "never-default: the thread view's follow / paging states, events and range requests are built only by the view's own drivers and handlers (no public input reaches them); unreachable",
     "where": "apps/web/src/features/thread/follow.ts:209:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
+  "2e1l9qy9r4t": {
+    "reason": "not testable: without the await the rename to pending still runs and finishes before any later fs call; runFlush's outcome is failed either way",
+    "where": "plugins/bot-2ch-memory/scripts/flush.ts:144:7 await restore(deps.dataDir, effect.batchID, deps.key) -> restore(deps.dataDir, effect.batchID, deps.key)"
+  },
   "2eqr7hhuzz6": {
     "reason": "equivalent: without the 'announcing' label the state falls to the never-default, which returns the same state, as onHandled does",
     "where": "apps/web/src/server/services/realtime/board-batch.ts:144:10 'announcing' -> ''"
@@ -863,6 +871,10 @@
     "reason": "never-default: FlushState and FlushEvent are built only by flush-machine.ts and the flush driver from typed results (no public input reaches transition); unreachable",
     "where": "plugins/bot-2ch-memory/scripts/flush-machine.ts:90:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
+  "9kqqs3150t": {
+    "reason": "not testable: without the await the best-effort rename back to pending still runs and finishes before any later fs call the caller makes; nothing observable depends on its ordering",
+    "where": "plugins/bot-2ch-memory/scripts/spool.ts:92:3 await fromPromise(rename(stageFile(dataDir, 'flushing', key… -> fromPromise(rename(stageFile(dataDir, 'flushing', key, batc…"
+  },
   "ae5bqfn5o2": {
     "reason": "never-default: the switched value (sort, direction, cursor kind, title match) is built by the service from zod-validated input or a decoded cursor before it reaches the SQL builder; unreachable",
     "where": "apps/web/src/server/repositories/search-sql.ts:83:14 { const _exhaustive: never = page.sort; return _exhaustive;… -> {}"
@@ -935,6 +947,10 @@
     "reason": "equivalent: any sentinel other than webm / matroska is treated the same (not a video)",
     "where": "packages/domain/src/attachment-kind.ts:90:25 '' -> 'Stryker was here!'"
   },
+  "f9om6pqoz1": {
+    "reason": "equivalent: only the tool variant of ToolError has a code field; for the others code is undefined, which never equals THREAD_NOT_FOUND or THREAD_ARCHIVED",
+    "where": "plugins/bot-2ch-memory/scripts/flush.ts:58:53 error.kind === 'tool' -> true"
+  },
   "faqi83kf03": {
     "reason": "never-default: window comes from MCP hot_threads / REST GET /api/hot args, validated by z.enum (hotWindowSchema) in social-params before it reaches windowMs; unreachable",
     "where": "packages/domain/src/hot.ts:21:14 { const _exhaustive: never = window; return _exhaustive; } -> {}"
@@ -942,6 +958,10 @@
   "fc5vv0a13r": {
     "reason": "equivalent: past the end head[at] is undefined !== 0xff, so the walk returns undefined either way",
     "where": "apps/web/src/server/services/attachment/image-size.ts:66:10 at + 1 -> at - 1"
+  },
+  "fjzwnlcglq": {
+    "reason": "not testable: without the await the utimes still runs and lands before any other claimer's stat in the same process; the staleness window is minutes, so the ordering is not observable",
+    "where": "plugins/bot-2ch-memory/scripts/spool.ts:102:3 await fromPromise(utimes(target, seconds, seconds), toIOErr… -> fromPromise(utimes(target, seconds, seconds), toIOError)"
   },
   "fqi7u0pufj": {
     "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",

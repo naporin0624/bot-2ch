@@ -39,7 +39,7 @@ export const isTransient = (error: ToolError): boolean => {
     case 'network':
       return true;
     case 'http':
-      return error.status >= 500;
+      return error.status === 429 || error.status >= 500;
     case 'tool':
       return error.code === 'RATE_LIMITED' || fieldOf(error.body, 'retryable') === true;
     case 'protocol':
@@ -55,10 +55,13 @@ export const failureEvent = (error: ToolError): Failure => (isTransient(error) ?
 
 const isThreadFull = (error: ToolError): boolean => error.kind === 'tool' && error.code === 'THREAD_FULL';
 
-/** A key already in use means the batch is on the board; THREAD_FULL moves to the part after the current one. */
+const isThreadGone = (error: ToolError): boolean => error.kind === 'tool' && (error.code === 'THREAD_NOT_FOUND' || error.code === 'THREAD_ARCHIVED');
+
+/** A key already in use means the batch is on the board; THREAD_FULL moves to the part after the current one; a gone thread is fatal. */
 export const postFailureEvent = (error: ToolError, sentKey: string, currentPart: number): PostEvent => {
   if (isKeyInUse(error, sentKey)) return { kind: 'posted' };
   if (isThreadFull(error)) return { kind: 'threadFull', part: currentPart + 1 };
+  if (isThreadGone(error)) return { kind: 'fatalError' };
   return failureEvent(error);
 };
 
@@ -81,7 +84,7 @@ const runClaim = async (deps: FlushDeps): Promise<Step> => {
   const { batchID, events } = claimed.value;
   const material = renderDigest(events, deps.meta);
   if (material === null) {
-    await discard(deps.dataDir, batchID);
+    await discard(deps.dataDir, batchID, deps.key);
     return { event: { kind: 'nothingToClaim' }, outcome: { kind: 'empty' } };
   }
   return { event: { kind: 'claimed', batchID, body: await bodyOf(material, deps) }, outcome: null };
@@ -94,7 +97,11 @@ const runResolve = async (deps: FlushDeps): Promise<Step> => {
 
 const runPost = async (deps: FlushDeps, effect: Extract<FlushEffect, { readonly kind: 'post' }>): Promise<Step> => {
   const sent = await deps.client.call('post', { thread_id: effect.threadID, author: deps.author, body: effect.body, idempotency_key: effect.idempotencyKey });
-  return sent.ok ? posted(sent.value) : eventOnly(postFailureEvent(sent.error, effect.idempotencyKey, deps.cache.get(deps.key)?.part ?? 1));
+  if (sent.ok) return posted(sent.value);
+  const event = postFailureEvent(sent.error, effect.idempotencyKey, deps.cache.get(deps.key)?.part ?? 1);
+  // The batch is parked; forgetting the thread makes the next flush resolve it again.
+  if (isThreadGone(sent.error)) deps.cache.delete(deps.key);
+  return eventOnly(event);
 };
 
 const runCreateNextPart = async (deps: FlushDeps, effect: Extract<FlushEffect, { readonly kind: 'createNextPart' }>): Promise<Step> => {
@@ -131,7 +138,7 @@ const runWorking = async (deps: FlushDeps, effect: Working): Promise<Step> => {
 const settle = async (deps: FlushDeps, effect: Terminal, settled: FlushOutcome | null): Promise<FlushOutcome> => {
   switch (effect.kind) {
     case 'discard':
-      await discard(deps.dataDir, effect.batchID);
+      await discard(deps.dataDir, effect.batchID, deps.key);
       return settled ?? { kind: 'posted', trip: null };
     case 'restore':
       await restore(deps.dataDir, effect.batchID, deps.key);

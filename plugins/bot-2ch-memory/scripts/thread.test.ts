@@ -16,15 +16,21 @@ const fakeClient = (handler: (call: Call) => Result<unknown, ToolError>) => {
   };
   return { calls, client };
 };
-const memoryCache = (initial: Record<string, ThreadRef> = {}): ThreadCache & { sets: [string, ThreadRef][] } => {
+const memoryCache = (initial: Record<string, ThreadRef> = {}): ThreadCache & { sets: [string, ThreadRef][]; deletes: string[] } => {
   const store = new Map(Object.entries(initial));
   const sets: [string, ThreadRef][] = [];
+  const deletes: string[] = [];
   return {
     sets,
+    deletes,
     get: (key) => store.get(key) ?? null,
     set: (key, ref) => {
       store.set(key, ref);
       sets.push([key, ref]);
+    },
+    delete: (key) => {
+      store.delete(key);
+      deletes.push(key);
     },
   };
 };

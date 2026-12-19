@@ -8,6 +8,7 @@ export type ThreadRef = { readonly threadID: string; readonly part: number };
 export type ThreadCache = {
   readonly get: (key: string) => ThreadRef | null;
   readonly set: (key: string, ref: ThreadRef) => void;
+  readonly delete: (key: string) => void;
 };
 
 type Listed = { readonly id: string; readonly title: string; readonly state: string };

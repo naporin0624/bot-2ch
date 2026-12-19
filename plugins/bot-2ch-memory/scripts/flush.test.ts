@@ -9,7 +9,7 @@ import type { SpoolEvent } from './events.ts';
 import { failureEvent, isTransient, postFailureEvent, rolloverFailureEvent, runFlush, type FlushDeps } from './flush.ts';
 import type { MCPClient, ToolError } from './mcp.ts';
 import { err, ok, type Result } from './result.ts';
-import { appendEvent } from './spool.ts';
+import { appendEvent, claim, STALE_FLUSH_MS } from './spool.ts';
 import type { RunCommand, RunError } from './summarize.ts';
 import type { ThreadCache, ThreadRef } from './thread.ts';
 
@@ -44,15 +44,21 @@ const fakeClient = (handler: (call: Call, index: number) => Result<unknown, Tool
   };
   return { calls, client };
 };
-const memoryCache = (initial: Record<string, ThreadRef> = {}): ThreadCache & { sets: [string, ThreadRef][] } => {
+const memoryCache = (initial: Record<string, ThreadRef> = {}): ThreadCache & { sets: [string, ThreadRef][]; deletes: string[] } => {
   const store = new Map(Object.entries(initial));
   const sets: [string, ThreadRef][] = [];
+  const deletes: string[] = [];
   return {
     sets,
+    deletes,
     get: (key) => store.get(key) ?? null,
     set: (key, ref) => {
       store.set(key, ref);
       sets.push([key, ref]);
+    },
+    delete: (key) => {
+      store.delete(key);
+      deletes.push(key);
     },
   };
 };
@@ -88,6 +94,9 @@ describe('isTransient', () => {
     ['HTTP 500', { kind: 'http', status: 500 }, true],
     ['HTTP 503', { kind: 'http', status: 503 }, true],
     ['HTTP 499', { kind: 'http', status: 499 }, false],
+    ['HTTP 429', { kind: 'http', status: 429 }, true],
+    ['HTTP 428', { kind: 'http', status: 428 }, false],
+    ['HTTP 430', { kind: 'http', status: 430 }, false],
     ['HTTP 403', { kind: 'http', status: 403 }, false],
     ['HTTP 401', { kind: 'http', status: 401 }, false],
     ['RATE_LIMITED', tool('RATE_LIMITED', { retryable: false }), true],
@@ -113,6 +122,9 @@ describe('event mapping', () => {
     expect(postFailureEvent(tool('THREAD_FULL'), SENT_KEY, 2)).toEqual({ kind: 'threadFull', part: 3 });
     expect(postFailureEvent({ kind: 'network', message: 'x' }, SENT_KEY, 2)).toEqual({ kind: 'transientError' });
     expect(postFailureEvent(tool('VALIDATION_FAILED', { message: 'invalid input: body' }), SENT_KEY, 2)).toEqual({ kind: 'fatalError' });
+    expect(postFailureEvent(tool('THREAD_NOT_FOUND', { retryable: true }), SENT_KEY, 2)).toEqual({ kind: 'fatalError' });
+    expect(postFailureEvent(tool('THREAD_ARCHIVED', { retryable: true }), SENT_KEY, 2)).toEqual({ kind: 'fatalError' });
+    expect(postFailureEvent({ kind: 'http', status: 429 }, SENT_KEY, 2)).toEqual({ kind: 'transientError' });
   });
 
   it('rolloverFailureEvent never answers threadFull', () => {
@@ -180,7 +192,7 @@ describe('runFlush', () => {
       if (name === 'list_threads') return ok({ threads: [{ id: 'T1', title: 'memory: o/r', state: 'open' }] });
       return name === 'post' ? err(tool('THREAD_FULL')) : ok({ thread_id: 'T2' });
     });
-    const cacheWithoutRef: ThreadCache = { get: () => null, set: cache.set };
+    const cacheWithoutRef: ThreadCache = { get: () => null, set: cache.set, delete: cache.delete };
     expect(await runFlush(depsWith(client, cacheWithoutRef))).toEqual({ kind: 'posted', trip: null });
     expect(calls.at(-1)?.args['title']).toBe('memory: o/r Part2');
   });
@@ -223,7 +235,9 @@ describe('runFlush', () => {
   it('restores the batch on 403 without retrying, so the next flush re-sends the same key', async () => {
     await spool();
     const forbidden = fakeClient(() => err({ kind: 'http', status: 403 }));
-    expect(await runFlush(depsWith(forbidden.client, cached()))).toEqual({ kind: 'failed' });
+    const cache = cached();
+    expect(await runFlush(depsWith(forbidden.client, cache))).toEqual({ kind: 'failed' });
+    expect(cache.deletes).toEqual([]);
     expect(forbidden.calls).toEqual([postCall()]);
     expect(spoolFiles()).toEqual([`${PENDING}s1-1000.jsonl`]);
     const later = fakeClient(() => ok({ no: 9 }));
@@ -274,15 +288,52 @@ describe('runFlush', () => {
     expect(own.calls).toEqual([postCall()]);
   });
 
-  it('posts a pending batch from another session before this session’s spool', async () => {
+  it('posts this session’s spool before a pending batch from another session', async () => {
     await spool();
     await runFlush(depsWith(fakeClient(() => err({ kind: 'http', status: 401 })).client, cached()));
     await appendEvent(dataDir, 's2', { kind: 'command', command: 'pnpm lint' });
     const { calls, client } = fakeClient(() => ok({}));
     await runFlush(depsWith(client, cached(), { sessionID: 's2', now: () => 3000 }));
-    expect(calls[0]?.args['idempotency_key']).toBe(SENT_KEY);
     await runFlush(depsWith(client, cached(), { sessionID: 's2', now: () => 3000 }));
-    expect(calls[1]?.args['idempotency_key']).toBe('mem-s2-3000');
+    expect(calls.map((call) => call.args['idempotency_key'])).toEqual(['mem-s2-3000', SENT_KEY]);
+  });
+
+  it('keeps posting new turns while a parked batch keeps failing', async () => {
+    await spool();
+    await runFlush(depsWith(fakeClient(() => err({ kind: 'http', status: 403 })).client, cached()));
+    await appendEvent(dataDir, 's2', { kind: 'command', command: 'pnpm lint' });
+    const { calls, client } = fakeClient(({ args }) => (args['idempotency_key'] === SENT_KEY ? err({ kind: 'http', status: 403 }) : ok({ no: 3 })));
+    expect(await runFlush(depsWith(client, cached(), { sessionID: 's2', now: () => 2000 }))).toEqual({ kind: 'posted', trip: null });
+    expect(calls.map((call) => call.args['idempotency_key'])).toEqual(['mem-s2-2000']);
+    expect(spoolFiles()).toEqual([`${PENDING}s1-1000.jsonl`]);
+  });
+
+  it('reclaims the batch of a crashed flush and posts it under its original key', async () => {
+    await spool();
+    await claim(dataDir, 's1', KEY, () => 1000);
+    const { calls, client } = fakeClient(() => ok({}));
+    expect(await runFlush(depsWith(client, cached(), { sessionID: 's2', now: () => 1000 + STALE_FLUSH_MS }))).toEqual({ kind: 'nothing' });
+    expect(calls).toEqual([]);
+    expect(await runFlush(depsWith(client, cached(), { sessionID: 's2', now: () => 1001 + STALE_FLUSH_MS }))).toEqual({ kind: 'posted', trip: null });
+    expect(calls).toEqual([postCall()]);
+    expect(spoolFiles()).toEqual([]);
+  });
+
+  it.each(['THREAD_NOT_FOUND', 'THREAD_ARCHIVED'])('forgets the cached thread on %s, parks the batch, and resolves the thread again next time', async (code) => {
+    await spool();
+    const cache = cached();
+    const gone = fakeClient(() => err(tool(code)));
+    expect(await runFlush(depsWith(gone.client, cache))).toEqual({ kind: 'failed' });
+    expect(gone.calls).toEqual([postCall()]);
+    expect(cache.deletes).toEqual([KEY]);
+    expect(cache.get(KEY)).toBeNull();
+    expect(spoolFiles()).toEqual([`${PENDING}s1-1000.jsonl`]);
+    const next = fakeClient(({ name }) => (name === 'list_threads' ? ok({ threads: [{ id: 'T7', title: 'memory: o/r', state: 'open' }] }) : ok({})));
+    expect(await runFlush(depsWith(next.client, cache, { now: () => 2000 }))).toEqual({ kind: 'posted', trip: null });
+    expect(next.calls.map((call) => [call.name, call.args['thread_id'] ?? null])).toEqual([
+      ['list_threads', null],
+      ['post', 'T7'],
+    ]);
   });
 
   describe('with a summarizer', () => {
