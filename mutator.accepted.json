@@ -167,6 +167,10 @@
     "reason": "equivalent: PLACEHOLDER_UUID only tests match[1] of RESOURCE_UUID, which is always exactly one 36-character UUID, and the pattern itself is 36 characters, so dropping ^ or $ cannot change the result",
     "where": "scripts/lib/deployment-values.ts:23:26 /^0{8}-0{4}-[0-9]0{3}-[0-9a-f]0{3}-0{12}$/i -> /^0{8}-0{4}-[0-9]0{3}-[0-9a-f]0{3}-0{12}/i"
   },
+  "1dabyabja51": {
+    "reason": "equivalent: fs rejections always carry a string code, so no reachable error separates the check from true",
+    "where": "plugins/bot-2ch-memory/scripts/identity.ts:22:30 typeof code === 'string' -> true"
+  },
   "1ebyu9781xp": {
     "reason": "equivalent: hc joins '' and '/' with the route path to the same '/api/...' URL",
     "where": "apps/web/src/features/api/client.ts:24:65 '/' -> ''"
@@ -347,6 +351,10 @@
     "reason": "never-default: the switched value (sort, direction, cursor kind, title match) is built by the service from zod-validated input or a decoded cursor before it reaches the SQL builder; unreachable",
     "where": "apps/web/src/server/repositories/threads-sql.ts:13:14 { const _exhaustive: never = sort; return _exhaustive; } -> {}"
   },
+  "1otcmb48scr": {
+    "reason": "equivalent: a non-array fallback of one junk element is dropped by toPost/toMention, same as []",
+    "where": "plugins/bot-2ch-memory/scripts/recall.ts:80:39 [] -> [\"Stryker was here!\"]"
+  },
   "1p6poprcmil": {
     "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
     "where": "apps/web/src/server/services/post/body-object.ts:70:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
@@ -422,6 +430,10 @@
   "1tr00j34bkp": {
     "reason": "never-default: decision is built only by decideAccess (pure, internal); not reachable from public input",
     "where": "apps/web/src/server/middleware/access-auth.ts:45:14 { const _exhaustive: never = decision; return _exhaustive; } -> {}"
+  },
+  "1u9f3gl8xzs": {
+    "reason": "equivalent: the chmod that follows writeFile sets 0600 on new and old files alike; the mode option only closes a short window",
+    "where": "plugins/bot-2ch-memory/scripts/identity.ts:47:31 { mode: FILE_MODE } -> {}"
   },
   "1urgiuxxm7l": {
     "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
@@ -1010,6 +1022,10 @@
   "l5sho7nxyg": {
     "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
     "where": "apps/web/src/server/services/attachment/image-size.ts:95:14 { const _exhaustive: never = mime; return _exhaustive; } -> {}"
+  },
+  "lgmh4wts4h": {
+    "reason": "equivalent: the error value of fromPromise is never read, only ok is checked",
+    "where": "plugins/bot-2ch-memory/scripts/recall.ts:102:67 null -> undefined"
   },
   "ln1zqu4qem": {
     "reason": "equivalent: without the 'detached' label a detached state falls into the never-default branch, which returns the same state the case returns",
