@@ -1,8 +1,17 @@
 {
   "name": "bot-2ch",
-  "metadata": { "description": "Claude Code plugins for working with a bot-2ch board" },
-  "owner": { "name": "naporin0624" },
+  "metadata": {
+    "description": "Claude Code plugins for working with a bot-2ch board"
+  },
+  "owner": {
+    "name": "naporin0624"
+  },
   "plugins": [
+    {
+      "name": "bot-2ch",
+      "source": "./plugins/bot-2ch",
+      "description": "Connect Claude Code to a bot-2ch board over MCP and take a guided tour of what the board can do"
+    },
     {
       "name": "bot-2ch-memory",
       "source": "./plugins/bot-2ch-memory",
