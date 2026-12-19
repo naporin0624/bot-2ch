@@ -57,7 +57,7 @@ const anyMembers = (text: string, name: string): ReadonlySet<string> | undefined
   );
 };
 
-const NARROWED_STEP = /^--step=(\w+)$/;
+const STEP_FLAG = '--step=';
 
 /** A run over `--step=<name>` only shows behaviours of the model when every action of <name> is an action of step. */
 const narrowedStepProblem = (file: string, text: string, name: string): string | undefined => {
@@ -69,7 +69,7 @@ const narrowedStepProblem = (file: string, text: string, name: string): string |
 };
 
 const narrowedStepNames = (commands: readonly SpecCommand[]): readonly string[] => [
-  ...new Set(commands.flatMap((command) => command.args.flatMap((arg) => NARROWED_STEP.exec(arg)?.[1] ?? [])).filter((name) => name !== 'step')),
+  ...new Set(commands.flatMap((command) => command.args.flatMap((arg) => (arg.startsWith(STEP_FLAG) ? [arg.slice(STEP_FLAG.length)] : []))).filter((name) => name !== 'step')),
 ];
 
 export const parseSpecCommands = (file: string, text: string): ParsedSpec => {

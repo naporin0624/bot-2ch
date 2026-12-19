@@ -119,6 +119,24 @@ describe('parseSpecCommands: narrowed steps', () => {
     expect(parseSpecCommands('specs/m.qnt', withBody(body))).toMatchObject({ kind: 'invalid' });
   });
 
+  it('accepts a trailing comma in a narrowed step', () => {
+    const body = ['  action step = any { a, b }', '  action pathStep = any { a, }'].join('\n');
+    expect(parseSpecCommands('specs/m.qnt', withBody(body))).toMatchObject({ kind: 'parsed' });
+  });
+
+  it('names every action that step does not take', () => {
+    const body = ['  action step = any { a }', '  action pathStep = any { a, x, y }'].join('\n');
+    expect(parseSpecCommands('specs/m.qnt', withBody(body))).toEqual({
+      kind: 'invalid',
+      problems: ['specs/m.qnt: --step=pathStep takes actions that step does not (x, y), so its traces need not be traces of the model'],
+    });
+  });
+
+  it('reads --step only from a flag that starts with it', () => {
+    const odd = 'mise exec -- quint run specs/m.qnt --main=correct --note--step=ghost --invariant=safety # holds';
+    expect(parseSpecCommands('specs/m.qnt', header(odd))).toMatchObject({ kind: 'parsed' });
+  });
+
   it('leaves --step=step to quint', () => {
     const plain = 'mise exec -- quint run specs/m.qnt --main=correct --step=step --invariant=safety # holds';
     expect(parseSpecCommands('specs/m.qnt', header(plain))).toMatchObject({ kind: 'parsed' });
