@@ -24,6 +24,7 @@
  *   mise exec -- quint run specs/memory-flush.qnt --main=flushBugCopy --invariant=noDuplicate --max-samples 10000 --max-steps 30    # violated (bug instance)
  *   mise exec -- quint run specs/memory-flush.qnt --main=flushBugNewID --invariant=noDuplicate --max-samples 10000 --max-steps 30   # violated (bug instance)
  *   mise exec -- quint run specs/memory-flush.qnt --main=flushCorrect --invariant=neverLostResponse --max-samples 10000 --max-steps 30 # violated by design (witness)
+ *   mise exec -- quint run specs/memory-flush.qnt --main=flushCorrect --invariant=neverDedup --max-samples 10000 --max-steps 30        # violated by design (witness)
  *   mise exec -- quint run specs/memory-flush.qnt --main=flushCorrect --invariant=neverReclaimed --max-samples 10000 --max-steps 30    # violated by design (witness)
  *   mise exec -- quint run specs/memory-flush.qnt --main=flushCorrect --invariant=neverRolledOver --max-samples 10000 --max-steps 30   # violated by design (witness)
  */
@@ -58,6 +59,8 @@ module memoryFlush {
     board: List[Post],
     procs: str -> Proc,
     lost: int,
+    /** calls the board answered from an earlier post with the same key (a resend after a lost response). */
+    dedups: int,
     reclaims: int,
     rollovers: int,
   }
@@ -95,14 +98,14 @@ module memoryFlush {
   }
 
   /** The board's answer to post / create_thread with key = batch: duplicate on the same part, key-in-use elsewhere. */
-  pure def serve(board: List[Post], post: Post, create: bool): { board: List[Post], reply: Reply } =
+  pure def serve(board: List[Post], post: Post, create: bool): { board: List[Post], reply: Reply, dedup: bool } =
     val earlier = board.select(p => p.key == post.key)
     if (earlier.length() > 0)
-      { board: board, reply: if (earlier[0].part == post.part) Applied else KeyInUse }
+      { board: board, reply: if (earlier[0].part == post.part) Applied else KeyInUse, dedup: true }
     else if (not(create) and postsIn(board, post.part) >= PART_CAP)
-      { board: board, reply: Full }
+      { board: board, reply: Full, dedup: false }
     else
-      { board: board.append(post), reply: Applied }
+      { board: board.append(post), reply: Applied, dedup: false }
 
   pure def answer(reply: Reply, part: int): Ev = match reply {
     | Applied => EvPosted
@@ -115,9 +118,10 @@ module memoryFlush {
   pure def call(st: World, pid: str, s: Attempt, create: bool, net: Net): World =
     val served = serve(st.board, { key: s.batch, events: st.flushing.get(s.batch), part: s.part }, create)
     val proc = st.procs.get(pid)
+    val dedups = if (served.dedup) st.dedups + 1 else st.dedups
     match net {
-      | Ok => settle({ ...st, board: served.board }, pid, flush(proc, answer(served.reply, s.part)))
-      | Lost => settle({ ...st, board: served.board, lost: st.lost + 1 }, pid, flush(proc, EvTransient))
+      | Ok => settle({ ...st, board: served.board, dedups: dedups }, pid, flush(proc, answer(served.reply, s.part)))
+      | Lost => settle({ ...st, board: served.board, dedups: dedups, lost: st.lost + 1 }, pid, flush(proc, EvTransient))
       | Transient => settle(st, pid, flush(proc, EvTransient))
       | Fatal => settle(st, pid, flush(proc, EvFatal))
     }
@@ -143,6 +147,7 @@ module memoryFlush {
       board: List(),
       procs: PIDS.mapBy(_ => Idle),
       lost: 0,
+      dedups: 0,
       reclaims: 0,
       rollovers: 0,
     },
@@ -252,6 +257,7 @@ module memoryFlush {
 
   // --- reachability witnesses (violated by design) ---
   val neverLostResponse = w.lost == 0
+  val neverDedup = w.dedups == 0
   val neverReclaimed = w.reclaims == 0
   val neverRolledOver = w.rollovers == 0
 }
