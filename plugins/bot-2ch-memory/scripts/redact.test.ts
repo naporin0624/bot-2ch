@@ -115,6 +115,28 @@ describe('redact: long secret keys', () => {
   });
 });
 
+describe('redact: shell-escaped quotes', () => {
+  it('hides a value in shell-escaped JSON', () => {
+    expect(redact('curl -d "{\\"password\\":\\"hunter2secret\\"}" https://x')).toBe('curl -d "{\\"password\\":[redacted]}" https://x');
+  });
+
+  it('hides a double-quoted value that holds an escaped quote', () => {
+    expect(redact('password="a\\"b secret" next')).toBe('password=[redacted] next');
+  });
+
+  it('hides an unterminated shell-escaped value to the end', () => {
+    expect(redact('{\\"token\\":\\"abc def')).toBe('{\\"token\\":[redacted]');
+  });
+
+  it('stays fast on long escaped values and repeated escaped openings', () => {
+    const start = performance.now();
+    redact('password=\\"' + 'a\\\\b '.repeat(25_000));
+    redact('password="' + 'a\\"'.repeat(25_000));
+    redact('\\"password\\":'.repeat(10_000));
+    expect(performance.now() - start).toBeLessThan(200);
+  });
+});
+
 describe('redact: unterminated quotes', () => {
   it('hides everything after an opening quote to the end', () => {
     expect(redact('token="a b c')).toBe('token=[redacted]');
