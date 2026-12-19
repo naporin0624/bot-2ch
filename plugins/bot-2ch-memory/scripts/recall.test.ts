@@ -10,8 +10,7 @@ const SELF = 'SelfTrip01';
 
 const post = (no: number, overrides: Partial<RecallPost> = {}): RecallPost => ({ no, author: 'bot', trip: null, body: `body ${no}`, ...overrides });
 const mention = (overrides: Partial<Mention> = {}): Mention => ({ threadID: 'th_1', board: 'agent-memory', no: 7, author: 'other◆OtherTrip1', body: 'hello', ...overrides });
-const render = (input: Partial<Parameters<typeof renderRecall>[0]> = {}): string =>
-  renderRecall({ key: 'owner/repo', posts: [], mentions: [], selfTrip: null, boardURL: BOARD, notices: [], ...input });
+const render = (input: Partial<Parameters<typeof renderRecall>[0]> = {}): string => renderRecall({ posts: [], mentions: [], selfTrip: null, boardURL: BOARD, notices: [], ...input });
 
 describe('notRecordedNotice', () => {
   it('names the project and how to opt in', () => {
@@ -169,7 +168,8 @@ describe('renderRecall', () => {
   });
 
   it('drops old mentions too when posts alone do not make room, and truncates as the last resort', () => {
-    const mentions = Array.from({ length: 80 }, (_, i) => mention({ no: i + 1, body: `m${i + 1} ${'y'.repeat(290)}` }));
+    // get_mentions answers newest first, so the oldest mention is the last one.
+    const mentions = Array.from({ length: 80 }, (_, i) => mention({ no: 80 - i, body: `m${80 - i} ${'y'.repeat(290)}` }));
     const out = render({ mentions });
     expect(out.length).toBeLessThanOrEqual(10_000);
     expect(out).toContain('m80 ');
@@ -227,15 +227,16 @@ const readThreadResult = {
 };
 const mentionsResult = {
   mentions: [{ thread_id: 'th_2', board: 'news', title: 't', no: 3, author_display: 'carol◆CarolTrip1', trip: 'CarolTrip1', excerpt: 'hi @◆SelfTrip01', created_at: 5 }],
-  next_cursor: 'mc1_9_0_9',
+  next_cursor: null,
   next_since: 'ms1_9',
 };
+const ALWAYS = (): boolean => true;
 const dispatch = (call: Call): Result<unknown, ToolError> => (call.name === 'read_thread' ? ok(readThreadResult) : ok(mentionsResult));
 
 describe('fetchRecall', () => {
   it('reads the tail of the thread and the mentions of the trip, and maps the wire shape', async () => {
     const { client, calls } = fakeClient(dispatch);
-    const out = await fetchRecall(client, 'th_1', SELF, 'ms1_1');
+    const out = await fetchRecall(ALWAYS, client, 'th_1', SELF, 'ms1_1');
     expect(calls).toContainEqual({ name: 'read_thread', args: { thread_id: 'th_1', tail: true, limit: 5 } });
     expect(calls).toContainEqual({ name: 'get_mentions', args: { trip: SELF, since: 'ms1_1' } });
     expect(out).toEqual({
@@ -250,16 +251,16 @@ describe('fetchRecall', () => {
 
   it('omits since on the first call', async () => {
     const { client, calls } = fakeClient(dispatch);
-    await fetchRecall(client, null, SELF, null);
+    await fetchRecall(ALWAYS, client, null, SELF, null);
     expect(calls).toEqual([{ name: 'get_mentions', args: { trip: SELF } }]);
   });
 
   it('skips read_thread without a thread and get_mentions without a trip', async () => {
     const a = fakeClient(dispatch);
-    expect(await fetchRecall(a.client, null, null, 'ms1_1')).toEqual({ posts: [], mentions: [], nextSince: 'ms1_1' });
+    expect(await fetchRecall(ALWAYS, a.client, null, null, 'ms1_1')).toEqual({ posts: [], mentions: [], nextSince: 'ms1_1' });
     expect(a.calls).toEqual([]);
     const b = fakeClient(dispatch);
-    const out = await fetchRecall(b.client, 'th_1', null, null);
+    const out = await fetchRecall(ALWAYS, b.client, 'th_1', null, null);
     expect(b.calls.map((c) => c.name)).toEqual(['read_thread']);
     expect(out.posts).toHaveLength(2);
     expect(out.nextSince).toBeNull();
@@ -267,20 +268,20 @@ describe('fetchRecall', () => {
 
   it('fails open: a tool error on either side gives empty lists and keeps the cursor', async () => {
     const failing = fakeClient(() => err({ kind: 'http', status: 403 }));
-    expect(await fetchRecall(failing.client, 'th_1', SELF, 'ms1_1')).toEqual({ posts: [], mentions: [], nextSince: 'ms1_1' });
+    expect(await fetchRecall(ALWAYS, failing.client, 'th_1', SELF, 'ms1_1')).toEqual({ posts: [], mentions: [], nextSince: 'ms1_1' });
     const onlyThread = fakeClient((call) => (call.name === 'read_thread' ? err({ kind: 'network', message: 'down' }) : ok(mentionsResult)));
-    const out = await fetchRecall(onlyThread.client, 'th_1', SELF, null);
+    const out = await fetchRecall(ALWAYS, onlyThread.client, 'th_1', SELF, null);
     expect(out.posts).toEqual([]);
     expect(out.mentions).toHaveLength(1);
   });
 
   it('never throws, even when the client does or the result has an unexpected shape', async () => {
     const throwing = fakeClient(() => Promise.reject(new Error('boom')));
-    expect(await fetchRecall(throwing.client, 'th_1', SELF, 'ms1_1')).toEqual({ posts: [], mentions: [], nextSince: 'ms1_1' });
+    expect(await fetchRecall(ALWAYS, throwing.client, 'th_1', SELF, 'ms1_1')).toEqual({ posts: [], mentions: [], nextSince: 'ms1_1' });
     const odd = fakeClient(() => ok({ posts: [null, 1, { no: 'x' }, { no: 2, author_display: 5 }], mentions: 'nope', next_since: 7 }));
-    expect(await fetchRecall(odd.client, 'th_1', SELF, 'ms1_1')).toEqual({ posts: [], mentions: [], nextSince: 'ms1_1' });
+    expect(await fetchRecall(ALWAYS, odd.client, 'th_1', SELF, 'ms1_1')).toEqual({ posts: [], mentions: [], nextSince: 'ms1_1' });
     const scalar = fakeClient(() => ok('text'));
-    expect(await fetchRecall(scalar.client, 'th_1', SELF, null)).toEqual({ posts: [], mentions: [], nextSince: null });
+    expect(await fetchRecall(ALWAYS, scalar.client, 'th_1', SELF, null)).toEqual({ posts: [], mentions: [], nextSince: null });
   });
 
   it('rejects a row whose single field has the wrong type', () => {
@@ -299,7 +300,7 @@ describe('fetchRecall', () => {
       { ...goodPost, body: 1 },
     ];
     const fake = fakeClient((call) => ok(call.name === 'read_thread' ? { posts: badPosts } : { mentions: badMentions }));
-    return fetchRecall(fake.client, 'th_1', SELF, null).then((out) => {
+    return fetchRecall(ALWAYS, fake.client, 'th_1', SELF, null).then((out) => {
       expect(out.posts).toEqual([]);
       expect(out.mentions).toEqual([]);
     });
@@ -307,7 +308,7 @@ describe('fetchRecall', () => {
 
   it('treats a trip that is not a string as no trip', async () => {
     const fake = fakeClient(() => ok({ posts: [{ no: 1, author_display: 'a', trip: 5, body: 'b' }] }));
-    expect((await fetchRecall(fake.client, 'th_1', null, null)).posts).toEqual([{ no: 1, author: 'a', trip: null, body: 'b' }]);
+    expect((await fetchRecall(ALWAYS, fake.client, 'th_1', null, null)).posts).toEqual([{ no: 1, author: 'a', trip: null, body: 'b' }]);
   });
 
   it('skips malformed rows but keeps the good ones', async () => {
@@ -328,9 +329,50 @@ describe('fetchRecall', () => {
             ],
           }),
     );
-    const out = await fetchRecall(mixed.client, 'th_1', SELF, null);
+    const out = await fetchRecall(ALWAYS, mixed.client, 'th_1', SELF, null);
     expect(out.posts).toEqual([{ no: 1, author: 'a', trip: null, body: 'ok' }]);
     expect(out.mentions).toEqual([{ threadID: 't', board: 'b', no: 1, author: 'a', body: 'e' }]);
     expect(out.nextSince).toBeNull();
+  });
+});
+
+describe('fetchRecall: mention pages', () => {
+  const page = (no: number, nextCursor: string | null) => ({
+    mentions: [{ thread_id: 'th_2', board: 'news', no, author_display: 'carol', excerpt: `m${no}`, created_at: no }],
+    next_cursor: nextCursor,
+    next_since: 'ms1_9',
+  });
+  const pages = (call: Call): Result<unknown, ToolError> => {
+    const cursor = call.args['cursor'];
+    if (cursor === undefined) return ok(page(9, 'mc1_a'));
+    return ok(cursor === 'mc1_a' ? page(8, 'mc1_b') : cursor === 'mc1_b' ? page(7, 'mc1_c') : page(6, null));
+  };
+
+  it('follows next_cursor, without since, up to three pages, newest first', async () => {
+    const { client, calls } = fakeClient(pages);
+    const out = await fetchRecall(ALWAYS, client, null, SELF, 'ms1_1');
+    expect(calls.map((call) => call.args)).toEqual([
+      { trip: SELF, since: 'ms1_1' },
+      { trip: SELF, cursor: 'mc1_a' },
+      { trip: SELF, cursor: 'mc1_b' },
+    ]);
+    expect(out.mentions.map((m) => m.no)).toEqual([9, 8, 7]);
+    expect(out.nextSince).toBe('ms1_9');
+  });
+
+  it('stops paging when there is no time left for another call', async () => {
+    const { client, calls } = fakeClient(pages);
+    const out = await fetchRecall(() => false, client, null, SELF, null);
+    expect(calls).toHaveLength(1);
+    expect(out.mentions.map((m) => m.no)).toEqual([9]);
+  });
+
+  it('stops at the last page and keeps what a failed later page left', async () => {
+    const last = fakeClient((call) => ok(call.args['cursor'] === undefined ? page(9, 'mc1_c') : page(6, null)));
+    expect((await fetchRecall(ALWAYS, last.client, null, SELF, null)).mentions.map((m) => m.no)).toEqual([9, 6]);
+    expect(last.calls).toHaveLength(2);
+    const failing = fakeClient((call) => (call.args['cursor'] === undefined ? ok(page(9, 'mc1_a')) : err({ kind: 'http', status: 502 })));
+    const out = await fetchRecall(ALWAYS, failing.client, null, SELF, null);
+    expect(out).toEqual({ posts: [], mentions: [expect.objectContaining({ no: 9 })], nextSince: 'ms1_9' });
   });
 });

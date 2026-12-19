@@ -2,7 +2,7 @@ import type { Agent, MemoryConfig } from './config.ts';
 import { readSince } from './cursor.ts';
 import { loadIdentity } from './identity.ts';
 import type { MCPClient } from './mcp.ts';
-import { fetchRecall, renderRecall } from './recall.ts';
+import { fetchRecall, renderRecall, type CanPage } from './recall.ts';
 import type { ThreadCache } from './thread.ts';
 
 export const SECRET_NOTICE = 'trip の secret を自動で作りました。他のマシンでも同じ◆にするには secret を設定してください。';
@@ -14,6 +14,7 @@ export type RecallDeps = {
   readonly dataDir: string;
   readonly client: MCPClient;
   readonly cache: ThreadCache;
+  readonly canPage: CanPage;
 };
 
 /** cursor is saved only after the text is printed, so a cut-off session start does not skip mentions. */
@@ -24,9 +25,8 @@ export const recallFor = async (deps: RecallDeps): Promise<RecallOutput> => {
   const identity = await loadIdentity(deps.dataDir, deps.config.secret, deps.agent);
   const trip = identity.ok ? identity.value.trip : null;
   const since = trip === null ? null : await readSince(deps.dataDir, trip);
-  const recalled = await fetchRecall(deps.client, deps.cache.get(deps.key)?.threadID ?? null, trip, since);
+  const recalled = await fetchRecall(deps.canPage, deps.client, deps.cache.get(deps.key)?.threadID ?? null, trip, since);
   const text = renderRecall({
-    key: deps.key,
     posts: recalled.posts,
     mentions: recalled.mentions,
     selfTrip: trip,

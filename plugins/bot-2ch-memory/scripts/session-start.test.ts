@@ -51,7 +51,7 @@ describe('recallFor', () => {
     storeIdentity('s3cr3t', TRIP);
     await saveSince(dirs.data, TRIP, 'c0');
     const { client, call } = fakeClient({ read_thread: POSTS, get_mentions: { mentions: [], next_since: 'c1' } });
-    const recalled = await recallFor({ agent: 'claude-code', config: config(null), key: KEY, dataDir: dirs.data, client, cache: cacheWith({ threadID: 'th_1', part: 1 }) });
+    const recalled = await recallFor({ canPage: () => true, agent: 'claude-code', config: config(null), key: KEY, dataDir: dirs.data, client, cache: cacheWith({ threadID: 'th_1', part: 1 }) });
     expect(call.mock.calls).toEqual([
       ['read_thread', { thread_id: 'th_1', tail: true, limit: 5 }],
       ['get_mentions', { trip: TRIP, since: 'c0' }],
@@ -63,23 +63,23 @@ describe('recallFor', () => {
 
   it('never looks a thread up at session start and skips mentions without a trip', async () => {
     const { client, call } = fakeClient({});
-    const recalled = await recallFor({ agent: 'claude-code', config: config('given'), key: KEY, dataDir: dirs.data, client, cache: cacheWith(null) });
+    const recalled = await recallFor({ canPage: () => true, agent: 'claude-code', config: config('given'), key: KEY, dataDir: dirs.data, client, cache: cacheWith(null) });
     expect(call).not.toHaveBeenCalled();
     expect(recalled).toEqual({ text: '', cursor: null });
   });
 
   it('tells the user once that it made the secret', async () => {
     const { client } = fakeClient({});
-    const first = await recallFor({ agent: 'claude-code', config: config(null), key: KEY, dataDir: dirs.data, client, cache: cacheWith(null) });
+    const first = await recallFor({ canPage: () => true, agent: 'claude-code', config: config(null), key: KEY, dataDir: dirs.data, client, cache: cacheWith(null) });
     expect(first.text).toBe(SECRET_NOTICE);
-    const second = await recallFor({ agent: 'claude-code', config: config(null), key: KEY, dataDir: dirs.data, client, cache: cacheWith(null) });
+    const second = await recallFor({ canPage: () => true, agent: 'claude-code', config: config(null), key: KEY, dataDir: dirs.data, client, cache: cacheWith(null) });
     expect(second.text).toBe('');
   });
 
   it('reads only the trip of its own agent', async () => {
     storeIdentity('s3cr3t', TRIP);
     const { client, call } = fakeClient({ get_mentions: { mentions: [] } });
-    await recallFor({ agent: 'codex', config: config(null), key: KEY, dataDir: dirs.data, client, cache: cacheWith(null) });
+    await recallFor({ canPage: () => true, agent: 'codex', config: config(null), key: KEY, dataDir: dirs.data, client, cache: cacheWith(null) });
     expect(call).not.toHaveBeenCalled();
   });
 
@@ -87,14 +87,14 @@ describe('recallFor', () => {
     storeIdentity('s3cr3t', TRIP);
     await saveSince(dirs.data, TRIP, 'c0');
     const { client } = fakeClient({ get_mentions: { mentions: [], next_since: 'c0' } });
-    const recalled = await recallFor({ agent: 'claude-code', config: config(null), key: KEY, dataDir: dirs.data, client, cache: cacheWith(null) });
+    const recalled = await recallFor({ canPage: () => true, agent: 'claude-code', config: config(null), key: KEY, dataDir: dirs.data, client, cache: cacheWith(null) });
     expect(recalled.cursor).toBeNull();
   });
 
   it('keeps the cursor when the board gives none', async () => {
     storeIdentity('s3cr3t', TRIP);
     const { client, call } = fakeClient({ get_mentions: { mentions: [] } });
-    const recalled = await recallFor({ agent: 'claude-code', config: config(null), key: KEY, dataDir: dirs.data, client, cache: cacheWith(null) });
+    const recalled = await recallFor({ canPage: () => true, agent: 'claude-code', config: config(null), key: KEY, dataDir: dirs.data, client, cache: cacheWith(null) });
     expect(call.mock.calls).toEqual([['get_mentions', { trip: TRIP }]]);
     expect(recalled.cursor).toBeNull();
   });
@@ -103,7 +103,7 @@ describe('recallFor', () => {
     const file = join(dirs.data, 'file');
     writeFileSync(file, '');
     const { client } = fakeClient({ read_thread: POSTS });
-    const recalled = await recallFor({ agent: 'claude-code', config: config(null), key: KEY, dataDir: file, client, cache: cacheWith({ threadID: 'th_1', part: 1 }) });
+    const recalled = await recallFor({ canPage: () => true, agent: 'claude-code', config: config(null), key: KEY, dataDir: file, client, cache: cacheWith({ threadID: 'th_1', part: 1 }) });
     expect(recalled.text).toContain('前回の作業');
     expect(recalled.text).not.toContain(SECRET_NOTICE);
     expect(recalled.cursor).toBeNull();

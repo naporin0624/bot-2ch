@@ -6,7 +6,6 @@ export type RecallPost = { readonly no: number; readonly author: string; readonl
 export type Mention = { readonly threadID: string; readonly board: string; readonly no: number; readonly author: string; readonly body: string };
 
 export type RecallInput = {
-  readonly key: string;
   readonly posts: readonly RecallPost[];
   readonly mentions: readonly Mention[];
   readonly selfTrip: string | null;
@@ -21,6 +20,8 @@ const MAX_CHARS = 10_000;
 const OTHER_EXCERPT = 300;
 const SELF_EXCERPT = 1500;
 const TAIL_LIMIT = 5;
+// Three pages of mentions already overflow the 10,000-character context, which keeps the newest anyway.
+const MENTION_PAGES = 3;
 // CR, LF, VT, FF, NEL, LS and PS: every character a line splitter or a terminal may treat as a break.
 const LINE_BREAK = new RegExp('\\r\\n?|[\\n\\v\\f\\u0085\\u2028\\u2029]');
 const TRIP_PATTERN = /^[A-Za-z0-9_-]{10}$/;
@@ -66,11 +67,11 @@ const assemble = (notices: readonly string[], blocks: readonly string[]): string
   return [head.join('\n'), ...blocks].join('\n\n');
 };
 
-// The oldest posts go first, then the oldest mentions; notices stay.
+// Posts come oldest first and mentions newest first: the oldest posts go first, then the oldest mentions; notices stay.
 const fit = (notices: readonly string[], posts: readonly string[], mentions: readonly string[]): string => {
   const text = assemble(notices, [...posts, ...mentions]);
   if (text.length <= MAX_CHARS || (posts.length === 0 && mentions.length === 0)) return text;
-  return posts.length > 0 ? fit(notices, posts.slice(1), mentions) : fit(notices, posts, mentions.slice(1));
+  return posts.length > 0 ? fit(notices, posts.slice(1), mentions) : fit(notices, posts, mentions.slice(0, -1));
 };
 
 const clamp = (text: string): string => text.slice(0, MAX_CHARS).replace(/[\uD800-\uDBFF]$/, '');
@@ -117,13 +118,30 @@ const nextSinceOf = (result: unknown, since: string | null): string | null => {
   return typeof next === 'string' ? next : since;
 };
 
-/** Fail-open: any error leaves its side empty (and the cursor where it was). */
-export const fetchRecall = async (client: MCPClient, threadID: string | null, trip: string | null, since: string | null): Promise<Recalled> => {
+/** Whether another call still fits in the hook's time. */
+export type CanPage = () => boolean;
+
+// A cursor continues the poll its first page started (the board refuses since next to it); every page has the same next_since.
+const laterMentions = async (canPage: CanPage, client: MCPClient, trip: string, cursor: unknown, pagesLeft: number): Promise<readonly unknown[]> => {
+  if (typeof cursor !== 'string' || pagesLeft === 0 || !canPage()) return [];
+  const page = await callSafely(client, 'get_mentions', { trip, cursor });
+  return [...rowsOf(page, 'mentions'), ...(await laterMentions(canPage, client, trip, field(page, 'next_cursor'), pagesLeft - 1))];
+};
+
+const readMentions = async (canPage: CanPage, client: MCPClient, trip: string | null, since: string | null): Promise<{ readonly rows: readonly unknown[]; readonly nextSince: string | null }> => {
+  if (trip === null) return { rows: [], nextSince: since };
+  const first = await callSafely(client, 'get_mentions', { trip, ...(since === null ? {} : { since }) });
+  const later = await laterMentions(canPage, client, trip, field(first, 'next_cursor'), MENTION_PAGES - 1);
+  return { rows: [...rowsOf(first, 'mentions'), ...later], nextSince: nextSinceOf(first, since) };
+};
+
+/** Fail-open: any error leaves its side empty (and the cursor where it was). Mentions follow up to three pages while time allows. */
+export const fetchRecall = async (canPage: CanPage, client: MCPClient, threadID: string | null, trip: string | null, since: string | null): Promise<Recalled> => {
   const thread = threadID === null ? null : await callSafely(client, 'read_thread', { thread_id: threadID, tail: true, limit: TAIL_LIMIT });
-  const mentions = trip === null ? null : await callSafely(client, 'get_mentions', { trip, ...(since === null ? {} : { since }) });
+  const mentions = await readMentions(canPage, client, trip, since);
   return {
     posts: rowsOf(thread, 'posts').flatMap((row) => toPost(row) ?? []),
-    mentions: rowsOf(mentions, 'mentions').flatMap((row) => toMention(row) ?? []),
-    nextSince: nextSinceOf(mentions, since),
+    mentions: mentions.rows.flatMap((row) => toMention(row) ?? []),
+    nextSince: mentions.nextSince,
   };
 };
