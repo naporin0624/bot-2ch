@@ -2,7 +2,7 @@ import { AttachmentNotFoundError, StorageUnavailableError, UploadsUnavailableErr
 import type { Attachment, AttachmentID, EpochMillis } from '@bot-2ch/domain/model';
 import { errAsync, okAsync, ResultAsync } from 'neverthrow';
 import type { AttachmentRecord, AttachmentRepository, FileStore } from '../../repositories/ports';
-import { frameKeys, fx as sheetFx, transition as sheetTransition } from '@bot-2ch/domain/frame-sheet';
+import { FRAME_CLAIM_TTL_MS, frameKeys, fx as sheetFx, transition as sheetTransition } from '@bot-2ch/domain/frame-sheet';
 import type { FrameKeys, FrameSheet, FrameSheetEvent } from '@bot-2ch/domain/frame-sheet';
 import type { FrameMaker } from '../../repositories/media';
 import { FRAME_COUNT } from '../../repositories/media';
@@ -27,7 +27,7 @@ export type DeliveryError = AttachmentNotFoundError | UploadsUnavailableError | 
 
 export type DeliveryDeps = {
   readonly attachments: Pick<AttachmentRepository, 'require'>;
-  readonly files: Pick<FileStore, 'get' | 'find' | 'has' | 'put'>;
+  readonly files: Pick<FileStore, 'get' | 'find' | 'has' | 'put' | 'claim' | 'delete'>;
   /** undefined when the R2 S3 credentials are not configured: links are refused. */
   readonly signer: ObjectURLSigner | undefined;
   /** undefined without the MEDIA binding: a video comes back as a link alone. */
@@ -102,7 +102,14 @@ const save = (deps: DeliveryDeps, attachment: Attachment, key: string, bytes: Ui
       return okAsync(undefined);
     });
 
-/** fx(state) after a make: save the sheet or the failure marker (specs/video-frames.qnt). */
+/** The claim's TTL frees it if this delete fails. */
+const release = (deps: DeliveryDeps, attachment: Attachment, key: string): ResultAsync<void, never> =>
+  deps.files.delete(key).orElse((error) => {
+    console.error('[attachment] frames: R2 release failed', attachment.id, error.cause);
+    return okAsync(undefined);
+  });
+
+/** fx(state) after a make: save the sheet or the failure marker, then release the claim (specs/video-frames.qnt). */
 const runSheetFx = (deps: DeliveryDeps, attachment: Attachment, keys: FrameKeys, state: FrameSheet, sheet: Uint8Array): ResultAsync<void, never> =>
   sheetFx(state).reduce<ResultAsync<void, never>>((acc, effect) => {
     switch (effect.kind) {
@@ -112,6 +119,8 @@ const runSheetFx = (deps: DeliveryDeps, attachment: Attachment, keys: FrameKeys,
         return acc.andThen(() => save(deps, attachment, keys.sheet, sheet, 'image/jpeg'));
       case 'saveMarker':
         return acc.andThen(() => save(deps, attachment, keys.marker, MARKER_BODY, 'text/plain'));
+      case 'release':
+        return acc.andThen(() => release(deps, attachment, keys.making));
       default: {
         const _exhaustive: never = effect;
         return _exhaustive;
@@ -123,7 +132,7 @@ const warnOversize = (attachment: Attachment, outcome: Outcome, next: FrameSheet
   if (outcome.kind === 'made' && next.kind === 'failed') console.warn('[attachment] frames: sheet over the cap', attachment.id, outcome.sheet.length);
 };
 
-/** The make started by a fetch that found nothing: runs after the response. */
+/** The make of the fetch that won the claim: runs after the response. */
 const makeJob = (deps: DeliveryDeps, make: FrameMaker, found: Attached, making: FrameSheet): ResultAsync<void, never> =>
   outcomeOf(deps, make, found).andThen((outcome) => {
     const next = sheetTransition(making, toEvent(outcome));
@@ -131,9 +140,9 @@ const makeJob = (deps: DeliveryDeps, make: FrameMaker, found: Attached, making: 
     return runSheetFx(deps, found.attachment, frameKeys(found.key), next, outcome.kind === 'made' ? outcome.sheet : NO_BYTES);
   });
 
-/** No sheet and no marker: absent → making, whose fx is the make, run after the response. */
-const startMake = (deps: DeliveryDeps, make: FrameMaker, found: Attached): FramePreview => {
-  const making = sheetTransition({ kind: 'absent' }, { kind: 'requested' });
+/** absent → making{self} (claim won: fx is the make, run after the response) or making{other} (a racing fetch makes it). */
+const startMake = (deps: DeliveryDeps, make: FrameMaker, found: Attached, won: boolean): FramePreview => {
+  const making = sheetTransition({ kind: 'absent' }, won ? { kind: 'claimed' } : { kind: 'claimLost' });
   for (const effect of sheetFx(making)) {
     if (effect.kind === 'make')
       deps.defer(
@@ -146,13 +155,23 @@ const startMake = (deps: DeliveryDeps, make: FrameMaker, found: Attached): Frame
   return PENDING;
 };
 
+/** No sheet and no marker: only the fetch whose conditional put of frames/making wins starts a make. */
+const claimMake = (deps: DeliveryDeps, make: FrameMaker, found: Attached, keys: FrameKeys): ResultAsync<FramePreview, never> =>
+  deps.files
+    .claim(keys.making, deps.now(), FRAME_CLAIM_TTL_MS)
+    .map((won) => startMake(deps, make, found, won))
+    .orElse((error) => {
+      console.error('[attachment] frames: R2 claim failed', found.attachment.id, error.cause);
+      return okAsync(NO_PREVIEW);
+    });
+
 const toFrames = (sheet: Uint8Array): FramePreview => ({ kind: 'frames', count: FRAME_COUNT, data: toBase64(sheet) });
 
 const readSheet = (deps: DeliveryDeps, make: FrameMaker, found: Attached): ResultAsync<FramePreview, StorageUnavailableError> => {
   const keys = frameKeys(found.key);
   return deps.files.find(keys.sheet).andThen((stored) => {
     if (stored !== undefined) return readAll(stored).map(toFrames);
-    return deps.files.has(keys.marker).map((marked) => (marked ? NO_PREVIEW : startMake(deps, make, found)));
+    return deps.files.has(keys.marker).andThen((marked) => (marked ? okAsync(NO_PREVIEW) : claimMake(deps, make, found, keys)));
   });
 };
 

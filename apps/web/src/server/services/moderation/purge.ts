@@ -27,16 +27,17 @@ type Storage<T> = ResultAsync<T, StorageUnavailableError>;
 /** Runs a list of steps one after another, stopping at the first failure. */
 export const sequence = <T>(items: readonly T[], step: (item: T) => Storage<void>): Storage<void> => items.reduce<Storage<void>>((acc, item) => acc.andThen(() => step(item)), okAsync(undefined));
 
-/** fx(state) of one attachment: deleteObject (the object, its frame sheet and marker), then objectDeleted saved. */
+/** fx(state) of one attachment: deleteObject (the object and its frames/ keys), then objectDeleted saved. */
 export const runAttachmentFx = (deps: PurgeDeps, record: AttachmentRecord, state: AttachmentLifecycle, now: EpochMillis): Storage<void> =>
   sequence(attachmentFx(state), (effect) => {
     switch (effect.kind) {
       case 'deleteObject':
-        // The frame sheet and failure marker of a video go with it (specs/video-frames.qnt); a missing key is a no-op in R2.
+        // Every frames/ key of a video (sheet, failure marker, in-flight claim) goes with it (specs/video-frames.qnt).
         return deps.files
           .delete(record.r2Key)
           .andThen(() => deps.files.delete(frameKeys(record.r2Key).sheet))
           .andThen(() => deps.files.delete(frameKeys(record.r2Key).marker))
+          .andThen(() => deps.files.delete(frameKeys(record.r2Key).making))
           .andThen(() => deps.attachments.save(record.id, attachmentTransition(state, { kind: 'objectDeleted' }), now).map(() => undefined));
       default: {
         const _exhaustive: never = effect.kind;

@@ -35,6 +35,10 @@
     "reason": "never-default: sort / direction / order / search sort reach the services only from MCP args and REST queries parsed by the z.enum schemas in packages/domain/src/read-params.ts (or are built internally); unreachable",
     "where": "apps/web/src/server/services/thread/window.ts:60:14 { const _exhaustive: never = order; return _exhaustive; } -> {}"
   },
+  "12ju3ddnim1": {
+    "reason": "never-default: FrameSheet / FrameSheetEvent / FrameSheetEffect are built only by frame-sheet.ts and delivery.ts (fromStored, transition, fx, toEvent, the claim result); not reachable from public input",
+    "where": "packages/domain/src/frame-sheet.ts:106:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
+  },
   "12oeomkafm": {
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
     "where": "packages/domain/src/thread-lifecycle.ts:153:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
@@ -643,6 +647,10 @@
     "reason": "equivalent: the stream automaton reads a missing hasMore as false (a board ranking is never cut); same as use-board-stream",
     "where": "apps/web/src/realtime/use-board-refresh.ts:39:18 { hasMore: false } -> {}"
   },
+  "2aour49m3ux": {
+    "reason": "never-default: FrameSheet / FrameSheetEvent / FrameSheetEffect are built only by frame-sheet.ts and delivery.ts (fromStored, transition, fx, toEvent, the claim result); not reachable from public input",
+    "where": "packages/domain/src/frame-sheet.ts:145:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
+  },
   "2ayshosdjm8": {
     "reason": "equivalent: the prefix is padded with zeros, so [] and [0] are both 0.0.0.0/8",
     "where": "apps/web/src/server/services/attachment/ip-guard.ts:9:4 [0] -> []"
@@ -654,6 +662,10 @@
   "2bein4qd991": {
     "reason": "equivalent: the ?? '' fallback of a required capture group (match[1] of ACCESS_TEAM / ROUTE_HOST / EMAIL is always set when the regex matched); it only satisfies noUncheckedIndexedAccess",
     "where": "scripts/lib/deployment-values.ts:46:52 '' -> 'Stryker was here!'"
+  },
+  "2bfc1tahah2": {
+    "reason": "never-default: FrameSheet / FrameSheetEvent / FrameSheetEffect are built only by frame-sheet.ts and delivery.ts (fromStored, transition, fx, toEvent, the claim result); not reachable from public input",
+    "where": "apps/web/src/server/services/attachment/delivery.ts:124:16 { const _exhaustive: never = effect; return _exhaustive; } -> {}"
   },
   "2bg7qzoghei": {
     "reason": "equivalent: at the last byte the marker reads 0, the segment length is undefined and the walk ends past the head; the result is undefined either way",
@@ -1031,6 +1043,10 @@
     "reason": "never-default: the TextMatch is built only by textMatchOf in the same module; unreachable",
     "where": "apps/web/src/server/services/search/index.ts:58:14 { const _exhaustive: never = match; return _exhaustive; } -> {}"
   },
+  "p3j129syxt": {
+    "reason": "never-default: FrameSheet / FrameSheetEvent / FrameSheetEffect are built only by frame-sheet.ts and delivery.ts (fromStored, transition, fx, toEvent, the claim result); not reachable from public input",
+    "where": "packages/domain/src/frame-sheet.ts:126:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
+  },
   "p4diyahcsc": {
     "reason": "equivalent: PLACEHOLDER_UUID only tests match[1] of RESOURCE_UUID, which is always exactly one 36-character UUID, and the pattern itself is 36 characters, so dropping ^ or $ cannot change the result",
     "where": "scripts/lib/deployment-values.ts:23:26 /^0{8}-0{4}-[0-9]0{3}-[0-9a-f]0{3}-0{12}$/i -> /0{8}-0{4}-[0-9]0{3}-[0-9a-f]0{3}-0{12}$/i"
@@ -1046,6 +1062,10 @@
   "qokaswlso7": {
     "reason": "unreachable: drive() returns only when fx(state) is empty, i.e. fetched or failed; checking / fetching never come back",
     "where": "apps/web/src/server/services/attachment/fetcher.ts:154:12 'fetching' -> ''"
+  },
+  "qxr6htpxvw": {
+    "reason": "never-default: FrameSheet / FrameSheetEvent / FrameSheetEffect are built only by frame-sheet.ts and delivery.ts (fromStored, transition, fx, toEvent, the claim result); not reachable from public input",
+    "where": "packages/domain/src/frame-sheet.ts:87:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
   "rc07od41ls": {
     "reason": "equivalent: Hono's route() joins the base path with mergePath, which treats '' and '/' as the same root mount",
@@ -1174,6 +1194,10 @@
   "yqqlpenuhd": {
     "reason": "never-default: the thread view's follow / paging states, events and range requests are built only by the view's own drivers and handlers (no public input reaches them); unreachable",
     "where": "apps/web/src/features/thread/follow.ts:261:14 { const _exhaustive: never = jump; return _exhaustive; } -> {}"
+  },
+  "ytijzqzw30": {
+    "reason": "equivalent: with the 'abandoned' case label emptied, the abandoned event falls to the never-default, which returns the event itself; { kind: 'abandoned' } is exactly the state the case returns, so transition and fx are unchanged",
+    "where": "packages/domain/src/frame-sheet.ts:100:10 'abandoned' -> ''"
   },
   "ywmj1om3tc": {
     "reason": "never-default: UploadSession / UploadEvent / UploadRejection are built by the domain and services; rows are rebuilt by sessionOf and the rejection JSON is parsed with zod in repositories/uploads.ts",

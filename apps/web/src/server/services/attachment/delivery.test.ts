@@ -8,7 +8,7 @@ import { DOWNLOAD_URL_TTL_SECONDS, INLINE_IMAGE_MAX_BYTES, createDelivery, toBas
 import { streamOf } from './fetcher';
 import type { ObjectURLSigner } from './presign';
 import type { FrameMaker } from '../../repositories/media';
-import { FRAME_SHEET_MAX_BYTES } from '@bot-2ch/domain/frame-sheet';
+import { FRAME_CLAIM_TTL_MS, FRAME_SHEET_MAX_BYTES } from '@bot-2ch/domain/frame-sheet';
 import { frameKeys } from '@bot-2ch/domain/frame-sheet';
 
 const image = (bytes: number): Attachment => ({
@@ -54,6 +54,15 @@ const setup = (record: AttachmentRecord | undefined, options: SetupOptions = {})
     return okAsync(bytes === undefined ? undefined : streamOf([bytes]));
   });
   const has = vi.fn<FileStore['has']>((key) => okAsync(objects.has(key)));
+  const claim = vi.fn<FileStore['claim']>((key) => {
+    if (objects.has(key)) return okAsync(false);
+    objects = new Map([...objects, [key, new Uint8Array()]]);
+    return okAsync(true);
+  });
+  const remove = vi.fn<FileStore['delete']>((key) => {
+    objects = new Map([...objects].filter(([stored]) => stored !== key));
+    return okAsync(undefined);
+  });
   const put = vi.fn<FileStore['put']>((key, body) =>
     ResultAsync.fromSafePromise(new Response(body).arrayBuffer()).map((buffer) => {
       objects = new Map([...objects, [key, new Uint8Array(buffer)]]);
@@ -67,8 +76,8 @@ const setup = (record: AttachmentRecord | undefined, options: SetupOptions = {})
     for (const promise of deferred) await promise;
     deferred = [];
   };
-  const deliver = createDelivery({ attachments: { require }, files: { get, find, has, put }, signer, frames: options.frames, now: () => NOW, defer });
-  return { deliver, get, find, has, put, defer, settle, stored: () => objects };
+  const deliver = createDelivery({ attachments: { require }, files: { get, find, has, put, claim, delete: remove }, signer, frames: options.frames, now: () => NOW, defer });
+  return { deliver, get, find, has, put, claim, remove, defer, settle, stored: () => objects };
 };
 
 const NO_PREVIEW = { kind: 'none' } as const;
@@ -184,7 +193,7 @@ describe('createDelivery: video frames (issue #6, specs/video-frames.qnt)', () =
 
   it('answers pending the first time and makes the sheet after the response, then shows it', async () => {
     const make = maker();
-    const { deliver, defer, settle, stored, put } = setup(attachedRecord(video), { frames: make, stored: withVideo });
+    const { deliver, defer, settle, stored, put, claim } = setup(attachedRecord(video), { frames: make, stored: withVideo });
 
     expect(await deliver(A1)).toEqual(linkWith(PENDING));
     expect(defer).toHaveBeenCalledOnce();
@@ -194,6 +203,8 @@ describe('createDelivery: video frames (issue #6, specs/video-frames.qnt)', () =
     expect(stored().get(KEYS.sheet)).toEqual(sheet);
     expect(put).toHaveBeenCalledWith(KEYS.sheet, expect.any(ReadableStream), 3, 'image/jpeg');
     expect(stored().has(KEYS.marker)).toBe(false);
+    expect(stored().has(KEYS.making)).toBe(false);
+    expect(claim).toHaveBeenCalledWith(KEYS.making, NOW, FRAME_CLAIM_TTL_MS);
     expect(await deliver(A1)).toEqual(linkWith(FRAMES));
     expect(make).toHaveBeenCalledOnce();
   });
@@ -204,6 +215,60 @@ describe('createDelivery: video frames (issue #6, specs/video-frames.qnt)', () =
 
     expect(await deliver(A1)).toEqual(linkWith(PENDING));
     expect(defer).toHaveBeenCalledOnce();
+  });
+
+  it('asks Media once when two first fetches race: the loser of the claim answers pending and starts nothing', async () => {
+    const make = maker();
+    const { deliver, defer, settle } = setup(attachedRecord(video), { frames: make, stored: withVideo });
+
+    const [first, second] = [deliver(A1), deliver(A1)];
+    expect([await first, await second]).toEqual([linkWith(PENDING), linkWith(PENDING)]);
+    expect(defer).toHaveBeenCalledOnce();
+    await settle();
+
+    expect(make).toHaveBeenCalledOnce();
+  });
+
+  it('answers pending without starting a make while another fetch holds the claim', async () => {
+    const make = maker();
+    const { deliver, defer } = setup(attachedRecord(video), { frames: make, stored: new Map([...withVideo, [KEYS.making, new Uint8Array()]]) });
+
+    expect(await deliver(A1)).toEqual(linkWith(PENDING));
+    expect(defer).not.toHaveBeenCalled();
+    expect(make).not.toHaveBeenCalled();
+  });
+
+  it('answers no frames when the claim cannot be written, and logs it as an R2 claim failure', async () => {
+    const logged = silence();
+    const { deliver, claim, defer } = setup(attachedRecord(video), { frames: maker(), stored: withVideo });
+    claim.mockReturnValueOnce(errAsync(new StorageUnavailableError()));
+
+    expect(await deliver(A1)).toEqual(linkWith(NO_PREVIEW));
+    expect(defer).not.toHaveBeenCalled();
+    expect(logged).toHaveBeenCalledWith('[attachment] frames: R2 claim failed', A1, undefined);
+    logged.mockRestore();
+  });
+
+  it('releases the claim when the make stops before Media (so the next fetch tries again)', async () => {
+    const { deliver, settle, stored, claim } = setup(attachedRecord(video), { frames: maker() });
+
+    await deliver(A1);
+    await settle();
+
+    expect(claim).toHaveBeenCalledOnce();
+    expect(stored().has(KEYS.making)).toBe(false);
+  });
+
+  it('logs a failed release of the claim (its TTL frees it later)', async () => {
+    const logged = silence();
+    const { deliver, settle, remove } = setup(attachedRecord(video), { frames: maker(), stored: withVideo });
+    remove.mockReturnValue(errAsync(new StorageUnavailableError()));
+
+    await deliver(A1);
+    await settle();
+
+    expect(logged).toHaveBeenCalledWith('[attachment] frames: R2 release failed', A1, undefined);
+    logged.mockRestore();
   });
 
   it('records a Media failure as the marker, and logs it as a Media failure', async () => {
@@ -218,6 +283,7 @@ describe('createDelivery: video frames (issue #6, specs/video-frames.qnt)', () =
     expect(stored().has(KEYS.sheet)).toBe(false);
     expect(put).toHaveBeenCalledWith(KEYS.marker, expect.any(ReadableStream), 9, 'text/plain');
     expect(logged).toHaveBeenCalledWith('[attachment] frames: Media failed', A1, expect.any(Error));
+    expect(stored().has(KEYS.making)).toBe(false);
     expect(await deliver(A1)).toEqual(linkWith(NO_PREVIEW));
     expect(make).toHaveBeenCalledOnce();
     logged.mockRestore();

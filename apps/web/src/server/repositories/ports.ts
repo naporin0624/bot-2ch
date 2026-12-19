@@ -265,6 +265,11 @@ export interface FileStore {
   find(key: string): Storage<ReadableStream<Uint8Array> | undefined>;
   /** Whether R2 holds the object (a HEAD: the body is not read). */
   has(key: string): Storage<boolean>;
+  /**
+   * Takes the in-flight marker `key` if nobody holds it or its holder is older than `staleAfterMs` (conditional puts:
+   * of two racing callers exactly one wins). true when this caller holds it.
+   */
+  claim(key: string, now: EpochMillis, staleAfterMs: number): Storage<boolean>;
   delete(key: string): Storage<void>;
 }
 

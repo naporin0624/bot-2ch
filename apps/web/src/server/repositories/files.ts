@@ -129,6 +129,15 @@ const putCapped = async (bucket: R2Bucket, key: string, body: ReadableStream<Uin
   }
 };
 
+/** A put only when the key is absent; otherwise a put only over a holder older than the TTL (matching its etag). */
+const claimMarker = async (bucket: R2Bucket, key: string, now: number, staleAfterMs: number): Promise<boolean> => {
+  const body = String(now);
+  if ((await bucket.put(key, body, { onlyIf: { etagDoesNotMatch: '*' } })) !== null) return true;
+  const held = await bucket.head(key);
+  if (held === null || now - held.uploaded.getTime() < staleAfterMs) return false;
+  return (await bucket.put(key, body, { onlyIf: { etagMatches: held.etag } })) !== null;
+};
+
 export const createFileStore = (bucket: R2Bucket): FileStore => ({
   put: (key, body, length, mime) => fromStorage(streamInto(bucket, key, body, length, mime)),
   putCapped: (key, body, maxBytes, mime) => fromStorage(putCapped(bucket, key, body, maxBytes, mime)),
@@ -138,6 +147,7 @@ export const createFileStore = (bucket: R2Bucket): FileStore => ({
     ),
   find: (key) => fromStorage(bucket.get(key)).map((object) => (object === null ? undefined : object.body)),
   has: (key) => fromStorage(bucket.head(key)).map((object) => object !== null),
+  claim: (key, now, staleAfterMs) => fromStorage(claimMarker(bucket, key, now, staleAfterMs)),
   delete: (key) => fromStorage(bucket.delete(key)),
 });
 

@@ -150,10 +150,12 @@ describe('write path on local D1 / R2', () => {
       return delivered.kind === 'link' ? delivered.preview : undefined;
     };
 
-    expect(await previewOf(s)).toEqual({ kind: 'pending' });
-    // The make runs in ctx.waitUntil, so the isolate keeps it alive after the response.
+    // Two first fetches race: only the one that wins the frames/making claim starts a make (in ctx.waitUntil).
+    const racing = [previewOf(s), previewOf(s)];
+    expect([await racing[0], await racing[1]]).toEqual([{ kind: 'pending' }, { kind: 'pending' }]);
     expect(waited).toHaveLength(1);
     await settle();
+    expect(await env.FILES.head(`files/${uploaded.id}/frames/making`)).toBeNull();
     for (const _ of [1, 2]) expect(await previewOf(s)).toEqual({ kind: 'frames', count: 4, data: btoa(SHEET) });
     expect(made).toBe(1);
     expect(await (await env.FILES.get(`files/${uploaded.id}/frames/0.jpg`))?.text()).toBe(SHEET);

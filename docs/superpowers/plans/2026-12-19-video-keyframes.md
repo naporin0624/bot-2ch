@@ -77,3 +77,15 @@ is not used.
 - Logs name the stage (`Media failed`, `R2 read failed`, `R2 save failed`, `sheet over the cap` with the size); a video
   already gone (a purge raced the fetch) is not logged.
 - The purge deletes the object, the sheet and the marker.
+
+## Security review (PR #8): in-flight dedup
+
+- Racing first fetches each started a make. Now a fetch with no sheet and no marker claims
+  `files/<id>/frames/making` with an R2 conditional put (`onlyIf: { etagDoesNotMatch: '*' }`); only the winner
+  defers the make, the others answer `pending`. A claim older than `FRAME_CLAIM_TTL_MS` (60 s, above the 30 s a
+  make gets in ctx.waitUntil) is taken over with a put conditional on its etag.
+- The automaton gained `making{holder: self | other}` and `abandoned`; `fx` emits `release` (delete the claim) after a
+  save, a failure marker or an abandoned make. The purge and the sweep cover `frames/making` like the other keys.
+- quint: `bugNoClaim` violates `atMostOneMake` (racing fetches each make one); `neverClaimLost` is the witness.
+- Tests: two concurrent first fetches → one Media call (node fake and real R2), claim semantics on R2 (one winner,
+  stale takeover, released), release on success / failure / abandon, a failed claim or release is logged.

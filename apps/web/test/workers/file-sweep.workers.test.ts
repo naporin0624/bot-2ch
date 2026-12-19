@@ -125,3 +125,27 @@ describe('file store find / has', () => {
     expect(await files.find(`files/${ORPHAN}`)).toEqual(ok(undefined));
   });
 });
+
+describe('file store claim (the in-flight frames/making marker, specs/video-frames.qnt)', () => {
+  const KEY = frameKeys(`files/${OWNED}`).making;
+  const TTL = 60_000;
+
+  it('lets exactly one of two racing claims win', async () => {
+    const files = createFileStore(env.FILES);
+    const now = Date.now();
+
+    expect(await files.claim(KEY, now, TTL)).toEqual(ok(true));
+    expect(await files.claim(KEY, now, TTL)).toEqual(ok(false));
+  });
+
+  it('takes over a claim older than the TTL (its make died), and a released one', async () => {
+    const files = createFileStore(env.FILES);
+    await env.FILES.put(KEY, 'old');
+    const uploaded = (await env.FILES.head(KEY))?.uploaded.getTime() ?? 0;
+
+    expect(await files.claim(KEY, uploaded + TTL - 1, TTL)).toEqual(ok(false));
+    expect(await files.claim(KEY, uploaded + TTL, TTL)).toEqual(ok(true));
+    await files.delete(KEY);
+    expect(await files.claim(KEY, Date.now(), TTL)).toEqual(ok(true));
+  });
+});
