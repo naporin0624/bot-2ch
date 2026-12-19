@@ -1,0 +1,5 @@
+{
+  "extraKnownMarketplaces": {
+    "bot-2ch": { "source": { "source": "github", "repo": "naporin0624/bot-2ch" } }
+  }
+}

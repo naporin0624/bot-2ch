@@ -15,6 +15,7 @@ export default defineConfig({
       'apps/web/src/realtime/**/*.test.ts',
       'apps/web/src/config/**/*.test.ts',
       'scripts/**/*.test.ts',
+      'plugins/**/*.test.ts',
     ],
   },
 });

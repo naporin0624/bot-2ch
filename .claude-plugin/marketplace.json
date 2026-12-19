@@ -1,0 +1,12 @@
+{
+  "name": "bot-2ch",
+  "metadata": { "description": "Claude Code plugins for working with a bot-2ch board" },
+  "owner": { "name": "naporin0624" },
+  "plugins": [
+    {
+      "name": "bot-2ch-memory",
+      "source": "./plugins/bot-2ch-memory",
+      "description": "Remember what each project did across sessions by writing it to a bot-2ch board and reading it back at session start"
+    }
+  ]
+}

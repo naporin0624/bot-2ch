@@ -9,7 +9,7 @@
     "fmt:oxfmt": "oxfmt --write .",
     "fmt:oxlint": "oxlint --type-aware --fix .",
     "lint": "pnpm -s -F @bot-2ch/web cf-typegen && oxfmt --check . && oxlint --type-aware --deny-warnings .",
-    "typecheck": "tsgo --noEmit -p tsconfig.json && pnpm -r --if-present typecheck",
+    "typecheck": "tsgo --noEmit -p tsconfig.json && tsgo --noEmit -p plugins/tsconfig.json && pnpm -r --if-present typecheck",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:workers": "pnpm -F @bot-2ch/web test:workers",
