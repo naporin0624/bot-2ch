@@ -29,8 +29,11 @@ type RolloverEvent = Extract<FlushEvent, { readonly kind: 'posted' }> | Failure;
 type Terminal = Extract<FlushEffect, { readonly kind: 'discard' | 'restore' | 'none' }>;
 type Working = Exclude<FlushEffect, Terminal>;
 
-/** What an effect fed back: the event for transition, and the outcome it settles (if any); terminal effects fall back to a plain one. */
-type Step = { readonly event: FlushEvent; readonly outcome: FlushOutcome | null };
+/** What an effect fed back: the event for transition, the outcome it settles (if any) and, from claim, the bytes it read. */
+type Step = { readonly event: FlushEvent; readonly outcome: FlushOutcome | null; readonly bytes?: number };
+
+/** Effect results the terminal effects need; transition never reads them. */
+type Carry = { readonly outcome: FlushOutcome | null; readonly bytes: number };
 
 const fieldOf = (value: unknown, key: string): unknown => (typeof value === 'object' && value !== null ? Reflect.get(value, key) : undefined);
 
@@ -81,13 +84,13 @@ const bodyOf = async (material: string, deps: FlushDeps): Promise<string> => {
 const runClaim = async (deps: FlushDeps): Promise<Step> => {
   const claimed = await claim(deps.dataDir, deps.sessionID, deps.key, deps.now);
   if (!claimed.ok || claimed.value === null) return { event: { kind: 'nothingToClaim' }, outcome: null };
-  const { batchID, events } = claimed.value;
+  const { batchID, events, bytes } = claimed.value;
   const material = renderDigest(events, deps.meta);
   if (material === null) {
-    await discard(deps.dataDir, batchID, deps.key);
+    await discard(deps.dataDir, batchID, deps.key, { sessionID: deps.sessionID, bytes });
     return { event: { kind: 'nothingToClaim' }, outcome: { kind: 'empty' } };
   }
-  return { event: { kind: 'claimed', batchID, body: await bodyOf(material, deps) }, outcome: null };
+  return { event: { kind: 'claimed', batchID, body: await bodyOf(material, deps) }, outcome: null, bytes };
 };
 
 const runResolve = async (deps: FlushDeps): Promise<Step> => {
@@ -135,16 +138,16 @@ const runWorking = async (deps: FlushDeps, effect: Working): Promise<Step> => {
   }
 };
 
-const settle = async (deps: FlushDeps, effect: Terminal, settled: FlushOutcome | null): Promise<FlushOutcome> => {
+const settle = async (deps: FlushDeps, effect: Terminal, carry: Carry): Promise<FlushOutcome> => {
   switch (effect.kind) {
     case 'discard':
-      await discard(deps.dataDir, effect.batchID, deps.key);
-      return settled ?? { kind: 'posted', trip: null };
+      await discard(deps.dataDir, effect.batchID, deps.key, { sessionID: deps.sessionID, bytes: carry.bytes });
+      return carry.outcome ?? { kind: 'posted', trip: null };
     case 'restore':
-      await restore(deps.dataDir, effect.batchID, deps.key);
+      await restore(deps.dataDir, effect.batchID, deps.key, { sessionID: deps.sessionID, bytes: carry.bytes });
       return { kind: 'failed' };
     case 'none':
-      return settled ?? { kind: 'nothing' };
+      return carry.outcome ?? { kind: 'nothing' };
     default: {
       const _exhaustive: never = effect;
       return _exhaustive;
@@ -154,12 +157,12 @@ const settle = async (deps: FlushDeps, effect: Terminal, settled: FlushOutcome |
 
 const isTerminal = (effect: FlushEffect): effect is Terminal => effect.kind === 'discard' || effect.kind === 'restore' || effect.kind === 'none';
 
-const step = async (deps: FlushDeps, state: FlushState, settled: FlushOutcome | null): Promise<FlushOutcome> => {
+const step = async (deps: FlushDeps, state: FlushState, carry: Carry): Promise<FlushOutcome> => {
   const effect = fx(state);
-  if (isTerminal(effect)) return settle(deps, effect, settled);
+  if (isTerminal(effect)) return settle(deps, effect, carry);
   const next = await runWorking(deps, effect);
-  return step(deps, transition(state, next.event), next.outcome ?? settled);
+  return step(deps, transition(state, next.event), { outcome: next.outcome ?? carry.outcome, bytes: next.bytes ?? carry.bytes });
 };
 
 /** Runs one batch through transition/fx until a terminal state; the machine owns attempts and order. */
-export const runFlush = async (deps: FlushDeps): Promise<FlushOutcome> => step(deps, { kind: 'idle' }, null);
+export const runFlush = async (deps: FlushDeps): Promise<FlushOutcome> => step(deps, { kind: 'idle' }, { outcome: null, bytes: 0 });

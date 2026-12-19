@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { appendFile, mkdir, readdir, readFile, rename, rm, stat, utimes } from 'node:fs/promises';
+import { appendFile, mkdir, readdir, readFile, rename, rm, stat, truncate, utimes } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import type { SpoolEvent } from './events.ts';
@@ -9,7 +9,11 @@ import type { ThreadCache, ThreadRef } from './thread.ts';
 
 export type SpoolError = { readonly kind: 'io'; readonly code: string | null };
 
-export type ClaimedBatch = { readonly batchID: string; readonly events: readonly SpoolEvent[] };
+/** bytes is how much of the file the claim read: a writer that opened the spool before the rename can still append past it. */
+export type ClaimedBatch = { readonly batchID: string; readonly events: readonly SpoolEvent[]; readonly bytes: number };
+
+/** Where the lines appended after a claim go before its file is deleted or parked: the claiming session's spool. */
+export type Rescue = { readonly sessionID: string; readonly bytes: number };
 
 const SAFE_SESSION = /^[A-Za-z0-9_-]{1,64}$/;
 const RESERVED_PREFIX = /^(?:pending|flushing)-/;
@@ -86,8 +90,8 @@ const parseSpool = (text: string): readonly SpoolEvent[] => text.split('\n').fla
 export const STALE_FLUSH_MS = 5 * 60_000;
 
 const readBatch = async (dataDir: string, key: string, batchID: string): Promise<Result<ClaimedBatch, SpoolError>> => {
-  const text = await fromPromise(readFile(stageFile(dataDir, 'flushing', key, batchID), 'utf8'), toIOError);
-  if (text.ok) return ok({ batchID, events: parseSpool(text.value) });
+  const text = await fromPromise(readFile(stageFile(dataDir, 'flushing', key, batchID)), toIOError);
+  if (text.ok) return ok({ batchID, events: parseSpool(text.value.toString('utf8')), bytes: text.value.length });
   await fromPromise(rename(stageFile(dataDir, 'flushing', key, batchID), stageFile(dataDir, 'pending', key, batchID)), toIOError);
   return text;
 };
@@ -186,14 +190,34 @@ export const claim = async (dataDir: string, sessionID: string, key: string, now
   return orNext(pending, async () => orNext(await claimCrashed(dataDir, key, names, now), async () => claimIdle(dataDir, key, names, now)));
 };
 
-/** Parks the batch under its project, keeping the batch ID so the re-send uses the same idempotency key. */
-export const restore = async (dataDir: string, batchID: string, key: string): Promise<Result<void, SpoolError>> => {
-  const renamed = await fromPromise(rename(stageFile(dataDir, 'flushing', key, batchID), stageFile(dataDir, 'pending', key, batchID)), toIOError);
+/** Appends whatever was written to the batch file after the claim read it to the session spool; true when there was any. */
+const rescueTail = async (dataDir: string, key: string, file: string, rescue: Rescue): Promise<Result<boolean, SpoolError>> => {
+  const content = await fromPromise(readFile(file), toIOError);
+  if (!content.ok) return isMissing(content.error) ? ok(false) : content;
+  if (content.value.length <= rescue.bytes) return ok(false);
+  const saved = await fromPromise(appendFile(stageFile(dataDir, 'session', key, sessionToken(rescue.sessionID)), content.value.subarray(rescue.bytes)), toIOError);
+  return saved.ok ? ok(true) : saved;
+};
+
+/** Parks exactly the claimed lines under the batch ID, so a re-send under the same key carries what the first send did. */
+export const restore = async (dataDir: string, batchID: string, key: string, rescue: Rescue): Promise<Result<void, SpoolError>> => {
+  const file = stageFile(dataDir, 'flushing', key, batchID);
+  const rescued = await rescueTail(dataDir, key, file, rescue);
+  if (!rescued.ok) return rescued;
+  if (rescued.value) {
+    const cut = await fromPromise(truncate(file, rescue.bytes), toIOError);
+    if (!cut.ok) return cut;
+  }
+  const renamed = await fromPromise(rename(file, stageFile(dataDir, 'pending', key, batchID)), toIOError);
   return renamed.ok || isMissing(renamed.error) ? ok(undefined) : renamed;
 };
 
-export const discard = async (dataDir: string, batchID: string, key: string): Promise<Result<void, SpoolError>> =>
-  fromPromise(rm(stageFile(dataDir, 'flushing', key, batchID), { force: true }), toIOError);
+export const discard = async (dataDir: string, batchID: string, key: string, rescue: Rescue): Promise<Result<void, SpoolError>> => {
+  const file = stageFile(dataDir, 'flushing', key, batchID);
+  const rescued = await rescueTail(dataDir, key, file, rescue);
+  if (!rescued.ok) return rescued;
+  return fromPromise(rm(file, { force: true }), toIOError);
+};
 
 const toEntry = ([key, value]: [string, unknown]): [string, ThreadRef][] => {
   const threadID = fieldOf(value, 'threadID');

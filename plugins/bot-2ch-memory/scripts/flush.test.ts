@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -25,6 +25,8 @@ const KEY = 'o/r';
 const SENT_KEY = 'mem-s1-1000';
 // sha256('o/r') in hex, first 16 characters
 const PENDING = 'pending-964584196b5c2751-';
+const FLUSHING = 'flushing-964584196b5c2751-';
+const SESSION = 'session-964584196b5c2751-';
 const meta: DigestMeta = { sessionID: 's1', agent: 'claude-code', model: 'opus' };
 const events: SpoolEvent[] = [
   { kind: 'prompt', text: 'テストを直して' },
@@ -304,6 +306,41 @@ describe('runFlush', () => {
     const { calls, client } = fakeClient(() => ok({}));
     expect(await runFlush(depsWith(client, cached(), { now: () => idleAt }))).toEqual({ kind: 'posted', trip: null });
     expect(calls).toEqual([{ ...postCall(), args: { ...postCall().args, idempotency_key: `mem-s2-${idleAt}` } }]);
+    expect(spoolFiles()).toEqual([]);
+  });
+
+  it('posts a line appended after the claim in the next flush, and only there', async () => {
+    await spool();
+    const late: SpoolEvent = { kind: 'command', command: 'pnpm lint' };
+    const flushing = join(dataDir, 'spool', `${FLUSHING}s1-1000.jsonl`);
+    const { calls, client } = fakeClient(({ name }, index) => {
+      if (name === 'post' && index === 0) appendFileSync(flushing, `${JSON.stringify(late)}\n`);
+      return ok({});
+    });
+    expect(await runFlush(depsWith(client, cached()))).toEqual({ kind: 'posted', trip: null });
+    expect(calls[0]?.args['body']).toBe(digest);
+    expect(spoolFiles()).toEqual([`${SESSION}s1.jsonl`]);
+    expect(await runFlush(depsWith(client, cached(), { now: () => 2000 }))).toEqual({ kind: 'posted', trip: null });
+    expect(calls[1]?.args['body']).toBe(renderDigest([late], meta));
+    expect(spoolFiles()).toEqual([]);
+  });
+
+  it('parks only the claimed lines of a failed batch and spools the late ones', async () => {
+    await spool();
+    const late: SpoolEvent = { kind: 'command', command: 'pnpm lint' };
+    const flushing = join(dataDir, 'spool', `${FLUSHING}s1-1000.jsonl`);
+    const failing = fakeClient(() => {
+      appendFileSync(flushing, `${JSON.stringify(late)}\n`);
+      return err({ kind: 'http', status: 403 });
+    });
+    expect(await runFlush(depsWith(failing.client, cached()))).toEqual({ kind: 'failed' });
+    const { calls, client } = fakeClient(() => ok({}));
+    await runFlush(depsWith(client, cached(), { now: () => 2000 }));
+    await runFlush(depsWith(client, cached(), { now: () => 3000 }));
+    expect(calls.map((call) => [call.args['idempotency_key'], call.args['body']])).toEqual([
+      ['mem-s1-2000', renderDigest([late], meta)],
+      [SENT_KEY, digest],
+    ]);
     expect(spoolFiles()).toEqual([]);
   });
 

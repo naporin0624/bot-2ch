@@ -703,6 +703,10 @@
     "reason": "equivalent: no-op case label in pullOnIssued (idle returns its input); with the label removed the never-default returns the same pull",
     "where": "packages/domain/src/thread-stream.ts:172:10 'idle' -> ''"
   },
+  "2c7z6h3jpl3": {
+    "reason": "equivalent: when the file is no longer than the claimed bytes, true only makes restore truncate it to its own length, a no-op; discard ignores the flag",
+    "where": "plugins/bot-2ch-memory/scripts/spool.ts:197:55 false -> true"
+  },
   "2c8eu7bfirw": {
     "reason": "never-default: ToolError is built only by mcp.ts (createMCPClient) from typed branches; no public input reaches isTransient with another kind",
     "where": "plugins/bot-2ch-memory/scripts/flush.ts:47:14 { const _exhaustive: never = error; return _exhaustive; } -> {}"
@@ -1050,6 +1054,10 @@
   "n4ea6geqid": {
     "reason": "equivalent: a non-string frame (ArrayBuffer / Blob) stringifies to '[object ...]', which JSON.parse rejects, so decodeRoomMessage still returns undefined",
     "where": "apps/web/src/server/services/realtime/wire.ts:65:7 typeof data !== 'string' -> false"
+  },
+  "ngzh9xym9p": {
+    "reason": "equivalent: before claim the carry is never read except through ?? fallbacks; undefined and null outcome both fall back, and bytes is replaced by claim's before any discard or restore",
+    "where": "plugins/bot-2ch-memory/scripts/flush.ts:168:104 { outcome: null, bytes: 0 } -> {}"
   },
   "nrb5rq961h": {
     "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
