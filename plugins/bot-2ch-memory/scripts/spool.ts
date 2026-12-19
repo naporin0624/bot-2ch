@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { appendFile, mkdir, readdir, readFile, rename, rm, stat, truncate, utimes } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -6,8 +6,9 @@ import { join } from 'node:path';
 import type { SpoolEvent } from './events.ts';
 import { fromPromise, ok, type Result } from './result.ts';
 import type { ThreadCache, ThreadRef } from './thread.ts';
+import { fieldOf, sha16, toIOError, type IOError } from './values.ts';
 
-export type SpoolError = { readonly kind: 'io'; readonly code: string | null };
+export type SpoolError = IOError;
 
 /** bytes is how much of the file the claim read: a writer that opened the spool before the rename can still append past it. */
 export type ClaimedBatch = { readonly batchID: string; readonly events: readonly SpoolEvent[]; readonly bytes: number };
@@ -19,17 +20,7 @@ const SAFE_SESSION = /^[A-Za-z0-9_-]{1,64}$/;
 const RESERVED_PREFIX = /^(?:pending|flushing)-/;
 const STAMP = /-([0-9]+)$/;
 
-/** Reads one field of a parsed value; primitives other than null and undefined have none of ours. */
-const fieldOf = (value: unknown, key: string): unknown => (typeof value === 'object' && value !== null ? Reflect.get(value, key) : undefined);
-
-const toIOError = (e: unknown): SpoolError => {
-  const code = fieldOf(e, 'code');
-  return { kind: 'io', code: typeof code === 'string' ? code : null };
-};
-
 const isMissing = (error: SpoolError): boolean => error.code === 'ENOENT';
-
-const sha16 = (text: string): string => createHash('sha256').update(text).digest('hex').slice(0, 16);
 
 // The session ID names files and goes into the idempotency key, so anything not filename-safe is hashed.
 const sessionToken = (sessionID: string): string => (SAFE_SESSION.test(sessionID) && !RESERVED_PREFIX.test(sessionID) ? sessionID : sha16(sessionID));
@@ -43,11 +34,11 @@ type Stage = 'session' | 'pending' | 'flushing';
 const stagePrefix = (stage: Stage, key: string): string => `${stage}-${sha16(key)}-`;
 const stageFile = (dataDir: string, stage: Stage, key: string, id: string): string => join(spoolDir(dataDir), `${stagePrefix(stage, key)}${id}.jsonl`);
 
-/** mkdir's own failure shows up again as appendFile's, so only the append is checked. */
 // Spool lines carry prompt text: only this user may read them.
 const DIR_MODE = 0o700;
 const FILE_MODE = 0o600;
 
+/** mkdir's own failure shows up again as appendFile's, so only the append is checked. */
 export const appendEvent = async (dataDir: string, sessionID: string, key: string, event: SpoolEvent): Promise<Result<void, SpoolError>> => {
   await fromPromise(mkdir(spoolDir(dataDir), { recursive: true, mode: DIR_MODE }), toIOError);
   return fromPromise(appendFile(stageFile(dataDir, 'session', key, sessionToken(sessionID)), `${JSON.stringify(event)}\n`, { mode: FILE_MODE }), toIOError);

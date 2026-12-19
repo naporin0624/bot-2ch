@@ -1,5 +1,6 @@
 import type { MemoryConfig } from './config.ts';
 import { err, fromPromise, ok, type Result } from './result.ts';
+import { isRecord } from './values.ts';
 
 export type ToolError =
   | { readonly kind: 'http'; readonly status: number }
@@ -10,8 +11,6 @@ export type ToolError =
 export type MCPClient = { readonly call: (name: string, args: object) => Promise<Result<unknown, ToolError>> };
 
 const protocol = (message: string): ToolError => ({ kind: 'protocol', message });
-
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 
 const parseJSON = (text: string): Result<unknown, ToolError> => {
   try {

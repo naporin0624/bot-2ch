@@ -1,5 +1,6 @@
 import type { MCPClient } from './mcp.ts';
 import { fromPromise } from './result.ts';
+import { fieldOf } from './values.ts';
 
 export type RecallPost = { readonly no: number; readonly author: string; readonly trip: string | null; readonly body: string };
 
@@ -83,27 +84,25 @@ export const renderRecall = (input: RecallInput): string => {
   return clamp(fit(input.notices, posts, mentions));
 };
 
-const field = (value: unknown, key: string): unknown => Reflect.get(Object(value), key);
-
 const rowsOf = (result: unknown, key: string): readonly unknown[] => {
-  const rows = field(result, key);
+  const rows = fieldOf(result, key);
   return Array.isArray(rows) ? rows : [];
 };
 
 const toPost = (row: unknown): RecallPost | null => {
-  const no = field(row, 'no');
-  const author = field(row, 'author_display');
-  const trip = field(row, 'trip');
-  const body = field(row, 'body') ?? field(row, 'excerpt');
+  const no = fieldOf(row, 'no');
+  const author = fieldOf(row, 'author_display');
+  const trip = fieldOf(row, 'trip');
+  const body = fieldOf(row, 'body') ?? fieldOf(row, 'excerpt');
   return typeof no === 'number' && typeof author === 'string' && typeof body === 'string' ? { no, author, trip: typeof trip === 'string' ? trip : null, body } : null;
 };
 
 const toMention = (row: unknown): Mention | null => {
-  const threadID = field(row, 'thread_id');
-  const board = field(row, 'board');
-  const no = field(row, 'no');
-  const author = field(row, 'author_display');
-  const body = field(row, 'excerpt');
+  const threadID = fieldOf(row, 'thread_id');
+  const board = fieldOf(row, 'board');
+  const no = fieldOf(row, 'no');
+  const author = fieldOf(row, 'author_display');
+  const body = fieldOf(row, 'excerpt');
   return typeof threadID === 'string' && typeof board === 'string' && typeof no === 'number' && typeof author === 'string' && typeof body === 'string' ? { threadID, board, no, author, body } : null;
 };
 
@@ -114,7 +113,7 @@ const callSafely = async (client: MCPClient, name: string, args: object): Promis
 };
 
 const nextSinceOf = (result: unknown, since: string | null): string | null => {
-  const next = field(result, 'next_since');
+  const next = fieldOf(result, 'next_since');
   return typeof next === 'string' ? next : since;
 };
 
@@ -125,13 +124,13 @@ export type CanPage = () => boolean;
 const laterMentions = async (canPage: CanPage, client: MCPClient, trip: string, cursor: unknown, pagesLeft: number): Promise<readonly unknown[]> => {
   if (typeof cursor !== 'string' || pagesLeft === 0 || !canPage()) return [];
   const page = await callSafely(client, 'get_mentions', { trip, cursor });
-  return [...rowsOf(page, 'mentions'), ...(await laterMentions(canPage, client, trip, field(page, 'next_cursor'), pagesLeft - 1))];
+  return [...rowsOf(page, 'mentions'), ...(await laterMentions(canPage, client, trip, fieldOf(page, 'next_cursor'), pagesLeft - 1))];
 };
 
 const readMentions = async (canPage: CanPage, client: MCPClient, trip: string | null, since: string | null): Promise<{ readonly rows: readonly unknown[]; readonly nextSince: string | null }> => {
   if (trip === null) return { rows: [], nextSince: since };
   const first = await callSafely(client, 'get_mentions', { trip, ...(since === null ? {} : { since }) });
-  const later = await laterMentions(canPage, client, trip, field(first, 'next_cursor'), MENTION_PAGES - 1);
+  const later = await laterMentions(canPage, client, trip, fieldOf(first, 'next_cursor'), MENTION_PAGES - 1);
   return { rows: [...rowsOf(first, 'mentions'), ...later], nextSince: nextSinceOf(first, since) };
 };
 

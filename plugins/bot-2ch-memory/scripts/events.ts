@@ -3,6 +3,7 @@ import { basename, dirname, isAbsolute, join, relative } from 'node:path';
 
 import { redact } from './redact.ts';
 import { fromThrowable } from './result.ts';
+import { fieldOf } from './values.ts';
 
 /** Where the session runs: the git root that edit paths are made relative to, and the home directory written as ~. */
 export type Place = { readonly root: string; readonly home: string };
@@ -33,8 +34,6 @@ const CAP_FACTOR = 4;
 const FILE_EDIT_TOOLS: ReadonlySet<string> = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
 const SHELL_TOOLS: ReadonlySet<string> = new Set(['Bash', 'shell', 'exec_command']);
 const PATCH_PATH = /^\*\*\* (?:Update|Add|Delete) File: (.+)$/gm;
-
-const field = (value: unknown, key: string): unknown => (typeof value === 'object' && value !== null && key in value ? Reflect.get(value, key) : undefined);
 
 const str = (value: unknown): string | undefined => (typeof value === 'string' ? value : undefined);
 
@@ -96,32 +95,32 @@ export const parseHookInput = (raw: string): HookInput | null => {
   );
   if (!parsed.ok) return null;
   const { value } = parsed;
-  const hook = str(field(value, 'hook_event_name'));
-  const session = str(field(value, 'session_id'));
-  const cwd = str(field(value, 'cwd'));
+  const hook = str(fieldOf(value, 'hook_event_name'));
+  const session = str(fieldOf(value, 'session_id'));
+  const cwd = str(fieldOf(value, 'cwd'));
   if (hook === undefined || session === undefined || cwd === undefined) return null;
   return {
     hook_event_name: hook,
     session_id: session,
     cwd,
-    ...optional('prompt', str(field(value, 'prompt'))),
-    ...optional('tool_name', str(field(value, 'tool_name'))),
-    ...(field(value, 'tool_input') === undefined ? {} : { tool_input: field(value, 'tool_input') }),
-    ...optional('last_assistant_message', str(field(value, 'last_assistant_message'))),
-    ...optional('source', str(field(value, 'source'))),
-    ...optional('model', str(field(value, 'model'))),
+    ...optional('prompt', str(fieldOf(value, 'prompt'))),
+    ...optional('tool_name', str(fieldOf(value, 'tool_name'))),
+    ...(fieldOf(value, 'tool_input') === undefined ? {} : { tool_input: fieldOf(value, 'tool_input') }),
+    ...optional('last_assistant_message', str(fieldOf(value, 'last_assistant_message'))),
+    ...optional('source', str(fieldOf(value, 'source'))),
+    ...optional('model', str(fieldOf(value, 'model'))),
   };
 };
 
 const nonEmpty = (text: string | undefined): string | undefined => (text === undefined || text === '' ? undefined : text);
 
 const commandText = (toolInput: unknown): string | undefined => {
-  const command = field(toolInput, 'command');
+  const command = fieldOf(toolInput, 'command');
   if (Array.isArray(command)) return command.every((part) => typeof part === 'string') ? command.join(' ') : undefined;
   return nonEmpty(str(command));
 };
 
-const patchText = (toolInput: unknown): string | undefined => str(toolInput) ?? str(field(toolInput, 'input')) ?? str(field(toolInput, 'patch'));
+const patchText = (toolInput: unknown): string | undefined => str(toolInput) ?? str(fieldOf(toolInput, 'input')) ?? str(fieldOf(toolInput, 'patch'));
 
 const patchPaths = (toolInput: unknown): readonly string[] => {
   const paths = Array.from((patchText(toolInput) ?? '').matchAll(PATCH_PATH), (match) => match.slice(1).join('').trim());
@@ -133,7 +132,7 @@ const toEdits = (paths: readonly string[], name: string, place: Place): readonly
 
 const toolEventsFor = (name: string, toolInput: unknown, place: Place): readonly SpoolEvent[] => {
   if (FILE_EDIT_TOOLS.has(name)) {
-    const path = nonEmpty(str(field(toolInput, 'file_path')) ?? str(field(toolInput, 'notebook_path')));
+    const path = nonEmpty(str(fieldOf(toolInput, 'file_path')) ?? str(fieldOf(toolInput, 'notebook_path')));
     return toEdits(path === undefined ? [] : [path], name, place);
   }
   if (name === 'apply_patch') return toEdits(patchPaths(toolInput), name, place);

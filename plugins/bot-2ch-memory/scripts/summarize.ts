@@ -91,5 +91,3 @@ export const createCommandRunner = (): CommandRunner => {
   };
   return { run, killAll, running: () => children.length };
 };
-
-export const runCommand: RunCommand = createCommandRunner().run;

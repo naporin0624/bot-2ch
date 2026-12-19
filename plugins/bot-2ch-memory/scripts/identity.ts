@@ -1,11 +1,12 @@
-import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import type { Agent } from './config.ts';
 import { err, fromPromise, ok, type Result } from './result.ts';
+import { fieldOf, sha16, toIOError, type IOError } from './values.ts';
 
-export type IdentityError = { readonly kind: 'io'; readonly code: string | null };
+export type IdentityError = IOError;
 
 export type Identity = { readonly secret: string; readonly generated: boolean; readonly trip: string | null };
 
@@ -22,29 +23,24 @@ const AGENTS: readonly Agent[] = ['claude-code', 'codex'];
 export const authorFor = (name: string, secret: string, agent: Agent): string => `${name}#${secret}:${agent}`;
 
 /** The board derives the trip from `secret:agent`, so a trip is trusted only for the same pair. */
-export const fingerprintOf = (secret: string, agent: Agent): string => createHash('sha256').update(`${secret}:${agent}`).digest('hex').slice(0, 16);
+export const fingerprintOf = (secret: string, agent: Agent): string => sha16(`${secret}:${agent}`);
 
 const identityPath = (dataDir: string): string => join(dataDir, 'identity.json');
-
-const toIOError = (e: unknown): IdentityError => {
-  const code: unknown = Reflect.get(Object(e), 'code');
-  return { kind: 'io', code: typeof code === 'string' ? code : null };
-};
 
 const nonEmpty = (value: unknown): string | null => (typeof value === 'string' && value !== '' ? value : null);
 
 const EMPTY: Stored = { secret: null, trips: {} };
 
 const toSavedTrip = (value: unknown): SavedTrip | null => {
-  const trip = nonEmpty(Reflect.get(Object(value), 'trip'));
-  const of = nonEmpty(Reflect.get(Object(value), 'of'));
+  const trip = nonEmpty(fieldOf(value, 'trip'));
+  const of = nonEmpty(fieldOf(value, 'of'));
   return trip === null || of === null ? null : { trip, of };
 };
 
 const toTrips = (value: unknown): Stored['trips'] =>
   Object.fromEntries(
     AGENTS.flatMap((agent) => {
-      const saved = toSavedTrip(Reflect.get(Object(value), agent));
+      const saved = toSavedTrip(fieldOf(value, agent));
       return saved === null ? [] : [[agent, saved]];
     }),
   );

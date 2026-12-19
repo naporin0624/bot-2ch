@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import { err, ok, type Result } from './result.ts';
-import { createCommandRunner, runCommand, summarize, summarizerEnv, summaryPrompt, type RunCommand, type RunError, type RunOptions } from './summarize.ts';
+import { createCommandRunner, summarize, summarizerEnv, summaryPrompt, type RunCommand, type RunError, type RunOptions } from './summarize.ts';
 
 type Run = { cmd: string; args: readonly string[]; options: RunOptions };
 const fakeRun = (result: Result<string, RunError>) => {
@@ -149,7 +149,8 @@ describe('createCommandRunner', () => {
   });
 });
 
-describe('runCommand', () => {
+describe('a command runner run', () => {
+  const runCommand = createCommandRunner().run;
   const node = process.execPath;
   const cwd = tmpdir();
 

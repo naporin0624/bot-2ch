@@ -1,8 +1,7 @@
-import { createHash } from 'node:crypto';
-
 import type { Past } from './flush-machine.ts';
 import type { MCPClient, ToolError } from './mcp.ts';
 import { err, ok, type Result } from './result.ts';
+import { isRecord, sha16 } from './values.ts';
 
 export type ThreadRef = { readonly threadID: string; readonly part: number };
 
@@ -25,8 +24,6 @@ export const nextPartTitle = (key: string, part: number): string => `${partPrefi
 const titleOf = (key: string, part: number): string => (part === 1 ? baseTitle(key) : nextPartTitle(key, part));
 
 const protocol = (message: string): ToolError => ({ kind: 'protocol', message });
-
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 
 const toListed = (value: unknown): Listed | null =>
   isRecord(value) && typeof value['id'] === 'string' && typeof value['title'] === 'string' && typeof value['state'] === 'string'
@@ -55,8 +52,6 @@ const toParts = (key: string, threads: readonly Listed[]): readonly Part[] =>
 
 // Two participants can open the same Part; the lower ID breaks the tie so both pick the same thread.
 const highest = (parts: readonly Part[]): Part | undefined => [...parts].sort((a, b) => b.part - a.part || (a.threadID < b.threadID ? -1 : 1))[0];
-
-export const sha16 = (text: string): string => createHash('sha256').update(text).digest('hex').slice(0, 16);
 
 // A deleted thread still owns its key (create_thread answers it as a duplicate), so the next one is keyed past it.
 const threadKey = (key: string, part: number, past: Past | null): string => `mem-thread-${sha16(key)}-${part}${past?.reason === 'gone' ? `-${sha16(past.threadID)}` : ''}`;

@@ -7,6 +7,7 @@ import { redact } from './redact.ts';
 import { claim, discard, restore } from './spool.ts';
 import { summarize, type RunCommand } from './summarize.ts';
 import { ensureThread, type ThreadCache } from './thread.ts';
+import { fieldOf } from './values.ts';
 
 export type FlushOutcome = { readonly kind: 'posted'; readonly trip: string | null } | { readonly kind: 'empty' } | { readonly kind: 'nothing' } | { readonly kind: 'failed' };
 
@@ -34,8 +35,6 @@ type Step = { readonly event: FlushEvent; readonly outcome: FlushOutcome | null;
 
 /** Effect results the terminal effects need; transition never reads them. */
 type Carry = { readonly outcome: FlushOutcome | null; readonly bytes: number };
-
-const fieldOf = (value: unknown, key: string): unknown => (typeof value === 'object' && value !== null ? Reflect.get(value, key) : undefined);
 
 export const isTransient = (error: ToolError): boolean => {
   switch (error.kind) {
