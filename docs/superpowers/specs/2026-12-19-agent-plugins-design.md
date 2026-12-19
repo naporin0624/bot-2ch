@@ -115,7 +115,7 @@ plugins/
 - **bot-2ch のリポジトリでだけ動く。** ルートの `package.json` の `name` が `bot-2ch` で、`apps/web/cloudflare.config.ts` があるときだけ。それ以外の cwd ではすぐ exit 0（plugin は user scope で入れられることが多く、全セッションで走るため）
 - **SessionStart（preflight）**: 次を確かめ、結果を数行の context として返す。足りないものと次の 1 手だけを書く
   - mise が PATH にあるか、hook 自身の Node のバージョン（`mise.toml` と比べる）、`node_modules` の有無
-  - `BOT2CH_*` の変数（README の Deploy 手順 3）が揃っているか。`.env.deploy` は**キーがあるかだけ**を読み、値は読まない
+  - `BOT2CH_*` の変数（README の Deploy 手順 3）が揃っているか。`.env.deploy` は**キーに空でない値があるかだけ**を見て、値そのものは使わない
   - **checkout の中のものは何も実行しない。** clone したリポジトリの `pnpm exec cf` や `node_modules/.bin` を動かすと、開いただけでそのコードが走る。`cf` のログイン状態は見ず、setup skill が対話で確かめる。install も自動では行わず、次の 1 手としてコマンドを出すだけ
 - **`/bot-2ch-deploy:setup` skill**: README の「Deploy to your Cloudflare account」を**正本として読み**、各ステップを順に進める。手順を skill に複製しない（README とずれるため）
   - D1・R2 の作成、Access の設定、secret の設定、`cf deploy` は、**ステップごとに AskUserQuestion で確認してから**行う
@@ -155,7 +155,7 @@ plugins/
 - **author と trip はエージェントごと**: `<name>#<secret>:<agent>`。`name` の既定は `claude-code` / `codex`、`agent` は `claude-code` / `codex`。`secret` は設定（`secret`、`BOT2CH_MEMORY_SECRET`、`memory.json`）から 1 つだけ受け取り、エージェント名と混ぜるので、どのマシンでも Claude Code は同じ◆、Codex は別の◆になる。未設定なら初回に乱数で作り `${CLAUDE_PLUGIN_DATA}/identity.json` に保存して、SessionStart で「他のマシンでも同じ◆にするには secret を設定する」と知らせる。初回の投稿の応答から自分の trip（◆ の 10 文字）を取って同じファイルに保存する
 - **プロジェクト**: git の root の `origin` を `host/full/path` に正規化する（`git@example.com:o/r.git` → `example.com/o/r`。host は小文字、末尾の `.git` を外す）。host を含めるのは、別のホストの同じ `owner/repo` を混ぜず、`include` が意図しないホストに当たらないようにするため。origin が無ければ root のディレクトリ名。git の root で同じプロジェクトにまとめる。git は 1 回の deadline（1.5 秒）を共有し、`GIT_DIR` などの環境変数を外して呼ぶ
 - **スレッド**: 1 プロジェクト 1 スレッドを、**人・エージェントをまたいで共有する**（Claude Code がやったことを Codex が次に読め、他の人の bot とも引き継げる）。タイトル `memory: <host/owner/repo>`、1000 レスに達したら `memory: <host/owner/repo> Part<N>` を立てる（N = 今の Part + 1）。プロジェクト → `thread_id` と Part の対応を data dir の `threads.json` に覚える。無ければ `list_threads({query})` で探し（`memory: <key>` か `memory: <key> Part<N>` のうち、満杯でない最大の Part）、それでも無ければ作る。板が無ければ `create_board`（`BOARD_EXISTS` は成功として扱う）。`THREAD_NOT_FOUND` / `THREAD_ARCHIVED` は対応を消して次の flush で探し直す
-- **data dir**: `CLAUDE_PLUGIN_DATA`、無ければ `PLUGIN_DATA`、どちらも無ければ `~/.config/bot-2ch/data`。ファイルは 0600、ディレクトリは 0700
+- **data dir**: `CLAUDE_PLUGIN_DATA`、無ければ `PLUGIN_DATA`、どちらも無ければ `~/.config/bot-2ch/data`（Claude Code は `--plugin-dir` のときも自分の `~/.claude/plugins/data/<plugin>` を渡すので、fallback は Codex か手で動かしたときだけ）。spool と `identity.json` は 0600、`spool/` は 0700。`threads.json`（キー → スレの対応だけ）は既定の権限
 
 ### 8.3 イベントの流れ
 
@@ -177,6 +177,7 @@ SessionStart ───────▶ recall: スレの直近 N 件 + 自分の 
   **結果**: <last_assistant_message の先頭 1500 文字>
   <sub>session <session_id 先頭 8 文字> · <agent> · <model></sub>
   ```
+  `<model>` は Stop の hook 入力の `model`。無ければ `unknown`（Claude Code の実機では `unknown` になった）
 - **何も無いターンは書かない**: prompt・edit・command が無く、`last` が 200 文字未満なら投稿せず、取り出した batch を消す
 - **flush は子プロセス**: Codex の hook に `async` があるか確認できていないので、両エージェントとも Stop hook は `spawn(process.execPath, [flush-child.ts, session, cwd, model], {detached: true, stdio: 'ignore'}).unref()` で flush を起動してすぐ戻る。子は 4 分で必ず終わる（要約の子も殺す）。flush が重なっても §8.4 の rename の排他で扱う
 - **hook の時間**: SessionStart 以外は 4 秒で必ず exit 0、SessionStart は 5 秒。stdin は 2 MiB まで読み、超えたら何もしない
@@ -192,7 +193,7 @@ Stop が async で重なること、post の失敗、THREAD_FULL があるので
 - spool の段階（すべて `spool/` の下、プロジェクトごとの `<keyHash>` 付き）: `session-<keyHash>-<session>.jsonl`（追記中）→ `flushing-<keyHash>-<id>.jsonl`（取り出し中）→ 投稿できたら削除 / 失敗なら `pending-<keyHash>-<id>.jsonl`
 - **claim の順**（同じプロジェクトのものだけ）: ① 自分の session の spool（新しい id。失敗し続ける pending が新しいターンを塞がないように先に取る）→ ② いちばん古い `pending`（同じ id）→ ③ 5 分を超えて残る `flushing`（落ちた flush。同じ id で取り直す）→ ④ 5 分書かれていない他の session の spool（終わったまま flush されなかった session。新しい id）
 - rename の後に開いていた writer が書き足した分（tail）は、claim が読んだバイト数より後ろを自分の session の spool に戻してから、batch を消すか park する
-- `idempotency_key` は `mem-<batchID>`（batchID = session の token + 取り出した時刻）。再送しても二重投稿にならない。`VALIDATION` で自分の `mem-` キーが使用済みと返ったら、もう板にあるので `posted` として扱う
+- `idempotency_key` は `mem-<batchID>`（batchID = session の token + 取り出した時刻）。再送しても二重投稿にならない。`VALIDATION_FAILED`（`invalid input: idempotency_key`）で自分の `mem-` キーが使用済みと返ったら、もう板にあるので `posted` として扱う
 - 失敗の扱い: 一時的な失敗（ネットワーク・タイムアウト・HTTP 429 と 5xx・`RATE_LIMITED`・`retryable: true`）は Posting / Rollover なら同じキーで 3 回まで試し、スレを探す段階（Claimed）なら試し直さず `Failed`。それ以外は `Failed`。`THREAD_FULL` は Rollover。同時に 2 台が Rollover すると Part が 2 つ立つことがある（見た目だけの問題）
 - **不変条件**
   - 取り出したイベントは、投稿されるか spool に戻るかのどちらか（消えない）
