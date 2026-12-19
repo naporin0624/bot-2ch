@@ -24,11 +24,17 @@ describe('HotSortSwitch in a browser', () => {
   it('keeps the selected order selected when it is pressed again', async () => {
     const onSort = vi.fn<(sort: HotSort) => void>();
     await render(<HotSortSwitch sort="latest" onSort={onSort} />);
+    const latest = page.getByRole('radio', { name: 'Latest' });
+    const keys = vi.fn<(key: string) => void>();
+    latest.element().addEventListener('keydown', (event) => keys(event instanceof KeyboardEvent ? event.key : ''));
 
-    await page.getByRole('radio', { name: 'Latest' }).click();
+    // The checks below hold even if nothing is pressed, so first prove the press reached the radio (issue #15).
+    latest.element().focus();
+    await userEvent.keyboard(' ');
+    expect(keys.mock.calls).toEqual([[' ']]);
 
     expect(onSort).not.toHaveBeenCalled();
-    await expect.element(page.getByRole('radio', { name: 'Latest' })).toHaveAttribute('aria-checked', 'true');
+    await expect.element(latest).toHaveAttribute('aria-checked', 'true');
   });
 
   it('marks the selected order with the accent colour', async () => {
