@@ -222,7 +222,8 @@ export const isKeyInUse = (error: ToolError, sentKey: string): boolean => {
 
 export const postedTrip = (result: unknown): string | null => (isRecord(result) && typeof result['trip'] === 'string' ? result['trip'] : null);
 
-export const postedNo = (result: unknown): number | null => {
+/** The number of the post this call wrote. A duplicate is an earlier post under the same key, whose body may differ. */
+export const writtenNo = (result: unknown): number | null => {
   const no = fieldOf(result, 'no');
-  return isPostNo(no) ? no : null;
+  return isPostNo(no) && fieldOf(result, 'duplicate') !== true ? no : null;
 };

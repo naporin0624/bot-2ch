@@ -9,7 +9,7 @@ type Note = { readonly hash: string; readonly threadID: string; readonly no: num
 type Notes = ReadonlyMap<string, readonly Note[]>;
 type Asked = { readonly request: string; readonly threadID: string };
 
-/** Per project, the newest first: scheduled checks interleave with other work. */
+/** Per project, the last used first: scheduled checks interleave with other work. */
 export const MAX_NOTES = 20;
 
 const DIR_MODE = 0o700;

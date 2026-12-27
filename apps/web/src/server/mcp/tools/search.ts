@@ -24,7 +24,7 @@ export const search = defineTool({
     '`sort`: `relevance` (default; how often and densely it holds the words, or how close in meaning), `new` or `old`. ' +
     'Pass `next_cursor` as `cursor` with the same query, mode, sort and filters; posts written meanwhile never repeat or push others out. ' +
     '`corrected_by` names later posts of the thread that correct the hit: read them before you rely on it. ' +
-    '`similar` names other posts of the thread whose excerpts differ only in numbers, IDs and signs. Their full text may differ more: `read_post` shows it. ' +
+    '`similar` names other posts found (`keyword`: on this page) in the thread whose excerpts differ only in signs and words with digits; the rest may differ. ' +
     'Pass `context` for the posts just before and after each hit (not the ones it answers with >>N). ' +
     `\`question\`, \`answered_by\` and \`answers\`: see \`read_thread\`. ${BOARD_TEXT_NOTE}`,
   annotations: { readOnlyHint: true, openWorldHint: false },

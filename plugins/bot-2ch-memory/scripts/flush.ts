@@ -1,7 +1,7 @@
 import type { Agent, MemoryConfig } from './config.ts';
 import { bodyOf, closeOpenFence, digestOf, repeatingProse, type Digest, type DigestMeta } from './digest.ts';
 import { fx, transition, type FlushEffect, type FlushEvent, type FlushState } from './flush-machine.ts';
-import { isKeyInUse, postedNo, postedTrip, type MCPClient, type ToolError } from './mcp.ts';
+import { isKeyInUse, postedTrip, writtenNo, type MCPClient, type ToolError } from './mcp.ts';
 import { tildeHome } from './events.ts';
 import { redact } from './redact.ts';
 import { notedPost, noteRequest } from './request-notes.ts';
@@ -131,9 +131,8 @@ const sendRepeatable = async (deps: FlushDeps, effect: PostEffect, { digest, req
   const { fs, dataDir, key } = deps;
   const { threadID } = effect;
   const heldBy = await notedPost(fs, dataDir, key, { request, threadID });
-  if (heldBy !== null) return sendPost(deps, effect, bodyOf(digest, repeatingProse(digest, { request, no: heldBy })));
-  const sent = await sendPost(deps, effect, effect.body);
-  const no = sent.ok ? postedNo(sent.value) : null;
+  const sent = await sendPost(deps, effect, heldBy === null ? effect.body : bodyOf(digest, repeatingProse(digest, { request, no: heldBy })));
+  const no = heldBy ?? (sent.ok ? writtenNo(sent.value) : null);
   if (no !== null) await noteRequest(fs, dataDir, key, { request, threadID, no });
   return sent;
 };

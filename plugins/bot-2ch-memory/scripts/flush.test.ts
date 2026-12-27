@@ -11,6 +11,7 @@ import type { SpoolEvent } from './events.ts';
 import { MAX_RESOLVES } from './flush-machine.ts';
 import { failureEvent, isTransient, postFailureEvent, runFlush, type FlushDeps } from './flush.ts';
 import type { MCPClient, ToolError } from './mcp.ts';
+import { MAX_NOTES } from './request-notes.ts';
 import { err, ok, type Result } from './result.ts';
 import { appendEvent, appendMeta, claim, STALE_FLUSH_MS } from './spool.ts';
 import type { RunError } from './platform.ts';
@@ -631,6 +632,27 @@ describe('runFlush', () => {
       await flushTurn(turn('a'), fakeClient(() => ok({ no: 4 })).client, { fs: slow });
 
       expect(existsSync(join(dataDir, 'requests.json'))).toBe(true);
+    });
+
+    it('is written whole after a duplicate answer: that post may hold another body', async () => {
+      const replies = [ok({ no: 1, duplicate: true }), ok({ no: 2, duplicate: false })].values();
+      const { calls, client } = fakeClient(() => replies.next().value ?? ok({ no: 3 }));
+
+      for (const answer of ['a', 'b', 'c']) await flushTurn(turn(answer), client);
+
+      expect(bodies(calls)).toEqual([whole('a'), whole('b'), short('c', 2)]);
+    });
+
+    it('stays known while it is in use, however many other requests come between', async () => {
+      const { calls, client } = fakeClient((_call, index) => ok({ no: index + 1 }));
+
+      await flushTurn(turn('a'), client);
+      for (const n of Array.from({ length: MAX_NOTES + 1 }, (_, index) => index)) {
+        await flushTurn(turn('x', `${n}${'別の依頼です。'.repeat(20)}`), client);
+        await flushTurn(turn('b'), client);
+      }
+
+      expect(bodies(calls).filter((body) => body === short('b', 1))).toHaveLength(MAX_NOTES + 1);
     });
 
     it('is left to the summary when there is one, and shortened when the summarizer fails', async () => {
