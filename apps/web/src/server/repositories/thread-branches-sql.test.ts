@@ -26,11 +26,11 @@ const originOf = (thread: string): unknown => {
   const row = db.prepare(`SELECT ${branchedFromSQL('threads.id')} AS origin FROM threads WHERE id = ?`).get(thread);
   return row?.['origin'] === null ? null : JSON.parse(String(row?.['origin']));
 };
-const branchesOf = (...posts: readonly PostKey[]) =>
-  rowsOf<{ thread_id: string; no: number; branches: string }>(db, branchesSQL(posts)).map((row) => [row.thread_id, row.no, JSON.parse(row.branches)]);
+const branchesOf = ({ threadID }: PostKey, ...nos: readonly number[]) =>
+  rowsOf<{ no: number; branches: string }>(db, branchesSQL(threadID, nos as readonly PostNo[])).map((row) => [row.no, JSON.parse(row.branches)]);
 /** The threads of one post, whose order the statement leaves to the domain. */
 const leftOf = (post: PostKey): readonly [string, string, string][] => {
-  const [row] = rowsOf<{ branches: string }>(db, branchesSQL([post]));
+  const [row] = rowsOf<{ branches: string }>(db, branchesSQL(post.threadID, [post.no]));
   const left: [string, string, string][] = JSON.parse(row?.branches ?? '[]');
   return left.toSorted(([a], [b]) => a.localeCompare(b));
 };
@@ -98,10 +98,7 @@ describe('branchesSQL', () => {
     branch('T2', SOURCE);
     branch('T3', SOURCE);
     db.exec("UPDATE threads SET board_slug = 'b2' WHERE id = 'T3'");
-    expect(branchesOf(key('T1', 1), SOURCE).map((row) => row.slice(0, 2))).toEqual([
-      ['T1', 1],
-      ['T1', 2],
-    ]);
+    expect(branchesOf(SOURCE, 1, 2).map(([no]) => no)).toEqual([1, 2]);
     expect(leftOf(key('T1', 1))).toEqual([]);
     expect(leftOf(SOURCE)).toEqual([
       ['T2', 'b2', 'two'],
@@ -116,7 +113,7 @@ describe('branchesSQL', () => {
     branch('T2', SOURCE);
     branch('T3', SOURCE);
     remove(table, where);
-    expect(branchesOf(SOURCE)).toEqual([['T1', 2, [['T3', 'b1', 'three']]]]);
+    expect(leftOf(SOURCE)).toEqual([['T3', 'b1', 'three']]);
   });
 
   it('looks only at the newest links of a post', () => {
@@ -128,9 +125,15 @@ describe('branchesSQL', () => {
     expect(leftOf(SOURCE).map(([id]) => id)).toEqual(ids.slice(1));
   });
 
+  it('has no row at all for a thread that no thread left, whatever left others', () => {
+    branch('T2', SOURCE);
+    expect(branchesOf(key('T2', 1), 1, 2)).toEqual([]);
+  });
+
   it('looks everything up on an index', () => {
-    const { sql, binds } = branchesSQL([SOURCE]);
+    const { sql, binds } = branchesSQL(SOURCE.threadID, [SOURCE.no]);
     expect(planOf(sql, binds)).toMatch(/SEARCH l USING COVERING INDEX thread_branches_source_idx/);
+    expect(planOf(sql, binds)).toMatch(/SEARCH thread_branches USING COVERING INDEX thread_branches_source_idx/);
     expect(planOf(sql, binds)).not.toMatch(/\bSCAN (?!k\b|l\b)|TEMP B-TREE/);
   });
 });

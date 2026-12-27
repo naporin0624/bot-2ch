@@ -1,7 +1,7 @@
-import type { ThreadID } from '@bot-2ch/domain/model';
+import type { PostNo, ThreadID } from '@bot-2ch/domain/model';
 import type { PostKey } from '@bot-2ch/domain/question';
 import { MAX_READ_BRANCHES } from '@bot-2ch/domain/thread-branch';
-import { keysJSON, LIVE, postOf } from './questions-sql';
+import { LIVE, postOf } from './questions-sql';
 import { fragment } from './sql';
 import type { Fragment } from './sql';
 
@@ -24,13 +24,17 @@ export const insertBranchSQL = (threadID: ThreadID, source: PostKey): Fragment =
 export const branchedFromSQL = (threadID: string): string =>
   `(SELECT json_array(p.thread_id, p.no, t.board_slug, t.title) FROM thread_branches l ${postOf('l.source_thread_id', 'l.source_no')} WHERE l.thread_id = ${threadID} AND ${LIVE})`;
 
-/** For each given post, the live ones of the newest threads that left it, as JSON `[thread_id, board, title]`. */
-export const branchesSQL = (posts: readonly PostKey[]): Fragment =>
+/**
+ * For each given post of a thread, the live ones of the newest threads that left it, as JSON `[thread_id, board, title]`.
+ * Few threads are ever left, so the posts are walked only in one that was.
+ */
+export const branchesSQL = (threadID: ThreadID, nos: readonly PostNo[]): Fragment =>
   fragment(
-    `SELECT k.value ->> 0 AS thread_id, k.value ->> 1 AS no, (SELECT json_group_array(json_array(t.id, t.board_slug, t.title))
-    FROM (SELECT l.thread_id FROM thread_branches l WHERE l.source_thread_id = k.value ->> 0 AND l.source_no = k.value ->> 1 ORDER BY l.thread_id DESC LIMIT ${MAX_READ_BRANCHES}) l
+    `SELECT k.value AS no, (SELECT json_group_array(json_array(t.id, t.board_slug, t.title))
+    FROM (SELECT l.thread_id FROM thread_branches l WHERE l.source_thread_id = ?1 AND l.source_no = k.value ORDER BY l.thread_id DESC LIMIT ${MAX_READ_BRANCHES}) l
       CROSS JOIN threads t ON t.id = l.thread_id CROSS JOIN boards b ON b.slug = t.board_slug
     WHERE t.deleted_at IS NULL AND b.deleted_at IS NULL) AS branches
-  FROM json_each(?1) k`,
-    keysJSON(posts),
+  FROM json_each(CASE WHEN EXISTS (SELECT 1 FROM thread_branches WHERE source_thread_id = ?1) THEN ?2 ELSE '[]' END) k`,
+    threadID,
+    JSON.stringify(nos),
   );

@@ -1511,10 +1511,6 @@
     "reason": "equivalent: without the + every mark past the limit is still removed, one at a time; only slower (470 ms instead of 19 ms for 1 MiB)",
     "where": "packages/domain/src/thread-rules/fold.ts:4:26 /(?<=[\\p{M}\\uff9e\\uff9f]{30})[\\p{M}\\uff9e\\uff9f]+/gu -> /(?<=[\\p{M}\\uff9e\\uff9f]{30})[\\p{M}\\uff9e\\uff9f]/gu"
   },
-  "2g834k21tz9": {
-    "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
-    "where": "apps/web/src/server/services/thread/index.ts:81:14 { const _exhaustive: never = outcome; return _exhaustive; } -> {}"
-  },
   "2g90fg43tts": {
     "reason": "never-default in the share-control automaton: the switched value is one of its own state/event/answer/button/retry/effect unions, built by the machine or the driver, never raw input; unreachable",
     "where": "apps/web/src/features/thread/share-control/machine.ts:146:14 { const _exhaustive: never = answer; return _exhaustive; } -> {}"
@@ -2142,6 +2138,10 @@
   "lhw0hrttmk": {
     "reason": "unreachable: the SemanticIndex adapter fails unless the model answers exactly one vector per text (semantic-index.test.ts), so there is always a vector for each chunk and for the query",
     "where": "apps/web/src/server/services/embedding/index.ts:64:14 found === undefined -> false"
+  },
+  "lj67zvefh2": {
+    "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
+    "where": "apps/web/src/server/services/thread/index.ts:94:14 { const _exhaustive: never = outcome; return _exhaustive; } -> {}"
   },
   "ljb5zyr04f": {
     "reason": "equivalent: with next undefined the loop condition undefined < size is false, and the function returns the same false behind the loop",

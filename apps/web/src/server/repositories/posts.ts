@@ -341,7 +341,11 @@ const withDetails = (d1: D1Database, threadID: ThreadID, posts: readonly PostRow
       d1.prepare('SELECT from_no, to_no FROM post_replies WHERE thread_id = ?1 AND from_no IN (SELECT value FROM json_each(?2)) ORDER BY from_no, to_no').bind(threadID, nos),
       correctionsStatement(d1, posts.map(keyOf)),
       questionLinksStatement(d1, posts.map(keyOf)),
-      branchesStatement(d1, posts.map(keyOf)),
+      branchesStatement(
+        d1,
+        threadID,
+        posts.map((row) => row.no as PostNo),
+      ),
     ]),
   ).andThen(([attachments, replies, corrections, questions, left]) => {
     const correctedBy = correctedByIn(corrections);
@@ -355,7 +359,7 @@ const withDetails = (d1: D1Database, threadID: ThreadID, posts: readonly PostRow
           attachments: records.filter((entry) => entry.no === row.no).map((entry) => entry.record),
           replyTo: replyRows.filter((reply) => reply.from_no === row.no).map((reply) => reply.to_no as PostNo),
           correctedBy: correctedBy(keyOf(row)),
-          links: { ...questionLinks(keyOf(row)), ...branches(keyOf(row)) },
+          links: { ...questionLinks(keyOf(row)), ...branches(row.no as PostNo) },
         }),
       ),
     );

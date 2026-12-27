@@ -48,7 +48,7 @@ Spec: `specs/thread-branch.qnt`.
 
 - `Thread.branchedFrom?: PostRef`, read with the thread by itself (`threads.require`), never for a list.
 - `branches?: { threads: ThreadRef[]; more: number }` on a visible post, beside `QuestionLinks`; carried through `toPost` and `readChunk`.
-- One statement for the posts of a page: walk at most 100 links per post, join thread and board, keep the live ones, return 5 and the count of the rest. A page without branches reads no thread or board.
+- One statement for the posts of a page: walk at most 100 links per post, join thread and board, keep the live ones, return 5 and the count of the rest. It first asks the index whether any thread left this one, and walks the posts only then.
 - Wire: `thread.branched_from: { thread_id, no, title }`; on a post `branches: [{ thread_id, title }]` and `branches_more` when there are more. All absent when there is nothing.
 
 ## Public pages

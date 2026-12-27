@@ -1,19 +1,18 @@
-import type { PostNo, ThreadID } from '@bot-2ch/domain/model';
+import type { PostNo } from '@bot-2ch/domain/model';
 import { describe, expect, it } from 'vitest';
 import { branchedFromIn, branchesIn } from './thread-branches';
 
-const at = (thread: string, no: number) => ({ threadID: thread as ThreadID, no: no as PostNo });
-const result = (...rows: readonly (readonly [string, number, unknown])[]) =>
-  ({ results: rows.map(([thread_id, no, branches]) => ({ thread_id, no, branches: JSON.stringify(branches) })) }) as unknown as D1Result;
+const post = (no: number) => no as PostNo;
+const result = (...rows: readonly (readonly [number, unknown])[]) => ({ results: rows.map(([no, branches]) => ({ no, branches: JSON.stringify(branches) })) }) as unknown as D1Result;
 
 describe('branchesIn', () => {
-  it('finds the row of the post by its thread and its number', () => {
-    const read = branchesIn(result(['T1', 1, []], ['T2', 2, [['X', 'b', 'x']]], ['T1', 2, [['A', 'b', 'a']]]));
-    expect([read(at('T1', 2)), read(at('T1', 1)), read(at('T1', 9))]).toEqual([{ branches: { threads: [{ threadID: 'A', board: 'b', title: 'a' }], more: 0 } }, {}, {}]);
+  it('finds the row of the post by its number', () => {
+    const read = branchesIn(result([1, []], [2, [['A', 'b', 'a']]]));
+    expect([read(post(2)), read(post(1)), read(post(9))]).toEqual([{ branches: { threads: [{ threadID: 'A', board: 'b', title: 'a' }], more: 0 } }, {}, {}]);
   });
 
   it('has nothing without a result', () => {
-    expect(branchesIn(undefined)(at('T1', 1))).toEqual({});
+    expect(branchesIn(undefined)(post(1))).toEqual({});
   });
 });
 

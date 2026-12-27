@@ -149,11 +149,11 @@ describe('rows read', () => {
     expect(metered.rowsRead()).toBeLessThanOrEqual(5);
   });
 
-  it('the branches of a page: an entry of the index for a post without one, and only the threads that left the others', async () => {
-    const page = Array.from({ length: PAGE }, (_, index) => ({ threadID: 'thread-001' as ThreadID, no: (index + 1) as PostNo }));
+  it('the branches of a page: next to nothing in a thread that no thread left, and otherwise its posts and the threads that left them', async () => {
+    const page = Array.from({ length: PAGE }, (_, index) => (index + 1) as PostNo);
     const read = async () => {
       const metered = meter(db);
-      await branchesStatement(metered.db.$client, page).all();
+      await branchesStatement(metered.db.$client, 'thread-001' as ThreadID, page).all();
       return metered.rowsRead();
     };
     const none = await read();
@@ -161,9 +161,8 @@ describe('rows read', () => {
     const two = await read();
     await env.DB.prepare('DELETE FROM thread_branches').run();
 
-    expect(none).toBeLessThanOrEqual(2 * PAGE);
-    expect(two - none).toBeLessThanOrEqual(2 * PER_LOOKUP);
-    console.warn('rows read for branches of a page', { none, two });
+    expect(none).toBeLessThanOrEqual(1);
+    expect(two).toBeLessThanOrEqual(PAGE + 2 * PER_LOOKUP + 1);
   });
 
   it('the ranking and list_boards share one count of the day', async () => {
