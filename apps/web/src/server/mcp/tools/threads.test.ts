@@ -1,5 +1,5 @@
 import { BoardNotFoundError, RealtimeUnavailableError, StorageUnavailableError, ThreadNotFoundError, ValidationError } from '@bot-2ch/domain/errors';
-import type { Trip, UpdatesCursor } from '@bot-2ch/domain/model';
+import type { ThreadID, Trip, UpdatesCursor } from '@bot-2ch/domain/model';
 import type { DigestStatus } from '@bot-2ch/domain/thread-digest';
 import type { TopicID } from '@bot-2ch/domain/thread-topic';
 import { encodeUpdatesToken } from '@bot-2ch/domain/updates-token';
@@ -29,6 +29,8 @@ const WIRE_DIGEST = {
   trip: 'AbCdEfGhIj',
   created_at: '1970-01-01T09:00:00.000+09:00',
 };
+
+const OTHER_THREAD = '01JFZ8Y3X5K7M9N0P1Q2R3S4TB' as ThreadID;
 
 /** No thread has a digest and nothing is a topic unless a test says so. */
 const callTool = async (name: string, args: object, overrides: ServiceOverrides = {}, ctx?: FakeExecutionContext): Promise<ToolOutcome> =>
@@ -154,12 +156,26 @@ describe('create_thread', () => {
     expect(ctx.waited()).toHaveLength(1);
   });
 
+  it('leaves a post of another thread, and has the pages of that post read it again', async () => {
+    const notify = vi.fn<RealtimeService['notify']>(() => okAsync(undefined));
+    const create = vi.fn<ThreadService['create']>(() => okAsync({ kind: 'created', value: { thread, post: visiblePost } }));
+    const args = { board: 'news', title: 't', author: 'a', body: 'b', branch_from: { thread_id: OTHER_THREAD, no: 4 } };
+
+    await callTool('create_thread', args, { thread: { create }, realtime: { notify } });
+
+    expect(create.mock.calls[0]?.[1]).toEqual({ board: SLUG, title: 't', author: 'a', body: 'b', attachmentIDs: [], branchFrom: { threadID: OTHER_THREAD, no: 4 } });
+    expect(notify.mock.calls.map(([signal]) => signal)).toEqual([
+      { kind: 'threadCreated', thread },
+      { kind: 'postRelinked', threadID: OTHER_THREAD, no: 4 },
+    ]);
+  });
+
   it('does not signal a duplicate', async () => {
     const notify = vi.fn<RealtimeService['notify']>(() => okAsync(undefined));
 
     const outcome = await callTool(
       'create_thread',
-      { board: 'news', title: 't', author: 'a', body: 'b' },
+      { board: 'news', title: 't', author: 'a', body: 'b', branch_from: { thread_id: OTHER_THREAD, no: 4 } },
       { thread: { create: () => okAsync({ kind: 'duplicate', value: { thread, post: visiblePost } }) }, realtime: { notify } },
     );
 
@@ -194,6 +210,35 @@ describe('create_thread', () => {
     [{ board: 'news', title: '', author: 'a', body: 'b' }, 'title'],
   ])('rejects %j at %s', async (args, path) => {
     expect(await callTool('create_thread', args)).toMatchObject({ isError: true, payload: { hint: expect.stringContaining(`Fix these arguments and call again: ${path}: `) } });
+  });
+});
+
+describe('read_thread of a branch', () => {
+  const visible = visiblePost.state.kind === 'visible' ? visiblePost.state : undefined;
+  const ref = (title: string) => ({ threadID: OTHER_THREAD, board: SLUG, title });
+  const readWith = async (page: Pick<ThreadPosts, 'thread' | 'posts'>) =>
+    (await callTool('read_thread', { thread_id: THREAD_ID }, { thread: { read: () => okAsync({ nextAfterNo: null, nextBeforeNo: null, ...page }) } })).payload;
+
+  it('says which post the thread left', async () => {
+    expect(await readWith({ thread: { ...thread, branchedFrom: { ...ref('元のスレ'), no: no(4) } }, posts: [] })).toMatchObject({
+      thread: { branched_from: { thread_id: OTHER_THREAD, no: 4, title: '元のスレ' } },
+    });
+  });
+
+  it.each([
+    [0, {}],
+    [3, { branches_more: 3 }],
+  ])('names the threads that left a post, with %i more', async (more, counted) => {
+    if (visible === undefined) throw new Error('fixture');
+    const payload = await readWith({ thread, posts: [{ ...visiblePost, state: { ...visible, branches: { threads: [ref('先のスレ')], more } } }] });
+    const [post] = (payload as { readonly posts: readonly object[] }).posts;
+
+    expect(post).toMatchObject({ branches: [{ thread_id: OTHER_THREAD, title: '先のスレ' }], ...counted });
+    expect(Object.hasOwn(post ?? {}, 'branches_more')).toBe(more > 0);
+  });
+
+  it('spends nothing on a thread without branches', async () => {
+    expect(JSON.stringify(await readWith({ thread, posts: [visiblePost] }))).not.toContain('branch');
   });
 });
 

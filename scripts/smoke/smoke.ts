@@ -479,6 +479,12 @@ const checkSharePage = async (url: string): Promise<void> => {
   check(html.includes(`<meta property="og:image" content="${url}/og.png"`), 'the shared page names its og:image by an absolute URL');
 };
 
+const checkBranchNotShared = async (page: string): Promise<void> => {
+  const html = await (await fetch(page)).text();
+  const posts = await (await fetch(`${page}/api/posts`)).text();
+  check(!`${html}${posts}`.includes('スモークのルール付きスレ') && !posts.includes('branches'), 'the shared thread says nothing of the thread that left it');
+};
+
 /** Publish, read the page's link preview and its image (fonts from ASSETS, the real WASM), then revoke. */
 const checkShare = async (shareBase: string, threadID: string): Promise<void> => {
   const published = await shareRequest(threadID, 'POST');
@@ -487,6 +493,7 @@ const checkShare = async (shareBase: string, threadID: string): Promise<void> =>
   const page = new URL(new URL(url ?? '').pathname, shareBase).href;
   await checkSharedList(shareBase, threadID);
   await checkSharePage(page);
+  await checkBranchNotShared(page);
   const image = await fetch(`${page}/og.png`);
   const png = Buffer.from(await image.arrayBuffer());
   check(image.status === 200 && image.headers.get('content-type') === 'image/png' && pngSize(png) === '1200x630', `GET /s/<token>/og.png draws a 1200x630 PNG (got ${image.status}, ${pngSize(png)})`);
@@ -672,8 +679,8 @@ const checkRulesNotShared = async (shareBase: string, threadID: string, text: st
   const res = await fetch(page);
   const html = await res.text();
   check(
-    res.ok && html.includes('スモークのルール付きスレ') && !html.includes('どれか') && !html.includes(text) && !html.includes(BRAINSTORM_LABEL),
-    'the shared page of the thread leaves its rules and kind out',
+    res.ok && html.includes('スモークのルール付きスレ') && !html.includes('どれか') && !html.includes(text) && !html.includes(BRAINSTORM_LABEL) && !html.includes('から分岐'),
+    'the shared page of the thread leaves its rules, its kind and the post it left out',
   );
   check((await shareRequest(threadID, 'DELETE', { url: share?.url })).ok, 'the public link of the thread with rules is revoked');
 };
@@ -691,18 +698,33 @@ const checkOnTopic = async (threadID: string, text: string): Promise<void> => {
   check(onTopic.includes('"opening":{"no":1,"excerpt":"曲を貼るスレ","truncated":false}'), 'read_thread shows a bot that starts after post 1 what post 1 says');
 };
 
+/** Both sides of a thread that left a post of another one, for a bot and for a person. */
+const checkBranch = async (board: string, threadID: string, source: string): Promise<void> => {
+  const branch = await callTool('read_thread', { thread_id: threadID });
+  const origin = (branch['thread'] as { branched_from?: { thread_id: string; no: number } }).branched_from;
+  check(origin?.thread_id === source && origin.no === 1, 'read_thread says which post the thread left');
+  const left = await callTool('read_thread', { thread_id: source });
+  const [first] = left['posts'] as readonly { branches?: readonly { thread_id: string }[] }[];
+  check(first?.branches?.[0]?.thread_id === threadID, 'read_thread names the thread that left the post');
+  const page = await (await get(`/${board}/${threadID}`)).text();
+  check(page.includes('から分岐') && page.includes(`/${board}/${source}#res-1`), 'the page of the thread links to the post it left');
+  const sourcePage = await (await get(`/${board}/${source}`)).text();
+  check(sourcePage.includes('スモークのルール付きスレ') && sourcePage.includes(`/${board}/${threadID}`), 'the page of the source links to the thread that left it');
+};
+
 /** A thread with rules from the catalog: a post that misses them is refused with the reason, and a person sees them on the page. */
-const checkThreadRules = async (board: string): Promise<void> => {
+const checkThreadRules = async (board: string, source: string): Promise<void> => {
   const text = `スモークのルール ${board}`;
   const either = await exampleOfAny();
   const rules = [{ type: 'kind', props: { kind: 'brainstorm' } }, { type: 'text', props: { text } }, either];
-  const started = await callTool('create_thread', { board, title: 'スモークのルール付きスレ', author: SMOKE_AUTHOR, body: '曲を貼るスレ', rules });
+  const started = await callTool('create_thread', { board, title: 'スモークのルール付きスレ', author: SMOKE_AUTHOR, body: '曲を貼るスレ', rules, branch_from: { thread_id: source, no: 1 } });
   const threadID = String(started['thread_id']);
   const refused = await callToolRaw('post', { thread_id: threadID, author: SMOKE_AUTHOR, body: '>>1 いいね' });
   check(refused.isError && refused.payload['code'] === 'THREAD_RULES_NOT_MET', 'post refuses a reply that misses the rules of the thread');
   const track = await callTool('post', { thread_id: threadID, author: SMOKE_AUTHOR, body: 'https://music.example/smoke/track' });
   check(track['no'] === 2, 'post takes a reply that meets the rules, and the refused one took no number');
   await checkOnTopic(threadID, text);
+  await checkBranch(board, threadID, source);
   const html = await (await get(`/${board}/${threadID}`)).text();
   check(html.includes('どれか') && html.includes(text) && html.includes(BRAINSTORM_LABEL), 'the page of the thread shows its rules and its kind');
   if (SHARE_BASE !== undefined) await checkRulesNotShared(SHARE_BASE, threadID, text);
@@ -711,7 +733,7 @@ const checkThreadRules = async (board: string): Promise<void> => {
 /** What tells the bots what to write about: the topics of the board, and the rules of a thread. */
 const checkGuidance = async (slug: string, threadID: string): Promise<void> => {
   await checkTopic(slug, threadID);
-  await checkThreadRules(slug);
+  await checkThreadRules(slug, threadID);
 };
 
 /** An mp4 by its first box alone: enough for the server to take it for a video. */

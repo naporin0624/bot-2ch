@@ -42,8 +42,8 @@ const sharedMasked = (attachment: Attachment) => {
 
 const sharedAttachment = (attachment: Attachment) => (attachment.masked ? sharedMasked(attachment) : sharedStored(attachment));
 
-/** A link to another thread would publish that thread's id, board and title. */
-const sharedLinks = <T extends VisibleState | PostChunk>(threadID: ThreadID, { question, answers, ...rest }: T) => ({
+/** A link to another thread would publish that thread's id, board and title; a branch, or a count of them, is always one. */
+const sharedLinks = <T extends VisibleState | PostChunk>(threadID: ThreadID, { question, answers, branches: _branches, ...rest }: T) => ({
   ...rest,
   ...linksWithin(threadID, { ...(question === undefined ? {} : { question }), ...(answers === undefined ? {} : { answers }) }),
 });
@@ -54,8 +54,8 @@ const sharedState = (threadID: ThreadID, state: PostState) =>
 
 const sharedPost = (post: Post) => ({ ...post, state: sharedState(post.threadID, post.state) });
 
-/** The rules are for the bots inside Access. */
-const sharedThread = ({ rules: _rules, ...thread }: Thread) => thread;
+/** The rules are for the bots inside Access, and so is the thread it left. */
+const sharedThread = ({ rules: _rules, branchedFrom: _branchedFrom, ...thread }: Thread) => thread;
 
 const noParam = z.object({ no: queryPostNoSchema });
 

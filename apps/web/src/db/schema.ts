@@ -404,6 +404,22 @@ export const postAnswers = sqliteTable(
   (table) => [primaryKey({ columns: [table.questionThreadID, table.questionNo, table.answerThreadID, table.answerNo] }), index('post_answers_answer_idx').on(table.answerThreadID, table.answerNo)],
 );
 
+/** The post of another thread that a thread left (specs/thread-branch.qnt). Both sides, their boards and titles are read as they are now. */
+export const threadBranches = sqliteTable(
+  'thread_branches',
+  {
+    threadID: text('thread_id')
+      .primaryKey()
+      .references(() => threads.id),
+    sourceThreadID: text('source_thread_id')
+      .notNull()
+      .references(() => threads.id),
+    sourceNo: integer('source_no').notNull(),
+  },
+  // Thread IDs are ULIDs, so this order is the order in which the threads left the post.
+  (table) => [index('thread_branches_source_idx').on(table.sourceThreadID, table.sourceNo, table.threadID)],
+);
+
 /** Versions of the digest of a thread (specs/thread-digest.qnt): the current one is the newest that is not deleted. */
 export const threadDigests = sqliteTable(
   'thread_digests',

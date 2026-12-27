@@ -1,9 +1,10 @@
 import { env } from 'cloudflare:workers';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { DB } from '../../src/server/repositories/d1';
+import { branchesStatement } from '../../src/server/repositories/thread-branches';
 import { createThreadOutlineRepository } from '../../src/server/repositories/thread-outline';
 import { createTopicRepository } from '../../src/server/repositories/thread-topics';
-import type { ThreadID, Trip } from '@bot-2ch/domain/model';
+import type { PostNo, ThreadID, Trip } from '@bot-2ch/domain/model';
 import { OPENING_NO, OPENING_READ_CHARS } from '@bot-2ch/domain/thread-opening';
 import { RELEVANCE_WINDOW } from '@bot-2ch/domain/read-params';
 import { SHORT_QUERY_SCAN_LIMIT } from '../../src/server/services/search/keyword';
@@ -146,6 +147,22 @@ describe('rows read', () => {
 
     expect((await createThreadOutlineRepository(metered.db).startOf('thread-000' as ThreadID, OPENING_NO, OPENING_READ_CHARS))._unsafeUnwrap()).toMatchObject({ correctedBy: [] });
     expect(metered.rowsRead()).toBeLessThanOrEqual(5);
+  });
+
+  it('the branches of a page: next to nothing in a thread that no thread left, and otherwise its posts and the threads that left them', async () => {
+    const page = Array.from({ length: PAGE }, (_, index) => (index + 1) as PostNo);
+    const read = async () => {
+      const metered = meter(db);
+      await branchesStatement(metered.db.$client, 'thread-001' as ThreadID, page).all();
+      return metered.rowsRead();
+    };
+    const none = await read();
+    await env.DB.prepare("INSERT INTO thread_branches (thread_id, source_thread_id, source_no) VALUES ('thread-002', 'thread-001', 1), ('thread-003', 'thread-001', 1)").run();
+    const two = await read();
+    await env.DB.prepare('DELETE FROM thread_branches').run();
+
+    expect(none).toBeLessThanOrEqual(1);
+    expect(two).toBeLessThanOrEqual(PAGE + 2 * PER_LOOKUP + 1);
   });
 
   it('the ranking and list_boards share one count of the day', async () => {

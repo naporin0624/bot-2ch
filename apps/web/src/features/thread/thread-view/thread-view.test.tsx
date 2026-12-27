@@ -249,6 +249,20 @@ describe('ThreadView', () => {
     expect(header()?.querySelector('dl')).toBeNull();
   });
 
+  it('leads from its title to the post it left', () => {
+    const source = { threadID: '01JFZ8Y3X5K7M9N0P1Q2R3S4TB' as Thread['id'], no: 42 as PostNo, board: 'tech' as Thread['board'], title: '作業環境スレ' };
+    setup(page([post(1)], { ...thread, postCount: 1, branchedFrom: source }));
+
+    const link = screen.getByRole('link', { name: '「作業環境スレ」>>42' });
+    expect(link.getAttribute('href')).toBe(`/tech/${source.threadID}#res-42`);
+    expect(link.closest('p')?.textContent).toBe('「作業環境スレ」>>42から分岐');
+    expect(link.closest('header')?.querySelector('h1')).not.toBeNull();
+    cleanup();
+
+    setup(page([post(1)], { ...thread, postCount: 1 }));
+    expect(screen.queryByText('から分岐')).toBeNull();
+  });
+
   it('shows what the thread is for between its title and its rules, and no box of rules for the kind alone', () => {
     const header = () => screen.getByRole('heading', { level: 1 }).parentElement;
     const shown = () => [...(header()?.querySelectorAll('h1, p, dl') ?? [])].map(({ tagName, textContent }) => [tagName, textContent]);
