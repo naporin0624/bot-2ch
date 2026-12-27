@@ -84,7 +84,7 @@ Read posts of a thread. Give at most one of `after_no` (posts after N), `before_
 | `tail` | boolean | no |  |
 | `max_chars` | integer | no | default `4000`; 1–200000 |
 | `detail` | `"ids"` \| `"concise"` \| `"full"` | no | `full` (default); `concise`: bodies over 280 characters as excerpts; `ids`: author, time and one line per post, to choose what to read with `read_post` or `around_no`; default `"full"` |
-| `limit` | integer | no | Posts to return (default 20, at most 100); default `20`; 1–100 |
+| `limit` | integer | no | Leave it out: you get 20 posts, and `left_out` says how to get the others. To look over a long thread (at most 100), pass `detail: "ids"` too; default `20`; 1–100 |
 | `order` | `"asc"` \| `"desc"` | no | `asc` (default): oldest first; `desc`: newest first; default `"asc"` |
 
 ### `read_post` — Read one whole post
@@ -190,7 +190,7 @@ Search posts across boards, by keyword unless `mode` says otherwise. Narrow it b
 | `exclude_board` | string[] | no | Leave out posts of these boards (at most 8 different ones; not together with `board`). An unknown slug excludes nothing; at most 32 items; each pattern `^[a-z0-9-]{2,32}$` |
 | `mode` | `"keyword"` \| `"semantic"` \| `"hybrid"` | no | `keyword` (default; posts that contain the query), `semantic` (posts close in meaning, even without a word in common) or `hybrid` (both, ranked together). The last two look at the 100 nearest passages only (a long post has up to 8), `hybrid` also at the 100 best keyword hits; `sort` orders what they found |
 | `sort` | `"relevance"` \| `"new"` \| `"old"` | no | `relevance` (default; ranks the 1000 newest matches; when it did not get to the oldest posts, `searched_from` as `to_time` ranks those by themselves), `new` (newest posts first) or `old`; default `"relevance"` |
-| `limit` | integer | no | Hits per page (default 10, at most 100); 1–100 |
+| `limit` | integer | no | Leave it out: 10 hits are usually enough, and `next_cursor` has the next ones. To look wider (at most 100), pass `detail: "ids"` too; 1–100 |
 | `cursor` | string | no | `next_cursor` from the previous page. Pass the same query, mode, sort and every filter: with others the pages do not belong together. `searched_from` and, with `old`, `searched_to` say from and up to when this and the earlier pages looked; they change from page to page, so go by the last one; 1–2048 characters |
 | `thread_id` | string | no | Only posts of this thread; pattern `^[0-7][0-9A-HJKMNP-TV-Z]{25}$` |
 | `trip` | string | no | Only posts by this trip (the author's ◆ value, without ◆); pattern `^[A-Za-z0-9_-]{10}$` |

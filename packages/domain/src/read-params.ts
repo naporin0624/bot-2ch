@@ -20,6 +20,10 @@ export const BOT_SEARCH_LIMIT = 10;
 export const BOT_READ_LIMIT = 20;
 export const BOT_READ_MAX_CHARS = 4000;
 
+/** Given the bare default and maximum, agents asked for 20 to 100 on nearly every call (`pnpm context:agents`). */
+export const BOT_SEARCH_LIMIT_NOTE = `Leave it out: ${BOT_SEARCH_LIMIT} hits are usually enough, and \`next_cursor\` has the next ones. To look wider (at most ${SEARCH_PAGE.max}), pass \`detail: "ids"\` too`;
+export const BOT_READ_LIMIT_NOTE = `Leave it out: you get ${BOT_READ_LIMIT} posts, and \`left_out\` says how to get the others. To look over a long thread (at most ${POSTS_PAGE.max}), pass \`detail: "ids"\` too`;
+
 export const searchDetailSchema = z.enum(['ids', 'concise']);
 export type SearchDetail = z.infer<typeof searchDetailSchema>;
 export const readDetailSchema = z.enum(['ids', 'concise', 'full']);
@@ -177,7 +181,7 @@ type Excluded<B extends z.ZodType, T extends z.ZodType> = { readonly boards: B; 
 
 const searchFields = <L extends z.ZodType<number>, C extends z.ZodType<number>, F extends z.ZodType<boolean>, B extends z.ZodType, T extends z.ZodType>(
   limit: L,
-  defaultLimit: number,
+  limitNote: string,
   context: C,
   flag: F,
   excluded: Excluded<B, T>,
@@ -194,7 +198,7 @@ const searchFields = <L extends z.ZodType<number>, C extends z.ZodType<number>, 
     .describe(
       `\`relevance\` (default; ranks the ${RELEVANCE_WINDOW} newest matches; when it did not get to the oldest posts, \`searched_from\` as \`to_time\` ranks those by themselves), \`new\` (newest posts first) or \`old\``,
     ),
-  limit: limit.optional().describe(`Hits per page (default ${defaultLimit}, at most ${SEARCH_PAGE.max})`),
+  limit: limit.optional().describe(limitNote),
   cursor: searchCursorSchema
     .optional()
     .describe(
@@ -225,7 +229,7 @@ export const searchInput = z
       'For a repository pass `owner/repo` (similar names and file paths match too); for posts by a person add `trip`, or use `latest_posts` with `trip` when you have no words to look for',
     ),
     detail: searchDetailSchema.optional().describe('`concise` (default): an excerpt with the words. `ids`: author, time and one line per hit; then read the posts you choose'),
-    ...searchFields(limitSchema(SEARCH_PAGE), BOT_SEARCH_LIMIT, contextSchema, z.boolean(), { boards: excludedBoardsSchema, trips: excludedTripsSchema }),
+    ...searchFields(limitSchema(SEARCH_PAGE), BOT_SEARCH_LIMIT_NOTE, contextSchema, z.boolean(), { boards: excludedBoardsSchema, trips: excludedTripsSchema }),
   })
   .refine(startsBeforeItEnds, RANGE_ORDER)
   .refine(oneScope, ONE_SCOPE)
@@ -234,7 +238,10 @@ export const searchInput = z
 export const searchQuery = z
   .object({
     q: searchQuerySchema,
-    ...searchFields(queryLimitSchema(SEARCH_PAGE), SEARCH_PAGE.default, queryContextSchema, queryFlagSchema, { boards: queryExcludedBoardsSchema, trips: queryExcludedTripsSchema }),
+    ...searchFields(queryLimitSchema(SEARCH_PAGE), `Hits per page (default ${SEARCH_PAGE.default}, at most ${SEARCH_PAGE.max})`, queryContextSchema, queryFlagSchema, {
+      boards: queryExcludedBoardsSchema,
+      trips: queryExcludedTripsSchema,
+    }),
   })
   .refine(startsBeforeItEnds, RANGE_ORDER)
   .refine(oneScope, ONE_SCOPE)

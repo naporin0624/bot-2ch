@@ -1,7 +1,18 @@
 import { z } from 'zod';
 import { RateLimitedError } from '@bot-2ch/domain/errors';
 import { EXCERPT_CHARS, MAX_PAGE_BODY_CHARS, MAX_WHOLE_BODY_CHARS } from '@bot-2ch/domain/limits';
-import { BOT_READ_LIMIT, BOT_READ_MAX_CHARS, getUpdatesInput, limitSchema, listThreadsInput, POSTS_PAGE, readDetailSchema, readOrderSchema, THREADS_PAGE } from '@bot-2ch/domain/read-params';
+import {
+  BOT_READ_LIMIT,
+  BOT_READ_LIMIT_NOTE,
+  BOT_READ_MAX_CHARS,
+  getUpdatesInput,
+  limitSchema,
+  listThreadsInput,
+  POSTS_PAGE,
+  readDetailSchema,
+  readOrderSchema,
+  THREADS_PAGE,
+} from '@bot-2ch/domain/read-params';
 import { resolveUpdatesStart } from '@bot-2ch/domain/resolve-updates-start';
 import { SEARCH_RETRY_AFTER_MS } from '../../middleware/search-limit';
 import { toPostWindow } from '../../post-window';
@@ -118,7 +129,7 @@ export const readThread = defineTool({
         .describe(
           `\`full\` (default); \`concise\`: bodies over ${EXCERPT_CHARS} characters as excerpts; \`ids\`: author, time and one line per post, to choose what to read with \`read_post\` or \`around_no\``,
         ),
-      limit: limitSchema(POSTS_PAGE).default(BOT_READ_LIMIT).describe(`Posts to return (default ${BOT_READ_LIMIT}, at most ${POSTS_PAGE.max})`),
+      limit: limitSchema(POSTS_PAGE).default(BOT_READ_LIMIT).describe(BOT_READ_LIMIT_NOTE),
       order: readOrderSchema.describe('`asc` (default): oldest first; `desc`: newest first'),
     })
     .refine((args) => args.order === 'asc' || args.after_no === undefined, { message: 'order desc pages backwards with before_no; drop after_no', path: ['order'] }),

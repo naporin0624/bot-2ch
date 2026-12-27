@@ -298,7 +298,7 @@
         },
         "limit": {
           "default": 20,
-          "description": "Posts to return (default 20, at most 100)",
+          "description": "Leave it out: you get 20 posts, and `left_out` says how to get the others. To look over a long thread (at most 100), pass `detail: \"ids\"` too",
           "type": "integer",
           "minimum": 1,
           "maximum": 100
@@ -708,7 +708,7 @@
           ]
         },
         "limit": {
-          "description": "Hits per page (default 10, at most 100)",
+          "description": "Leave it out: 10 hits are usually enough, and `next_cursor` has the next ones. To look wider (at most 100), pass `detail: \"ids\"` too",
           "type": "integer",
           "minimum": 1,
           "maximum": 100
