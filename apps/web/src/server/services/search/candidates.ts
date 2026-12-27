@@ -11,6 +11,7 @@ import type { SearchSort } from '@bot-2ch/domain/read-params';
 import { okAsync, ResultAsync } from 'neverthrow';
 import type { SearchFilter, SearchRow, SemanticIndex, VectorMatch } from '../../repositories/ports';
 import type { SearchFallback, SearchInput, SearchPage } from '../types';
+import { foldedHit, foldHits } from './fold-hits';
 import { checkQuery, filterOf, findKeyword, requireBoardIfGiven, searchedFromOf, searchKeyword, toHit } from './keyword';
 import type { SearchResult, SearchServiceDeps } from './keyword';
 
@@ -86,16 +87,19 @@ const inOrder = (ranked: readonly Ranked[], sort: SearchSort): readonly Ranked[]
   }
 };
 
-/** A candidate without a row was deleted, or no longer passes the filters. */
-const pageOf = (mode: CandidateMode, sort: SearchSort, limit: number, { rest, rows, start }: Ranking): SearchPage => {
+/** A candidate without a row was deleted, or no longer passes the filters. The cursor keeps every post of the kinds not shown yet. */
+const pageOf = (mode: CandidateMode, input: SearchInput, { rest, rows, start }: Ranking): SearchPage => {
+  const { sort, limit = SEARCH_PAGE.default } = input;
   const bySeq = new Map(rows.map((row) => [row.seq, row]));
   const left = rest.flatMap((ranked) => {
     const row = bySeq.get(ranked.seq);
     return row === undefined ? [] : [{ ranked, hit: { ...toHit(row), score: ranked.score } }];
   });
-  const later = left.slice(limit).map(({ ranked }) => ranked);
+  const page = foldHits(left, input).slice(0, limit);
+  const shown = new Set(page.flatMap(({ first, others }) => [first, ...others]));
+  const later = left.filter((found) => !shown.has(found)).map(({ ranked }) => ranked);
   return {
-    hits: left.slice(0, limit).map(({ hit }) => hit),
+    hits: page.map(foldedHit),
     nextCursor: later.length === 0 ? null : encodeCandidateCursor(mode, sort, { rest: later, start }),
     ...(start === undefined ? {} : { searchedFrom: start }),
   };
@@ -119,23 +123,23 @@ const checked = (deps: SearchServiceDeps, input: SearchInput) => checkQuery(inpu
 const firstPage = (deps: SearchServiceDeps, mode: CandidateMode, input: SearchInput): SearchResult => {
   const { index } = deps;
   if (index === undefined) return fallBack(deps, input, 'semantic_off');
-  const { sort, limit = SEARCH_PAGE.default } = input;
+  const { sort } = input;
   const filter = filterOf(input);
   return checked(deps, input).andThen((query) =>
     nearestTo(index, query, filter).andThen(
       (matches): SearchResult =>
         matches === undefined
           ? fallBack(deps, input, 'semantic_failed')
-          : rank(deps, mode, matches, query, filter).map((ranking) => pageOf(mode, sort, limit, { ...ranking, rest: inOrder(ranking.rest, sort) })),
+          : rank(deps, mode, matches, query, filter).map((ranking) => pageOf(mode, input, { ...ranking, rest: inOrder(ranking.rest, sort) })),
     ),
   );
 };
 
 const laterPage = (deps: SearchServiceDeps, mode: CandidateMode, input: SearchInput, cursor: SearchCursor): SearchResult => {
-  const { sort, limit = SEARCH_PAGE.default } = input;
+  const { sort } = input;
   return decodeCandidateCursor(cursor, mode, sort)
     .asyncAndThen((decoded) => checked(deps, input).map(() => decoded))
-    .andThen((decoded) => deps.search.candidates({ kind: 'seqs', seqs: decoded.rest.map(({ seq }) => seq) }, filterOf(input)).map((rows) => pageOf(mode, sort, limit, { ...decoded, rows })));
+    .andThen((decoded) => deps.search.candidates({ kind: 'seqs', seqs: decoded.rest.map(({ seq }) => seq) }, filterOf(input)).map((rows) => pageOf(mode, input, { ...decoded, rows })));
 };
 
 /** A search that fell back goes on by keyword: its cursor says so. */

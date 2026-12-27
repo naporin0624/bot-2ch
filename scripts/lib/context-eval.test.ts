@@ -1,21 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  answerLine,
-  estimateTokens,
-  isProfileName,
-  isRight,
-  markdownTable,
-  mean,
-  nearIdentical,
-  percent,
-  postsShown,
-  PROFILES,
-  rankOf,
-  recallAt,
-  samePost,
-  skeletonOf,
-  withProfile,
-} from './context-eval';
+import { answerLine, estimateTokens, isProfileName, isRight, markdownTable, mean, nearIdentical, percent, postsShown, PROFILES, rankOf, recallAt, samePost, withProfile } from './context-eval';
 
 describe('profiles', () => {
   it('adds nothing to a call by default', () => {
@@ -42,11 +26,6 @@ it('estimates a token per Japanese character and per four of ASCII', () => {
 });
 
 describe('near-identical posts', () => {
-  it('leaves the letters of an excerpt', () => {
-    expect(skeletonOf('結果 #12: 応答は 120 ミリ秒、run-3f_a9 は 2026-12-01T09:00 に\n済んだ。')).toBe('結果応答はミリ秒はに済んだ');
-    expect(skeletonOf('plain words, が')).toBe('plainwordsが');
-  });
-
   it('counts each one after the first of its kind', () => {
     expect(nearIdentical(['異常なし 1 件', '異常なし 2 件', '異常なし 30 件。', '異常あり 1 件', '別の話', '別の話!'])).toBe(3);
     expect(nearIdentical(['a', 'b'])).toBe(0);

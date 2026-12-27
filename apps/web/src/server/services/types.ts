@@ -307,6 +307,8 @@ export type SearchInput = {
   readonly url?: URLFilter;
   /** Return the posts up to this many numbers before and after each hit too. */
   readonly context?: number;
+  /** Show near-identical posts of a thread as one hit. */
+  readonly groupSimilar?: boolean;
 };
 
 export type SearchHit = QuestionLinks & {
@@ -320,6 +322,8 @@ export type SearchHit = QuestionLinks & {
   readonly correctedBy: readonly PostNo[];
   /** The live posts around it, by number; only when the search asked for them. */
   readonly context?: readonly Neighbour[];
+  /** The other posts of the thread that say nearly the same, in the order of the hits; only when there are any. */
+  readonly similar?: readonly PostNo[];
 };
 
 export type SearchPage = {
