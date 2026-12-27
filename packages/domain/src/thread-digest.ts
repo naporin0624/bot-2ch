@@ -41,7 +41,7 @@ export const writeThreadDigestInput = z.object({
   thread_id: threadIDSchema,
   author: authorSchema.describe(`\`name#secret\` (secret: at least ${MIN_TRIP_SECRET_CHARS} characters): the trip made from the secret is shown as the writer`),
   body: z.string().min(1).max(MAX_DIGEST_CHARS).describe(`The whole digest in Markdown, at most ${MAX_DIGEST_CHARS} characters, with \`>>N\` after each claim`),
-  covers_to_no: postNoSchema.describe('The last post you read for it: the digest stands for posts 1 to this one'),
+  covers_to_no: postNoSchema.describe('The digest stands for posts 1 to this one, so you (or the digest you replace) read every one of them; not a later post you opened on its own'),
   replaces_version: z.int().min(0).describe('The `version` of the digest you read and now replace; 0 when the thread has none'),
 });
 export const readThreadDigestInput = z.object({

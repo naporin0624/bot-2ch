@@ -1,7 +1,7 @@
 import type { BoardSlug, ThreadSort } from '@bot-2ch/domain/model';
 import { phraseOf } from './full-text-sql';
 import type { ListQuery, TextMatch } from './ports';
-import { THREAD_COLUMNS } from './rows';
+import { THREAD_LIST_COLUMNS } from './rows';
 import { allOf, beyond, fragment, sqlDirection } from './sql';
 import type { Fragment } from './sql';
 
@@ -31,11 +31,6 @@ const titleFilter = (title: TextMatch): Fragment => {
   }
 };
 
-const SELECTED = THREAD_COLUMNS.split(', ')
-  .filter((name) => name !== 'rules')
-  .map((name) => `t.${name}`)
-  .join(', ');
-
 /** Live threads of a live board in the order, strictly after the keyset position (threads_board_*_idx). */
 export const listThreadsSQL = (board: BoardSlug, { order, after, limit, title }: ListQuery & { readonly title?: TextMatch }): Fragment => {
   const column = `t.${sortColumn(order.sort)}`;
@@ -47,7 +42,7 @@ export const listThreadsSQL = (board: BoardSlug, { order, after, limit, title }:
     title === undefined ? undefined : titleFilter(title),
   ]);
   return {
-    sql: `SELECT ${SELECTED} FROM threads t JOIN boards b ON b.slug = t.board_slug WHERE ${where.sql} ORDER BY ${column} ${direction}, t.id ${direction} LIMIT ?`,
+    sql: `SELECT ${THREAD_LIST_COLUMNS} FROM threads t JOIN boards b ON b.slug = t.board_slug WHERE ${where.sql} ORDER BY ${column} ${direction}, t.id ${direction} LIMIT ?`,
     binds: [...where.binds, limit],
   };
 };

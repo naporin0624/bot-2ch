@@ -1,14 +1,15 @@
 import { z } from 'zod';
 import { RateLimitedError } from '@bot-2ch/domain/errors';
 import { MAX_PAGE_BODY_CHARS, MAX_WHOLE_BODY_CHARS } from '@bot-2ch/domain/limits';
-import { getUpdatesInput, limitSchema, listThreadsInput, POSTS_PAGE, readOrderSchema } from '@bot-2ch/domain/read-params';
+import { getUpdatesInput, limitSchema, listThreadsInput, POSTS_PAGE, readOrderSchema, THREADS_PAGE } from '@bot-2ch/domain/read-params';
 import { resolveUpdatesStart } from '@bot-2ch/domain/resolve-updates-start';
 import { SEARCH_RETRY_AFTER_MS } from '../../middleware/search-limit';
 import { toPostWindow } from '../../post-window';
 import { CALLS_PAGE } from '../../services/thread/window';
 import { parseInstant } from '@bot-2ch/domain/ui-spec/instant';
 import { boardSlugSchema, MAX_READ_CHARS, postNoSchema, threadIDSchema, threadTitleSchema } from '@bot-2ch/domain/schemas';
-import type { UpdatesInput } from '../../services/types';
+import type { Thread } from '@bot-2ch/domain/model';
+import type { Services, UpdatesInput } from '../../services/types';
 import { defineTool, notifyAfterWrite, respond } from '../define-tool';
 import { toolError } from '../tool-result';
 import { toWireOnTopic, toWireThreadPosts, toWireTopic, toWireUpdates, toWireUpdatesSummary, writtenAuthor } from '../wire';
@@ -18,6 +19,12 @@ import { LINKS_GUIDE } from './questions';
 import { BOARD_TEXT_NOTE, DEFAULT_MAX_CHARS, newPostShape, QUESTION_GUIDE, toNewPostInput, WRITING_GUIDE } from './inputs';
 import { DIGEST_FIELD, digestsFor, withDigest } from './thread-digests';
 import { TOPICS_NOTE } from './topics';
+
+const withDigests = (services: Services) => (threads: readonly Thread[]) =>
+  digestsFor(
+    services,
+    threads.map((thread) => thread.id),
+  ).map((digests) => threads.map(withDigest(digests)));
 
 export const listThreads = defineTool({
   name: 'list_threads',
@@ -29,7 +36,8 @@ export const listThreads = defineTool({
     `${DIGEST_FIELD} ${BOARD_TEXT_NOTE}`,
   annotations: { readOnlyHint: true, openWorldHint: false },
   input: listThreadsInput,
-  run: async ({ services, allowSearch }, { board, sort, direction, limit, query, cursor }) => {
+  run: async ({ services, allowSearch }, { board, sort, direction, limit, query, cursor, needs_digest: needsDigest }) => {
+    if (needsDigest === true) return respond(services.threadDigest.needing(board, limit ?? THREADS_PAGE.default).andThen(withDigests(services)), (threads) => ({ threads, next_cursor: null }));
     if (query !== undefined && !(await allowSearch())) return toolError(new RateLimitedError(SEARCH_RETRY_AFTER_MS));
     return respond(
       services.thread
@@ -41,13 +49,8 @@ export const listThreads = defineTool({
           ...(query === undefined ? {} : { query }),
           ...(cursor === undefined ? {} : { cursor }),
         })
-        .andThen((page) =>
-          digestsFor(
-            services,
-            page.items.map((thread) => thread.id),
-          ).map((digests) => ({ page, digests })),
-        ),
-      ({ page, digests }) => ({ threads: page.items.map(withDigest(digests)), next_cursor: page.nextCursor }),
+        .andThen(({ items, nextCursor }) => withDigests(services)(items).map((threads) => ({ threads, next_cursor: nextCursor }))),
+      (page) => page,
     );
   },
 });

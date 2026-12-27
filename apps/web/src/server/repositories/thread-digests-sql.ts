@@ -1,5 +1,6 @@
-import type { ThreadID } from '@bot-2ch/domain/model';
+import type { BoardSlug, ThreadID } from '@bot-2ch/domain/model';
 import type { DigestRemoval, NewDigest } from './thread-digest-port';
+import { THREAD_LIST_COLUMNS } from './rows';
 import { fragment } from './sql';
 import type { Fragment } from './sql';
 
@@ -77,6 +78,21 @@ const LIVE_THREAD = 'JOIN threads t ON t.id = d.thread_id AND t.deleted_at IS NU
 
 export const digestStatusSQL = (threadIDs: readonly ThreadID[]): Fragment =>
   fragment(`SELECT ${STATUS_COLUMNS} FROM json_each(?) k CROSS JOIN thread_digests d ON d.thread_id = k.value AND d.version = ${currentVersion('k.value')} ${LIVE_THREAD}`, JSON.stringify(threadIDs));
+
+/** The last post the current digest of the thread t covers, 0 without one. */
+const COVERED = 'COALESCE((SELECT d.covers_to_no FROM thread_digests d WHERE d.thread_id = t.id AND d.deleted_at IS NULL ORDER BY d.version DESC LIMIT 1), 0)';
+
+/** The live threads of a live board with `least` or more posts after what their digest covers, the most first. One
+ * whose posts are all deleted is left out: a digest has to link a live post. */
+export const threadsNeedingDigestSQL = (board: BoardSlug, least: number, limit: number): Fragment =>
+  fragment(
+    `SELECT ${THREAD_LIST_COLUMNS}, t.post_count - ${COVERED} AS uncovered FROM threads t JOIN boards b ON b.slug = t.board_slug
+    WHERE t.board_slug = ? AND t.deleted_at IS NULL AND b.deleted_at IS NULL AND uncovered >= ?
+      AND EXISTS (SELECT 1 FROM posts p WHERE p.thread_id = t.id AND p.deleted_at IS NULL) ORDER BY uncovered DESC, t.id LIMIT ?`,
+    board,
+    least,
+    limit,
+  );
 
 export const readDigestSQL = (threadID: ThreadID, version: number | 'current'): Fragment => {
   const select = `SELECT ${STATUS_COLUMNS}, d.body FROM thread_digests d ${LIVE_THREAD} WHERE d.thread_id = ? AND d.deleted_at IS NULL`;

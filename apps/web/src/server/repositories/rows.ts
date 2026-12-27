@@ -27,6 +27,12 @@ export type ThreadRow = {
 
 export const THREAD_COLUMNS = 'id, board_slug, title, created_at, last_posted_at, post_count, is_archived, deleted_at, purged_at, rules';
 
+/** Of a thread aliased t, for a list: without its rules. */
+export const THREAD_LIST_COLUMNS = THREAD_COLUMNS.split(', ')
+  .filter((name) => name !== 'rules')
+  .map((name) => `t.${name}`)
+  .join(', ');
+
 const threadState = (row: ThreadRow): ThreadState => {
   if (row.deleted_at !== null) return { kind: 'deleted', deletedAt: row.deleted_at };
   if (row.is_archived !== 0) return { kind: 'archived' };

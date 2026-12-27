@@ -86,6 +86,9 @@ export const checkBody = (body: string, maxBytes: number): Result<BodyPlacement,
 /** The first EXCERPT_CHARS code points (never half a surrogate pair). */
 export const excerptOf = (body: string): string => Array.from(body).slice(0, EXCERPT_CHARS).join('');
 
+/** A digest is worth writing from this many posts that none covers: for a new thread, and again for one it falls behind. */
+export const DIGEST_WORTH_POSTS = 30;
+
 /** The Worker vars of design spec §14; unset or empty means the default. */
 export type LimitVars = {
   readonly MAX_BODY_BYTES?: string;

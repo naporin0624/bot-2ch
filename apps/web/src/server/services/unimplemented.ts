@@ -61,6 +61,8 @@ export const unimplementedServices: Services = {
     write: storage('threadDigest.write'),
     read: storage('threadDigest.read'),
     statusOf: storage('threadDigest.statusOf'),
+    needing: storage('threadDigest.needing'),
+    outline: storage('threadDigest.outline'),
     remove: storage('threadDigest.remove'),
   },
   question: { listOpen: storage('question.listOpen'), countOpen: storage('question.countOpen'), link: storage('question.link'), reopen: storage('question.reopen') },

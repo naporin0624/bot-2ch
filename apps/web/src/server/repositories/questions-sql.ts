@@ -71,6 +71,14 @@ export const postFactsSQL = (posts: readonly PostKey[]): Fragment =>
     keysJSON(posts),
   );
 
+/** The live questions of a thread, each with its live answers as JSON `[thread_id, no]`. */
+export const threadQuestionsSQL = (threadID: ThreadID): Fragment =>
+  fragment(
+    `SELECT q.no, (SELECT json_group_array(json_array(p.thread_id, p.no)) ${liveAnswers('q.thread_id', 'q.no')}) AS answers
+  FROM post_questions q CROSS JOIN posts asked ON asked.thread_id = q.thread_id AND asked.no = q.no WHERE q.thread_id = ? AND asked.deleted_at IS NULL ORDER BY q.no`,
+    threadID,
+  );
+
 export const answerLinksSQL = (question: PostKey): Fragment =>
   fragment(
     'SELECT answer_thread_id, answer_no, rejected_at IS NOT NULL AS rejected FROM post_answers WHERE question_thread_id = ?1 AND question_no = ?2 ORDER BY answer_thread_id, answer_no',

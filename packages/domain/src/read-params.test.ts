@@ -122,6 +122,15 @@ describe('list_threads', () => {
   it.each([{ board: 'news', sort: 'hot' }, { sort: 'bump' }, { board: 'news', query: '' }, { board: 'news', query: 'q'.repeat(201) }, { board: 'news', limit: 0 }])('rejects %j', (value) => {
     expect(passes(listThreadsInput, value)).toBe(false);
   });
+
+  it('takes needs_digest with a limit, and refuses to page it', () => {
+    expect(passes(listThreadsInput, { board: 'news', needs_digest: true, limit: 1, sort: 'new' })).toBe(true);
+    expect(passes(listThreadsInput, { board: 'news', needs_digest: false, query: 'ab', cursor: 'p2_bd_1_a' })).toBe(true);
+    for (const page of [{ query: 'ab' }, { cursor: 'p2_bd_1_a' }])
+      expect(listThreadsInput.safeParse({ board: 'news', needs_digest: true, ...page }).error?.issues).toMatchObject([
+        { path: ['needs_digest'], message: 'needs_digest takes neither query nor cursor: write a digest and call again for the next threads' },
+      ]);
+  });
 });
 
 describe('get_updates', () => {

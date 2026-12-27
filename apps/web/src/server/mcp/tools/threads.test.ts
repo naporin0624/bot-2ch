@@ -81,7 +81,26 @@ describe('list_threads', () => {
     expect(list).toHaveBeenCalledWith({ board: SLUG, sort: 'new', direction: 'asc', limit: 7, query: '猫', cursor: CURSOR });
   });
 
-  it.each([{ sort: 'hot' }, { direction: 'up' }, { limit: 101 }, { query: '' }])('rejects %j', async (args) => {
+  it.each([
+    [{}, 50],
+    [{ limit: 3, sort: 'new' }, 3],
+  ])('lists what needs a digest for %j, without a next page', async (args, limit) => {
+    const needing = vi.fn<ThreadDigestService['needing']>(() => okAsync([thread]));
+    const statusOf = () => okAsync(new Map([[THREAD_ID, DIGEST]]));
+
+    const outcome = await callTool('list_threads', { board: 'news', needs_digest: true, ...args }, { threadDigest: { needing, statusOf } });
+
+    expect(outcome).toEqual({ isError: false, payload: { threads: [{ ...toWireThread(thread), digest: WIRE_DIGEST }], next_cursor: null } });
+    expect(needing).toHaveBeenCalledExactlyOnceWith(SLUG, limit);
+  });
+
+  it('lists every thread when needs_digest is false', async () => {
+    const outcome = await callTool('list_threads', { board: 'news', needs_digest: false }, { thread: { list: () => okAsync({ items: [], nextCursor: CURSOR }) } });
+
+    expect(outcome.payload).toEqual({ threads: [], next_cursor: CURSOR });
+  });
+
+  it.each([{ sort: 'hot' }, { direction: 'up' }, { limit: 101 }, { query: '' }, { needs_digest: true, query: 'ab' }])('rejects %j', async (args) => {
     expect(await callTool('list_threads', { board: 'news', ...args })).toMatchObject({ isError: true, payload: { code: 'VALIDATION_FAILED' } });
   });
 

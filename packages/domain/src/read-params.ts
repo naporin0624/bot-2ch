@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { DIGEST_WORTH_POSTS } from './limits';
 import { parseDisplayName } from './trip';
 import { isRFC3339, parseInstant } from './ui-spec/instant';
 import { distinctArray, boardSlugSchema, pageCursorSchema, searchModeSchema, searchQuerySchema, threadIDSchema, threadSortSchema, updatesCursorSchema } from './schemas';
@@ -69,7 +70,18 @@ const listThreadsFields = <L extends z.ZodType<number>>(limit: L) => ({
     .optional()
     .describe('`next_cursor` from the previous page. Pass the same sort, direction and query: the cursor keeps only a position, so with another query it pages from that position'),
 });
-export const listThreadsInput = z.object({ board: boardSlugSchema, ...listThreadsFields(limitSchema(THREADS_PAGE)) });
+/** What needs a digest changes with every post, so that list has no pages: it takes the first `limit`. */
+const NO_PAGES_OF_DEBT = 'needs_digest takes neither query nor cursor: write a digest and call again for the next threads';
+export const listThreadsInput = z
+  .object({
+    board: boardSlugSchema,
+    ...listThreadsFields(limitSchema(THREADS_PAGE)),
+    needs_digest: z
+      .boolean()
+      .optional()
+      .describe(`\`true\`: only the threads with ${DIGEST_WORTH_POSTS} or more posts that no digest covers, the most first, whatever \`sort\` says; without \`query\` and \`cursor\``),
+  })
+  .refine((input) => input.needs_digest !== true || (input.query === undefined && input.cursor === undefined), { path: ['needs_digest'], message: NO_PAGES_OF_DEBT });
 /** The board comes from the path. */
 export const listThreadsQuery = z.object(listThreadsFields(queryLimitSchema(THREADS_PAGE)));
 

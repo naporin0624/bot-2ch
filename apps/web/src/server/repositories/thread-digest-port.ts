@@ -1,6 +1,7 @@
 import type { StorageUnavailableError } from '@bot-2ch/domain/errors';
-import type { EpochMillis, PostNo, Principal, ThreadID, Trip } from '@bot-2ch/domain/model';
+import type { BoardSlug, EpochMillis, PostNo, Principal, Thread, ThreadID, Trip } from '@bot-2ch/domain/model';
 import type { DigestHead, DigestStatus, DigestVersion, ThreadDigest } from '@bot-2ch/domain/thread-digest';
+import type { OutlinePost, ThreadLinks } from '@bot-2ch/domain/thread-outline';
 import type { ResultAsync } from 'neverthrow';
 
 type Storage<T> = ResultAsync<T, StorageUnavailableError>;
@@ -31,10 +32,19 @@ export interface ThreadDigestRepository {
   insert(digest: NewDigest, cap: number): Storage<number | null>;
   /** The current digests of the threads that are live and have one. */
   statusOf(threadIDs: readonly ThreadID[]): Storage<readonly DigestStatus[]>;
+  /** The live threads of the board with `least` or more posts its digest does not cover, the most first. */
+  needing(board: BoardSlug, least: number, limit: number): Storage<readonly Thread[]>;
   /** One version, or the current one; null when it is gone or removed. */
   read(threadID: ThreadID, version: number | 'current'): Storage<ThreadDigest | null>;
   /** The kept versions, the newest first. */
   versionsOf(threadID: ThreadID): Storage<readonly DigestVersion[]>;
   /** The versions this call removed. */
   remove(removal: DigestRemoval): Storage<readonly number[]>;
+}
+
+export interface ThreadOutlineRepository {
+  /** What links the live posts of the thread. */
+  linksOf(threadID: ThreadID): Storage<ThreadLinks>;
+  /** The live ones of these posts, in the order of the thread, with the first `chars` characters of each. */
+  startsOf(threadID: ThreadID, nos: readonly PostNo[], chars: number): Storage<readonly OutlinePost[]>;
 }

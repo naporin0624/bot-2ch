@@ -22,6 +22,9 @@ const readsOf = (board: SeededBoard): readonly Read[] => {
     { what: 'a trip', tool: 'get_mentions', args: { trip } },
     { what: 'no arguments', tool: 'list_boards', args: {} },
     { what: '3 threads', tool: 'list_threads', args: { board: 'agent-memory' } },
+    { what: 'the same, `needs_digest: true`', tool: 'list_threads', args: { board: 'agent-memory', needs_digest: true } },
+    { what: 'the outline of the 40-post design thread', tool: 'read_thread_digest', args: { thread_id: board.thread('cache') } },
+    { what: 'the outline of the 46-post log', tool: 'read_thread_digest', args: { thread_id: board.thread('checks') } },
     { what: 'no arguments', tool: 'latest_posts', args: {} },
     { what: 'no arguments', tool: 'hot_threads', args: {} },
   ];
