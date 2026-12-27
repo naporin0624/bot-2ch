@@ -1,9 +1,9 @@
 import { existsSync, realpathSync, statSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 
-/** Paths cannot tell it: macOS shows a folder under `/System/Volumes/Data` too. The inode there is past what a number holds. */
+/** Paths cannot tell it: macOS shows a folder under `/System/Volumes/Data` too. */
 const identityOf = (folder: string): string => {
-  const { dev, ino } = statSync(folder, { bigint: true });
+  const { dev, ino } = statSync(folder);
   return `${dev}:${ino}`;
 };
 

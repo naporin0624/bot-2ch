@@ -50,6 +50,10 @@ describe('newFileOutside', () => {
     expect(newFileOutside(`${FIRMLINK}${base}/${path}`, roots)).toBeUndefined();
   });
 
+  it('looks as far up as the top folder', () => {
+    expect(newFileOutside(join(notes, 'x'), ['/'])).toBeUndefined();
+  });
+
   it('refuses a folder that is not there', () => {
     expect(newFileOutside(join(base, 'missing/x'), roots)).toBeUndefined();
   });

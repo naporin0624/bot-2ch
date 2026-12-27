@@ -4,7 +4,7 @@
 
 | # | 直すこと | 決めたこと |
 | --- | --- | --- |
-| 1 | `--sample-to` の行き先 | 実パスの親フォルダを上までたどり、どれかに `.git` があるか、この clone の worktree と `dev`・`ino` が同じなら断る。別の clone と firmlink（`/System/Volumes/Data`）はこれで止まる。`ino` は 2^53 を超えるので bigint で比べる |
+| 1 | `--sample-to` の行き先 | 実パスの親フォルダを上までたどり、どれかに `.git` があるか、この clone の worktree と `dev`・`ino` が同じなら断る。別の clone と firmlink（`/System/Volumes/Data`）はこれで止まる |
 | 2 | SQL のテスト | 文を `scripts/lib/thread-drift-sql.ts` に移し、全 migration を当てた SQLite（`sqlite.fixture.ts`）で動かす。件数の文とレスの文は別々に確かめる |
 | 3 | 1 行目の件数 | 期間内のレスと、期間内にレスのあるスレだけを数える。`--since` を渡したときはその時刻も出す |
 | 4 | 時刻の読み方 | `scripts/lib/rfc-3339.ts` に 1 つ置き、`d1:usage` と共有する。中身は domain の `isRFC3339`（無い日付と 24 時も断る） |

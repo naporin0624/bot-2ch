@@ -47,8 +47,8 @@ const LONGEST_WINDOW_MS = 7 * DAY_MS - 5 * 60_000;
 
 /** `--since`, in UTC; undefined unless it is a time with its zone, inside the longest window. */
 export const sinceOf = (text: string, now: number): string | undefined => {
-  const time = timeOf(text);
-  return time !== undefined && time < now && time >= now - LONGEST_WINDOW_MS ? new Date(time).toISOString() : undefined;
+  const time = timeOf(text) ?? Number.NaN;
+  return time < now && time >= now - LONGEST_WINDOW_MS ? new Date(time).toISOString() : undefined;
 };
 
 /** `cf d1 get --fields file_size` */
