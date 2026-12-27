@@ -38,6 +38,7 @@ import { useShareControl } from '../share-control';
 import { ThreadProvider } from '../thread-context';
 import { ThreadDigest } from '../thread-digest';
 import { ThreadBar } from '../thread-bar';
+import { ThreadKind } from '../thread-kind';
 import { ThreadRules } from '../thread-rules';
 import { TITLE_ID } from '../thread-bar/title-passed';
 import { type Place, createPlace } from './place';
@@ -491,7 +492,12 @@ const ThreadHeader = ({ threadID, thread, paging: pagingState }: ThreadHeaderPro
           {title}
         </h1>
         {thread === undefined ? null : <ThreadNotice thread={thread} />}
-        {thread?.rules === undefined ? null : <ThreadRules rules={thread.rules} />}
+        {thread?.rules === undefined ? null : (
+          <>
+            <ThreadKind rules={thread.rules} />
+            <ThreadRules rules={thread.rules} />
+          </>
+        )}
         <output className={styles.headerStatus} lang="en">
           {headerFailure(paging.failedRequest(pagingState))}
         </output>
