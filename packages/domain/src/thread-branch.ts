@@ -20,6 +20,6 @@ export const checkBranchSource = (source: PostKey, facts: readonly PostFact[]): 
 /** The live threads that left a post, as a reader gets them: thread IDs are ULIDs, so they sort by age. */
 export const branchesOf = (left: readonly ThreadRef[]): BranchLinks => {
   if (left.length === 0) return {};
-  const newestFirst = left.toSorted((a, b) => (a.threadID < b.threadID ? 1 : -1));
+  const newestFirst = left.toSorted((a, b) => b.threadID.localeCompare(a.threadID));
   return { branches: { threads: newestFirst.slice(0, MAX_SHOWN_BRANCHES), more: Math.max(0, left.length - MAX_SHOWN_BRANCHES) } };
 };
