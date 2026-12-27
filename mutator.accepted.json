@@ -159,6 +159,10 @@
     "reason": "unreachable: server.address() on a TCP server that has fired its listen callback is always an AddressInfo (a string only for a pipe, null only before listening), so the guard and its 'no port' error never take the other branch",
     "where": "plugins/bot-2ch-memory/scripts/oauth-callback.ts:54:88 { kind: 'listen', message: '127.0.0.1: no port' } -> {}"
   },
+  "15bya83ofug": {
+    "reason": "equivalent: a failed call carries no value, and postedNo reads undefined as no number, so nothing is noted either way",
+    "where": "plugins/bot-2ch-memory/scripts/flush.ts:136:14 sent.ok -> true"
+  },
   "15gyyac7cj6": {
     "reason": "equivalent: only writeShare uses this key, and it always sets meta.ends to a string or undefined; the check narrows MutationMeta's unknown for the type",
     "where": "apps/web/src/features/thread/share-control/writes.ts:36:60 ?. -> ."

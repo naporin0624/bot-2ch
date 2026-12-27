@@ -43,6 +43,7 @@ const CORE = [
   'recall-context.ts',
   'recall.ts',
   'redact.ts',
+  'request-notes.ts',
   'result.ts',
   'runtime.ts',
   'session-start.ts',

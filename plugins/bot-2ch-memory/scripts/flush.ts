@@ -1,9 +1,11 @@
 import type { Agent, MemoryConfig } from './config.ts';
-import { bodyOf, closeOpenFence, digestOf, type Digest, type DigestMeta } from './digest.ts';
+import { bodyOf, closeOpenFence, digestOf, repeatingProse, type Digest, type DigestMeta } from './digest.ts';
 import { fx, transition, type FlushEffect, type FlushEvent, type FlushState } from './flush-machine.ts';
-import { isKeyInUse, postedTrip, type MCPClient, type ToolError } from './mcp.ts';
+import { isKeyInUse, postedNo, postedTrip, type MCPClient, type ToolError } from './mcp.ts';
 import { tildeHome } from './events.ts';
 import { redact } from './redact.ts';
+import { notedPost, noteRequest } from './request-notes.ts';
+import type { Result } from './result.ts';
 import { claim, discard, restore, sessionOfBatch, type ClaimedBatch } from './spool.ts';
 import type { PlatformFS } from './platform.ts';
 import type { Summarizer } from './summarize.ts';
@@ -40,10 +42,13 @@ type Terminal = Extract<FlushEffect, { readonly kind: 'discard' | 'restore' | 'n
 type Working = Exclude<FlushEffect, Terminal>;
 
 /** What an effect fed back: the event for transition, the outcome it settles (if any) and, from claim, the bytes it read. */
-type Step = { readonly event: FlushEvent; readonly outcome: FlushOutcome | null; readonly bytes?: number };
+type Step = { readonly event: FlushEvent; readonly outcome: FlushOutcome | null; readonly bytes?: number; readonly repeatable?: Repeatable };
+
+/** A turn whose request may be on the thread already; which thread is known only when posting. */
+type Repeatable = { readonly digest: Digest; readonly request: string };
 
 /** Effect results the terminal effects need; transition never reads them. */
-type Carry = { readonly outcome: FlushOutcome | null; readonly bytes: number };
+type Carry = { readonly outcome: FlushOutcome | null; readonly bytes: number; readonly repeatable?: Repeatable };
 
 export const isTransient = (error: ToolError): boolean => {
   switch (error.kind) {
@@ -103,7 +108,9 @@ const runClaim = async (deps: FlushDeps): Promise<Step> => {
     await discard(deps.fs, deps.dataDir, batchID, deps.key, { sessionID: deps.sessionID, bytes });
     return { event: { kind: 'nothingToClaim' }, outcome: { kind: 'empty' } };
   }
-  return { event: { kind: 'claimed', batchID, body: bodyOf(digest, await proseOf(digest, deps)) }, outcome: null, bytes };
+  const prose = await proseOf(digest, deps);
+  const repeatable = digest.request === null || prose !== digest.prose ? {} : { repeatable: { digest, request: digest.request } };
+  return { event: { kind: 'claimed', batchID, body: bodyOf(digest, prose) }, outcome: null, bytes, ...repeatable };
 };
 
 const runResolve = async (deps: FlushDeps, effect: Extract<FlushEffect, { readonly kind: 'resolveThread' }>): Promise<Step> => {
@@ -114,19 +121,36 @@ const runResolve = async (deps: FlushDeps, effect: Extract<FlushEffect, { readon
   return eventOnly(failureEvent(resolved.error));
 };
 
-const runPost = async (deps: FlushDeps, effect: Extract<FlushEffect, { readonly kind: 'post' }>): Promise<Step> => {
-  const sent = await deps.client.call('post', { thread_id: effect.threadID, author: deps.author, body: effect.body, idempotency_key: effect.idempotencyKey });
+type PostEffect = Extract<FlushEffect, { readonly kind: 'post' }>;
+
+const sendPost = async (deps: FlushDeps, effect: PostEffect, body: string): Promise<Result<unknown, ToolError>> =>
+  deps.client.call('post', { thread_id: effect.threadID, author: deps.author, body, idempotency_key: effect.idempotencyKey });
+
+/** Writes a long request whole once per thread; later posts name the post that holds it. */
+const sendRepeatable = async (deps: FlushDeps, effect: PostEffect, { digest, request }: Repeatable): Promise<Result<unknown, ToolError>> => {
+  const { fs, dataDir, key } = deps;
+  const { threadID } = effect;
+  const heldBy = await notedPost(fs, dataDir, key, { request, threadID });
+  if (heldBy !== null) return sendPost(deps, effect, bodyOf(digest, repeatingProse(digest, { request, no: heldBy })));
+  const sent = await sendPost(deps, effect, effect.body);
+  const no = sent.ok ? postedNo(sent.value) : null;
+  if (no !== null) await noteRequest(fs, dataDir, key, { request, threadID, no });
+  return sent;
+};
+
+const runPost = async (deps: FlushDeps, effect: PostEffect, repeatable: Repeatable | undefined): Promise<Step> => {
+  const sent = await (repeatable === undefined ? sendPost(deps, effect, effect.body) : sendRepeatable(deps, effect, repeatable));
   return sent.ok ? posted(sent.value) : eventOnly(postFailureEvent(sent.error, effect.idempotencyKey));
 };
 
-const runWorking = async (deps: FlushDeps, effect: Working): Promise<Step> => {
+const runWorking = async (deps: FlushDeps, effect: Working, { repeatable }: Carry): Promise<Step> => {
   switch (effect.kind) {
     case 'claim':
       return runClaim(deps);
     case 'resolveThread':
       return runResolve(deps, effect);
     case 'post':
-      return runPost(deps, effect);
+      return runPost(deps, effect, repeatable);
     default: {
       const _exhaustive: never = effect;
       return _exhaustive;
@@ -156,8 +180,8 @@ const isTerminal = (effect: FlushEffect): effect is Terminal => effect.kind === 
 const step = async (deps: FlushDeps, state: FlushState, carry: Carry): Promise<FlushOutcome> => {
   const effect = fx(state);
   if (isTerminal(effect)) return settle(deps, effect, carry);
-  const next = await runWorking(deps, effect);
-  return step(deps, transition(state, next.event), { outcome: next.outcome ?? carry.outcome, bytes: next.bytes ?? carry.bytes });
+  const next = await runWorking(deps, effect, carry);
+  return step(deps, transition(state, next.event), { outcome: next.outcome ?? carry.outcome, bytes: next.bytes ?? carry.bytes, repeatable: next.repeatable ?? carry.repeatable });
 };
 
 /** Runs one batch through transition/fx until a terminal state; the machine owns attempts and order. */

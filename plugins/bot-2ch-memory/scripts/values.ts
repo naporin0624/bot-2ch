@@ -29,6 +29,8 @@ export const timeoutSignal = (ms: number): AbortSignal => {
 
 export const fieldOf = (value: unknown, key: string): unknown => (typeof value === 'object' && value !== null ? Reflect.get(value, key) : undefined);
 
+export const isPostNo = (value: unknown): value is number => Number.isInteger(value) && Number(value) >= 1;
+
 export const toIOError = (e: unknown): IOError => {
   const code = fieldOf(e, 'code');
   return { kind: 'io', code: typeof code === 'string' ? code : null };

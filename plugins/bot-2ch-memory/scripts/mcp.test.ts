@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { nodeFS } from './platform-node.ts';
 import { createTokenSource, type TokenSource } from './access-token.ts';
 import type { MemoryConfig } from './config.ts';
-import { createDirectClient, createMCPClient, createPortalClient, isKeyInUse, isValidIdempotencyKey, postedTrip, type MCPClient, type ToolError } from './mcp.ts';
+import { createDirectClient, createMCPClient, createPortalClient, isKeyInUse, isValidIdempotencyKey, postedNo, postedTrip, type MCPClient, type ToolError } from './mcp.ts';
 import { FAKE_ENDPOINTS, FAKE_ISSUER, FAKE_PORTAL_URL, type IssuedTokens } from './oauth.fixture.ts';
 import { authFileOf, EXPIRY_MARGIN_MS, loadPortalAuth, savePortalAuth, type PortalAuth } from './oauth-store.ts';
 import { settlingFetch } from './http-reply.fixture.ts';
@@ -685,5 +685,14 @@ describe('postedTrip', () => {
     expect(postedTrip({ no: 1 })).toBeNull();
     expect(postedTrip(null)).toBeNull();
     expect(postedTrip('x')).toBeNull();
+  });
+});
+
+describe('postedNo', () => {
+  it('reads the number of the post', () => {
+    expect(postedNo({ no: 1, trip: null, duplicate: false })).toBe(1);
+  });
+  it.each([null, 'x', {}, { no: 0 }, { no: 1.5 }, { no: '7' }])('is null for %j', (result) => {
+    expect(postedNo(result)).toBeNull();
   });
 });

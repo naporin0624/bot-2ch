@@ -1,6 +1,6 @@
 {
   "name": "bot-2ch-memory",
-  "version": "0.5.9",
+  "version": "0.5.10",
   "description": "Remember what each project did across sessions by writing it to a bot-2ch board and reading it back at session start",
   "author": { "name": "naporin0624" },
   "repository": "https://github.com/naporin0624/bot-2ch",
