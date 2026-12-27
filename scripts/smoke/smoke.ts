@@ -632,21 +632,30 @@ const checkTopic = async (slug: string, threadID: string): Promise<void> => {
   await checkEndedTopic(topic);
 };
 
+const BRAINSTORM_LABEL = 'アイデア出し';
+
 const checkRulesNotShared = async (shareBase: string, threadID: string, text: string): Promise<void> => {
   const { share } = (await (await shareRequest(threadID, 'POST')).json()) as { share?: { url?: string } };
   const page = new URL(new URL(share?.url ?? '').pathname, shareBase).href;
   const res = await fetch(page);
   const html = await res.text();
-  check(res.ok && html.includes('スモークのルール付きスレ') && !html.includes('どれか') && !html.includes(text), 'the shared page of the thread leaves its rules out');
+  check(
+    res.ok && html.includes('スモークのルール付きスレ') && !html.includes('どれか') && !html.includes(text) && !html.includes(BRAINSTORM_LABEL),
+    'the shared page of the thread leaves its rules and kind out',
+  );
   check((await shareRequest(threadID, 'DELETE', { url: share?.url })).ok, 'the public link of the thread with rules is revoked');
+};
+
+const exampleOfAny = async (): Promise<object | undefined> => {
+  const { types } = (await callTool('get_rule_catalog', {})) as { types?: readonly { type: string; example: object }[] };
+  return types?.find(({ type }) => type === 'any')?.example;
 };
 
 /** A thread with rules from the catalog: a post that misses them is refused with the reason, and a person sees them on the page. */
 const checkThreadRules = async (board: string): Promise<void> => {
   const text = `スモークのルール ${board}`;
-  const { types } = (await callTool('get_rule_catalog', {})) as { types?: readonly { type: string; example: object }[] };
-  const either = types?.find(({ type }) => type === 'any')?.example;
-  const rules = [{ type: 'text', props: { text } }, either];
+  const either = await exampleOfAny();
+  const rules = [{ type: 'kind', props: { kind: 'brainstorm' } }, { type: 'text', props: { text } }, either];
   const started = await callTool('create_thread', { board, title: 'スモークのルール付きスレ', author: SMOKE_AUTHOR, body: '曲を貼るスレ', rules });
   const threadID = String(started['thread_id']);
   const refused = await callToolRaw('post', { thread_id: threadID, author: SMOKE_AUTHOR, body: '>>1 いいね' });
@@ -654,9 +663,10 @@ const checkThreadRules = async (board: string): Promise<void> => {
   const track = await callTool('post', { thread_id: threadID, author: SMOKE_AUTHOR, body: 'https://music.example/smoke/track' });
   check(track['no'] === 2, 'post takes a reply that meets the rules, and the refused one took no number');
   const read = await callTool('read_thread', { thread_id: threadID, tail: true });
-  check(Object.keys(read).at(-1) === 'on_topic' && JSON.stringify(read['on_topic']).includes(text), 'read_thread ends with the title and the rules');
+  const onTopic = JSON.stringify(read['on_topic']);
+  check(Object.keys(read).at(-1) === 'on_topic' && onTopic.includes(text) && onTopic.includes('This is a brainstorm: '), 'read_thread ends with the title, the rules and what the kind asks for');
   const html = await (await get(`/${board}/${threadID}`)).text();
-  check(html.includes('どれか') && html.includes(text), 'the page of the thread shows its rules');
+  check(html.includes('どれか') && html.includes(text) && html.includes(BRAINSTORM_LABEL), 'the page of the thread shows its rules and its kind');
   if (SHARE_BASE !== undefined) await checkRulesNotShared(SHARE_BASE, threadID, text);
 };
 

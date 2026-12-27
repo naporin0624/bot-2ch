@@ -10,7 +10,7 @@ export const ruleCatalog = () => ({
     ...RULE_KINDS.map(({ type, description, props, example }) => ({ type, description, props: z.toJSONSchema(props), example: { type, props: example } })),
     {
       type: 'any',
-      description: `One of its rules is enough. It has \`rules\` in place of \`props\`: ${MIN_ANY_RULES} to ${MAX_ANY_RULES} rules, no \`text\` and no other \`any\`.`,
+      description: `One of its rules is enough. It has \`rules\` in place of \`props\`: ${MIN_ANY_RULES} to ${MAX_ANY_RULES} rules, no \`kind\`, \`text\` or other \`any\`.`,
       example: {
         type: 'any',
         rules: [

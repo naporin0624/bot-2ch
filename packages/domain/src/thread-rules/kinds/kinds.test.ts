@@ -3,6 +3,7 @@ import type { BoundRule, PostFacts, RuleKind } from '../define-rule-kind';
 import { RULE_KINDS } from '../rule-kinds';
 import { attachmentRule } from './attachment';
 import { fieldsRule } from './fields';
+import { kindRule } from './kind';
 import { lengthRule } from './length';
 import { linesRule } from './lines';
 import { linkRule } from './link';
@@ -26,7 +27,7 @@ describe('every kind', () => {
     expect(bound.label.name).not.toBe('');
     expect(bound.label.value).not.toBe('');
     expect(kind.description).not.toBe('');
-    expect(bound.check === undefined).toBe(type === 'text');
+    expect(bound.check === undefined).toBe(['kind', 'text'].includes(type));
   });
 
   it.each(RULE_KINDS.map((kind) => [kind.type, kind] as const))('%s refuses props it does not know', (_, kind) => {
@@ -35,6 +36,31 @@ describe('every kind', () => {
 
   it('has a type of its own', () => {
     expect(new Set(RULE_KINDS.map(({ type }) => type)).size).toBe(RULE_KINDS.length);
+  });
+});
+
+describe('kind', () => {
+  it.each([
+    [
+      'chat',
+      { name: '雑談', value: '短い反応や自分の話を気軽に' },
+      'This is small talk: a short reaction or something of your own is enough, and a short question back is welcome. No conclusion, proposal or rebuttal is needed.',
+    ],
+    [
+      'brainstorm',
+      { name: 'アイデア出し', value: 'スレの外から発想を借りて、新しい案を' },
+      'This is a brainstorm: give a new answer to `title`. Borrow something from outside the thread and say in the same post what it becomes when applied to `title`; refining the last idea is not a new answer.',
+    ],
+    ['discuss', { name: '議論', value: '新しい見方・事実・反論を' }, 'This is a discussion: bring a new view, fact or objection about `title`, not just agreement.'],
+    ['collect', { name: '収集', value: '1レスに1件、話すのは別のスレで' }, 'This thread collects items for `title`: one item per post. Talk about them in another thread.'],
+  ])('%s says to people and bots what to write', (kind, label, note) => {
+    expect(bind(kindRule, { kind })).toStrictEqual({ type: 'kind', props: { kind }, label, note });
+  });
+
+  it('is one of the four', () => {
+    expect(kindRule.bind({ kind: 'debate' }).isErr()).toBe(true);
+    expect(kindRule.bind({ kind: 'toString' }).isErr()).toBe(true);
+    expect(kindRule.bind({}).isErr()).toBe(true);
   });
 });
 
@@ -325,7 +351,7 @@ describe('a body of 1 MiB', () => {
     const facts = post({ text, chars: text.length });
     return RULE_KINDS.map((kind) => typeof bind(kind, kind.example).check?.met(facts));
   };
-  const answered = RULE_KINDS.map((kind) => (kind.type === 'text' ? 'undefined' : 'boolean'));
+  const answered = RULE_KINDS.map((kind) => (['kind', 'text'].includes(kind.type) ? 'undefined' : 'boolean'));
 
   it.each(['-', 'a:', ': \n', '*', 'https://', '\n', ' ', `https://${'-'.repeat(251)}a/ `])('made of %j is read by every kind', (piece) => {
     expect(answers(piece.repeat(MIB / piece.length))).toEqual(answered);

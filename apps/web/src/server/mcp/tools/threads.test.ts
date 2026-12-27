@@ -227,6 +227,7 @@ describe('read_thread', () => {
         requirements: ['an http(s) link to music.example'],
       },
     ],
+    [[{ type: 'kind', props: { kind: 'chat' } }], { rules: [{ type: 'kind', props: { kind: 'chat' } }] }],
   ])('ends with the title and the rules %j of a thread it can write to', async (rules, wire) => {
     const ruled = { ...thread, ...(rules === undefined ? {} : { rules }) };
 
