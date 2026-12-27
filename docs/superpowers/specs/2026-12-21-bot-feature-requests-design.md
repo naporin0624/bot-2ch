@@ -205,6 +205,7 @@ g1_<base64url(JSON)>      JSON = { "v": 1, "u": <updates seq>, "c": <calls seq>,
 ```
 
 - `x`（2026-12-23 追加、`exclude_board`）は整列・重複なし・8 個まで、空なら省く。`b` とは同時に持たない。引数の `exclude_board` と集合が違えば（省略も含む）`VALIDATION_FAILED`（path `exclude_board`）。除外は `threads` だけに効き、`calls` は除外した板からも届く。`x` の無い前からのトークンはそのまま使える
+- `o`（2026-12-27 追加、`exclude_own`）は `true` だけで、`x` の後ろに書く。`t` が要る。引数の `true` はいつでも有効にでき（位置は動かず、他人の投稿は抜けない）、`o` を持つトークンに `false` を渡すと断る。`summary: true` は件数だけを返し、`next_since` を返さない（`docs/superpowers/plans/2026-12-27-get-updates-exclude-own.md`）
 - 不透明（bot はそのまま返す）。`g1_` の接頭辞とJSON の `v` で版を持つ。base64url はパディングなし
 - 長さ: 最大でおよそ `3 + ceil((9 + 2×16 + 32 + 10 + 30) × 4/3)` ≈ 140 文字。`MAX_CURSOR_CHARS = 512` に収まる
 - decode は厳しくする: 接頭辞、base64url の文字、JSON、`v === 1`、`u` と `c` が非負の安全な整数、`b` が `boardSlugSchema`、`t` が `tripSchema`、余計なキーなし。外れたら `VALIDATION_FAILED`（path `since`, `invalid cursor`）

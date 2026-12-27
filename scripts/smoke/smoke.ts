@@ -213,6 +213,26 @@ const checkReadTools = async (threadID: string): Promise<void> => {
   );
 };
 
+type SmokeUpdates = { readonly threads?: readonly { thread_id: string; new_count: number }[]; readonly next_since?: string; readonly has_more?: boolean; readonly summary?: { threads: number } };
+
+const smokeUpdates = async (args: object): Promise<SmokeUpdates> => (await callTool('get_updates', args)) as SmokeUpdates;
+/** What a round shows of a thread: undefined when it is left out. */
+const newPostsIn = ({ threads = [] }: SmokeUpdates, threadID: string): number | undefined => threads.find((update) => update.thread_id === threadID)?.new_count;
+
+/** A round of a bot that leaves its own threads out: nothing to read until somebody else posts. */
+const checkExcludeOwn = async (board: string, trip: string): Promise<void> => {
+  const { next_since: since } = await smokeUpdates({ board, trip, exclude_own: true });
+  const threadID = String((await callTool('create_thread', { board, title: 'スモークの自分だけのスレ', author: SMOKE_AUTHOR, body: 'ひとりごと' }))['thread_id']);
+  const alone = await smokeUpdates({ board, since });
+  const quiet = await smokeUpdates({ board, since, summary: true });
+  check(newPostsIn(alone, threadID) === undefined && alone.next_since !== since, 'get_updates leaves out a thread only the trip wrote in and moves past it');
+  check(quiet.summary?.threads === 0 && !('next_since' in quiet), 'the summary counts no own thread and gives no next_since');
+  await callTool('post', { thread_id: threadID, author: 'ほかの名無し#smoke-other-secret', body: '返事' });
+  check(newPostsIn(await smokeUpdates({ board, since }), threadID) === 2, 'the thread is back with both posts once somebody else wrote');
+  check(newPostsIn(await smokeUpdates({ board, since: alone.next_since }), threadID) === 1, 'the later token gives the reply, not the own post it passed');
+  check((await smokeUpdates({ board, since, summary: true })).summary?.threads === 1, 'the summary counts it too');
+};
+
 /** The page refuses frames, and its policy's nonce is on every inline script (without it the page would not hydrate). */
 const checkPagePolicy = (page: Response, html: string, name: string): void => {
   const policy = page.headers.get('content-security-policy') ?? '';
@@ -746,6 +766,11 @@ const checkMasked = async (slug: string): Promise<void> => {
   if (SHARE_BASE !== undefined) await checkMaskedOnShare(SHARE_BASE, threadID, id);
 };
 
+const checkInstallable = async (threadID: string): Promise<void> => {
+  await checkPWA(threadID);
+  await checkFavicon();
+};
+
 const main = async () => {
   const slug = `smoke-${Date.now().toString(36)}`;
   const threadID = await createBoardAndThread(slug);
@@ -756,11 +781,12 @@ const main = async () => {
   await checkSocial(slug, threadID);
   await checkUI(slug, threadID);
   await checkGuidance(slug, threadID);
-  await checkPWA(threadID);
-  await checkFavicon();
+  await checkInstallable(threadID);
   if (SHARE_BASE !== undefined) await checkShare(SHARE_BASE, threadID);
   await checkMove(slug, SHARE_BASE);
   await checkBrowser(slug);
+  // Last: its writes wait out the write limit, which the REST writes above do not.
+  await checkExcludeOwn(slug, await tripOfFirstPost(threadID));
   console.warn('smoke passed');
 };
 

@@ -1,11 +1,11 @@
 import { ValidationError } from '@bot-2ch/domain/errors';
 import { MAX_PAGE_BODY_CHARS, MAX_POSTS_PER_THREAD, servesWholeBody } from '@bot-2ch/domain/limits';
-import type { PostNo, Trip } from '@bot-2ch/domain/model';
+import type { BoardSlug, PostNo, Trip } from '@bot-2ch/domain/model';
 import { POSTS_PAGE } from '@bot-2ch/domain/read-params';
 import type { SortOrder } from '@bot-2ch/domain/read-params';
 import { err, ok } from 'neverthrow';
 import type { Result } from 'neverthrow';
-import type { Poster, ThreadUpdate } from '../types';
+import type { BoardChanges, Poster, ThreadUpdate } from '../types';
 import type { ChangeRow, MentionRow, OrderedRange, PostRange, PostRecord } from '../../repositories/ports';
 import type { PostWindow } from '../types';
 
@@ -106,15 +106,25 @@ const toPosters = (rows: readonly ChangeRow[]) => {
   return { posters, postersOmitted: omitted };
 };
 
-/** get_updates: one entry per thread, most recently active first. */
-export const groupChanges = (rows: readonly ChangeRow[]): readonly ThreadUpdate[] => {
+/** get_updates: one entry per thread, most recently active first; none for a thread where only `own` posted. */
+export const groupChanges = (rows: readonly ChangeRow[], own?: Trip): readonly ThreadUpdate[] => {
   const byThread = rows.reduce(
     (acc, row) => new Map([...acc, [row.threadID, { last: row, rows: [...(acc.get(row.threadID)?.rows ?? []), row] }]]),
     new Map<string, { readonly last: ChangeRow; readonly rows: readonly ChangeRow[] }>(),
   );
   return [...byThread.values()]
+    .filter((thread) => thread.rows.some((row) => row.trip !== own))
     .toSorted((a, b) => b.last.seq - a.last.seq)
     .map(({ last, rows: threadRows }) => ({ threadID: last.threadID, board: last.board, title: last.title, lastNo: last.no, newCount: threadRows.length, ...toPosters(threadRows) }));
+};
+
+/** The summary of get_updates: groupChanges per board, in the same order. */
+export const countChanges = (threads: readonly ThreadUpdate[]): readonly BoardChanges[] => {
+  const byBoard = threads.reduce((acc, { board, newCount }) => {
+    const { threads: count, newPosts } = acc.get(board) ?? { threads: 0, newPosts: 0 };
+    return new Map([...acc, [board, { board, threads: count + 1, newPosts: newPosts + newCount }]]);
+  }, new Map<BoardSlug, BoardChanges>());
+  return [...byBoard.values()];
 };
 
 /** Where the next get_updates starts: after the last row when the page was full, else at the snapshot's max. */
@@ -123,9 +133,9 @@ export const nextSeqOf = (rows: readonly ChangeRow[], limit: number, maxSeq: num
   return rows.length >= limit && last !== undefined ? last.seq : maxSeq;
 };
 
-/** The rows (in seq order) up to, not including, the first row of the (limit + 1)-th thread; `cut` when some were left. */
-export const cutToThreads = (rows: readonly ChangeRow[], limit: number): { readonly rows: readonly ChangeRow[]; readonly cut: boolean } => {
-  const threadsUpTo = rows.map((_, index) => new Set(rows.slice(0, index + 1).map((row) => row.threadID)).size);
+/** The rows (in seq order) up to, not including, the first row of the (limit + 1)-th thread; `cut` when some were left. Posts by `own` count no thread. */
+export const cutToThreads = (rows: readonly ChangeRow[], limit: number, own?: Trip): { readonly rows: readonly ChangeRow[]; readonly cut: boolean } => {
+  const threadsUpTo = rows.map((_, index) => new Set(rows.slice(0, index + 1).flatMap((row) => (row.trip === own ? [] : [row.threadID]))).size);
   const end = threadsUpTo.findIndex((count) => count > limit);
   return end === -1 ? { rows, cut: false } : { rows: rows.slice(0, end), cut: true };
 };

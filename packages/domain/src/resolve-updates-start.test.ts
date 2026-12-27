@@ -154,6 +154,44 @@ describe('resolveUpdatesStart: the excluded boards of a g1_ token', () => {
   });
 });
 
+describe('resolveUpdatesStart: exclude_own', () => {
+  const at = { kind: 'at', u: 9, c: 4 } as const;
+  const NEEDS_TRIP = { path: 'exclude_own', message: 'exclude_own needs your trip; pass trip too' };
+  const STAYS_ON = { path: 'exclude_own', message: 'this since leaves out your own threads; omit exclude_own, or start again without since (since_time picks where)' };
+  const own = encodeUpdatesToken({ u: 9, c: 4, trip: T, excludeOwn: true });
+
+  it.each([
+    ['no since', {}, { kind: 'recent' }],
+    ['since_time', { sinceTime: AT }, { kind: 'time', at: AT }],
+    ['a u1_ cursor', { since: encodeUpdatesCursor(42) }, { kind: 'at', u: 42, c: 42 }],
+    ['a token without it', { since: encodeUpdatesToken({ u: 9, c: 4, trip: T }) }, at],
+    ['a token without a trip', { since: encodeUpdatesToken({ u: 9, c: 4 }) }, at],
+  ])('turns on with %s, at the same position', (_name, input, start) => {
+    expect(resolveUpdatesStart({ ...input, trip: T, excludeOwn: true })).toEqual(ok({ start, trip: T, excludeOwn: true }));
+  });
+
+  it('takes the trip of the token', () => {
+    expect(resolveUpdatesStart({ since: encodeUpdatesToken({ u: 9, c: 4, trip: T }), excludeOwn: true })).toEqual(ok({ start: at, trip: T, excludeOwn: true }));
+  });
+
+  it.each([{}, { excludeOwn: true }])('stays on with a token that carries it: %j', (input) => {
+    expect(resolveUpdatesStart({ since: own, ...input })).toEqual(ok({ start: at, trip: T, excludeOwn: true }));
+  });
+
+  it('reads false as off', () => {
+    expect(resolveUpdatesStart({ trip: T, excludeOwn: false })).toEqual(ok({ start: { kind: 'recent' }, trip: T }));
+    expect(resolveUpdatesStart({ since: encodeUpdatesToken({ u: 9, c: 4 }), excludeOwn: false })).toEqual(ok({ start: at }));
+  });
+
+  it('refuses to turn off while paging', () => {
+    expect(refusal({ since: own, excludeOwn: false })).toEqual(refused(STAYS_ON));
+  });
+
+  it.each([{}, { sinceTime: AT }, { since: encodeUpdatesCursor(42) }, { since: encodeUpdatesToken({ u: 9, c: 4 }) }])('refuses it without a trip: %j', (input) => {
+    expect(refusal({ ...input, excludeOwn: true })).toEqual(refused(NEEDS_TRIP));
+  });
+});
+
 describe('resolveUpdatesStart: broken input', () => {
   it.each(['x1_0', 'g1_', 'g1_e30', 'u1_-1'])('refuses the broken cursor %j on since', (since) => {
     expect(refusal({ since: since as UpdatesCursor })).toEqual(refused(INVALID));

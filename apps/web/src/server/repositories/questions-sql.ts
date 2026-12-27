@@ -10,6 +10,8 @@ import type { Fragment } from './sql';
 /** Who links an answer, and when. */
 export type AnswerWriter = { readonly trip: Trip; readonly principal: string; readonly now: EpochMillis };
 export type OpenQuestionFilter = { readonly board?: BoardSlug; readonly threadID?: ThreadID };
+/** `exceptTrip`: leave out the questions this trip asked. */
+export type OpenQuestionCountFilter = { readonly board?: BoardSlug; readonly excludeBoards?: readonly BoardSlug[]; readonly exceptTrip?: Trip };
 
 /** Distinct posts as the JSON the statements read with json_each. */
 export const keysJSON = (posts: readonly PostKey[]): string => JSON.stringify(posts.map(({ threadID, no }) => [threadID, no]));
@@ -110,4 +112,16 @@ export const openQuestionsSQL = ({ board, threadID }: OpenQuestionFilter, before
     ...where.binds,
     limit,
   );
+};
+
+/** How many of the `newest` questions are open. The bound comes before the filters, so answered ones cannot make it walk further. */
+export const countOpenQuestionsSQL = ({ board, excludeBoards, exceptTrip }: OpenQuestionCountFilter, newest: number): Fragment => {
+  const where = allOf([
+    board === undefined ? undefined : fragment('t.board_slug = ?', board),
+    excludeBoards === undefined ? undefined : fragment('t.board_slug NOT IN (SELECT value FROM json_each(?))', JSON.stringify(excludeBoards)),
+    exceptTrip === undefined ? undefined : fragment('p.author_trip IS NOT ?', exceptTrip),
+    fragment(LIVE),
+    fragment(`NOT EXISTS (SELECT 1 ${liveAnswers('q.thread_id', 'q.no')})`),
+  ]);
+  return fragment(`SELECT COUNT(*) AS open FROM (SELECT thread_id, no FROM post_questions ORDER BY seq DESC LIMIT ?) q ${postOf('q.thread_id', 'q.no')} WHERE ${where.sql}`, newest, ...where.binds);
 };

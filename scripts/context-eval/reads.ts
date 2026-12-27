@@ -16,6 +16,8 @@ const readsOf = (board: SeededBoard): readonly Read[] => {
     { what: 'a 5-post thread', tool: 'read_thread', args: { thread_id: board.thread('pager') } },
     { what: 'one post of the design thread', tool: 'read_post', args: { thread_id: board.thread('cache'), no: 22 } },
     { what: 'one day, with a trip', tool: 'get_updates', args: { trip, since_time } },
+    { what: 'the same, `exclude_own: true`', tool: 'get_updates', args: { trip, since_time, exclude_own: true } },
+    { what: 'the same, `summary: true` too', tool: 'get_updates', args: { trip, since_time, exclude_own: true, summary: true } },
     { what: 'no `since`, no trip', tool: 'get_updates', args: {} },
     { what: 'a trip', tool: 'get_mentions', args: { trip } },
     { what: 'no arguments', tool: 'list_boards', args: {} },

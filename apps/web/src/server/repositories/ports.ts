@@ -764,6 +764,8 @@ export type QuestionFacts = { readonly posts: readonly PostFact[]; readonly link
 export interface QuestionRepository {
   /** Open questions below the seq `before`, newest first. */
   listOpen(filter: { readonly board?: BoardSlug; readonly threadID?: ThreadID }, before: number | undefined, limit: number): Storage<readonly PostSummaryRow[]>;
+  /** How many of the `newest` questions are open; `exceptTrip` leaves out those the trip asked. */
+  countOpen(filter: { readonly board?: BoardSlug; readonly excludeBoards?: readonly BoardSlug[]; readonly exceptTrip?: Trip }, newest: number): Storage<number>;
   /** Links when checkLink allows it; the facts say which. */
   link(question: PostKey, answer: PostKey, by: { readonly trip: Trip; readonly principal: Principal; readonly now: EpochMillis }): Storage<QuestionFacts>;
   /** Rejects all of `answers` when checkReopen allows it, else none; the facts say which. */

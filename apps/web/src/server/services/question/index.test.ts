@@ -27,6 +27,7 @@ const NO_TRIP = err(new ValidationError([{ path: 'author', message: 'pass name#s
 const setup = () => {
   const questions = {
     listOpen: vi.fn<QuestionRepository['listOpen']>(() => okAsync([])),
+    countOpen: vi.fn<QuestionRepository['countOpen']>(() => okAsync(3)),
     link: vi.fn<QuestionRepository['link']>(() => okAsync({ posts: [fact(Q), fact(A)], links: [{ ...A, rejected: false }], state: answered })),
     reject: vi.fn<QuestionRepository['reject']>(() => okAsync({ posts: [fact(Q)], links: [{ ...A, rejected: true }], state: { kind: 'open' } })),
   };
@@ -36,6 +37,15 @@ const setup = () => {
   boards.require.mockImplementation((slug) => (slug === SLUG ? okAsync({ slug, title: 'n', description: '', createdAt: 1, lastPostedAt: 1 }) : errAsync(new BoardNotFoundError(slug))));
   return { questions, guard, threads, boards, service: createQuestionService({ questions, guard, threads, boards, hmac, now: () => NOW }) };
 };
+
+describe('question.countOpen', () => {
+  it('counts among the newest questions only', async () => {
+    const { service, questions } = setup();
+
+    expect(await service.countOpen({ board: SLUG, exceptTrip: TRIP })).toEqual(ok(3));
+    expect(questions.countOpen).toHaveBeenCalledExactlyOnceWith({ board: SLUG, exceptTrip: TRIP }, 200);
+  });
+});
 
 describe('question.link', () => {
   it('links under the trip of the secret, never the secret, and answers the state after it', async () => {

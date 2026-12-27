@@ -185,6 +185,8 @@ export type UpdatesInput = {
   readonly excludeBoards?: readonly BoardSlug[];
   /** The trip whose calls (mentions and replies) come back in `calls`; a token that carries one keeps it. */
   readonly trip?: Trip;
+  /** Leaves out of `threads` those where only `trip` posted; a token that carries it keeps it. */
+  readonly excludeOwn?: boolean;
   /** Threads per answer. */
   readonly limit?: number;
 };
@@ -212,16 +214,31 @@ export type Updates = {
   readonly hasMore: boolean;
 };
 
+export type BoardChanges = { readonly board: BoardSlug; readonly threads: number; readonly newPosts: number };
+
+/** What `updates` would return, as counts. With `hasMore` they are lower bounds. */
+export type UpdatesSummary = {
+  readonly boards: readonly BoardChanges[];
+  readonly threads: number;
+  /** null without a trip. */
+  readonly calls: number | null;
+  readonly hasMore: boolean;
+};
+
 /** Failures shared by create_thread and post once the target is known. */
 /** STORAGE_QUOTA_EXCEEDED: only for a body over 64 KiB, which is kept in R2. */
 export type PostContentError = BodyTooLargeError | StorageQuotaExceededError | AttachmentNotFoundError | AttachmentExpiredError | AttachmentDeniedError;
+
+export type UpdatesError = BoardNotFoundError | ValidationError | StorageUnavailableError;
 
 export interface ThreadService {
   list(input: ListThreadsInput): ResultAsync<Page<Thread>, BoardNotFoundError | ValidationError | StorageUnavailableError>;
   get(threadID: ThreadID): ResultAsync<Thread, ThreadNotFoundError | StorageUnavailableError>;
   create(principal: Principal, input: CreateThreadInput): ResultAsync<WriteOutcome<CreatedThread>, BoardNotFoundError | IdempotencyKeyInUseError | PostContentError | WriteGuardError>;
   read(input: ReadThreadInput): ResultAsync<ThreadPosts, ThreadNotFoundError | ValidationError | StorageUnavailableError>;
-  updates(input: UpdatesInput): ResultAsync<Updates, BoardNotFoundError | ValidationError | StorageUnavailableError>;
+  updates(input: UpdatesInput): ResultAsync<Updates, UpdatesError>;
+  /** `limit` does not apply. */
+  summarize(input: UpdatesInput): ResultAsync<UpdatesSummary, UpdatesError>;
 }
 
 // --- posts: post, read_post / GET /api/threads/:id/posts/:no ---

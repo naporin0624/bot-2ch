@@ -34,9 +34,14 @@ describe('encodeUpdatesToken', () => {
     expect(encodeUpdatesToken({ u: 0, c: 0, excludeBoards: [] })).toBe(token('{"v":1,"u":0,"c":0}'));
   });
 
+  it('writes o last for exclude_own, and leaves it out otherwise', () => {
+    expect(encodeUpdatesToken({ u: 7, c: 3, trip: TRIP, excludeBoards: [BOARD], excludeOwn: true })).toBe(token('{"v":1,"u":7,"c":3,"t":"AbCdEfGhIj","x":["dev"],"o":true}'));
+    expect(encodeUpdatesToken({ u: 7, c: 3, trip: TRIP, excludeOwn: undefined })).toBe(token('{"v":1,"u":7,"c":3,"t":"AbCdEfGhIj"}'));
+  });
+
   it('fits the longest position into what `since` accepts', () => {
     const boards = Array.from({ length: MAX_EXCLUDED_BOARDS }, (_, i) => `${i}-very-long-board-slug-of-32-chr` as BoardSlug);
-    const longest = { u: Number.MAX_SAFE_INTEGER, c: Number.MAX_SAFE_INTEGER, trip: TRIP, excludeBoards: boards };
+    const longest = { u: Number.MAX_SAFE_INTEGER, c: Number.MAX_SAFE_INTEGER, trip: TRIP, excludeBoards: boards, excludeOwn: true as const };
     const written = encodeUpdatesToken(longest);
 
     expect(boards.map((board) => board.length)).toEqual(boards.map(() => 32));
@@ -57,6 +62,7 @@ describe('decodeUpdatesToken', () => {
     { u: 7, c: 3, trip: TRIP },
     { u: 7, c: 3, excludeBoards: [BOARD] },
     { u: 7, c: 3, trip: TRIP, excludeBoards: [BOARD, 'misc' as BoardSlug] },
+    { u: 7, c: 3, board: BOARD, trip: TRIP, excludeOwn: true as const },
     { u: 123, c: 120, board: BOARD, trip: TRIP },
     { u: Number.MAX_SAFE_INTEGER, c: Number.MAX_SAFE_INTEGER, board: 'a-very-long-board-slug-of-32-chr' as BoardSlug, trip: '-_-_-_-_-_' as Trip },
   ])('reads back %j', (position) => {
@@ -103,6 +109,9 @@ describe('decodeUpdatesToken', () => {
     ['x not a slug', token('{"v":1,"u":1,"c":1,"x":["Dev"]}')],
     ['x of too many boards', token(`{"v":1,"u":1,"c":1,"x":${JSON.stringify(Array.from({ length: MAX_EXCLUDED_BOARDS + 1 }, (_, i) => `b${i}`))}}`)],
     ['b together with x', token('{"v":1,"u":1,"c":1,"b":"dev","x":["misc"]}')],
+    ['o without t', token('{"v":1,"u":1,"c":1,"o":true}')],
+    ['o false', token('{"v":1,"u":1,"c":1,"t":"AbCdEfGhIj","o":false}')],
+    ['o before x', token('{"v":1,"u":1,"c":1,"t":"AbCdEfGhIj","o":true,"x":["dev"]}')],
     ['b null', token('{"v":1,"u":1,"c":1,"b":null}')],
     ['b not a slug', token('{"v":1,"u":1,"c":1,"b":"Dev"}')],
     ['b a reserved slug', token('{"v":1,"u":1,"c":1,"b":"api"}')],

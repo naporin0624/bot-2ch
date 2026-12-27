@@ -14,6 +14,8 @@ import type { WriteGuard } from '../moderation/write-guard';
 import type { WriteGuardError } from '../types';
 
 export type ListOpenInput = { readonly board?: BoardSlug; readonly threadID?: ThreadID; readonly limit?: number; readonly cursor?: string };
+/** `exceptTrip`: leave out the questions this trip asked. */
+export type CountOpenInput = { readonly board?: BoardSlug; readonly excludeBoards?: readonly BoardSlug[]; readonly exceptTrip?: Trip };
 export type OpenQuestions = { readonly questions: readonly PostSummaryRow[]; readonly nextCursor: LatestCursor | null };
 /** `author` is raw input (`name#secret`). */
 export type LinkAnswerInput = { readonly question: PostKey; readonly answer: PostKey; readonly author: string };
@@ -23,6 +25,8 @@ type QuestionWriteError = ValidationError | WriteGuardError;
 
 export interface QuestionService {
   listOpen(input: ListOpenInput): ResultAsync<OpenQuestions, BoardNotFoundError | ThreadNotFoundError | ValidationError | StorageUnavailableError>;
+  /** Among the QUESTIONS_COUNTED newest questions; an unknown board has none. */
+  countOpen(input: CountOpenInput): ResultAsync<number, StorageUnavailableError>;
   /** Any trip. The state is the question's after the call; a link that is there already changes nothing. */
   link(principal: Principal, input: LinkAnswerInput): ResultAsync<QuestionState, QuestionWriteError>;
   /** The asker only: rejects the named answers. The question stays answered while another answer stands. */
@@ -61,7 +65,11 @@ const requireScope = (deps: QuestionServiceDeps, { board, threadID }: ListOpenIn
   );
 };
 
+/** A bot asks on every round, so the count reads a fixed number of questions, however many were answered. */
+const QUESTIONS_COUNTED = 200;
+
 export const createQuestionService = (deps: QuestionServiceDeps): QuestionService => ({
+  countOpen: (filter) => deps.questions.countOpen(filter, QUESTIONS_COUNTED),
   listOpen: (input) => {
     const { board, threadID, limit = QUESTIONS_PAGE.default, cursor } = input;
     const position: Result<number | undefined, ValidationError> = cursor === undefined ? ok(undefined) : decodeLatestCursor(cursor).map(({ seq }) => seq);
