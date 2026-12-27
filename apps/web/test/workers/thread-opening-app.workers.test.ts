@@ -53,7 +53,7 @@ const call = async (email: string, name: string, args: object) => {
 const OPENING = '猫の写真を貼るスレ。口調はゆるく';
 
 const startThread = async (body = OPENING): Promise<string> => String((await call(BOT, 'create_thread', { board: SLUG, title: '猫', author: AUTHOR, body }))['thread_id']);
-const post = async (threadID: string, body: string) => call(BOT, 'post', { thread_id: threadID, author: AUTHOR, body });
+const post = async (threadID: string, body: string, more: object = {}) => call(BOT, 'post', { thread_id: threadID, author: AUTHOR, body, ...more });
 const onTopic = async (threadID: string, args: object) => (await call(BOT, 'read_thread', { thread_id: threadID, ...args }))['on_topic'] as Record<string, unknown>;
 
 beforeEach(async () => {
@@ -79,6 +79,23 @@ describe('the opening post in read_thread', () => {
 
     expect(await env.DB.prepare('SELECT body_inline FROM posts WHERE thread_id = ? AND no = 1').bind(threadID).first('body_inline')).toBeNull();
     expect(await onTopic(threadID, { after_no: 1 })).toMatchObject({ opening: { no: 1, excerpt: Array.from(start).slice(0, 200).join(''), truncated: true } });
+  });
+
+  it('names the live posts that correct post 1, and no others', async () => {
+    const threadID = await startThread();
+    await post(threadID, '二つめ');
+    await post(threadID, '犬も貼ってよい', { corrects: [1] });
+    await post(threadID, '二つめの訂正', { corrects: [2] });
+    await post(threadID, '鳥も貼ってよい', { corrects: [1] });
+    const opening = { no: 1, excerpt: OPENING, truncated: false };
+
+    expect((await onTopic(threadID, { after_no: 1 }))['opening']).toEqual({ ...opening, corrected_by: [3, 5] });
+
+    await call(ADMIN, 'delete_post', { thread_id: threadID, no: 3, reason: 'spam' });
+    expect((await onTopic(threadID, { after_no: 1 }))['opening']).toEqual({ ...opening, corrected_by: [5] });
+
+    await call(ADMIN, 'delete_post', { thread_id: threadID, no: 5, reason: 'spam' });
+    expect((await onTopic(threadID, { after_no: 1 }))['opening']).toEqual(opening);
   });
 
   it('is gone once post 1 is deleted', async () => {

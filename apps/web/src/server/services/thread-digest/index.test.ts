@@ -43,6 +43,7 @@ const setup = () => {
   const outlines = {
     linksOf: vi.fn<ThreadOutlineRepository['linksOf']>(() => okAsync({ questions: [], corrections: [{ no: no(2), by: no(4) }], replied: [] })),
     startsOf: vi.fn<ThreadOutlineRepository['startsOf']>(() => okAsync([])),
+    startOf: vi.fn<ThreadOutlineRepository['startOf']>(() => okAsync(undefined)),
   };
   const guard = vi.fn<WriteGuard>(() => okAsync(undefined));
   const threads = fakeThreads();

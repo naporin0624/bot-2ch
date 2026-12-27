@@ -535,7 +535,7 @@ export interface ModerationService {
   isAdmin(principal: Principal): boolean;
 }
 
-// --- topics: set_topic, end_topic, get_updates and hot_threads (docs/superpowers/specs/2026-12-24-current-topic-design.md) ---
+// --- topics: set_topic, end_topic, get_updates, hot_threads and read_thread (docs/superpowers/specs/2026-12-24-current-topic-design.md) ---
 
 export type SetTopicInput = { readonly threadID: ThreadID; readonly ask: string; readonly days: TopicDays };
 export type BotTopicsInput = { readonly board?: BoardSlug; readonly excludeBoards?: readonly BoardSlug[]; readonly trip?: Trip };

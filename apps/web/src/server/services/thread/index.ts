@@ -35,7 +35,7 @@ export const RECENT_POSTS = 100;
 export type ThreadServiceDeps = WriteDeps & {
   readonly boards: BoardRepository;
   readonly updates: UpdatesRepository;
-  readonly outlines: Pick<ThreadOutlineRepository, 'startsOf'>;
+  readonly outlines: Pick<ThreadOutlineRepository, 'startOf'>;
   readonly guard: WriteGuard;
   readonly hmac: TripHMAC;
   readonly maxBodyBytes: number;
@@ -266,7 +266,7 @@ export const createThreadService = (deps: ThreadServiceDeps): ThreadService => (
         ),
       ),
     ),
-  opening: (threadID) => deps.outlines.startsOf(threadID, [OPENING_NO], OPENING_READ_CHARS).map((posts) => posts.map((post) => openingOf(post.excerpt)).at(0)),
+  opening: (threadID) => deps.outlines.startOf(threadID, OPENING_NO, OPENING_READ_CHARS).map((start) => (start === undefined ? undefined : openingOf(start))),
   updates: (input) => readNews(deps, input).map((followed) => toUpdates(followed, input.limit ?? UPDATES_THREADS.default)),
   summarize: (input) => readNews(deps, input).map(toSummary),
 });

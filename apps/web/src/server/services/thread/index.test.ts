@@ -36,7 +36,7 @@ const setup = (guard: WriteGuard = () => okAsync(undefined)) => {
   const boards = fakeBoards();
   boards.require.mockImplementation((slug) => (slug === SLUG ? okAsync(board) : errAsync(new BoardNotFoundError(slug))));
   const updates = { whatsNew: vi.fn<UpdatesRepository['whatsNew']>(() => okAsync({ rows: [], calls: [], maxSeq: 0 })) };
-  const outlines = { startsOf: vi.fn<ThreadOutlineRepository['startsOf']>(() => okAsync([])) };
+  const outlines = { startOf: vi.fn<ThreadOutlineRepository['startOf']>(() => okAsync(undefined)) };
   const service = createThreadService({ ...world.deps, boards, updates, outlines, guard, hmac, maxBodyBytes: 1_048_576 });
   return { ...world, boards, updates, outlines, service };
 };
@@ -106,28 +106,26 @@ describe('thread.list', () => {
 });
 
 describe('thread.opening', () => {
-  const start = (excerpt: string) => ({ no: no(1), author: { name: 'a', trip: null }, createdAt: NOW, excerpt });
-
-  it('reads the start of post 1, one character more than it shows', async () => {
+  it('reads the start of post 1, one character more than it shows, with what corrects it', async () => {
     const { service, outlines } = setup();
-    outlines.startsOf.mockReturnValue(okAsync([start('猫の話をするスレ')]));
+    outlines.startOf.mockReturnValue(okAsync({ excerpt: '猫の話をするスレ', correctedBy: [no(3)] }));
 
-    expect(await service.opening(THREAD_ID)).toEqual(ok({ no: 1, excerpt: '猫の話をするスレ', truncated: false }));
-    expect(outlines.startsOf).toHaveBeenCalledExactlyOnceWith(THREAD_ID, [1], 201);
+    expect(await service.opening(THREAD_ID)).toEqual(ok({ no: 1, excerpt: '猫の話をするスレ', truncated: false, correctedBy: [3] }));
+    expect(outlines.startOf).toHaveBeenCalledExactlyOnceWith(THREAD_ID, 1, 201);
   });
 
   it('has none when post 1 is deleted or has no text', async () => {
     const { service, outlines } = setup();
 
     expect(await service.opening(THREAD_ID)).toEqual(ok(undefined));
-    outlines.startsOf.mockReturnValue(okAsync([start('')]));
+    outlines.startOf.mockReturnValue(okAsync({ excerpt: '', correctedBy: [] }));
     expect(await service.opening(THREAD_ID)).toEqual(ok(undefined));
   });
 
   it('fails when D1 does', async () => {
     const { service, outlines } = setup();
     const down = new StorageUnavailableError();
-    outlines.startsOf.mockReturnValue(errAsync(down));
+    outlines.startOf.mockReturnValue(errAsync(down));
 
     expect(await service.opening(THREAD_ID)).toEqual(err(down));
   });
