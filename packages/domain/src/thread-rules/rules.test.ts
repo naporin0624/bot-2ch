@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { asksForAttachments, parseThreadRules, readStoredRules, toStoredRules } from './rules';
 
 const TEXT = { type: 'text', props: { text: 'one track per post' } };
+const KIND = { type: 'kind', props: { kind: 'chat' } };
 const LINK = { type: 'link', props: { domains: ['music.example'] } };
 const FILE = { type: 'attachment', props: { kinds: ['file'] } };
 const SHORT = { type: 'length', props: { max: 400 } };
@@ -22,7 +23,7 @@ describe('parseThreadRules', () => {
     ['a rule that is no object', ['link'], 'rules.0', 'a rule is an object with a `type`'],
     ['a rule that is a list', [[]], 'rules.0', 'a rule is an object with a `type`'],
     ['a rule that is null', [null], 'rules.0', 'a rule is an object with a `type`'],
-    ['an unknown type', [TEXT, { type: 'regex', props: {} }], 'rules.1.type', 'one of text, link, attachment, length, lines, reply, words, fields, any; see get_rule_catalog'],
+    ['an unknown type', [TEXT, { type: 'regex', props: {} }], 'rules.1.type', 'one of kind, text, link, attachment, length, lines, reply, words, fields, any; see get_rule_catalog'],
     ['a key of its own', [{ ...LINK, not: true }], 'rules.0.not', 'not a part of a rule: give `type` and `props`'],
     ['a type twice', [SHORT, LINK, SHORT], 'rules.2.type', '`length` is there already: put it in one rule'],
     ['an any with props', [{ ...ANY, props: {} }], 'rules.0.props', 'not a part of a rule: give `type` and `rules`'],
@@ -30,6 +31,8 @@ describe('parseThreadRules', () => {
     ['an any of one', [{ type: 'any', rules: [LINK] }], 'rules.0.rules', '2 to 5 rules, of which one is enough'],
     ['an any of six', [{ type: 'any', rules: [LINK, FILE, SHORT, LINK, FILE, SHORT] }], 'rules.0.rules', '2 to 5 rules, of which one is enough'],
     ['a text in an any', [{ type: 'any', rules: [LINK, TEXT] }], 'rules.0.rules.1.type', '`text` is not checked, so it cannot be in `any`'],
+    ['a kind in an any', [{ type: 'any', rules: [LINK, KIND] }], 'rules.0.rules.1.type', '`kind` is not checked, so it cannot be in `any`'],
+    ['two kinds', [KIND, { type: 'kind', props: { kind: 'discuss' } }], 'rules.1.type', '`kind` is there already: put it in one rule'],
     ['a type twice in an any', [{ type: 'any', rules: [LINK, LINK] }], 'rules.0.rules.1.type', '`link` is there already: put it in one rule'],
   ])('refuses %s', (_, given, path, message) => {
     expect(issuesOf(given)).toEqual([{ path, message }]);
@@ -83,7 +86,7 @@ describe('parseThreadRules', () => {
 
 describe('stored rules', () => {
   it('come back as they were kept', () => {
-    const rules = parseThreadRules([TEXT, ANY])._unsafeUnwrap();
+    const rules = parseThreadRules([KIND, TEXT, ANY])._unsafeUnwrap();
     expect(readStoredRules(toStoredRules(rules) ?? '')).toEqual(rules);
     expect(toStoredRules([])).toBeUndefined();
   });

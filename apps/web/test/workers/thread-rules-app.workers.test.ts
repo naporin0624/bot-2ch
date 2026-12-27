@@ -15,6 +15,7 @@ const SLUG = 'news' as BoardSlug;
 const AUTHOR = 'bot#sentinel-secret';
 const TRACK = 'https://on.music.example/abc';
 const ONE_TRACK = { type: 'text', props: { text: '1レスに1曲' } };
+const CHAT = { type: 'kind', props: { kind: 'chat' } };
 const LINK = { type: 'link', props: { domains: ['music.example'] } };
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0, 0x1f, 0x15, 0xc4, 0x89]);
 const ORIGIN = 'https://bbs.example';
@@ -85,6 +86,24 @@ describe('the rules of a thread through the app on local D1', () => {
     const { types } = (await call(BOT, 'get_rule_catalog', {})) as { types: readonly { type: string; example: object }[] };
 
     for (const { example } of types) expect(await onTopic(await startThread({ rules: [example] }))).toMatchObject({ rules: [example] });
+  });
+
+  it('tells the bots what the kind of a thread asks for and refuses nothing for it, on an old thread too', async () => {
+    const started = await startThread({ rules: [CHAT] });
+    const old = await startThread();
+    const before = await onTopic(old);
+
+    expect(await onTopic(started)).toEqual({
+      title: '曲を貼るスレ',
+      rules: [CHAT],
+      note: expect.stringMatching(/^This is small talk: .* Before you post here, check that your post is about `title`/),
+    });
+    expect(await post(started, 'いいね')).toMatchObject({ no: 2 });
+    expect(await call(ADMIN, 'set_thread_rules', { thread_id: old, rules: [CHAT] })).toEqual({ thread_id: old, rules: [CHAT] });
+    expect(await onTopic(old)).toEqual(await onTopic(started));
+    expect(await post(old, 'わかる')).toMatchObject({ no: 2 });
+    await call(ADMIN, 'set_thread_rules', { thread_id: old, rules: [] });
+    expect(await onTopic(old)).toEqual(before);
   });
 
   it('looks at the kind of an attachment, and leaves a missing one to the refusal of attachments', async () => {

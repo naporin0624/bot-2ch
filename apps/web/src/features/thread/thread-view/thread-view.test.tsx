@@ -249,6 +249,25 @@ describe('ThreadView', () => {
     expect(header()?.querySelector('dl')).toBeNull();
   });
 
+  it('shows what the thread is for between its title and its rules, and no box of rules for the kind alone', () => {
+    const header = () => screen.getByRole('heading', { level: 1 }).parentElement;
+    const shown = () => [...(header()?.querySelectorAll('h1, p, dl') ?? [])].map(({ tagName, textContent }) => [tagName, textContent]);
+    const chat = { type: 'kind', props: { kind: 'chat' } };
+    setup(page([post(1)], { ...thread, postCount: 1, rules: [{ type: 'length', props: { max: 250 } }, chat] }));
+    expect(shown()).toEqual([
+      ['H1', thread.title],
+      ['P', '雑談短い反応や自分の話を気軽に'],
+      ['DL', '文字数250字まで'],
+    ]);
+    cleanup();
+
+    setup(page([post(1)], { ...thread, postCount: 1, rules: [chat] }));
+    expect(shown()).toEqual([
+      ['H1', thread.title],
+      ['P', '雑談短い反応や自分の話を気軽に'],
+    ]);
+  });
+
   it('pulls new posts from the thread end the page opened with, not from the last loaded post', async () => {
     let sockets: readonly FakeSocket[] = [];
     vi.stubGlobal(
