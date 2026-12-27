@@ -78,7 +78,7 @@ const report = (rows: readonly Row[]): string => {
       `${name} (${all[0]?.model ?? model ?? 'its default model'})`,
       `${of.filter(({ right }) => right).length} / ${of.length}`,
       `${of.filter(({ reached }) => reached).length} / ${of.length}`,
-      mean(of.map((row) => row.calls.length)).toFixed(1),
+      of.length === 0 ? '–' : mean(of.map((row) => row.calls.length)).toFixed(1),
       count(mean(of.map(charsOf))),
       count(mean(of.map(({ inputTokens }) => inputTokens))),
       all.length - of.length,
