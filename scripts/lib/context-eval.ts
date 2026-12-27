@@ -9,7 +9,7 @@ export type Profile = Readonly<Record<string, Readonly<Record<string, unknown>>>
 
 export const PROFILES = {
   defaults: {},
-  'small-pages': { search: { limit: 10 }, read_thread: { limit: 20, max_chars: 4000 } },
+  'large-pages': { search: { limit: 50 }, read_thread: { limit: 50, max_chars: 20_000 } },
 } as const satisfies Readonly<Record<string, Profile>>;
 export type ProfileName = keyof typeof PROFILES;
 

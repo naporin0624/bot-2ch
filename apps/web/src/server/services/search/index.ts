@@ -3,6 +3,7 @@ import { okAsync } from 'neverthrow';
 import type { ResultAsync } from 'neverthrow';
 import type { SearchInput, SearchPage, SearchService } from '../types';
 import { searchCandidates } from './candidates';
+import { withDetail } from './detail';
 import { searchKeyword } from './keyword';
 import type { SearchResult, SearchServiceDeps } from './keyword';
 
@@ -32,7 +33,7 @@ const withContext = (deps: SearchServiceDeps, page: SearchPage, reach: number): 
 export const createSearchService = (deps: SearchServiceDeps): SearchService => ({
   search: (input) => {
     const { context } = input;
-    const found = findPage(deps, input);
+    const found = findPage(deps, input).andThen((page) => withDetail(deps.search, page, input));
     return context === undefined ? found : found.andThen((page) => withContext(deps, page, context));
   },
 });

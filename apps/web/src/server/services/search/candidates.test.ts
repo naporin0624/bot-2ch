@@ -27,6 +27,7 @@ const setup = (rows: readonly SearchRow[], matches: readonly VectorMatch[], keyw
     candidates: vi.fn<SearchRepository['candidates']>((wanted) =>
       okAsync(rows.filter(({ seq, threadID, no }) => (wanted.kind === 'seqs' ? wanted.seqs.includes(seq) : wanted.posts.some((post) => post.threadID === threadID && post.no === no)))),
     ),
+    hitTexts: vi.fn<SearchRepository['hitTexts']>(() => okAsync([])),
     neighbours: vi.fn<SearchRepository['neighbours']>(() => okAsync([])),
   };
   const index = {

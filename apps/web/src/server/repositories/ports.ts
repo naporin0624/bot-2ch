@@ -286,6 +286,8 @@ export type SearchRow = QuestionLinks & {
 export type NeighbourRow = { readonly hit: number; readonly post: Neighbour };
 export type Neighbour = Pick<PostSummaryRow, 'no' | 'author' | 'excerpt' | 'createdAt'>;
 export type PostPlace = Pick<SearchRow, 'threadID' | 'no'>;
+/** Who wrote a hit, when, and its text as the index holds it; `hit` as in NeighbourRow. */
+export type HitText = Pick<PostSummaryRow, 'author' | 'createdAt'> & { readonly hit: number; readonly text: string };
 
 /** Which posts may match, besides the text. */
 export type SearchFilter = TimeRange & {
@@ -342,6 +344,8 @@ export interface SearchRepository {
   candidates(posts: CandidatePosts, filter: SearchFilter): Storage<readonly SearchRow[]>;
   /** The live posts of the same thread up to `reach` numbers before and after each hit, without the hit, in the order of `no`. */
   neighbours(hits: readonly PostPlace[], reach: number): Storage<readonly NeighbourRow[]>;
+  /** Only of the hits still live. */
+  hitTexts(hits: readonly PostPlace[]): Storage<readonly HitText[]>;
 }
 
 export type CandidatePosts = { readonly kind: 'posts'; readonly posts: readonly EmbeddedPost[] } | { readonly kind: 'seqs'; readonly seqs: readonly number[] };

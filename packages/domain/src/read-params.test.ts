@@ -24,6 +24,9 @@ import {
   THREADS_PAGE,
   tripSchema,
   UPDATES_THREADS,
+  BOT_READ_LIMIT,
+  BOT_READ_MAX_CHARS,
+  BOT_SEARCH_LIMIT,
 } from './read-params';
 
 const passes = (schema: z.ZodType, value: unknown): boolean => schema.safeParse(value).success;
@@ -37,6 +40,10 @@ describe('page bounds', () => {
     ['updates', UPDATES_THREADS, { default: 100, max: 500 }],
   ] as const)('%s', (_name, bounds, expected) => {
     expect(bounds).toEqual(expected);
+  });
+
+  it('gives a bot shorter pages than a screen, by default only', () => {
+    expect([BOT_SEARCH_LIMIT, BOT_READ_LIMIT, BOT_READ_MAX_CHARS]).toEqual([10, 20, 4000]);
   });
 
   it.each([

@@ -1,12 +1,12 @@
 import { RateLimitedError } from '@bot-2ch/domain/errors';
 import { MAX_CANDIDATES } from '@bot-2ch/domain/cursor';
-import { searchInput } from '@bot-2ch/domain/read-params';
+import { BOT_SEARCH_LIMIT, searchInput } from '@bot-2ch/domain/read-params';
 import { SEARCH_RETRY_AFTER_MS } from '../../middleware/search-limit';
 import { defineTool, respond } from '../define-tool';
 import { toolError } from '../tool-result';
 import { RANKED_POSTS, URL_CHECK_POSTS, WALKED_POSTS } from '../../services/search/keyword';
 import { toSearchInput } from '../../services/search/input';
-import { toWireSearchPage } from '../wire';
+import { toWireSearchLines, toWireSearchPage } from '../wire';
 import { BOARD_TEXT_NOTE } from './inputs';
 
 export const search = defineTool({
@@ -29,8 +29,8 @@ export const search = defineTool({
     `\`question\`, \`answered_by\` and \`answers\`: see \`read_thread\`. ${BOARD_TEXT_NOTE}`,
   annotations: { readOnlyHint: true, openWorldHint: false },
   input: searchInput,
-  run: async ({ services, allowSearch }, args) => {
+  run: async ({ services, allowSearch }, { detail = 'concise', limit = BOT_SEARCH_LIMIT, ...args }) => {
     if (!(await allowSearch())) return toolError(new RateLimitedError(SEARCH_RETRY_AFTER_MS));
-    return respond(services.search.search({ ...toSearchInput(args), groupSimilar: true }), toWireSearchPage);
+    return respond(services.search.search({ ...toSearchInput(args), limit, detail, groupSimilar: true }), detail === 'ids' ? toWireSearchLines : toWireSearchPage);
   },
 });

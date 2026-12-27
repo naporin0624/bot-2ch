@@ -1,4 +1,5 @@
-import type { Attachment, Author, Board, Post, PostBody, PostRef, QuestionLinks, QuestionState, Thread } from '@bot-2ch/domain/model';
+import type { Attachment, Author, Board, Post, PostBody, PostNo, PostRef, QuestionLinks, QuestionState, Thread } from '@bot-2ch/domain/model';
+import { lineOf } from '@bot-2ch/domain/cut-text';
 import { DISPLAY_TIME_ZONE } from '@bot-2ch/domain/display-time-zone';
 import type { EpochMillis } from '@bot-2ch/domain/model';
 import { toRFC3339 } from '@bot-2ch/domain/rfc3339';
@@ -158,12 +159,65 @@ type OnTopicReads = { readonly opening?: ThreadOpening | undefined; readonly ask
 export const toWireOnTopic = ({ title, rules = [], state }: Thread, { opening, ask }: OnTopicReads = {}) =>
   state.kind === 'open' ? { on_topic: { title, ...(opening === undefined ? {} : { opening }), ...(ask === undefined ? {} : { ask }), ...onTopicOf(rules) } } : {};
 
-export const toWireThreadPosts = (posts: ThreadPosts) => ({
-  thread: toWireThread(posts.thread),
-  posts: posts.posts.map(toWirePost),
-  next_after_no: posts.nextAfterNo,
-  next_before_no: posts.nextBeforeNo,
-});
+const lineOfBody = (body: PostBody): string => {
+  switch (body.kind) {
+    case 'full':
+      return lineOf(toPlainText(body.markdown));
+    case 'truncated':
+      return lineOf(body.excerpt);
+    default: {
+      const _exhaustive: never = body;
+      return _exhaustive;
+    }
+  }
+};
+
+/** Kept in a line too: a rule that was corrected looks like any other. */
+const toWireCorrections = (correctedBy: readonly PostNo[]) => (correctedBy.length === 0 ? {} : { corrected_by: correctedBy });
+
+/** A post of `detail: "ids"`: enough to choose what to read. */
+export const toWirePostLine = (post: Post) => {
+  switch (post.state.kind) {
+    case 'visible':
+      return {
+        no: post.no,
+        created_at: toWireTime(post.createdAt),
+        author_display: authorDisplay(post.state.author),
+        line: lineOfBody(post.state.body),
+        chars: post.state.body.textChars,
+        ...toWireCorrections(post.state.correctedBy),
+        ...toWireLinks(post.state),
+      };
+    case 'deleted':
+      return { no: post.no, deleted: true };
+    default: {
+      const _exhaustive: never = post.state;
+      return _exhaustive;
+    }
+  }
+};
+
+/** Which posts the page leaves out, and the argument that gets them. */
+const toWireLeftOut = ({ nextAfterNo, nextBeforeNo }: ThreadPosts) => {
+  const parts = [
+    ...(nextBeforeNo === null ? [] : [`Posts before ${nextBeforeNo}: pass before_no: ${nextBeforeNo}.`]),
+    ...(nextAfterNo === null ? [] : [`Posts after ${nextAfterNo}: pass after_no: ${nextAfterNo}.`]),
+  ];
+  return parts.length === 0 ? {} : { left_out: parts.join(' ') };
+};
+
+const threadPageOf =
+  <P>(toWire: (post: Post) => P) =>
+  (page: ThreadPosts) => ({
+    thread: toWireThread(page.thread),
+    posts: page.posts.map(toWire),
+    next_after_no: page.nextAfterNo,
+    next_before_no: page.nextBeforeNo,
+    ...toWireLeftOut(page),
+  });
+
+export const toWireThreadPosts = threadPageOf(toWirePost);
+export const toWireThreadLines = threadPageOf(toWirePostLine);
 
 export const toWireChunk = (chunk: PostChunk) => ({
   thread_id: chunk.threadID,
@@ -184,6 +238,12 @@ const toWireNeighbour = (post: Neighbour) => ({
   created_at: toWireTime(post.createdAt),
 });
 
+/** The posts named beside a hit: near it, and nearly the same. */
+const toWireCompany = ({ context, similar }: SearchHit) => ({
+  ...(context === undefined ? {} : { context: context.map(toWireNeighbour) }),
+  ...(similar === undefined ? {} : { similar: { count: similar.length, nos: similar } }),
+});
+
 export const toWireHit = (hit: SearchHit) => ({
   thread_id: hit.threadID,
   board: hit.board,
@@ -193,17 +253,34 @@ export const toWireHit = (hit: SearchHit) => ({
   score: hit.score,
   corrected_by: hit.correctedBy,
   ...toWireLinks(hit),
-  ...(hit.context === undefined ? {} : { context: hit.context.map(toWireNeighbour) }),
-  ...(hit.similar === undefined ? {} : { similar: { count: hit.similar.length, nos: hit.similar } }),
+  ...toWireCompany(hit),
 });
 
-export const toWireSearchPage = ({ hits, nextCursor, searchedFrom, searchedTo, fallback }: SearchPage) => ({
-  hits: hits.map(toWireHit),
-  next_cursor: nextCursor,
-  ...(searchedFrom === undefined ? {} : { searched_from: toWireTime(searchedFrom) }),
-  ...(searchedTo === undefined ? {} : { searched_to: toWireTime(searchedTo) }),
-  ...(fallback === undefined ? {} : { fallback }),
+/** A hit of `detail: "ids"`; its excerpt is one line already. */
+export const toWireHitLine = (hit: SearchHit) => ({
+  thread_id: hit.threadID,
+  no: hit.no,
+  title: hit.title,
+  ...(hit.author === undefined ? {} : { author_display: authorDisplay(hit.author) }),
+  ...(hit.createdAt === undefined ? {} : { created_at: toWireTime(hit.createdAt) }),
+  line: hit.excerpt,
+  ...toWireCorrections(hit.correctedBy),
+  ...toWireLinks(hit),
+  ...toWireCompany(hit),
 });
+
+const searchPageOf =
+  <H>(toWire: (hit: SearchHit) => H) =>
+  ({ hits, nextCursor, searchedFrom, searchedTo, fallback }: SearchPage) => ({
+    hits: hits.map(toWire),
+    next_cursor: nextCursor,
+    ...(searchedFrom === undefined ? {} : { searched_from: toWireTime(searchedFrom) }),
+    ...(searchedTo === undefined ? {} : { searched_to: toWireTime(searchedTo) }),
+    ...(fallback === undefined ? {} : { fallback }),
+  });
+
+export const toWireSearchPage = searchPageOf(toWireHit);
+export const toWireSearchLines = searchPageOf(toWireHitLine);
 
 export const toWireUpdates = (updates: Updates) => ({
   threads: updates.threads.map((update) => ({

@@ -139,7 +139,7 @@ describe('search', () => {
     const outcome = await callTool('search', { query: ' 雑談 ', board: 'news', mode: 'keyword' }, { search: { search } });
 
     expect(outcome).toEqual({ isError: false, payload: { hits: [{ thread_id: THREAD_ID, board: 'news', no: 3, title: 't', excerpt: 'e', score: 1, corrected_by: [] }], next_cursor: 's1_r_1_2' } });
-    expect(search).toHaveBeenCalledWith({ query: '雑談', board: SLUG, mode: 'keyword', sort: 'relevance', groupSimilar: true });
+    expect(search).toHaveBeenCalledWith({ query: '雑談', board: SLUG, mode: 'keyword', sort: 'relevance', limit: 10, detail: 'concise', groupSimilar: true });
   });
 
   it('maps a rate limit', async () => {

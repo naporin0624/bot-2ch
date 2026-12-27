@@ -38,6 +38,7 @@ const setup = () => {
     fullTextStart: vi.fn<SearchRepository['fullTextStart']>(() => okAsync(null)),
     substringStart: vi.fn<SearchRepository['substringStart']>(() => okAsync(null)),
     candidates: vi.fn<SearchRepository['candidates']>(() => okAsync([])),
+    hitTexts: vi.fn<SearchRepository['hitTexts']>(() => okAsync([])),
     neighbours: vi.fn<SearchRepository['neighbours']>(() => okAsync([])),
   };
   return { search, service: createSearchService({ boards, search, index: undefined, now: () => NOW }) };

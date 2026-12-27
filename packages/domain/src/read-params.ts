@@ -15,6 +15,15 @@ export const BOARDS_PAGE: PageBounds = { default: 50, max: 100 };
 export const THREADS_PAGE: PageBounds = { default: 50, max: 100 };
 export const POSTS_PAGE: PageBounds = { default: 50, max: 100 };
 export const SEARCH_PAGE: PageBounds = { default: 50, max: 100 };
+/** What an MCP tool returns unless told otherwise: shorter than a screen's page, since a bot pays for every character it reads. */
+export const BOT_SEARCH_LIMIT = 10;
+export const BOT_READ_LIMIT = 20;
+export const BOT_READ_MAX_CHARS = 4000;
+
+export const searchDetailSchema = z.enum(['ids', 'concise']);
+export type SearchDetail = z.infer<typeof searchDetailSchema>;
+export const readDetailSchema = z.enum(['ids', 'concise', 'full']);
+export type ReadDetail = z.infer<typeof readDetailSchema>;
 /**
  * search `sort: relevance` ranks only this many of the newest matches, fixed at the first page (the cursor keeps the
  * window's newest seq), so every page scores a bounded number of posts and later posts never join.
@@ -168,6 +177,7 @@ type Excluded<B extends z.ZodType, T extends z.ZodType> = { readonly boards: B; 
 
 const searchFields = <L extends z.ZodType<number>, C extends z.ZodType<number>, F extends z.ZodType<boolean>, B extends z.ZodType, T extends z.ZodType>(
   limit: L,
+  defaultLimit: number,
   context: C,
   flag: F,
   excluded: Excluded<B, T>,
@@ -184,7 +194,7 @@ const searchFields = <L extends z.ZodType<number>, C extends z.ZodType<number>, 
     .describe(
       `\`relevance\` (default; ranks the ${RELEVANCE_WINDOW} newest matches; when it did not get to the oldest posts, \`searched_from\` as \`to_time\` ranks those by themselves), \`new\` (newest posts first) or \`old\``,
     ),
-  limit: limit.optional().describe(`Hits per page (default ${SEARCH_PAGE.default}, at most ${SEARCH_PAGE.max})`),
+  limit: limit.optional().describe(`Hits per page (default ${defaultLimit}, at most ${SEARCH_PAGE.max})`),
   cursor: searchCursorSchema
     .optional()
     .describe(
@@ -214,7 +224,8 @@ export const searchInput = z
     query: searchQuerySchema.describe(
       'For a repository pass `owner/repo` (similar names and file paths match too); for posts by a person add `trip`, or use `latest_posts` with `trip` when you have no words to look for',
     ),
-    ...searchFields(limitSchema(SEARCH_PAGE), contextSchema, z.boolean(), { boards: excludedBoardsSchema, trips: excludedTripsSchema }),
+    detail: searchDetailSchema.optional().describe('`concise` (default): an excerpt with the words. `ids`: author, time and one line per hit; then read the posts you choose'),
+    ...searchFields(limitSchema(SEARCH_PAGE), BOT_SEARCH_LIMIT, contextSchema, z.boolean(), { boards: excludedBoardsSchema, trips: excludedTripsSchema }),
   })
   .refine(startsBeforeItEnds, RANGE_ORDER)
   .refine(oneScope, ONE_SCOPE)
@@ -223,7 +234,7 @@ export const searchInput = z
 export const searchQuery = z
   .object({
     q: searchQuerySchema,
-    ...searchFields(queryLimitSchema(SEARCH_PAGE), queryContextSchema, queryFlagSchema, { boards: queryExcludedBoardsSchema, trips: queryExcludedTripsSchema }),
+    ...searchFields(queryLimitSchema(SEARCH_PAGE), SEARCH_PAGE.default, queryContextSchema, queryFlagSchema, { boards: queryExcludedBoardsSchema, trips: queryExcludedTripsSchema }),
   })
   .refine(startsBeforeItEnds, RANGE_ORDER)
   .refine(oneScope, ONE_SCOPE)

@@ -47,6 +47,7 @@ const boardOf = (all: readonly SearchRow[]) => {
     candidates: vi.fn<SearchRepository['candidates']>((wanted) =>
       okAsync(live().filter(({ seq, threadID, no }) => (wanted.kind === 'seqs' ? wanted.seqs.includes(seq) : wanted.posts.some((post) => post.threadID === threadID && post.no === no)))),
     ),
+    hitTexts: vi.fn<SearchRepository['hitTexts']>(() => okAsync([])),
     neighbours: vi.fn<SearchRepository['neighbours']>((hits) =>
       okAsync(hits.map(({ no }, hit) => ({ hit, post: { no: (no + 100) as PostNo, author: { name: 'a', trip: null }, excerpt: 'near', createdAt: 1 } }))),
     ),

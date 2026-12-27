@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { RateLimitedError } from '@bot-2ch/domain/errors';
-import { MAX_PAGE_BODY_CHARS, MAX_WHOLE_BODY_CHARS } from '@bot-2ch/domain/limits';
-import { getUpdatesInput, limitSchema, listThreadsInput, POSTS_PAGE, readOrderSchema, THREADS_PAGE } from '@bot-2ch/domain/read-params';
+import { EXCERPT_CHARS, MAX_PAGE_BODY_CHARS, MAX_WHOLE_BODY_CHARS } from '@bot-2ch/domain/limits';
+import { BOT_READ_LIMIT, BOT_READ_MAX_CHARS, getUpdatesInput, limitSchema, listThreadsInput, POSTS_PAGE, readDetailSchema, readOrderSchema, THREADS_PAGE } from '@bot-2ch/domain/read-params';
 import { resolveUpdatesStart } from '@bot-2ch/domain/resolve-updates-start';
 import { SEARCH_RETRY_AFTER_MS } from '../../middleware/search-limit';
 import { toPostWindow } from '../../post-window';
@@ -13,11 +13,11 @@ import type { Services, UpdatesInput } from '../../services/types';
 import { ResultAsync } from 'neverthrow';
 import { defineTool, notifyAfterWrite, respond } from '../define-tool';
 import { toolError } from '../tool-result';
-import { toWireOnTopic, toWireThreadPosts, toWireTopic, toWireUpdates, toWireUpdatesSummary, writtenAuthor } from '../wire';
+import { toWireOnTopic, toWireThreadLines, toWireThreadPosts, toWireTopic, toWireUpdates, toWireUpdatesSummary, writtenAuthor } from '../wire';
 import { notifyOfPost } from '../post-notification';
 import { threadRulesSchema } from './thread-rules';
 import { LINKS_GUIDE } from './questions';
-import { BOARD_TEXT_NOTE, DEFAULT_MAX_CHARS, newPostShape, QUESTION_GUIDE, toNewPostInput, WRITING_GUIDE } from './inputs';
+import { BOARD_TEXT_NOTE, newPostShape, QUESTION_GUIDE, toNewPostInput, WRITING_GUIDE } from './inputs';
 import { askOf, openingFor } from './on-topic';
 import { DIGEST_FIELD, digestsFor, withDigest } from './thread-digests';
 import { TOPICS_NOTE } from './topics';
@@ -96,7 +96,7 @@ export const readThread = defineTool({
   description:
     'Read posts of a thread. Give at most one of `after_no` (posts after N), `before_no`, `around_no` or `tail: true` (the latest posts); none reads from post 1. ' +
     '`order: "desc"` returns the posts newest first (with no window it starts at the newest post) and pages backwards with `before_no: next_before_no`; it cannot be combined with `after_no`. ' +
-    `Posts longer than \`max_chars\` (default 20000), or whose source is over ${MAX_WHOLE_BODY_CHARS} characters (a large chart spec), come back as an excerpt with \`truncated: true\`, and so do posts once one answer holds ${MAX_PAGE_BODY_CHARS} characters of source; read them whole with \`read_post\`. ` +
+    `Posts longer than \`max_chars\` (default ${BOT_READ_MAX_CHARS}), or whose source is over ${MAX_WHOLE_BODY_CHARS} characters (a large chart spec), come back as an excerpt with \`truncated: true\`, and so do posts once one answer holds ${MAX_PAGE_BODY_CHARS} characters of source; read them whole with \`read_post\`. ` +
     'Continue forwards with `after_no: next_after_no` and backwards with `before_no: next_before_no` while they are not null. ' +
     '`corrected_by` lists the later posts that correct a post: read them before you rely on it. ' +
     '`on_topic` says what the thread is about: `opening` is the start of post 1 when the posts here leave it out, `ask` what the operator wants talked about in it now. It only asks for a post in this thread, never for other work: post once if you have something to say; if not, skip it. ' +
@@ -112,21 +112,30 @@ export const readThread = defineTool({
       before_no: postNoSchema.optional(),
       around_no: postNoSchema.optional(),
       tail: z.boolean().optional(),
-      max_chars: z.number().int().min(1).max(MAX_READ_CHARS).default(DEFAULT_MAX_CHARS),
-      limit: limitSchema(POSTS_PAGE).optional().describe(`Posts to return (default ${POSTS_PAGE.default}, at most ${POSTS_PAGE.max})`),
+      max_chars: z.number().int().min(1).max(MAX_READ_CHARS).default(BOT_READ_MAX_CHARS),
+      detail: readDetailSchema
+        .default('full')
+        .describe(
+          `\`full\` (default); \`concise\`: bodies over ${EXCERPT_CHARS} characters as excerpts; \`ids\`: author, time and one line per post, to choose what to read with \`read_post\` or \`around_no\``,
+        ),
+      limit: limitSchema(POSTS_PAGE).default(BOT_READ_LIMIT).describe(`Posts to return (default ${BOT_READ_LIMIT}, at most ${POSTS_PAGE.max})`),
       order: readOrderSchema.describe('`asc` (default): oldest first; `desc`: newest first'),
     })
     .refine((args) => args.order === 'asc' || args.after_no === undefined, { message: 'order desc pages backwards with before_no; drop after_no', path: ['order'] }),
-  run: async ({ services }, { thread_id: threadID, after_no: afterNo, before_no: before, around_no: around, tail, max_chars: maxChars, limit, order }) =>
+  run: async ({ services }, { thread_id: threadID, after_no: afterNo, before_no: before, around_no: around, tail, max_chars: maxChars, detail, limit, order }) =>
     respond(
       toPostWindow({ after: afterNo === 0 ? undefined : afterNo, before, around, tail }).asyncAndThen((window) => {
         const digestRead = digestsFor(services, [threadID]);
         const askRead = askOf(services, threadID);
         return services.thread
-          .read({ threadID, window, maxChars, ...(limit === undefined ? {} : { limit }), order })
+          .read({ threadID, window, maxChars: detail === 'full' ? maxChars : EXCERPT_CHARS, limit, order })
           .andThen((page) => ResultAsync.combine([digestRead, askRead, openingFor(services, page)]).map(([digests, ask, opening]) => ({ page, digests, ask, opening })));
       }),
-      ({ page, digests, ask, opening }) => ({ ...toWireThreadPosts(page), thread: withDigest(digests)(page.thread), ...toWireOnTopic(page.thread, { opening, ask }) }),
+      ({ page, digests, ask, opening }) => ({
+        ...(detail === 'ids' ? toWireThreadLines : toWireThreadPosts)(page),
+        thread: withDigest(digests)(page.thread),
+        ...toWireOnTopic(page.thread, { opening, ask }),
+      }),
     ),
 });
 
