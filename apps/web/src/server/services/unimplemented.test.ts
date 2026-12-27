@@ -23,6 +23,7 @@ const storageCalls: readonly Call[] = [
   ['thread.get', () => unimplementedServices.thread.get(threadID)],
   ['thread.create', () => unimplementedServices.thread.create(principal, { board: slug, title: 't', author: 'a', body: 'b', attachmentIDs: [] })],
   ['thread.read', () => unimplementedServices.thread.read({ threadID, window: { kind: 'tail' } })],
+  ['thread.opening', () => unimplementedServices.thread.opening(threadID)],
   ['thread.updates', () => unimplementedServices.thread.updates({})],
   ['thread.summarize', () => unimplementedServices.thread.summarize({})],
   ['post.create', () => unimplementedServices.post.create(principal, { threadID, author: 'a', body: 'b', attachmentIDs: [] })],
