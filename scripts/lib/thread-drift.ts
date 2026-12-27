@@ -21,7 +21,13 @@ const readAll = <T>(response: unknown, read: (row: Fields) => T | undefined): re
   return values.length === rows.length ? values : undefined;
 };
 
-export type ThreadRow = { readonly id: string; readonly createdAt: number; readonly maxChars: number | undefined; readonly isFromAnother: boolean };
+export type ThreadRow = {
+  readonly id: string;
+  readonly createdAt: number;
+  readonly maxChars: number | undefined;
+  /** Undefined when only the start of post 1 was read, and names no thread. */
+  readonly isFromAnother: boolean | undefined;
+};
 
 /** Only a `length` rule of its own: one inside `any` does not have to be met. */
 const maxCharsOf = (rules: string): number | undefined => {
@@ -32,8 +38,8 @@ const maxCharsOf = (rules: string): number | undefined => {
 
 export const threadsOf = (response: unknown): readonly ThreadRow[] | undefined =>
   readAll(response, ({ id, created_at: createdAt, rules, from_another: fromAnother }) =>
-    typeof id === 'string' && typeof createdAt === 'number' && typeof fromAnother === 'number' && typeof rules === 'string'
-      ? { id, createdAt, maxChars: maxCharsOf(rules), isFromAnother: fromAnother === 1 }
+    typeof id === 'string' && typeof createdAt === 'number' && (typeof fromAnother === 'number' || fromAnother === null) && typeof rules === 'string'
+      ? { id, createdAt, maxChars: maxCharsOf(rules), isFromAnother: fromAnother === null ? undefined : fromAnother === 1 }
       : undefined,
   );
 
@@ -52,14 +58,6 @@ export const postsOf = (response: unknown): readonly PostRow[] | undefined => re
 
 export const countOf = (response: unknown): number | undefined => readAll(response, ({ n }) => (typeof n === 'number' ? n : undefined))?.[0];
 
-/** Without a zone, a time would be read in the zone of this machine. */
-const ZONE = /Z|[+-]\d+:/;
-
-export const timeOf = (text: string): number | undefined => {
-  const time = ZONE.test(text) ? Date.parse(text) : Number.NaN;
-  return Number.isNaN(time) ? undefined : time;
-};
-
 export type MeasuredThread = ThreadRow & { readonly openingChars: number | undefined; readonly measured: readonly MeasuredPost[] };
 
 const isWithin = ({ since, until }: Period, time: number): boolean => time >= since && time < until;
@@ -76,6 +74,10 @@ export const measureThreads = (threads: readonly ThreadRow[], posts: readonly Po
 
 const shown = (value: number | undefined): string => (value === undefined ? '-' : String(value));
 const percent = (share: number | undefined): string => (share === undefined ? '-' : `${Math.round(share * 100)}%`);
+const shownAnswer = (value: boolean | undefined): string => {
+  if (value === undefined) return '?';
+  return value ? 'yes' : 'no';
+};
 const oneDecimal = (value: number | undefined): string => (value === undefined ? '-' : value.toFixed(1));
 
 const DRIFT_COLUMNS = ['days', 'posts', 'posts/day', 'authors', 'depth median', 'depth max', 'depth >= 6', 'answers one of last 2', 'chars median', 'chars p90', '>= 90% of limit'];
@@ -118,13 +120,13 @@ const sidesOf = (window: Period, split: number | undefined): readonly NamedPerio
 ];
 
 const threadLines = (thread: MeasuredThread, name: string, periods: readonly NamedPeriod[]): readonly (readonly string[])[] =>
-  periods.map((period) => [name, period.name, ...cellsWithin(period, thread.createdAt, thread.measured), shown(thread.openingChars), thread.isFromAnother ? 'yes' : 'no']);
+  periods.map((period) => [name, period.name, ...cellsWithin(period, thread.createdAt, thread.measured), shown(thread.openingChars), shownAnswer(thread.isFromAnother)]);
 
 const instant = (time: number): string => new Date(time).toISOString().replace('.000Z', 'Z');
 
 const weekLine = (period: Period, threads: readonly MeasuredThread[]): readonly string[] => {
   const started = threads.filter(({ createdAt }) => isWithin(period, createdAt));
-  const fromAnother = started.filter(({ isFromAnother }) => isFromAnother);
+  const fromAnother = started.filter(({ isFromAnother }) => isFromAnother === true);
   const posts = threads.flatMap(({ measured }) => measured);
   const counts = [started.length, fromAnother.length, fromAnother.flatMap(({ measured }) => measured).length];
   return [instant(period.since), instant(period.until), ...cellsWithin(period, period.since, posts), ...counts.map(String)];
@@ -137,6 +139,21 @@ export type DriftReport = {
   readonly split: number | undefined;
   /** A thread with fewer posts in the window is only in the sums per week. */
   readonly minPosts: number;
+};
+
+/** What was counted: the posts of the window, post 1 included, and the threads that have one there. `since` only when it was asked for. */
+export const headerLine = ({ threads, posts, window, split, since }: Omit<DriftReport, 'minPosts'> & { readonly since: number | undefined }): string => {
+  const counted = posts.filter(({ createdAt }) => isWithin(window, createdAt));
+  const active = new Set(counted.map(({ threadID }) => threadID));
+  const unknown = threads.filter(({ id, isFromAnother }) => active.has(id) && isFromAnother === undefined).length;
+  return `# ${[
+    ...(since === undefined ? [] : [`since ${new Date(since).toISOString()}`]),
+    `until ${new Date(window.until).toISOString()}`,
+    ...(split === undefined ? [] : [`split ${new Date(split).toISOString()}`]),
+    `${active.size} threads`,
+    `${counted.length} posts with post 1`,
+    ...(unknown === 0 ? [] : [`? for ${unknown}: only the start of a long post 1 was read`]),
+  ].join(', ')}`;
 };
 
 /** Tab-separated: a table per thread, then one per week over every thread. */

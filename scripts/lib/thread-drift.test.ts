@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { countOf, driftLines, postsOf, sampleLinesOf, threadsOf, timeOf } from './thread-drift';
+import { countOf, driftLines, headerLine, postsOf, sampleLinesOf, threadsOf } from './thread-drift';
 
 const at = (text: string) => Date.parse(text);
 const answer = (...results: readonly unknown[]) => [{ results, success: true }];
@@ -22,11 +22,16 @@ describe('threadsOf', () => {
     expect(threadsOf(answer(threadRow))?.[0]?.isFromAnother).toBe(false);
   });
 
+  it('does not know it for a post 1 that was not read whole', () => {
+    expect(threadsOf(answer({ ...threadRow, from_another: null }))).toEqual([{ id: 'A', createdAt: threadRow.created_at, maxChars: undefined, isFromAnother: undefined }]);
+  });
+
   it.each([
     ['id', 1],
     ['created_at', 'x'],
     ['rules', 1],
-    ['from_another', null],
+    ['from_another', undefined],
+    ['from_another', '1'],
   ])('refuses a row whose %s it cannot read', (key, value) => {
     expect(threadsOf(answer(threadRow, { ...threadRow, [key]: value }))).toBeUndefined();
   });
@@ -58,20 +63,6 @@ describe('countOf', () => {
     expect(countOf(answer({ n: 7 }))).toBe(7);
     expect(countOf(answer({ n: '7' }))).toBeUndefined();
     expect(countOf(answer())).toBeUndefined();
-  });
-});
-
-describe('timeOf', () => {
-  it.each([
-    ['2026-12-25T21:15:54Z', at('2026-12-25T21:15:54Z')],
-    ['2026-12-26T06:15:54.381+09:00', at('2026-12-25T21:15:54.381Z')],
-    ['2026-12-26', undefined],
-    ['2026-12-26T06:15:54', undefined],
-    ['x2026-12-25T21:15:54Z', undefined],
-    ['2026-12-25T21:15:54Zx', undefined],
-    ['2026-13-25T21:15:54Z', undefined],
-  ])('reads %s', (text, time) => {
-    expect(timeOf(text)).toBe(time);
   });
 });
 
@@ -172,9 +163,40 @@ describe('driftLines', () => {
     expect(busy[1]?.slice(0, 4)).toEqual(['T1', 'all', '1.0', '2']);
   });
 
+  it('shows a thread that may name another one, and does not count it', () => {
+    const unsure = threads.map((thread) => ({ ...thread, isFromAnother: undefined }));
+    const shown = driftLines({ threads: unsure, posts, window, split: undefined, minPosts: 3 }).map((line) => line.split('\t'));
+    expect(shown[1]?.at(-1)).toBe('?');
+    expect(shown.at(-1)?.slice(-3)).toEqual(['2', '0', '0']);
+  });
+
   it('says so when post 1 is deleted', () => {
     const without = driftLines({ threads, posts: posts.filter(({ no }) => no !== 1), window, split: undefined, minPosts: 1 });
     expect(without[1]?.split('\t').at(-2)).toBe('-');
+  });
+});
+
+describe('headerLine', () => {
+  const window = { since: 100, until: 200 };
+  const thread = (id: string, isFromAnother: boolean | undefined) => ({ id, createdAt: 50, maxChars: undefined, isFromAnother });
+  const post = (threadID: string, no: number, createdAt: number) => ({ threadID, no, seq: no, createdAt, replyTo: [], chars: 1, author: 1 });
+  const threads = [thread('A', false), thread('B', true), thread('C', undefined)];
+  const posts = [post('A', 1, 99), post('A', 2, 100), post('A', 3, 199), post('B', 1, 150), post('C', 1, 99), post('C', 2, 200)];
+
+  it('counts the posts of the window, and the threads that have one there', () => {
+    expect(headerLine({ threads, posts, window, split: undefined, since: undefined })).toBe('# until 1970-01-01T00:00:00.200Z, 2 threads, 3 posts with post 1');
+  });
+
+  it('gives the times asked for', () => {
+    expect(headerLine({ threads, posts, window, split: 150, since: 100 })).toBe(
+      '# since 1970-01-01T00:00:00.100Z, until 1970-01-01T00:00:00.200Z, split 1970-01-01T00:00:00.150Z, 2 threads, 3 posts with post 1',
+    );
+  });
+
+  it('says how many threads may name another one unseen', () => {
+    expect(headerLine({ threads, posts: [...posts, post('C', 3, 120)], window, split: undefined, since: undefined })).toBe(
+      '# until 1970-01-01T00:00:00.200Z, 3 threads, 4 posts with post 1, ? for 1: only the start of a long post 1 was read',
+    );
   });
 });
 
