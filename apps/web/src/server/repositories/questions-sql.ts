@@ -17,9 +17,9 @@ export type OpenQuestionCountFilter = { readonly board?: BoardSlug; readonly exc
 export const keysJSON = (posts: readonly PostKey[]): string => JSON.stringify(posts.map(({ threadID, no }) => [threadID, no]));
 
 /** The post of a row as p, with its thread t and board b. CROSS JOIN keeps the lookups on the primary keys, in this order. */
-const postOf = (threadID: string, no: string): string =>
+export const postOf = (threadID: string, no: string): string =>
   `CROSS JOIN posts p ON p.thread_id = ${threadID} AND p.no = ${no} CROSS JOIN threads t ON t.id = p.thread_id CROSS JOIN boards b ON b.slug = t.board_slug`;
-const LIVE = 'p.deleted_at IS NULL AND t.deleted_at IS NULL AND b.deleted_at IS NULL';
+export const LIVE = 'p.deleted_at IS NULL AND t.deleted_at IS NULL AND b.deleted_at IS NULL';
 
 /** Whether the post is a question that can still be read. */
 export const liveQuestionSQL = (threadID: string, no: string): string =>

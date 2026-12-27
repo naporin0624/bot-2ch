@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
-import { OTHER_THREAD, PostWith, elsewhere, here } from './question-note.fixture';
+import { OTHER_THREAD, PostWith, branchesTo, elsewhere, here } from './question-note.fixture';
 
 afterEach(cleanup);
 
@@ -48,6 +48,25 @@ describe('QuestionNote', () => {
     render(<PostWith links={{ question: { kind: 'open' }, answers: [here(20)] }} />);
 
     expect(lineOf('未回答の質問')).not.toBe(lineOf('への回答'));
+  });
+
+  it('leads to the threads that left the post, each from its start', () => {
+    render(<PostWith links={branchesTo(['打鍵音の話', '椅子の高さ'])} />);
+
+    const line = lineOf('分岐');
+    expect(line.textContent).toBe('分岐「打鍵音の話」「椅子の高さ」');
+    expect(
+      within(line)
+        .getAllByRole('link')
+        .map((link) => link.getAttribute('href')),
+    ).toEqual(['/tech/01JFZ8Y3X5K7M9N0P1Q2R3S5T0', '/tech/01JFZ8Y3X5K7M9N0P1Q2R3S5T1']);
+  });
+
+  it('counts the threads it does not name, on a line of its own beside a question', () => {
+    render(<PostWith links={{ question: { kind: 'open' }, ...branchesTo(['a'], 12) }} />);
+
+    expect(lineOf('分岐').textContent).toBe('分岐「a」ほか 12 本');
+    expect(lineOf('分岐')).not.toBe(lineOf('未回答の質問'));
   });
 
   it('stays out of the header that names the article, above the body', () => {

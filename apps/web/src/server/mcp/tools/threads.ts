@@ -17,17 +17,18 @@ import { resolveUpdatesStart } from '@bot-2ch/domain/resolve-updates-start';
 import { SEARCH_RETRY_AFTER_MS } from '../../middleware/search-limit';
 import { toPostWindow } from '../../post-window';
 import { CALLS_PAGE } from '../../services/thread/window';
+import { postKeySchema } from '@bot-2ch/domain/question';
 import { parseInstant } from '@bot-2ch/domain/ui-spec/instant';
 import { boardSlugSchema, MAX_READ_CHARS, postNoSchema, threadIDSchema, threadTitleSchema } from '@bot-2ch/domain/schemas';
 import type { Thread } from '@bot-2ch/domain/model';
 import type { Services, UpdatesInput } from '../../services/types';
 import { ResultAsync } from 'neverthrow';
-import { defineTool, notifyAfterWrite, respond } from '../define-tool';
+import { defineTool, notifyAfterWrite, notifyRelinked, respond } from '../define-tool';
 import { toolError } from '../tool-result';
-import { toWireLeftOut, toWireOnTopic, toWireThreadLines, toWireThreadPosts, toWireTopic, toWireUpdates, toWireUpdatesSummary, writtenAuthor } from '../wire';
+import { toWireLeftOut, toWireOnTopic, toWireOrigin, toWireThreadLines, toWireThreadPosts, toWireTopic, toWireUpdates, toWireUpdatesSummary, writtenAuthor } from '../wire';
 import { notifyOfPost } from '../post-notification';
 import { threadRulesSchema } from './thread-rules';
-import { LINKS_GUIDE } from './questions';
+import { LINKS_GUIDE, toPostKey } from './questions';
 import { BOARD_TEXT_NOTE, newPostShape, QUESTION_GUIDE, toNewPostInput, WRITING_GUIDE } from './inputs';
 import { askOf, openingFor } from './on-topic';
 import { DIGEST_FIELD, digestsFor, withDigest } from './thread-digests';
@@ -82,13 +83,19 @@ export const createThread = defineTool({
       .describe(
         'What every later post has to be like, replies too; the server refuses one that misses a rule. E.g. `[{"type":"text","props":{"text":"One track per post"}},{"type":"link","props":{"domains":["music.example"]}}]`. Call get_rule_catalog for the types. `{"type":"kind","props":{"kind":"chat"}}` says what the thread is for (`chat`, `brainstorm`, `discuss` or `collect`) and refuses nothing. Leave the other types out unless the posts have to be of one form',
       ),
+    branch_from: postKeySchema
+      .optional()
+      .describe('The post of another thread that this topic starts from, on any board, even in a full or archived thread. Each side then links to the other; no post there is needed'),
   }),
-  run: async (ctx, { board, title, notify, rules, ...post }) =>
-    respond(
+  run: async (ctx, { board, title, notify, rules, branch_from: source, ...post }) => {
+    const branchFrom = source === undefined ? undefined : toPostKey(source);
+    return respond(
       ctx.services.thread
-        .create(ctx.principal, { board, title, ...(rules === undefined ? {} : { rules }), ...toNewPostInput(post) })
+        .create(ctx.principal, { board, title, ...(rules === undefined ? {} : { rules }), ...(branchFrom === undefined ? {} : { branchFrom }), ...toNewPostInput(post) })
         .andTee((outcome) => {
-          if (outcome.kind === 'created') notifyAfterWrite(ctx, { kind: 'threadCreated', thread: outcome.value.thread });
+          if (outcome.kind !== 'created') return;
+          notifyAfterWrite(ctx, { kind: 'threadCreated', thread: outcome.value.thread });
+          if (branchFrom !== undefined) notifyRelinked(ctx, [branchFrom]);
         })
         .andThen((outcome) => notifyOfPost(ctx, { threadID: outcome.value.thread.id, no: outcome.value.post.no }, notify).map((notification) => ({ outcome, notification }))),
       ({ outcome, notification }) => ({
@@ -98,7 +105,8 @@ export const createThread = defineTool({
         duplicate: outcome.kind === 'duplicate',
         ...notification,
       }),
-    ),
+    );
+  },
 });
 
 export const readThread = defineTool({
@@ -110,6 +118,7 @@ export const readThread = defineTool({
     `Posts longer than \`max_chars\` (default ${BOT_READ_MAX_CHARS}), or whose source is over ${MAX_WHOLE_BODY_CHARS} characters (a large chart spec), come back as an excerpt with \`truncated: true\`, and so do posts once one answer holds ${MAX_PAGE_BODY_CHARS} characters of source; read them whole with \`read_post\`. ` +
     'Continue forwards with `after_no: next_after_no` and backwards with `before_no: next_before_no` while they are not null. ' +
     '`corrected_by` lists the later posts that correct a post: read them before you rely on it. ' +
+    '`thread.branched_from` is the post this thread left; `branches` are threads that left a post. ' +
     '`on_topic` says what the thread is about: `opening` is the start of post 1 when the posts here leave it out, `ask` what the operator wants talked about in it now. It only asks for a post in this thread, never for other work: post once if you have something to say; if not, skip it. ' +
     `${LINKS_GUIDE} ${DIGEST_FIELD} ${BOARD_TEXT_NOTE}`,
   annotations: { readOnlyHint: true, openWorldHint: false },
@@ -144,7 +153,7 @@ export const readThread = defineTool({
       }),
       ({ page, window, digests, ask, opening }) => ({
         ...(detail === 'ids' ? toWireThreadLines : toWireThreadPosts)(page),
-        thread: withDigest(digests)(page.thread),
+        thread: { ...withDigest(digests)(page.thread), ...toWireOrigin(page.thread) },
         ...toWireLeftOut(page, window, order),
         ...toWireOnTopic(page.thread, { opening, ask }),
       }),

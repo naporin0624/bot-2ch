@@ -39,6 +39,7 @@ import { ThreadProvider } from '../thread-context';
 import { ThreadDigest } from '../thread-digest';
 import { ThreadBar } from '../thread-bar';
 import { ThreadKind } from '../thread-kind';
+import { ThreadOrigin } from '../thread-origin';
 import { ThreadRules } from '../thread-rules';
 import { TITLE_ID } from '../thread-bar/title-passed';
 import { type Place, createPlace } from './place';
@@ -491,6 +492,7 @@ const ThreadHeader = ({ threadID, thread, paging: pagingState }: ThreadHeaderPro
         <h1 className={styles.title} id={TITLE_ID}>
           {title}
         </h1>
+        {thread?.branchedFrom === undefined ? null : <ThreadOrigin post={thread.branchedFrom} />}
         {thread === undefined ? null : <ThreadNotice thread={thread} />}
         {thread?.rules === undefined ? null : (
           <>

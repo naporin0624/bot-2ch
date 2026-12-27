@@ -23,7 +23,8 @@ type Issue = { readonly path: string; readonly message: string };
 const samePost = (a: PostKey, b: PostKey): boolean => a.threadID === b.threadID && a.no === b.no;
 const nameOf = ({ threadID, no }: PostKey): string => `post ${no} of thread ${threadID}`;
 
-const factOf = (post: PostKey, facts: readonly PostFact[]): Result<PostFact, string> => {
+/** The post as it is now, or why it cannot be named. */
+export const factOf = (post: PostKey, facts: readonly PostFact[]): Result<PostFact, string> => {
   const fact = facts.find((candidate) => samePost(candidate, post));
   if (fact === undefined) return err(`${nameOf(post)} does not exist`);
   return fact.live ? ok(fact) : err(`${nameOf(post)} was deleted`);
@@ -90,7 +91,7 @@ export const linksWithin = (threadID: ThreadID, { question, answers }: QuestionL
 export const MAX_ANSWERS = 10;
 export const QUESTIONS_PAGE: PageBounds = { default: 50, max: 100 };
 
-const postKeySchema = z.object({ thread_id: threadIDSchema, no: postNoSchema });
+export const postKeySchema = z.object({ thread_id: threadIDSchema, no: postNoSchema });
 
 /** Like distinctArray: repeats are dropped before they are counted, and the raw list is bounded too. */
 export const answersSchema = z

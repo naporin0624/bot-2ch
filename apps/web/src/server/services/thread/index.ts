@@ -7,6 +7,8 @@ import { THREADS_PAGE, UPDATES_THREADS } from '@bot-2ch/domain/read-params';
 import { resolveUpdatesStart } from '@bot-2ch/domain/resolve-updates-start';
 import type { ResolvedUpdates, UpdatesStart } from '@bot-2ch/domain/resolve-updates-start';
 import { encodeUpdatesToken } from '@bot-2ch/domain/updates-token';
+import type { PostKey } from '@bot-2ch/domain/question';
+import { checkBranchSource } from '@bot-2ch/domain/thread-branch';
 import { decideCreateThread } from '@bot-2ch/domain/thread-lifecycle';
 import { OPENING_NO, OPENING_READ_CHARS, openingOf } from '@bot-2ch/domain/thread-opening';
 import type { CreateThreadDecision } from '@bot-2ch/domain/thread-lifecycle';
@@ -55,6 +57,12 @@ const readThreadAndFirst = (deps: ThreadServiceDeps, threadID: ThreadID, text?: 
 const decide = (deps: ThreadServiceDeps, principal: Principal, content: PreparedContent): ResultAsync<CreateThreadDecision, IdempotencyKeyInUseError | StorageUnavailableError> =>
   lookupKey(deps, principal, content.idempotencyKey).andThen((earlier) => decideCreateThread(earlier));
 
+/** The batch rolled back over the source of the branch: report why, or retry later if the post looks live again. */
+const rejectSource = <T>(deps: ThreadServiceDeps, source: PostKey | undefined): ResultAsync<T, ValidationError | StorageUnavailableError> =>
+  (source === undefined ? okAsync(undefined) : deps.posts.postFacts([source]).andThen((facts) => checkBranchSource(source, facts))).andThen(() =>
+    errAsync(new StorageUnavailableError({ cause: new Error('the source of the branch changed during the write') })),
+  );
+
 const afterCreate = (
   deps: ThreadServiceDeps,
   principal: Principal,
@@ -81,6 +89,8 @@ const afterCreate = (
       );
     case 'attachmentRejected':
       return rejectAttachments(deps, content.attachmentIDs, now, principal);
+    case 'sourceRejected':
+      return rejectSource(deps, input.branchFrom);
     default: {
       const _exhaustive: never = outcome;
       return _exhaustive;
@@ -102,7 +112,14 @@ const insertThread = (deps: ThreadServiceDeps, principal: Principal, input: Crea
   const threadID = deps.newID() as ThreadID;
   return stageBody(content, deps.bodies, deps.newID, deps.quota).andThen((stored) =>
     deps.posts
-      .createThread({ id: threadID, board: input.board, title: input.title, ...(input.rules === undefined ? {} : { rules: input.rules }), post: toNewPost(content, stored, principal, now) })
+      .createThread({
+        id: threadID,
+        board: input.board,
+        title: input.title,
+        ...(input.rules === undefined ? {} : { rules: input.rules }),
+        ...(input.branchFrom === undefined ? {} : { branchFrom: input.branchFrom }),
+        post: toNewPost(content, stored, principal, now),
+      })
       .andThen((outcome) => {
         // As in post.create: the batch outcome decides the body object, not what happens after it.
         settleBody(deps, stored, outcome.kind === 'created');

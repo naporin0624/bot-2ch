@@ -1,4 +1,4 @@
-import type { Attachment, Author, Board, Post, PostBody, PostNo, PostRef, QuestionLinks, QuestionState, Thread } from '@bot-2ch/domain/model';
+import type { Attachment, Author, Board, BranchLinks, Post, PostBody, PostNo, PostRef, QuestionLinks, QuestionState, Thread } from '@bot-2ch/domain/model';
 import { lineOf } from '@bot-2ch/domain/cut-text';
 import { DISPLAY_TIME_ZONE } from '@bot-2ch/domain/display-time-zone';
 import type { EpochMillis } from '@bot-2ch/domain/model';
@@ -130,6 +130,13 @@ const toWireLinks = ({ question, answers }: QuestionLinks) => ({
   ...(answers === undefined ? {} : { answers: answers.map(toWireRef) }),
 });
 
+/** Like toWireLinks. The board is left out: read_thread needs only the ID. */
+const toWireBranches = ({ branches }: BranchLinks) =>
+  branches === undefined ? {} : { branches: branches.threads.map(({ threadID, title }) => ({ thread_id: threadID, title })), ...(branches.more === 0 ? {} : { branches_more: branches.more }) };
+
+/** The post that the thread left, for read_thread alone. */
+export const toWireOrigin = ({ branchedFrom }: Thread) => (branchedFrom === undefined ? {} : { branched_from: { ...toWireRef(branchedFrom), title: branchedFrom.title } });
+
 export const toWirePost = (post: Post) => {
   switch (post.state.kind) {
     case 'visible':
@@ -143,6 +150,7 @@ export const toWirePost = (post: Post) => {
         reply_to: post.state.replyTo,
         corrected_by: post.state.correctedBy,
         ...toWireLinks(post.state),
+        ...toWireBranches(post.state),
       };
     case 'deleted':
       return { no: post.no, created_at: toWireTime(post.createdAt), deleted: true, deleted_at: toWireTime(post.state.deletedAt), deleted_reason: post.state.reason };
@@ -188,6 +196,7 @@ export const toWirePostLine = (post: Post) => {
         chars: post.state.body.textChars,
         ...toWireCorrections(post.state.correctedBy),
         ...toWireLinks(post.state),
+        ...toWireBranches(post.state),
       };
     case 'deleted':
       return { no: post.no, deleted: true };
@@ -231,6 +240,7 @@ export const toWireChunk = (chunk: PostChunk) => ({
   next_offset: chunk.nextOffset,
   corrected_by: chunk.correctedBy,
   ...toWireLinks(chunk),
+  ...toWireBranches(chunk),
 });
 
 const toWireNeighbour = (post: Neighbour) => ({

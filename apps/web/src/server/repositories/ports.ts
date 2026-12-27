@@ -5,7 +5,23 @@ import type { EmbeddedPost } from '@bot-2ch/domain/embedding-text';
 import type { PageKey, PageOrder, SearchAfter } from '@bot-2ch/domain/cursor';
 import type { HotCandidate } from '@bot-2ch/domain/hot';
 import type { SearchSort, SortOrder } from '@bot-2ch/domain/read-params';
-import type { Attachment, AttachmentID, Author, Board, BoardSlug, EpochMillis, IdempotencyKey, PostNo, Principal, QuestionLinks, QuestionState, Thread, ThreadID, Trip } from '@bot-2ch/domain/model';
+import type {
+  Attachment,
+  AttachmentID,
+  Author,
+  Board,
+  BoardSlug,
+  BranchLinks,
+  EpochMillis,
+  IdempotencyKey,
+  PostNo,
+  Principal,
+  QuestionLinks,
+  QuestionState,
+  Thread,
+  ThreadID,
+  Trip,
+} from '@bot-2ch/domain/model';
 import type { MentionKind } from '@bot-2ch/domain/mention';
 import type { MentionBounds } from '@bot-2ch/domain/mention-feed';
 import type { UpdatesStart } from '@bot-2ch/domain/resolve-updates-start';
@@ -111,13 +127,20 @@ export type AppendOutcome =
   /** A post to answer is no live question (any more). */
   | { readonly kind: 'answerRejected' };
 
-export type CreateThreadOutcome = { readonly kind: 'created' } | { readonly kind: 'boardMissing' } | OverQuota | { readonly kind: 'keyTaken' } | { readonly kind: 'attachmentRejected' };
+export type CreateThreadOutcome =
+  | { readonly kind: 'created' }
+  | { readonly kind: 'boardMissing' }
+  | OverQuota
+  | { readonly kind: 'keyTaken' }
+  | { readonly kind: 'attachmentRejected' }
+  | { readonly kind: 'sourceRejected' };
 
 export type NewThread = {
   readonly id: ThreadID;
   readonly board: BoardSlug;
   readonly title: string;
   readonly rules?: ThreadRules;
+  readonly branchFrom?: PostKey;
   readonly post: NewPost;
 };
 
@@ -127,17 +150,18 @@ export type PostRecord = {
   readonly no: PostNo;
   readonly createdAt: EpochMillis;
   readonly state:
-    | (QuestionLinks & {
-        readonly kind: 'visible';
-        readonly author: Author;
-        readonly body: StoredBody;
-        readonly bodyChars: number;
-        readonly textChars: number;
-        readonly excerpt: string;
-        readonly attachments: readonly Attachment[];
-        readonly replyTo: readonly PostNo[];
-        readonly correctedBy: readonly PostNo[];
-      })
+    | (QuestionLinks &
+        BranchLinks & {
+          readonly kind: 'visible';
+          readonly author: Author;
+          readonly body: StoredBody;
+          readonly bodyChars: number;
+          readonly textChars: number;
+          readonly excerpt: string;
+          readonly attachments: readonly Attachment[];
+          readonly replyTo: readonly PostNo[];
+          readonly correctedBy: readonly PostNo[];
+        })
     | { readonly kind: 'deleted'; readonly deletedAt: EpochMillis; readonly reason: string };
 };
 

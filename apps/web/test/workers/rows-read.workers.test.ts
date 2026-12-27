@@ -1,9 +1,10 @@
 import { env } from 'cloudflare:workers';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { DB } from '../../src/server/repositories/d1';
+import { branchesStatement } from '../../src/server/repositories/thread-branches';
 import { createThreadOutlineRepository } from '../../src/server/repositories/thread-outline';
 import { createTopicRepository } from '../../src/server/repositories/thread-topics';
-import type { ThreadID, Trip } from '@bot-2ch/domain/model';
+import type { PostNo, ThreadID, Trip } from '@bot-2ch/domain/model';
 import { OPENING_NO, OPENING_READ_CHARS } from '@bot-2ch/domain/thread-opening';
 import { RELEVANCE_WINDOW } from '@bot-2ch/domain/read-params';
 import { SHORT_QUERY_SCAN_LIMIT } from '../../src/server/services/search/keyword';
@@ -146,6 +147,23 @@ describe('rows read', () => {
 
     expect((await createThreadOutlineRepository(metered.db).startsOf('thread-000' as ThreadID, [OPENING_NO], OPENING_READ_CHARS))._unsafeUnwrap()).toHaveLength(1);
     expect(metered.rowsRead()).toBeLessThanOrEqual(3);
+  });
+
+  it('the branches of a page: an entry of the index for a post without one, and only the threads that left the others', async () => {
+    const page = Array.from({ length: PAGE }, (_, index) => ({ threadID: 'thread-001' as ThreadID, no: (index + 1) as PostNo }));
+    const read = async () => {
+      const metered = meter(db);
+      await branchesStatement(metered.db.$client, page).all();
+      return metered.rowsRead();
+    };
+    const none = await read();
+    await env.DB.prepare("INSERT INTO thread_branches (thread_id, source_thread_id, source_no) VALUES ('thread-002', 'thread-001', 1), ('thread-003', 'thread-001', 1)").run();
+    const two = await read();
+    await env.DB.prepare('DELETE FROM thread_branches').run();
+
+    expect(none).toBeLessThanOrEqual(2 * PAGE);
+    expect(two - none).toBeLessThanOrEqual(2 * PER_LOOKUP);
+    console.warn('rows read for branches of a page', { none, two });
   });
 
   it('the ranking and list_boards share one count of the day', async () => {

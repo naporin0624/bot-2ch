@@ -2,7 +2,7 @@ import { PostNotFoundError, StorageQuotaExceededError, ThreadNotFoundError, Vali
 import type { StorageUnavailableError } from '@bot-2ch/domain/errors';
 import { decodeLatestCursor, latestPage } from '@bot-2ch/domain/latest-cursor';
 import { DEFAULT_READ_MAX_CHARS, servesWholeBody } from '@bot-2ch/domain/limits';
-import type { Post, PostNo, Principal, QuestionLinks, ThreadID, WriteOutcome } from '@bot-2ch/domain/model';
+import type { BranchLinks, Post, PostNo, Principal, QuestionLinks, ThreadID, WriteOutcome } from '@bot-2ch/domain/model';
 import { REPLIES_PAGE } from '@bot-2ch/domain/social-params';
 import { decidePost, fromThread } from '@bot-2ch/domain/thread-lifecycle';
 import { checkRules } from './rules';
@@ -16,7 +16,7 @@ import type { AppendOutcome, PostRecord, PostSummaryRow, ReplyRepository, ReplyR
 import type { WriteGuard } from '../moderation/write-guard';
 import type { ChunkView, PostChunk, PostService, PostWriteError, ReadPostChunkInput, Replies, RepliesInput } from '../types';
 import { loadText, prepareContent, stageBody, toNewPost } from './content';
-import { fitBody, questionLinksOf, toPost } from './post-view';
+import { fitBody, linksOf, toPost } from './post-view';
 import type { PreparedContent } from './content';
 import {
   checkAnswered,
@@ -150,7 +150,7 @@ const requireVisibleState = (record: PostRecord): Result<VisibleRecord, PostNotF
   record.state.kind === 'visible' ? ok({ ...record, state: record.state }) : err(new PostNotFoundError(record.threadID, record.no));
 
 /** Code-point slice [offset, offset + length) of the body; the end moves out of a ui fence (a no-op on plain text, which has none). */
-export const chunkOf = (input: ReadPostChunkInput, markdown: string, view: ChunkView): Result<Omit<PostChunk, 'correctedBy' | keyof QuestionLinks>, ValidationError> => {
+export const chunkOf = (input: ReadPostChunkInput, markdown: string, view: ChunkView): Result<Omit<PostChunk, 'correctedBy' | keyof QuestionLinks | keyof BranchLinks>, ValidationError> => {
   const text = view === 'plain' ? toPlainText(markdown) : markdown;
   const chars = Array.from(text);
   const offset = input.offset ?? 0;
@@ -188,7 +188,7 @@ export const createPostService = (deps: PostServiceDeps): PostService => ({
       .andThen(({ state }) =>
         loadText(state.body, deps.bodies)
           .andThen((text) => chunkOf(input, text, view))
-          .map((chunk) => ({ ...chunk, correctedBy: state.correctedBy, ...questionLinksOf(state) })),
+          .map((chunk) => ({ ...chunk, correctedBy: state.correctedBy, ...linksOf(state) })),
       ),
   replies: (input) => readReplies(deps, input),
 });

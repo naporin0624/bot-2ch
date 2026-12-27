@@ -62,7 +62,7 @@ export type Statement = { readonly sql: string; readonly runs: number; readonly 
 const SQL_CHARS = 200;
 /** The tables the drizzle builder quotes (db/schema.ts). One missing here is only hidden. */
 const TABLES =
-  'boards|threads|posts|attachments|attachment_uploads|post_attachments|post_replies|post_mentions|post_corrections|post_questions|post_answers|thread_shares|thread_notes|thread_digests|thread_moves|banned_principals|sweep_marks|push_subscriptions|push_notifications';
+  'boards|threads|posts|attachments|attachment_uploads|post_attachments|post_replies|post_mentions|post_corrections|post_questions|post_answers|thread_shares|thread_notes|thread_digests|thread_moves|thread_branches|banned_principals|sweep_marks|push_subscriptions|push_notifications';
 const TABLE = String.raw`(\b(?:from|join|into|update)\s+"(?:${TABLES})"(?!"))`;
 /** Each ends where it closes, or where the 4096-character limit cut the statement. */
 const COMMENT = String.raw`--[^\n]*|/\*[\s\S]*?(?:\*/|$)`;

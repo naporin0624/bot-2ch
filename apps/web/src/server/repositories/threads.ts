@@ -5,6 +5,7 @@ import { fromStorage, prepare } from './d1';
 import type { ThreadRepository } from './ports';
 import { THREAD_COLUMNS, toThread, toThreadRecord } from './rows';
 import type { ThreadRow } from './rows';
+import { branchedFromSQL } from './thread-branches-sql';
 import { listThreadsSQL } from './threads-sql';
 
 export const createThreadRepository = (db: DB): ThreadRepository => {
@@ -15,8 +16,11 @@ export const createThreadRepository = (db: DB): ThreadRepository => {
       return fromStorage(prepare(d1, sql, binds).all<ThreadRow>()).map(({ results }) => results.map(toThread));
     },
     require: (threadID) =>
-      fromStorage(d1.prepare(`SELECT ${THREAD_COLUMNS} FROM threads WHERE id = ?`).bind(threadID).first<ThreadRow>()).andThen((row) =>
-        row === null ? errAsync(new ThreadNotFoundError(threadID)) : okAsync(toThreadRecord(row)),
-      ),
+      fromStorage(
+        d1
+          .prepare(`SELECT ${THREAD_COLUMNS}, ${branchedFromSQL('threads.id')} AS branched_from FROM threads WHERE id = ?`)
+          .bind(threadID)
+          .first<ThreadRow>(),
+      ).andThen((row) => (row === null ? errAsync(new ThreadNotFoundError(threadID)) : okAsync(toThreadRecord(row)))),
   };
 };

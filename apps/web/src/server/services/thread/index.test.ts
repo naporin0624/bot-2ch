@@ -11,6 +11,7 @@ import {
 } from '@bot-2ch/domain/errors';
 import { encodePageCursor, encodeUpdatesCursor } from '@bot-2ch/domain/cursor';
 import type { Board, BoardSlug, IdempotencyKey, PageCursor, Trip, UpdatesCursor } from '@bot-2ch/domain/model';
+import type { PostFact } from '@bot-2ch/domain/question';
 import { encodeUpdatesToken } from '@bot-2ch/domain/updates-token';
 import { err, errAsync, ok, okAsync, ResultAsync } from 'neverthrow';
 import { describe, expect, it, vi } from 'vitest';
@@ -332,6 +333,46 @@ describe('thread.create', () => {
       .mockReturnValueOnce(okAsync([{ ...pendingAttachment(), lifecycle: { kind: 'attached', attachedAt: 1, retainUntil: null } }]));
 
     expect(await service.create(ALICE, input({ attachmentIDs: [A1] }))).toEqual(err(new AttachmentDeniedError('already-attached')));
+  });
+
+  describe('from a post of another thread', () => {
+    const branchFrom = { threadID: OTHER_ID, no: no(3) };
+    const refusalOf = async (facts: readonly PostFact[], fields: Record<string, unknown> = { branchFrom }) => {
+      const { service, deps } = setup();
+      deps.posts.createThread.mockReturnValue(okAsync({ kind: 'sourceRejected' }));
+      deps.posts.postFacts.mockReturnValue(okAsync(facts));
+      return { error: (await service.create(ALICE, input(fields)))._unsafeUnwrapErr(), deps };
+    };
+
+    it('writes the link with the thread, and reads nothing about the source before', async () => {
+      const { service, deps } = setup();
+      deps.threads.require.mockReturnValue(okAsync(threadRecord()));
+
+      expect((await service.create(ALICE, input({ branchFrom }))).isOk()).toBe(true);
+      await service.create(ALICE, input());
+
+      expect(deps.posts.createThread.mock.calls[0]?.[0]).toMatchObject({ branchFrom });
+      expect(deps.posts.createThread.mock.calls[1]?.[0]).not.toHaveProperty('branchFrom');
+      expect(deps.posts.postFacts).not.toHaveBeenCalled();
+    });
+
+    it('explains a source that is gone', async () => {
+      const { error, deps } = await refusalOf([]);
+
+      expect(error).toBeInstanceOf(ValidationError);
+      expect(error).toMatchObject({ issues: [{ path: 'branch_from', message: expect.stringContaining('does not exist') }] });
+      expect(deps.posts.postFacts).toHaveBeenCalledExactlyOnceWith([branchFrom]);
+    });
+
+    it.each([
+      ['looks live again', { branchFrom }],
+      ['was never named', {}],
+    ])('asks for a retry when the source %s', async (_name, fields) => {
+      const { error } = await refusalOf([{ ...branchFrom, trip: null, question: false, live: true, answers: 0 }], fields);
+
+      expect(error).toBeInstanceOf(StorageUnavailableError);
+      expect(error.cause).toEqual(new Error('the source of the branch changed during the write'));
+    });
   });
 
   it('stages a long body and deletes it when the thread is not created', async () => {

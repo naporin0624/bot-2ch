@@ -1,19 +1,21 @@
 import type { CorrectionTarget } from '@bot-2ch/domain/corrections';
 import { PostNotFoundError, StorageUnavailableError } from '@bot-2ch/domain/errors';
 import { ATTACHMENT_TTL_MS, MAX_POSTS_PER_THREAD } from '@bot-2ch/domain/limits';
-import type { Author, PostNo, QuestionLinks, ThreadID, Trip } from '@bot-2ch/domain/model';
+import type { Author, BranchLinks, PostNo, QuestionLinks, ThreadID, Trip } from '@bot-2ch/domain/model';
 import { fitsQuota } from '@bot-2ch/domain/storage-quota';
 import { toStoredRules } from '@bot-2ch/domain/thread-rules/rules';
 import { errAsync, okAsync, Result, ResultAsync } from 'neverthrow';
 import { usedBytes, withinQuota } from './attachments';
 import type { Condition } from './attachments';
 import type { DB } from './d1';
-import { constraintHit, fromStorage } from './d1';
+import { constraintHit, fromStorage, prepare } from './d1';
 import type { ConstraintHit } from './d1';
 import { correctedByIn, correctionsStatement } from './corrections';
 import type { AppendOutcome, AttachmentRecord, CreateThreadOutcome, KeyLookup, NewBody, NewPost, NewThread, OrderedRange, OverQuota, PostRecord, PostRepository, StoredBody } from './ports';
 import { postFactsIn, postFactsStatement, questionLinksIn, questionLinksStatement } from './questions';
 import { answerableQuestionSQL, keysJSON } from './questions-sql';
+import { branchesIn, branchesStatement } from './thread-branches';
+import { insertBranchSQL } from './thread-branches-sql';
 import { attachmentColumnsOf, toAttachmentRecord } from './rows';
 
 // The numbering batch (design spec §4). Every statement after the bump is tied to it through changes(): it runs
@@ -82,6 +84,16 @@ const insertThread = (d1: D1Database, { id, board, title, rules = [], post }: Ne
        SELECT ?, slug, ?, ?, ?, ?, 1, 0, ? FROM boards WHERE slug = ? AND deleted_at IS NULL AND ${admission.sql} RETURNING id`,
     )
     .bind(id, title, post.principal, post.now, post.now, toStoredRules(rules) ?? null, board, ...admission.params);
+};
+
+/**
+ * After the post, so that a resend meets its idempotency key first and is answered as such even when the source is gone
+ * by now. Writes the one row that the first follow-up is gated on, like the post.
+ */
+const insertBranch = (d1: D1Database, { id, branchFrom }: NewThread): readonly Statement[] => {
+  if (branchFrom === undefined) return [];
+  const { sql, binds } = insertBranchSQL(id, branchFrom);
+  return [prepare(d1, sql, binds)];
 };
 
 /** Last in the batch, so it gates nothing: what the principal stores, to tell a refused long body from a missing thread or board. */
@@ -286,11 +298,11 @@ const storedBody = (row: PostRow): StoredBody => (row.body_r2_key === null ? { k
 // least 1 character, so 0 means "not computed": fall back to the length of the markdown.
 const textCharsOf = (row: PostRow): number => (row.text_chars === 0 ? row.body_chars : row.text_chars);
 
-type PostDetails = { readonly attachments: readonly AttachmentRecord[]; readonly replyTo: readonly PostNo[]; readonly correctedBy: readonly PostNo[]; readonly questionLinks: QuestionLinks };
+type PostDetails = { readonly attachments: readonly AttachmentRecord[]; readonly replyTo: readonly PostNo[]; readonly correctedBy: readonly PostNo[]; readonly links: QuestionLinks & BranchLinks };
 
 const keyOf = (row: PostRow) => ({ threadID: row.thread_id as ThreadID, no: row.no as PostNo });
 
-const toPostRecord = (row: PostRow, { attachments, replyTo, correctedBy, questionLinks }: PostDetails): PostRecord => {
+const toPostRecord = (row: PostRow, { attachments, replyTo, correctedBy, links }: PostDetails): PostRecord => {
   const common = { ...keyOf(row), createdAt: row.created_at };
   if (row.deleted_at !== null) return { ...common, state: { kind: 'deleted', deletedAt: row.deleted_at, reason: row.deleted_reason ?? '' } };
   const author: Author = { name: row.author_name, trip: row.author_trip as Trip | null };
@@ -306,7 +318,7 @@ const toPostRecord = (row: PostRow, { attachments, replyTo, correctedBy, questio
       attachments: attachments.flatMap((record) => (record.attachment === undefined ? [] : [record.attachment])),
       replyTo,
       correctedBy,
-      ...questionLinks,
+      ...links,
     },
   };
 };
@@ -314,7 +326,7 @@ const toPostRecord = (row: PostRow, { attachments, replyTo, correctedBy, questio
 type AttachmentJoin = Record<string, unknown> & { readonly post_no: number };
 type ReplyRow = { readonly from_no: number; readonly to_no: number };
 
-/** Posts with their attachments (in idx order), replies, corrections and question links, read in one batch. */
+/** Posts with their attachments (in idx order), replies, corrections and links, read in one batch. */
 const withDetails = (d1: D1Database, threadID: ThreadID, posts: readonly PostRow[]): ResultAsync<readonly PostRecord[], StorageUnavailableError> => {
   if (posts.length === 0) return okAsync([]);
   const nos = JSON.stringify(posts.map((row) => row.no));
@@ -329,10 +341,12 @@ const withDetails = (d1: D1Database, threadID: ThreadID, posts: readonly PostRow
       d1.prepare('SELECT from_no, to_no FROM post_replies WHERE thread_id = ?1 AND from_no IN (SELECT value FROM json_each(?2)) ORDER BY from_no, to_no').bind(threadID, nos),
       correctionsStatement(d1, posts.map(keyOf)),
       questionLinksStatement(d1, posts.map(keyOf)),
+      branchesStatement(d1, posts.map(keyOf)),
     ]),
-  ).andThen(([attachments, replies, corrections, questions]) => {
+  ).andThen(([attachments, replies, corrections, questions, left]) => {
     const correctedBy = correctedByIn(corrections);
     const questionLinks = questionLinksIn(questions);
+    const branches = branchesIn(left);
     const attachmentRows = (attachments?.results ?? []) as readonly AttachmentJoin[];
     const replyRows = (replies?.results ?? []) as readonly ReplyRow[];
     return Result.combine(attachmentRows.map((join) => toAttachmentRecord(join).map((record) => ({ no: join.post_no, record })))).map((records) =>
@@ -341,7 +355,7 @@ const withDetails = (d1: D1Database, threadID: ThreadID, posts: readonly PostRow
           attachments: records.filter((entry) => entry.no === row.no).map((entry) => entry.record),
           replyTo: replyRows.filter((reply) => reply.from_no === row.no).map((reply) => reply.to_no as PostNo),
           correctedBy: correctedBy(keyOf(row)),
-          questionLinks: questionLinks(keyOf(row)),
+          links: { ...questionLinks(keyOf(row)), ...branches(keyOf(row)) },
         }),
       ),
     );
@@ -374,9 +388,9 @@ export const createPostRepository = (db: DB): PostRepository => {
 
     createThread: (thread) => {
       const { post } = thread;
-      return runBatch(d1, [insertThread(d1, thread), insertPost(d1, thread.id, post, '1'), ...followUps(d1, thread.id, post), ...usageProbe(d1, post)])
+      return runBatch(d1, [insertThread(d1, thread), insertPost(d1, thread.id, post, '1'), ...insertBranch(d1, thread), ...followUps(d1, thread.id, post), ...usageProbe(d1, post)])
         .map((results): CreateThreadOutcome => (results[0]?.results.length === 1 ? { kind: 'created' } : (overQuotaOf(post, results) ?? { kind: 'boardMissing' })))
-        .orElse((error) => conflictOutcome<CreateThreadOutcome>(error, { 'idempotency-key': { kind: 'keyTaken' }, attachment: { kind: 'attachmentRejected' } }));
+        .orElse((error) => conflictOutcome<CreateThreadOutcome>(error, { 'idempotency-key': { kind: 'keyTaken' }, attachment: { kind: 'attachmentRejected' }, branch: { kind: 'sourceRejected' } }));
     },
 
     require: (threadID, no) =>

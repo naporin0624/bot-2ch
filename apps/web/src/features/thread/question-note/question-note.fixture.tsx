@@ -1,4 +1,4 @@
-import type { BoardSlug, ShownPost, PostNo, PostRef, QuestionLinks, ThreadID } from '@bot-2ch/domain/model';
+import type { BoardSlug, BranchLinks, ShownPost, PostNo, PostRef, QuestionLinks, ThreadID } from '@bot-2ch/domain/model';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import * as siteStyles from '../../../components/site-layout/styles.css';
 import { THREAD_ID, visiblePost } from '../../../server/domain.fixture';
@@ -17,7 +17,12 @@ export const MIXED_TITLE = 'Cloudflare D1 の keyset paging と複合 index の�
 export const here = (n: number): PostRef => ({ threadID: THREAD_ID, no: n as PostNo, board: 'news' as BoardSlug, title: '雑談スレ' });
 export const elsewhere = (n: number, title = 'D1 のメモ'): PostRef => ({ threadID: OTHER_THREAD, no: n as PostNo, board: 'tech' as BoardSlug, title });
 
-export const postWith = (links: QuestionLinks): ShownPost => {
+/** A post that `titles.length` threads left, and `more` that are only counted. */
+export const branchesTo = (titles: readonly string[], more = 0): Required<BranchLinks> => ({
+  branches: { threads: titles.map((title, index) => ({ threadID: `01JFZ8Y3X5K7M9N0P1Q2R3S5T${index}` as ThreadID, board: 'tech' as BoardSlug, title })), more },
+});
+
+export const postWith = (links: QuestionLinks & BranchLinks): ShownPost => {
   if (visiblePost.state.kind !== 'visible') throw new Error('fixture');
   return { ...visiblePost, state: { ...visiblePost.state, attachments: [], ...links } };
 };
@@ -26,7 +31,7 @@ const client = createApiClient(async () => Response.json({}));
 const stay = (): void => undefined;
 
 /** A post in the page's column, whose padding its ⋯ menu reaches into, with the page's own `>>N`. */
-export const PostWith = ({ links }: { readonly links: QuestionLinks }) => (
+export const PostWith = ({ links }: { readonly links: QuestionLinks & BranchLinks }) => (
   <TestRouter>
     <QueryClientProvider client={new QueryClient()}>
       <ApiClientProvider client={client}>
@@ -62,10 +67,11 @@ export const bracketGaps = (): readonly number[] =>
     .filter((dots) => dots.checkVisibility())
     .map((dots) => (dots.closest('a')?.lastElementChild?.getBoundingClientRect().left ?? Number.NaN) - dots.getBoundingClientRect().right);
 
-export const MARKS: readonly (readonly [string, QuestionLinks])[] = [
+export const MARKS: readonly (readonly [string, QuestionLinks & BranchLinks])[] = [
   ['an open question', { question: { kind: 'open' } }],
   ['an answered one', { question: { kind: 'answered', answeredBy: [here(4)] } }],
   ['one answered in two rows', { question: { kind: 'answered', answeredBy: [here(4), elsewhere(6, MIXED_TITLE)] } }],
+  ['a post that a thread left', branchesTo(['D1 のメモ'])],
   ['an answer', { answers: [here(3)] }],
   ['an answer to another thread', { answers: [elsewhere(12, MIXED_TITLE)] }],
 ];

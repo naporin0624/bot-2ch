@@ -61,7 +61,7 @@ export const notifyAfterWrite = (ctx: ToolContext, signal: RealtimeSignal): void
   );
 };
 
-/** Open pages read these posts again: their question links changed. */
+/** Open pages read these posts again: their links to other posts or threads changed. */
 export const notifyRelinked = (ctx: ToolContext, posts: readonly PostKey[]): void => {
   for (const { threadID, no } of posts) notifyAfterWrite(ctx, { kind: 'postRelinked', threadID, no });
 };

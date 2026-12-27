@@ -359,6 +359,29 @@ describe('questions and answers of other threads', () => {
   });
 });
 
+describe('branches', () => {
+  const other = { threadID: '01JFZ8Y3X5K7M9N0P1Q2R3S4OT' as typeof THREAD_ID, board: 'private' as typeof thread.board, title: 'himitsu' };
+  const branches = { threads: [other], more: 7 };
+  const left: Post = { ...visiblePost, state: { ...visibleState, branches } };
+  const chunk = { threadID: THREAD_ID, no: visiblePost.no, offset: 0, text: 'x', totalChars: 1, nextOffset: null, correctedBy: [] };
+
+  it('stay inside Access: neither the source of the shared thread nor a thread that left it, nor their number', async () => {
+    const renderPage: RenderPage = async (_request, dispatchAPI: DispatchAPI) => dispatchAPI(new Request(`${HOST}/s/${TOKEN}/api/posts?limit=50&max_chars=20000`));
+    const { request } = setup({
+      renderPage,
+      overrides: {
+        thread: { read: () => okAsync({ ...head, thread: { ...head.thread, branchedFrom: { ...other, no: 4 as PostNo } }, posts: [left] }) },
+        post: { get: () => okAsync(left), readChunk: () => okAsync({ ...chunk, branches }) },
+      },
+    });
+
+    expect(await (await request(`/s/${TOKEN}/api/posts`)).json()).toEqual(sharedHead);
+    expect(await (await request(`/s/${TOKEN}`)).json()).toEqual(sharedHead);
+    expect(await (await request(`/s/${TOKEN}/api/posts/1`)).json()).toEqual(sharedPost);
+    expect(await (await request(`/s/${TOKEN}/api/posts/1/chunk`)).json()).toEqual(chunk);
+  });
+});
+
 describe('GET /s/:token/files/:id', () => {
   it('serves an attachment of the shared thread, cached for five minutes', async () => {
     const { fakes, request } = setup();

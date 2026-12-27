@@ -8,6 +8,7 @@ import { err, ok } from 'neverthrow';
 import type { Result } from 'neverthrow';
 import { z } from 'zod';
 import type { AttachmentRecord, ThreadRecord } from './ports';
+import { branchedFromIn } from './thread-branches';
 
 // D1 rows → domain values. Columns whose values the types cannot promise (kind, the lifecycle marks) are parsed.
 
@@ -23,6 +24,8 @@ export type ThreadRow = {
   readonly purged_at: number | null;
   /** Not read for a list of threads: only a thread by itself shows its rules. */
   readonly rules?: string | null;
+  /** Not read for a list either: the column of branchedFromSQL. */
+  readonly branched_from?: string | null;
 };
 
 export const THREAD_COLUMNS = 'id, board_slug, title, created_at, last_posted_at, post_count, is_archived, deleted_at, purged_at, rules';
@@ -53,6 +56,7 @@ export const toThread = (row: ThreadRow): Thread => ({
   postCount: row.post_count,
   state: threadState(row),
   ...threadRules(row),
+  ...branchedFromIn(row.branched_from),
 });
 
 export const toThreadRecord = (row: ThreadRow): ThreadRecord => ({ thread: toThread(row), purge: row.purged_at === null ? 'requested' : 'done' });

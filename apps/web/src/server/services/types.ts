@@ -51,6 +51,7 @@ import type {
   Post,
   PostNo,
   Principal,
+  BranchLinks,
   QuestionLinks,
   SearchCursor,
   Thread,
@@ -128,6 +129,8 @@ export type CreateThreadInput = NewPostInput & {
   readonly board: BoardSlug;
   readonly title: string;
   readonly rules?: ThreadRules;
+  /** The post of another thread that this one leaves. */
+  readonly branchFrom?: PostKey;
 };
 
 export type CreatedThread = {
@@ -259,16 +262,17 @@ export type ReadPostChunkInput = {
   readonly length?: number;
 };
 
-export type PostChunk = QuestionLinks & {
-  readonly threadID: ThreadID;
-  readonly no: PostNo;
-  readonly text: string;
-  readonly offset: number;
-  readonly totalChars: number;
-  readonly nextOffset: number | null;
-  /** Later live posts by the same trip that correct the post, whichever part is read. */
-  readonly correctedBy: readonly PostNo[];
-};
+export type PostChunk = QuestionLinks &
+  BranchLinks & {
+    readonly threadID: ThreadID;
+    readonly no: PostNo;
+    readonly text: string;
+    readonly offset: number;
+    readonly totalChars: number;
+    readonly nextOffset: number | null;
+    /** Later live posts by the same trip that correct the post, whichever part is read. */
+    readonly correctedBy: readonly PostNo[];
+  };
 
 export type PostWriteError = ThreadRulesNotMetError | ThreadNotFoundError | ThreadFullError | ThreadArchivedError | IdempotencyKeyInUseError | PostContentError | WriteGuardError;
 

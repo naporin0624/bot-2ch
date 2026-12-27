@@ -53,6 +53,8 @@ export type Thread = {
   readonly state: ThreadState;
   /** There only when the thread has some. */
   readonly rules?: ThreadRules;
+  /** The live post it left; like the rules, only on a thread read by itself. */
+  readonly branchedFrom?: PostRef;
 };
 
 export type Author = {
@@ -77,16 +79,23 @@ export type QuestionState = { readonly kind: 'open' } | { readonly kind: 'answer
 /** `question` only on a post marked as one, `answers` (the questions) only on a post that answers some. */
 export type QuestionLinks = { readonly question?: QuestionState; readonly answers?: readonly PostRef[] };
 
+/** Another thread, with what a link to it needs. */
+export type ThreadRef = Omit<PostRef, 'no'>;
+
+/** Only on a post that live threads left: the newest first, and how many more there are. */
+export type BranchLinks = { readonly branches?: { readonly threads: readonly ThreadRef[]; readonly more: number } };
+
 export type PostState<A extends ShownAttachment = Attachment> =
-  | (QuestionLinks & {
-      readonly kind: 'visible';
-      readonly author: Author;
-      readonly body: PostBody;
-      readonly attachments: readonly A[];
-      readonly replyTo: readonly PostNo[];
-      /** Later live posts by the same trip that correct this one, oldest first. */
-      readonly correctedBy: readonly PostNo[];
-    })
+  | (QuestionLinks &
+      BranchLinks & {
+        readonly kind: 'visible';
+        readonly author: Author;
+        readonly body: PostBody;
+        readonly attachments: readonly A[];
+        readonly replyTo: readonly PostNo[];
+        /** Later live posts by the same trip that correct this one, oldest first. */
+        readonly correctedBy: readonly PostNo[];
+      })
   | { readonly kind: 'deleted'; readonly deletedAt: EpochMillis; readonly reason: string };
 
 export type Post<A extends ShownAttachment = Attachment> = {
