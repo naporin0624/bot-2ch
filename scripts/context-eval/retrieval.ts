@@ -8,9 +8,18 @@ import type { EvalQuery } from './queries';
 export const MODES = ['keyword', 'semantic', 'hybrid'] as const;
 type Mode = (typeof MODES)[number];
 
-type Hit = PostRef & { readonly excerpt: string };
+type Hit = PostRef & { readonly excerpt: string; readonly similar?: { readonly count: number } };
 type SearchAnswer = { readonly hits: readonly Hit[]; readonly fallback?: string };
-type Row = { readonly mode: Mode; readonly question: EvalQuery; readonly rank: number | undefined; readonly hits: number; readonly similar: number; readonly chars: number; readonly tokens: number };
+type Row = {
+  readonly mode: Mode;
+  readonly question: EvalQuery;
+  readonly rank: number | undefined;
+  readonly hits: number;
+  readonly posts: number;
+  readonly similar: number;
+  readonly chars: number;
+  readonly tokens: number;
+};
 
 /** An answer by keyword to a semantic question is no measurement of either. */
 const searchOnce = async (url: string, board: SeededBoard, profile: Profile, mode: Mode, question: EvalQuery, filters: object = {}): Promise<Row> => {
@@ -22,6 +31,7 @@ const searchOnce = async (url: string, board: SeededBoard, profile: Profile, mod
     question,
     rank: rankOf(hits, question.wanted.map(board.post)),
     hits: hits.length,
+    posts: hits.length + hits.reduce((sum, { similar }) => sum + (similar?.count ?? 0), 0),
     similar: nearIdentical(hits.map(({ excerpt }) => excerpt)),
     chars: text.length,
     tokens: estimateTokens(text),
@@ -46,6 +56,7 @@ export const retrievalReport = (rows: readonly Row[]): string => {
       percent(recallAt(ranksOf(of), 5)),
       percent(recallAt(ranksOf(of), 10)),
       mean(of.map(({ hits }) => hits)).toFixed(1),
+      mean(of.map(({ posts }) => posts)).toFixed(1),
       mean(of.map(({ similar }) => similar)).toFixed(1),
       average(of.map(({ chars }) => chars)),
       average(of.map(({ tokens }) => tokens)),
@@ -57,7 +68,7 @@ export const retrievalReport = (rows: readonly Row[]): string => {
   });
   const questions = EVAL_QUERIES.map((question) => [question.query, ...MODES.map((mode) => rows.find((row) => row.mode === mode && row.question === question)?.rank ?? '–')]);
   return [
-    markdownTable(['search', 'recall@5', 'recall@10', 'hits per page', 'near-identical per page', 'characters per page', 'tokens (estimate)'], totals),
+    markdownTable(['search', 'recall@5', 'recall@10', 'hits per page', 'posts named per page', 'near-identical per page', 'characters per page', 'tokens (estimate)'], totals),
     markdownTable(['recall@5 / @10 by kind of question', ...MODES], groups),
     `<details><summary>Rank of the expected post, per question</summary>\n\n${markdownTable(['question', ...MODES], questions)}\n\n</details>`,
   ].join('\n\n');
@@ -71,6 +82,7 @@ const crowdedRow = async (url: string, board: SeededBoard, profile: Profile, mod
     name,
     rows.map(({ rank }) => rank ?? '–').join(', '),
     mean(rows.map(({ hits }) => hits)).toFixed(1),
+    mean(rows.map(({ posts }) => posts)).toFixed(1),
     mean(rows.map(({ similar }) => similar)).toFixed(1),
     average(rows.map(({ chars }) => chars)),
     average(rows.map(({ tokens }) => tokens)),
@@ -83,5 +95,8 @@ export const exclusionsReport = async (url: string, board: SeededBoard, profile:
   let rows: readonly (readonly string[])[] = [];
   for (const mode of MODES)
     for (const [name, filters] of [['nothing', {}] as const, ['2 boards, 2 trips', excluded] as const]) rows = [...rows, await crowdedRow(url, board, profile, mode, name, filters)];
-  return markdownTable(['`crowded` questions', 'left out', 'rank of the expected posts', 'hits per page', 'near-identical per page', 'characters per page', 'tokens (estimate)'], rows);
+  return markdownTable(
+    ['`crowded` questions', 'left out', 'rank of the expected posts', 'hits per page', 'posts named per page', 'near-identical per page', 'characters per page', 'tokens (estimate)'],
+    rows,
+  );
 };

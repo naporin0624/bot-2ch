@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { codexSessionStart, codexUserPromptSubmit } from './codex-hooks.fixture.ts';
 import { checkoutOfBody } from './checkout.ts';
 import { cpuTime, LINEAR_MS } from './cpu-time.fixture.ts';
-import { bodyOf, closeOpenFence, digestOf, isEmptyTurn, renderDigest } from './digest.ts';
+import { bodyOf, closeOpenFence, digestOf, isEmptyTurn, renderDigest, repeatingProse } from './digest.ts';
 
 import type { DigestMeta } from './digest.ts';
 import type { SpoolEvent } from './events.ts';
@@ -356,5 +356,47 @@ describe('renderDigest: home directory', () => {
 
   it('leaves the body alone when the home directory is /', () => {
     expect(render([prompt('see /etc/a')], { ...meta, home: '/' })).toContain('see /etc/a');
+  });
+});
+
+describe('repeatingProse', () => {
+  const asked = `定期チェック。\n${'あ'.repeat(100)}😀${'い'.repeat(100)}`;
+  const digest = (events: SpoolEvent[]) => digestOf(events, meta) ?? expect.unreachable();
+
+  it('keeps the head of the request on one line, says which post holds it whole, and leaves the result as it is', () => {
+    const events: SpoolEvent[] = [
+      { kind: 'prompt', text: asked },
+      { kind: 'last', text: '異常なし\n```\nok' },
+    ];
+    expect(repeatingProse(digest(events), { request: asked, no: 263 })).toBe(`**依頼**: 定期チェック。 ${'あ'.repeat(52)}…（全文はレス 263）\n\n**結果**: 異常なし\n\`\`\`\nok\n\`\`\``);
+  });
+
+  it('is the request alone in a turn without an answer', () => {
+    expect(repeatingProse(digest([{ kind: 'prompt', text: asked }]), { request: asked, no: 7 })).toMatch(/（全文はレス 7）$/);
+  });
+
+  it('cuts between characters, not inside one', () => {
+    const request = '😀'.repeat(121);
+    expect(repeatingProse(digest([{ kind: 'prompt', text: request }]), { request, no: 1 })).toBe(`**依頼**: ${'😀'.repeat(60)}…（全文はレス 1）`);
+  });
+});
+
+describe('the request a digest can repeat', () => {
+  const requestOf = (events: SpoolEvent[]) => digestOf(events, meta)?.request;
+
+  it('is the only prompt of the turn, cleaned as the board shows it', () => {
+    expect(requestOf([{ kind: 'prompt', text: `${meta.home}/a を見て${'。'.repeat(120)}` }])).toBe(`~/a を見て${'。'.repeat(120)}`);
+  });
+
+  it('is null for a request short enough to repeat whole, for several prompts and for none', () => {
+    expect(requestOf([{ kind: 'prompt', text: '😀'.repeat(120) }])).toBeNull();
+    expect(requestOf([{ kind: 'prompt', text: '😀'.repeat(121) }])).toBe('😀'.repeat(121));
+    expect(
+      requestOf([
+        { kind: 'prompt', text: 'a'.repeat(200) },
+        { kind: 'prompt', text: 'b'.repeat(200) },
+      ]),
+    ).toBeNull();
+    expect(requestOf([{ kind: 'edit', path: 'a.ts' }])).toBeNull();
   });
 });
