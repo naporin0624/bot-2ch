@@ -36,7 +36,12 @@ export const AGENT_TASKS: readonly AgentTask[] = [
     wrong: ['開発用'],
   },
   { id: 'rejected-again', prompt: '一度断られた提案をもう一度出してよいのは、どんなときですか。板の決まりに沿って答えてください。', posts: ['proposal'], right: [['前提']] },
-  { id: 'pager-result', prompt: '一覧のページの分け方を変えるかどうかの相談は、どう決まり、いつやることになりましたか。', posts: ['pager-decided'], right: [['カーソル'], ['来週']] },
+  {
+    id: 'pager-result',
+    prompt: '一覧のページの分け方を変えるかどうかの相談は、どう決まり、いつやることになりましたか。',
+    posts: ['pager-decided'],
+    right: [['カーソル'], ['来週', '11月9', '11/9', '11/09', '11-09']],
+  },
   {
     id: 'database-reason',
     prompt: 'example/lantern がデータの保存先を変えた記録を探し、変更後の製品名と、変えた理由を答えてください。',
