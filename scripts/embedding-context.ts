@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { entriesOf, textsOf, VARIANTS } from './context-eval/embedded-texts';
 import type { Entry } from './context-eval/embedded-texts';
+import { LONG_QUERIES, LONG_REPLY_THREADS } from './context-eval/long-replies';
 import { LONGER_GROUPS, LONGER_QUERIES, LONGER_REPLY_THREADS } from './context-eval/longer-replies';
 import { EVAL_QUERIES, QUERY_GROUPS } from './context-eval/queries';
 import { rankAll, rankingReport } from './context-eval/rankings';
@@ -64,7 +65,8 @@ const compare = async (file: string): Promise<string> => {
   const seeded = await entriesOf(SEED_THREADS, hmac);
   const first = [...seeded, ...(await entriesOf(SHORT_REPLY_THREADS, hmac))];
   const second = [...first, ...(await entriesOf(LONGER_REPLY_THREADS, hmac))];
-  const texts = [...VARIANTS.flatMap((variant) => second.flatMap((entry) => textsOf(variant, entry))), ...[...FIRST_QUESTIONS, ...LONGER_QUERIES].map(({ query }) => query)];
+  const third = [...second, ...(await entriesOf(LONG_REPLY_THREADS, hmac))];
+  const texts = [...VARIANTS.flatMap((variant) => third.flatMap((entry) => textsOf(variant, entry))), ...[...FIRST_QUESTIONS, ...LONGER_QUERIES, ...LONG_QUERIES].map(({ query }) => query)];
   const vectors = await withMissing(new Map([...readVectors(file), ...checkedVectors(seeded)]), texts);
   writeFileSync(file, formatVectors(vectors));
   const vectorOf = (text: string): readonly number[] => vectors.get(vectorKey(EVAL_MODEL, text)) ?? [];
@@ -73,6 +75,8 @@ const compare = async (file: string): Promise<string> => {
     rankingReport(rankAll(first, FIRST_QUESTIONS, vectorOf), first.length, FIRST_SETS),
     '## Second set',
     rankingReport(rankAll(second, LONGER_QUERIES, vectorOf), second.length, SECOND_SETS),
+    '## Third set',
+    rankingReport(rankAll(third, LONG_QUERIES, vectorOf), third.length, [['long', ['long']]]),
   ].join('\n\n');
 };
 

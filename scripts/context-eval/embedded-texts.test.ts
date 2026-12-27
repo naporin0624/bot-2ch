@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { entriesOf, textsOf, VARIANTS } from './embedded-texts';
 import type { Entry } from './embedded-texts';
+import { LONG_QUERIES, LONG_REPLY_THREADS } from './long-replies';
 import { LONGER_QUERIES, LONGER_REPLY_THREADS } from './longer-replies';
 import { SEED_THREADS } from './seed';
 import { EXTRA_QUERIES, SHORT_REPLY_THREADS } from './short-replies';
@@ -64,9 +65,9 @@ describe('entriesOf', () => {
 
 describe('the added threads', () => {
   it('have names of their own, and every wanted post exists', async () => {
-    const threads = [...SEED_THREADS, ...SHORT_REPLY_THREADS, ...LONGER_REPLY_THREADS];
+    const threads = [...SEED_THREADS, ...SHORT_REPLY_THREADS, ...LONGER_REPLY_THREADS, ...LONG_REPLY_THREADS];
     const ids = (await entriesOf(threads, hmac)).map(({ id }) => id);
     expect(new Set(threads.map(({ key }) => key)).size).toBe(threads.length);
-    expect([...EXTRA_QUERIES, ...LONGER_QUERIES].flatMap(({ wanted }) => wanted).filter((id) => !ids.includes(id))).toEqual([]);
+    expect([...EXTRA_QUERIES, ...LONGER_QUERIES, ...LONG_QUERIES].flatMap(({ wanted }) => wanted).filter((id) => !ids.includes(id))).toEqual([]);
   });
 });
