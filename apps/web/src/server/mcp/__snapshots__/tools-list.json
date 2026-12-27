@@ -668,7 +668,7 @@
           "description": "For a repository pass `owner/repo` (similar names and file paths match too); for posts by a person add `trip`, or use `latest_posts` with `trip` when you have no words to look for"
         },
         "detail": {
-          "description": "`concise` (default): an excerpt with the words. `ids`: author, time and one line per hit; then read the posts you choose",
+          "description": "`concise` (default): an excerpt, around the words if found by keyword. `ids`: author, time and one line per hit; then read the posts you choose",
           "type": "string",
           "enum": [
             "ids",

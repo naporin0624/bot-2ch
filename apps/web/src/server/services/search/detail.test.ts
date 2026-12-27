@@ -71,11 +71,23 @@ describe('ids', () => {
   it('gives every hit its author, its time and one line around the words', async () => {
     const hitTexts = textsOf('\nshort\nneedle\n', LONG);
 
-    expect(await hitsOf(hitTexts, { detail: 'ids', mode: 'semantic' }, hitOf(1, 'short\nneedle'), hitOf(2, HEAD))).toEqual([
+    expect(await hitsOf(hitTexts, { detail: 'ids' }, hitOf(1, 'short\nneedle'), hitOf(2, HEAD))).toEqual([
       { ...hitOf(1, 'short needle'), author: AUTHOR, createdAt: 100 },
       { ...hitOf(2, `…${LONG.slice(363, 443)}…`), author: AUTHOR, createdAt: 101 },
     ]);
     expect(hitTexts).toHaveBeenCalledExactlyOnceWith([hitOf(1, 'short\nneedle'), hitOf(2, HEAD)]);
+  });
+
+  it.each([
+    ['semantic', undefined, `${'あ'.repeat(80)}…`],
+    ['semantic', 'semantic_off', `…${LONG.slice(363, 443)}…`],
+    ['hybrid', undefined, `…${LONG.slice(363, 443)}…`],
+  ] as const)('shows the part with the words only when words were looked for (%s, fallback %s)', async (mode, fallback, line) => {
+    const page = { hits: [hitOf(1, HEAD)], nextCursor: null, ...(fallback === undefined ? {} : { fallback }) };
+
+    const shown = await withDetail({ hitTexts: textsOf(LONG) }, page, { query: 'needle', sort: 'new', mode, detail: 'ids' });
+
+    expect(shown._unsafeUnwrap().hits[0]?.excerpt).toBe(line);
   });
 
   it('cuts the stored excerpt of a post that went away meanwhile', async () => {

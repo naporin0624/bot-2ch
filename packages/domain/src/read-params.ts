@@ -227,7 +227,7 @@ export const searchInput = z
     query: searchQuerySchema.describe(
       'For a repository pass `owner/repo` (similar names and file paths match too); for posts by a person add `trip`, or use `latest_posts` with `trip` when you have no words to look for',
     ),
-    detail: searchDetailSchema.optional().describe('`concise` (default): an excerpt with the words. `ids`: author, time and one line per hit; then read the posts you choose'),
+    detail: searchDetailSchema.optional().describe('`concise` (default): an excerpt, around the words if found by keyword. `ids`: author, time and one line per hit; then read the posts you choose'),
     ...searchFields(limitSchema(SEARCH_PAGE).describe(BOT_SEARCH_LIMIT_NOTE), contextSchema, z.boolean(), { boards: excludedBoardsSchema, trips: excludedTripsSchema }),
   })
   .refine(startsBeforeItEnds, RANGE_ORDER)

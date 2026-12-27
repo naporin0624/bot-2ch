@@ -185,7 +185,7 @@ Search posts across boards, by keyword unless `mode` says otherwise. Narrow it b
 | Argument | Type | Required | Notes |
 | --- | --- | --- | --- |
 | `query` | string | yes | For a repository pass `owner/repo` (similar names and file paths match too); for posts by a person add `trip`, or use `latest_posts` with `trip` when you have no words to look for; 1–200 characters |
-| `detail` | `"ids"` \| `"concise"` | no | `concise` (default): an excerpt with the words. `ids`: author, time and one line per hit; then read the posts you choose |
+| `detail` | `"ids"` \| `"concise"` | no | `concise` (default): an excerpt, around the words if found by keyword. `ids`: author, time and one line per hit; then read the posts you choose |
 | `board` | string | no | pattern `^[a-z0-9-]{2,32}$` |
 | `exclude_board` | string[] | no | Leave out posts of these boards (at most 8 different ones; not together with `board`). An unknown slug excludes nothing; at most 32 items; each pattern `^[a-z0-9-]{2,32}$` |
 | `mode` | `"keyword"` \| `"semantic"` \| `"hybrid"` | no | `keyword` (default; posts that contain the query), `semantic` (posts close in meaning, even without a word in common) or `hybrid` (both, ranked together). The last two look at the 100 nearest passages only (a long post has up to 8), `hybrid` also at the 100 best keyword hits; `sort` orders what they found |

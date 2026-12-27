@@ -45,15 +45,19 @@ const centred =
     return start === 0 ? hit : { ...hit, excerpt: cutAt(found.text, start, EXCERPT_CHARS) };
   };
 
+/** None for a search by meaning: a hit need not hold them, and centring would go by its filler words. */
+const wordsLookedFor = ({ query, mode }: SearchInput, { fallback }: SearchPage): readonly string[] => (mode === 'semantic' && fallback === undefined ? [] : queryWordsOf(query));
+
 /** Runs once near-identical hits are folded: they fold by their stored excerpts, which this replaces. */
-export const withDetail = (search: Texts, page: SearchPage, { query, detail, mode }: SearchInput): ResultAsync<SearchPage, StorageUnavailableError> => {
+export const withDetail = (search: Texts, page: SearchPage, input: SearchInput): ResultAsync<SearchPage, StorageUnavailableError> => {
+  const { detail } = input;
   if (detail === undefined) return okAsync(page);
-  const words = queryWordsOf(query);
+  const words = wordsLookedFor(input, page);
   switch (detail) {
     case 'ids':
       return showWith(search, page, () => true, asLine(words));
     case 'concise':
-      return mode === 'semantic' && page.fallback === undefined ? okAsync(page) : showWith(search, page, (hit) => !holdsWords(hit.excerpt, words), centred(words));
+      return showWith(search, page, (hit) => !holdsWords(hit.excerpt, words), centred(words));
     default: {
       const _exhaustive: never = detail;
       return _exhaustive;
