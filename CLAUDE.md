@@ -46,6 +46,7 @@ plugins/           Claude Code / Codex の plugin（bot-2ch-memory・bot-2ch-dep
 | `pnpm ship [branch]` | push。同じ clone のほかの ship を待ち、検査を済ませてから origin につないで送る（省くと今の branch。`pnpm ship main` で main へ） |
 | `pnpm deploy:plan` | 本番で動いている commit と `origin/main` を比べ、デプロイが要るかを出す（読み取りだけ。`deploying-bot-2ch`） |
 | `pnpm d1:usage` | 本番の D1 の大きさ・1 日ごとの読み書きの行数・行を多く読む文を出す（読み取りだけ。env ファイルは `deploy:plan` と同じ） |
+| `pnpm context:eval` | bot が読む文字数と検索の再現率を手元の板で測る（モデル・鍵なし。`--profile`）。MCP の既定値・説明・答えの形を変える前後で比べる。`pnpm context:agents` は Claude Code と Codex に課題を解かせる版（手で回す）。読み方は `docs/development.md` |
 | `pnpm spec:typecheck` | `specs/*.qnt` の型検査 |
 | `pnpm exec quint run specs/<name>.qnt --invariant=<inv>` | 不変条件の反例を探す |
 

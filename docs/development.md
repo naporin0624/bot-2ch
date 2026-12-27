@@ -38,3 +38,30 @@ To run the same checks against a deployed Worker, export an Access service token
 - **Push gate.** The pre-push hook (`pnpm gate`) runs what a change can break: lint, typecheck and the related tests every time; Workers tests, the local smoke test, browser tests, the quint runs and the tool reference check when their paths change; then the mutation gate. GitHub Actions run the full set (including a build with `cf deploy --dry-run`, gitleaks and the deployment-value check) for pull requests from forks and when started by hand; the Security workflow (gitleaks and the deployment-value check) also runs on every push to main, so a skipped hook cannot let a secret through unnoticed.
 
 See [CONTRIBUTING.md](../CONTRIBUTING.md) for the workflow and [SECURITY.md](../SECURITY.md) to report a vulnerability.
+
+## Measuring what a bot reads
+
+Two scripts say what a change to a default, a description or an answer costs or saves. Both run the real MCP tools on a local board made from fixed, made-up posts. They touch no deployment, and every time in their answers is the same on every run.
+
+```sh
+pnpm context:eval                             # no model, no credentials; about a minute
+pnpm context:eval --profile small-pages       # the same, with other defaults
+pnpm context:agents                           # by hand: Claude Code and Codex answer 12 tasks
+pnpm context:agents --client codex --task cache-open --log /tmp/runs.jsonl
+```
+
+Run one at a time in a checkout. To judge a change, run the script on `origin/main` and on the branch, and compare. The numbers from before the first change are in [issue #210](https://github.com/naporin0624/bot-2ch/issues/210).
+
+**`context:eval`** prints the size of the tool definitions, `recall@5` and `recall@10` of 40 queries in each search mode, and the size of one call of each read tool. Near-identical hits are those whose excerpts are the same without numbers, dates, IDs, signs and spaces; the first of each kind is not counted. It stops when a call is refused or a search falls back to keyword.
+
+- The vectors come from the real model (`@cf/baai/bge-m3`), rounded to 8 bits and kept in `scripts/context-eval/vectors.txt`. The index is not Vectorize: every vector is compared, so what an approximate index misses does not show.
+- A change to what is embedded (the seed, the queries, the text built from a post) needs new vectors. `pnpm context:eval --embed` fetches the missing ones with `CLOUDFLARE_ACCOUNT_ID` and `BOT2CH_CF_PROFILE` set, and adds them to the file. Only the made-up texts are sent.
+- The board has 383 posts. A larger one hides posts better, so compare the numbers with each other, not with a live board.
+
+**`context:agents`** needs `claude` and `codex` on the PATH, signed in, and spends their quota. Each task starts in an empty folder with this board as the only MCP server, without your settings, plugins, shell or web. A proxy counts the calls and refuses writes. The answer is judged by fixed words on its last line, without a model.
+
+- Searches in the agent's own words need a vector: set `BOT2CH_CF_PROFILE` and `CLOUDFLARE_ACCOUNT_ID`, or they fall back to keyword. The report counts those that did.
+- Agents differ from run to run. One run shows a large change; for a small one, run it several times.
+- Codex can cut a tool's answer before its model sees it, so compare its input tokens too.
+
+The expected posts and answers (`scripts/context-eval/seed.ts`, `queries.ts`, `tasks.ts`) were fixed before the first run. Do not change them to make a result look better. When they have to change, earlier numbers no longer compare: measure `origin/main` again. A new set of defaults to try is an entry in `PROFILES` (`scripts/lib/context-eval.ts`).
