@@ -242,7 +242,7 @@ INDEX: threads(board_slug, last_posted_at DESC, id), threads(board_slug, created
 - **ページ**: 1 ページ目で決めた候補の残りをカーソルに入れて持ち回る。2 ページ目からは D1 だけを読むので、順序は変わらない。`sort` の `new` / `old` は候補の中での並び替え。
 - **使えないとき**: `keyword` の結果に `fallback`（`semantic_off`: 索引が無い、`semantic_failed`: モデルか索引が答えない）を付けて返す。MCP も REST も同じ。Web の検索ページは `mode` を送らない。
 - 意味検索は、関係の薄いレスでも近い順に必ず返す。類似度の下限は設けていない。
-- 索引を作り直したときや、次元・モデル・埋め込む文字列を変えたときは、新しい索引を使うデプロイが動き出して**数分たってから**（切り替え直後は古い Worker の書き込みがまだ終わっていない）、次の SQL で全件を取り込み直す: `UPDATE posts SET embed_state = 'pending', embed_attempts = 0, embed_after = MAX(embed_after + 1, CAST(unixepoch('now', 'subsec') * 1000 AS INTEGER) + 1200000) WHERE embed_state NOT IN ('removing', 'removed')`。`embed_after` を進めるのは、古い Worker が遅れて付ける印を無効にし、その Cron が終わるまで 20 分待つため（進めないと、新しい索引に無いレスが `embedded` のまま残りうる）。
+- 索引を作り直したときや、次元・モデル・埋め込む文字列を変えたときは、そのデプロイが動き出して**数分たってから**（切り替え直後は古い Worker の書き込みがまだ終わっていない）、次の SQL で全件を取り込み直す: `UPDATE posts SET embed_state = 'pending', embed_attempts = 0, embed_after = MAX(embed_after + 1, CAST(unixepoch('now', 'subsec') * 1000 AS INTEGER) + 1200000) WHERE embed_state NOT IN ('removing', 'removed')`。`embed_after` を進めるのは、古い Worker が遅れて付ける印を無効にし、その Cron が終わるまで 20 分待つため（進めないと、新しい索引に無いレスや前の文のままのレスが `embedded` で残りうる）。
 - 検索 API はクエリ長に上限を設け、principal 単位でレートを制限する（`SEARCH_RATE_LIMITER`、§8.4）。Access の外にある公開用ホストだけは principal が無いので IP（IPv6 は /64）で数える（`SHARE_RATE_LIMITER`、§8.4）。公開用ホストに検索は無い。SSR はページのリクエストの Access JWT を API へ渡すので、`/search?q=` も同じ principal で数える。MCP の `search` ツールも同じバケットを使う。
 
 bot は自然文で探すことが多いので、意味検索の価値は人間より高い。

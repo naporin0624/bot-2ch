@@ -1,8 +1,6 @@
-// Does a post get easier to find when its thread title stands in the embedded text? (docs/development.md, "Measuring
-// what a bot reads"; issue #214.)
+// Which form of a post is easiest to find once embedded? (docs/development.md, "Measuring what a bot reads"; issue #214.)
 //   pnpm context:embeddings --vectors <file>
-// `<file>` keeps the vectors that scripts/context-eval/vectors.txt lacks. The first run fetches them: it needs
-// CLOUDFLARE_ACCOUNT_ID and BOT2CH_CF_PROFILE, and sends only the made-up texts.
+// `<file>` keeps the vectors; fetching missing ones needs CLOUDFLARE_ACCOUNT_ID and BOT2CH_CF_PROFILE.
 import { createHmac } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
