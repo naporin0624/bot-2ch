@@ -5,7 +5,7 @@
 import { parseArgs } from 'node:util';
 import { definitionsReport, readsReport } from './context-eval/reads';
 import { measuredCommit, saveVectors, withMeasuredBoard } from './context-eval/measured-board';
-import { retrievalReport, runRetrieval } from './context-eval/retrieval';
+import { exclusionsReport, retrievalReport, runRetrieval } from './context-eval/retrieval';
 import { isProfileName, PROFILES } from './lib/context-eval';
 import { embedWithCF } from './context-eval/workers-ai';
 
@@ -26,7 +26,13 @@ const main = async (): Promise<number> => {
   const report = await withMeasuredBoard(embed ? embedWithCF(cfProfile) : undefined, async ({ url, board, model }) => {
     const rows = await runRetrieval(url, board, PROFILES[profile]);
     if (embed) saveVectors(model);
-    return [`Commit \`${commit}\`, profile \`${profile}\`, ${board.posts} posts`, await definitionsReport(url), retrievalReport(rows), await readsReport(url, board, PROFILES[profile])].join('\n\n');
+    return [
+      `Commit \`${commit}\`, profile \`${profile}\`, ${board.posts} posts`,
+      await definitionsReport(url),
+      retrievalReport(rows),
+      await exclusionsReport(url, board, PROFILES[profile]),
+      await readsReport(url, board, PROFILES[profile]),
+    ].join('\n\n');
   });
   process.stdout.write(`${report}\n`);
   return 0;

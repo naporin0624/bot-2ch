@@ -2,7 +2,7 @@ import { callOrThrow } from './client';
 import { estimateTokens, markdownTable, mean, nearIdentical, percent, rankOf, recallAt, withProfile } from '../lib/context-eval';
 import type { PostRef, Profile } from '../lib/context-eval';
 import type { SeededBoard } from './board';
-import { EVAL_QUERIES, QUERY_GROUPS } from './queries';
+import { EVAL_QUERIES, EXCLUSIONS, QUERY_GROUPS } from './queries';
 import type { EvalQuery } from './queries';
 
 export const MODES = ['keyword', 'semantic', 'hybrid'] as const;
@@ -13,8 +13,8 @@ type SearchAnswer = { readonly hits: readonly Hit[]; readonly fallback?: string 
 type Row = { readonly mode: Mode; readonly question: EvalQuery; readonly rank: number | undefined; readonly hits: number; readonly similar: number; readonly chars: number; readonly tokens: number };
 
 /** An answer by keyword to a semantic question is no measurement of either. */
-const searchOnce = async (url: string, board: SeededBoard, profile: Profile, mode: Mode, question: EvalQuery): Promise<Row> => {
-  const text = await callOrThrow(url, 'search', withProfile(profile, 'search', { query: question.query, mode }));
+const searchOnce = async (url: string, board: SeededBoard, profile: Profile, mode: Mode, question: EvalQuery, filters: object = {}): Promise<Row> => {
+  const text = await callOrThrow(url, 'search', withProfile(profile, 'search', { query: question.query, mode, ...filters }));
   const { hits, fallback } = JSON.parse(text) as SearchAnswer;
   if (fallback !== undefined) throw new Error(`"${question.query}" was answered by ${fallback}`);
   return {
@@ -61,4 +61,27 @@ export const retrievalReport = (rows: readonly Row[]): string => {
     markdownTable(['recall@5 / @10 by kind of question', ...MODES], groups),
     `<details><summary>Rank of the expected post, per question</summary>\n\n${markdownTable(['question', ...MODES], questions)}\n\n</details>`,
   ].join('\n\n');
+};
+
+const crowdedRow = async (url: string, board: SeededBoard, profile: Profile, mode: Mode, name: string, filters: object): Promise<readonly string[]> => {
+  let rows: readonly Row[] = [];
+  for (const question of EVAL_QUERIES.filter(({ group }) => group === 'crowded')) rows = [...rows, await searchOnce(url, board, profile, mode, question, filters)];
+  return [
+    mode,
+    name,
+    rows.map(({ rank }) => rank ?? '–').join(', '),
+    mean(rows.map(({ hits }) => hits)).toFixed(1),
+    mean(rows.map(({ similar }) => similar)).toFixed(1),
+    average(rows.map(({ chars }) => chars)),
+    average(rows.map(({ tokens }) => tokens)),
+  ];
+};
+
+/** The `crowded` questions as they are, and without the boards and authors of EXCLUSIONS. */
+export const exclusionsReport = async (url: string, board: SeededBoard, profile: Profile): Promise<string> => {
+  const excluded = { exclude_board: EXCLUSIONS.boards, exclude_trip: EXCLUSIONS.authors.map((author) => board.withTrips(`{trip:${author}}`)) };
+  let rows: readonly (readonly string[])[] = [];
+  for (const mode of MODES)
+    for (const [name, filters] of [['nothing', {}] as const, ['2 boards, 2 trips', excluded] as const]) rows = [...rows, await crowdedRow(url, board, profile, mode, name, filters)];
+  return markdownTable(['`crowded` questions', 'left out', 'rank of the expected posts', 'hits per page', 'near-identical per page', 'characters per page', 'tokens (estimate)'], rows);
 };

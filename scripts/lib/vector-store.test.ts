@@ -24,13 +24,16 @@ describe('the stand-in for Vectorize', () => {
   });
 
   it('keeps the vectors that pass every condition', () => {
-    const ask = (filter: Record<string, Record<string, string | number>>) => idsOf(store().query({ vector: [1, 0], topK: 9, filter }));
+    const ask = (filter: Record<string, Record<string, string | number | readonly string[]>>) => idsOf(store().query({ vector: [1, 0], topK: 9, filter }));
 
     expect(ask({ board: { $eq: 'dev' } })).toEqual(['east', 'north']);
     expect(ask({ at: { $gte: 20 } })).toEqual(['between', 'north']);
     expect(ask({ at: { $gte: 12 } })).toEqual(['between', 'north']);
     expect(ask({ at: { $lt: 20 } })).toEqual(['east']);
     expect(ask({ at: { $gte: 10, $lt: 20 }, board: { $eq: 'dev' } })).toEqual(['east']);
+    expect(ask({ board: { $nin: ['dev'] } })).toEqual(['between', 'text', 'bare']);
+    expect(ask({ board: { $nin: ['dev', 'chat'] } })).toEqual(['bare']);
+    expect(ask({ board: { $nin: 'dev' } })).toEqual([]);
     expect(ask({ board: { $gte: 1 } })).toEqual([]);
     expect(ask({ board: { $lt: 1 } })).toEqual([]);
     expect(ask({ at: { $gte: '1' } })).toEqual([]);
@@ -38,7 +41,7 @@ describe('the stand-in for Vectorize', () => {
   });
 
   it('refuses an operator it does not model', () => {
-    expect(() => store().query({ vector: [1, 0], topK: 1, filter: { board: { $nin: 'x' } } })).toThrow('does not know $nin');
+    expect(() => store().query({ vector: [1, 0], topK: 1, filter: { board: { $in: ['x'] } } })).toThrow('does not know $in');
   });
 
   it('replaces a vector of the same id and forgets a removed one', () => {

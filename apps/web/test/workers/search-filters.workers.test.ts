@@ -105,6 +105,9 @@ const FILTERS: readonly (readonly [Partial<SearchInput>, readonly number[]])[] =
   [{ from: START, url: { kind: 'any' } }, [1, 3, 5, 6]],
   [{ from: START, url: { kind: 'domain', domain: 'example.com' } }, [1, 5]],
   [{ from: START, url: { kind: 'domain', domain: LONG_DOMAIN } }, [5]],
+  [{ from: START, excludeBoards: [MISC] }, [1, 3, 5]],
+  [{ from: START, excludeTrips: [TRIP] }, [1, 3, 6]],
+  [{ from: START, excludeBoards: [MISC], excludeTrips: [TRIP] }, [1, 3]],
   [{ from: START, to: START + 5, url: { kind: 'domain', domain: 'example.com' }, threadID: THREAD, hasAttachment: true }, [1]],
 ];
 

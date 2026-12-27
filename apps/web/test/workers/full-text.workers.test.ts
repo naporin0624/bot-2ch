@@ -49,6 +49,8 @@ const ALL_FILTERS: SearchFilter = {
   to: 9,
   hasAttachment: true,
   url: { kind: 'domain', domain: 'example.com' },
+  excludeBoards: Array.from({ length: 8 }, (_, index) => `board-${index}` as BoardSlug),
+  excludeTrips: Array.from({ length: 8 }, (_, index) => `zzzzzzzzz${index}` as Trip),
 };
 
 /** Twelve words that each need their letters replaced, all in the post of LETTERS. */
