@@ -131,6 +131,21 @@ describe('rows read for several words', () => {
     expect(rowsRead).toBeLessThanOrEqual(limit + FEW);
   });
 
+  const NOTHING_LEFT = { excludeBoards: ['news', 'quiet'] as BoardSlug[] };
+
+  it.each([
+    ['everywhere', 'new', undefined, STOPPED + WALKED_POSTS * PER_THREAD],
+    ['everywhere', 'new', { kind: 'any' }, STOPPED + WALKED_POSTS * (PER_CANDIDATE + 2 * PER_THREAD)],
+    ['everywhere', 'relevance', { kind: 'any' }, RANKED + RANKED_POSTS * (PER_CANDIDATE + 2 * PER_THREAD)],
+    ['DB', 'new', undefined, SHORT_QUERY_SCAN_LIMIT * (1 + PER_THREAD)],
+    ['DB', 'new', { kind: 'any' }, 3 * SHORT_QUERY_SCAN_LIMIT * (1 + PER_THREAD)],
+  ] as const)('%s by %s with the URL filter %j and every board left out: a bounded read', async (query, sort, url, limit) => {
+    const { answer, rowsRead } = await request({ db, cacheName: 'rows-words' }, async (services) => services.search.search({ query, sort, url, limit: PAGE, ...NOTHING_LEFT }));
+
+    expect(answer._unsafeUnwrap().hits).toEqual([]);
+    expect(rowsRead).toBeLessThanOrEqual(limit + FEW);
+  });
+
   it.each(['new', 'old'] as const)('by %s goes on past a walk that leaves out every post it looked at, up to the last hit', async (sort) => {
     const input = { query: 'everywhere', sort, limit: 100, excludeBoards: ['news' as BoardSlug] };
     const page = async (cursor?: SearchCursor) => {
@@ -141,7 +156,7 @@ describe('rows read for several words', () => {
       const { hits, nextCursor } = await page(cursor);
       return nextCursor === null ? [hits.length] : [hits.length, ...(await pages(nextCursor))];
     };
-    const { answer } = await request({ db, cacheName: 'rows-words' }, async (services) => services.search.search({ ...input, excludeBoards: ['news', 'quiet'] as BoardSlug[] }));
+    const { answer } = await request({ db, cacheName: 'rows-words' }, async (services) => services.search.search({ ...input, ...NOTHING_LEFT }));
 
     const counts = await pages();
     expect(counts.length).toBeGreaterThan(1);

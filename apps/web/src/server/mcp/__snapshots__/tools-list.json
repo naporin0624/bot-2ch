@@ -657,7 +657,7 @@
           "pattern": "^[a-z0-9-]{2,32}$"
         },
         "exclude_board": {
-          "description": "Leave out posts of these boards (at most 8; not together with `board`)",
+          "description": "Leave out posts of these boards (at most 8 different ones; not together with `board`). An unknown slug excludes nothing",
           "maxItems": 32,
           "type": "array",
           "items": {
@@ -707,7 +707,7 @@
           "pattern": "^[A-Za-z0-9_-]{10}$"
         },
         "exclude_trip": {
-          "description": "Leave out posts by these trips (at most 8; not together with `trip`). Posts without a trip stay",
+          "description": "Leave out posts by these trips (at most 8 different ones; not together with `trip`). Posts without a trip stay",
           "maxItems": 32,
           "type": "array",
           "items": {
