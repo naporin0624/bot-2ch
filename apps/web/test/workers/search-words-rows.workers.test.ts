@@ -137,8 +137,8 @@ describe('rows read for several words', () => {
     ['everywhere', 'new', undefined, STOPPED + WALKED_POSTS * PER_THREAD],
     ['everywhere', 'new', { kind: 'any' }, STOPPED + WALKED_POSTS * (PER_CANDIDATE + 2 * PER_THREAD)],
     ['everywhere', 'relevance', { kind: 'any' }, RANKED + RANKED_POSTS * (PER_CANDIDATE + 2 * PER_THREAD)],
-    ['DB', 'new', undefined, SHORT_QUERY_SCAN_LIMIT * (1 + PER_THREAD)],
-    ['DB', 'new', { kind: 'any' }, 3 * SHORT_QUERY_SCAN_LIMIT * (1 + PER_THREAD)],
+    ['/', 'new', undefined, SHORT_QUERY_SCAN_LIMIT * (1 + PER_THREAD)],
+    ['/', 'new', { kind: 'any' }, 3 * SHORT_QUERY_SCAN_LIMIT * (1 + PER_THREAD)],
   ] as const)('%s by %s with the URL filter %j and every board left out: a bounded read', async (query, sort, url, limit) => {
     const { answer, rowsRead } = await request({ db, cacheName: 'rows-words' }, async (services) => services.search.search({ query, sort, url, limit: PAGE, ...NOTHING_LEFT }));
 
