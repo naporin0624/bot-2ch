@@ -51,6 +51,14 @@ describe('concise', () => {
     expect((await hitsOf(textsOf(LONG), { detail: 'concise', mode: 'hybrid' }, hitOf(1, HEAD)))[0]?.excerpt).toContain('needle');
   });
 
+  it('centres when a semantic search fell back to keywords', async () => {
+    const page = { hits: [hitOf(1, HEAD)], nextCursor: null, fallback: 'semantic_off' } as const;
+
+    const shown = await withDetail({ hitTexts: textsOf(LONG) }, page, { query: 'needle', sort: 'new', mode: 'semantic', detail: 'concise' });
+
+    expect(shown._unsafeUnwrap().hits[0]?.excerpt).toContain('needle');
+  });
+
   it.each([
     ['holds none of the words', `${'う'.repeat(500)}`],
     ['went away meanwhile', undefined],

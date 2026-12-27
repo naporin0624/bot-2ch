@@ -24,7 +24,7 @@ import type { Services, UpdatesInput } from '../../services/types';
 import { ResultAsync } from 'neverthrow';
 import { defineTool, notifyAfterWrite, respond } from '../define-tool';
 import { toolError } from '../tool-result';
-import { toWireOnTopic, toWireThreadLines, toWireThreadPosts, toWireTopic, toWireUpdates, toWireUpdatesSummary, writtenAuthor } from '../wire';
+import { toWireLeftOut, toWireOnTopic, toWireThreadLines, toWireThreadPosts, toWireTopic, toWireUpdates, toWireUpdatesSummary, writtenAuthor } from '../wire';
 import { notifyOfPost } from '../post-notification';
 import { threadRulesSchema } from './thread-rules';
 import { LINKS_GUIDE } from './questions';
@@ -127,7 +127,7 @@ export const readThread = defineTool({
       detail: readDetailSchema
         .default('full')
         .describe(
-          `\`full\` (default); \`concise\`: bodies over ${EXCERPT_CHARS} characters as excerpts; \`ids\`: author, time and one line per post, to choose what to read with \`read_post\` or \`around_no\``,
+          `\`full\` (default); \`concise\`: bodies over ${EXCERPT_CHARS} characters as excerpts, whatever \`max_chars\`; \`ids\`: author, time and one line per post, to choose what to read with \`read_post\` or \`around_no\``,
         ),
       limit: limitSchema(POSTS_PAGE).default(BOT_READ_LIMIT).describe(BOT_READ_LIMIT_NOTE),
       order: readOrderSchema.describe('`asc` (default): oldest first; `desc`: newest first'),
@@ -140,11 +140,12 @@ export const readThread = defineTool({
         const askRead = askOf(services, threadID);
         return services.thread
           .read({ threadID, window, maxChars: detail === 'full' ? maxChars : EXCERPT_CHARS, limit, order })
-          .andThen((page) => ResultAsync.combine([digestRead, askRead, openingFor(services, page)]).map(([digests, ask, opening]) => ({ page, digests, ask, opening })));
+          .andThen((page) => ResultAsync.combine([digestRead, askRead, openingFor(services, page)]).map(([digests, ask, opening]) => ({ page, window, digests, ask, opening })));
       }),
-      ({ page, digests, ask, opening }) => ({
+      ({ page, window, digests, ask, opening }) => ({
         ...(detail === 'ids' ? toWireThreadLines : toWireThreadPosts)(page),
         thread: withDigest(digests)(page.thread),
+        ...toWireLeftOut(page, window, order),
         ...toWireOnTopic(page.thread, { opening, ask }),
       }),
     ),

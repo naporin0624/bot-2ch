@@ -224,7 +224,6 @@ describe('wire shapes', () => {
       posts: [toWirePost(visiblePost), toWirePost(deletedPost)],
       next_after_no: 2,
       next_before_no: 1,
-      left_out: 'Posts before 1: pass before_no: 1. Posts after 2: pass after_no: 2.',
     });
   });
 

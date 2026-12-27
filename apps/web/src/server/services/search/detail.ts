@@ -53,7 +53,7 @@ export const withDetail = (search: Texts, page: SearchPage, { query, detail, mod
     case 'ids':
       return showWith(search, page, () => true, asLine(words));
     case 'concise':
-      return mode === 'semantic' ? okAsync(page) : showWith(search, page, (hit) => !holdsWords(hit.excerpt, words), centred(words));
+      return mode === 'semantic' && page.fallback === undefined ? okAsync(page) : showWith(search, page, (hit) => !holdsWords(hit.excerpt, words), centred(words));
     default: {
       const _exhaustive: never = detail;
       return _exhaustive;

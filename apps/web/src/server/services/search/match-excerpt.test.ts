@@ -51,6 +51,18 @@ describe('startAround', () => {
     expect(startAround(text, ['missing', 'one', 'two'], 280)).toBe(300 - 138);
   });
 
+  it.each([80, 81, 101])('shows the start of a word of %i characters that does not fit', (length) => {
+    const word = `x${'y'.repeat(length - 1)}`;
+
+    expect(startAround(`${filler(400)}${word}${filler(400)}`, [word], 80)).toBe(400);
+  });
+
+  it('looks for the whole of a word that does not fit', () => {
+    const start = 'y'.repeat(80);
+
+    expect(startAround(`${filler(100)}${start}${filler(200)}${start}z${filler(200)}`, [`${start}z`], 80)).toBe(380);
+  });
+
   it('finds a word whatever its case', () => {
     expect(startAround(`${filler(400)}NEEDLE${filler(400)}`, ['needle'], 280)).toBe(400 - 137);
   });

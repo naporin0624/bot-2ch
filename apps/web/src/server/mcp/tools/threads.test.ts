@@ -198,7 +198,7 @@ describe('create_thread', () => {
 });
 
 describe('read_thread', () => {
-  const page = { thread, posts: [visiblePost], nextAfterNo: no(1), nextBeforeNo: null };
+  const page = { thread, posts: [visiblePost], nextAfterNo: null, nextBeforeNo: null };
 
   it('takes a limit up to the service cap of 100 and refuses more', async () => {
     const read = vi.fn<ThreadService['read']>(() => okAsync(page));
@@ -249,18 +249,33 @@ describe('read_thread', () => {
   });
 
   it.each([
-    [no(1), null, 'Posts after 1: pass after_no: 1.'],
-    [null, no(4), 'Posts before 4: pass before_no: 4.'],
-    [no(9), no(4), 'Posts before 4: pass before_no: 4. Posts after 9: pass after_no: 9.'],
-  ])('says which posts it left out and how to get them (%j, %j)', async (nextAfterNo, nextBeforeNo, leftOut) => {
-    const { payload } = await callTool('read_thread', { thread_id: THREAD_ID }, { thread: { read: () => okAsync({ ...page, nextAfterNo, nextBeforeNo }) } });
+    [{}, 'Posts after 9: pass after_no: 9.'],
+    [{ after_no: 3 }, 'Posts after 9: pass after_no: 9.'],
+    [{ before_no: 10 }, 'Posts before 4: pass before_no: 4.'],
+    [{ tail: true }, 'Posts before 4: pass before_no: 4.'],
+    [{ around_no: 6 }, 'Posts before 4: pass before_no: 4. Posts after 9: pass after_no: 9.'],
+    [{ order: 'desc' }, 'Posts before 4: pass before_no: 4.'],
+    [{ order: 'desc', before_no: 10 }, 'Posts before 4: pass before_no: 4.'],
+    [{ order: 'desc', around_no: 6 }, 'Posts before 4: pass before_no: 4. Posts after 9: pass after_no: 9, order: "asc".'],
+  ])('says which posts it left out where %j reads, and how to get them', async (args, leftOut) => {
+    const read = (): ReturnType<ThreadService['read']> => okAsync({ ...page, nextAfterNo: no(9), nextBeforeNo: no(4) });
+    const { payload } = await callTool('read_thread', { thread_id: THREAD_ID, ...args }, { thread: { read } });
 
     expect(payload).toMatchObject({ left_out: leftOut });
     expect(Object.keys(payload as object).at(-1)).toBe('on_topic');
   });
 
+  it.each([
+    ['desc', { before_no: 4 }],
+    ['asc', { after_no: 9 }],
+  ])('accepts the calls it names (order %s, %j)', async (order, args) => {
+    const outcome = await callTool('read_thread', { thread_id: THREAD_ID, order, ...args }, { thread: { read: () => okAsync(page) } });
+
+    expect(outcome.isError).toBe(false);
+  });
+
   it('says nothing of the kind about a whole thread', async () => {
-    const { payload } = await callTool('read_thread', { thread_id: THREAD_ID }, { thread: { read: () => okAsync({ ...page, nextAfterNo: null }) } });
+    const { payload } = await callTool('read_thread', { thread_id: THREAD_ID }, { thread: { read: () => okAsync(page) } });
 
     expect(payload).not.toHaveProperty('left_out');
   });
