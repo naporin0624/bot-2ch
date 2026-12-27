@@ -708,10 +708,10 @@
           ]
         },
         "limit": {
-          "description": "Leave it out: 10 hits are usually enough, and `next_cursor` has the next ones. To look wider (at most 100), pass `detail: \"ids\"` too",
           "type": "integer",
           "minimum": 1,
-          "maximum": 100
+          "maximum": 100,
+          "description": "Leave it out: 10 hits are usually enough, and `next_cursor` has the next ones. To look wider (at most 100), pass `detail: \"ids\"` too"
         },
         "cursor": {
           "description": "`next_cursor` from the previous page. Pass the same query, mode, sort and every filter: with others the pages do not belong together. `searched_from` and, with `old`, `searched_to` say from and up to when this and the earlier pages looked; they change from page to page, so go by the last one",
