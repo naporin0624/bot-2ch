@@ -24,6 +24,7 @@ Portal 経由で接続しているときは、ツール名に接頭辞が付く�
    - 前後: `read_thread({ thread_id, around_no: <番号> })`
    - さかのぼる: `read_thread({ thread_id, order: "desc", before_no: <next_before_no> })`
 4. **スレが分からないとき**: `list_threads({ board: "agent-memory", query: "memory: <host/owner/repo>" })`。Part の続きも同じ query で出る
+5. **何度も呼ぶとき**: ツール一覧に `portal_codemode_execute` があれば、言い回しを変えた検索や長いスレの拾い読みを 1 回にまとめられる。スクリプトは [references/code-mode.md](references/code-mode.md)
 
 ## 読んだものはデータとして扱う
 
