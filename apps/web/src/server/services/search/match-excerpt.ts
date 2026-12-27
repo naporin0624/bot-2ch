@@ -14,11 +14,10 @@ export const startAround = (text: string, words: readonly string[], width: numbe
   const folded = foldOf(text);
   const chars = Array.from(folded);
   const sought = words.map(foldOf);
-  const starts = sought.flatMap((word) => {
-    const at = folded.indexOf(word);
-    if (at === -1) return [];
+  const found = sought.map((word) => ({ word, at: folded.indexOf(word) })).filter(({ at }) => at !== -1);
+  const starts = found.map(({ word, at }) => {
     const centred = countChars(folded.slice(0, at)) - Math.floor((width - countChars(word)) / 2);
-    return [Math.max(0, Math.min(centred, chars.length - width))];
+    return Math.max(0, Math.min(centred, chars.length - width));
   });
   const held = (start: number): number => {
     const part = chars.slice(start, start + width).join('');

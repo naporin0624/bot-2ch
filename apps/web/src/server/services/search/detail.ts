@@ -40,14 +40,15 @@ const asLine =
 const centred =
   (words: readonly string[]): Show =>
   (hit, found) => {
-    const start = found === undefined ? 0 : startAround(found.text, words, EXCERPT_CHARS);
-    return found === undefined || start === 0 ? hit : { ...hit, excerpt: cutAt(found.text, start, EXCERPT_CHARS) };
+    if (found === undefined) return hit;
+    const start = startAround(found.text, words, EXCERPT_CHARS);
+    return start === 0 ? hit : { ...hit, excerpt: cutAt(found.text, start, EXCERPT_CHARS) };
   };
 
 /** Runs once near-identical hits are folded: they fold by their stored excerpts, which this replaces. */
 export const withDetail = (search: Texts, page: SearchPage, { query, detail, mode }: SearchInput): ResultAsync<SearchPage, StorageUnavailableError> => {
   if (detail === undefined) return okAsync(page);
-  const words = queryWordsOf(query.trim());
+  const words = queryWordsOf(query);
   switch (detail) {
     case 'ids':
       return showWith(search, page, () => true, asLine(words));

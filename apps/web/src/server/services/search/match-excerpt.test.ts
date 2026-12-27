@@ -45,8 +45,10 @@ describe('startAround', () => {
     expect(startAround(`one${filler(400)}two${filler(300)}`, ['two', 'one'], 280)).toBe(0);
   });
 
-  it('looks at the first place of each word only', () => {
-    expect(startAround(`${filler(300)}one${filler(400)}one two${filler(300)}`, ['one'], 280)).toBe(300 - 138);
+  it('looks at the first place of each word only, and nowhere for a word that is missing', () => {
+    const text = `${filler(300)}one${filler(400)}two${filler(400)}one two`;
+
+    expect(startAround(text, ['missing', 'one', 'two'], 280)).toBe(300 - 138);
   });
 
   it('finds a word whatever its case', () => {

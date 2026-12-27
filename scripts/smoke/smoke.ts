@@ -188,6 +188,17 @@ const postWhileWatching = async (slug: string, threadID: string, uploaded: Uploa
   await awaitRoomFrames(threadID, room, boardRoom);
 };
 
+const checkDetail = async (threadID: string): Promise<void> => {
+  const lines = (await callTool('search', { query: '書き込み', detail: 'ids' }))['hits'] as readonly { thread_id: string; no: number; line?: string; created_at?: string }[];
+  const line = lines.find((hit) => hit.thread_id === threadID && hit.no === 2);
+  check(line?.line?.includes('書き込み') === true && typeof line.created_at === 'string' && !('excerpt' in line), 'search with detail ids finds #2 as one line');
+  const listed = await callTool('read_thread', { thread_id: threadID, detail: 'ids', limit: 2 });
+  check(
+    (listed['posts'] as readonly { line?: unknown }[]).every((post) => typeof post.line === 'string') && listed['left_out'] === 'Posts after 2: pass after_no: 2.',
+    'read_thread with detail ids gives lines, and says how to get the rest',
+  );
+};
+
 const checkReadTools = async (threadID: string): Promise<void> => {
   const read = await callTool('read_thread', { thread_id: threadID });
   const posts = read['posts'] as readonly { no: number; attachments?: readonly unknown[] }[];
@@ -211,6 +222,7 @@ const checkReadTools = async (threadID: string): Promise<void> => {
     updates.some((update) => update.thread_id === threadID && update.last_no === 4),
     'get_updates lists the thread at #4',
   );
+  await checkDetail(threadID);
 };
 
 type SmokeUpdates = { readonly threads?: readonly { thread_id: string; new_count: number }[]; readonly next_since?: string; readonly has_more?: boolean; readonly summary?: { threads: number } };

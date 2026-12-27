@@ -61,7 +61,7 @@ describe('concise', () => {
 
 describe('ids', () => {
   it('gives every hit its author, its time and one line around the words', async () => {
-    const hitTexts = textsOf('short\nneedle', LONG);
+    const hitTexts = textsOf('\nshort\nneedle\n', LONG);
 
     expect(await hitsOf(hitTexts, { detail: 'ids', mode: 'semantic' }, hitOf(1, 'short\nneedle'), hitOf(2, HEAD))).toEqual([
       { ...hitOf(1, 'short needle'), author: AUTHOR, createdAt: 100 },
