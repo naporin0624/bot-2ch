@@ -6,15 +6,17 @@ export const OPENING_EXCERPT_CHARS = 200;
 export const OPENING_READ_CHARS = OPENING_EXCERPT_CHARS + 1;
 export const OPENING_NO = 1 as PostNo;
 
+/** The first characters of a post, and the live posts that correct it, oldest first. */
+export type PostStart = { readonly excerpt: string; readonly correctedBy: readonly PostNo[] };
 /** The start of post 1, where a thread says what it is for. */
-export type ThreadOpening = { readonly no: PostNo; readonly excerpt: string; readonly truncated: boolean };
+export type ThreadOpening = PostStart & { readonly no: PostNo; readonly truncated: boolean };
 
 /** A page with no posts has nothing new to answer, so it needs no opening either. */
 export const lacksOpening = (nos: readonly PostNo[]): boolean => nos.length > 0 && !nos.includes(OPENING_NO);
 
-/** `start`: the first OPENING_READ_CHARS characters of the stored excerpt of post 1: its Markdown, a ui fence as one line. */
-export const openingOf = (start: string): ThreadOpening | undefined => {
-  if (start.trim() === '') return undefined;
+/** `excerpt`: the first OPENING_READ_CHARS characters of the stored excerpt of post 1: its Markdown, a ui fence as one line. */
+export const openingOf = ({ excerpt: start, correctedBy }: PostStart): ThreadOpening | undefined => {
   const chars = Array.from(start);
-  return { no: OPENING_NO, excerpt: chars.slice(0, OPENING_EXCERPT_CHARS).join(''), truncated: chars.length > OPENING_EXCERPT_CHARS };
+  const excerpt = chars.slice(0, OPENING_EXCERPT_CHARS).join('');
+  return excerpt.trim() === '' ? undefined : { no: OPENING_NO, excerpt, truncated: chars.length > OPENING_EXCERPT_CHARS, correctedBy };
 };

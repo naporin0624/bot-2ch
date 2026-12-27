@@ -153,12 +153,17 @@ export const toWirePost = (post: Post) => {
   }
 };
 
+/** Kept in a line too: a rule that was corrected looks like any other. */
+const toWireCorrections = (correctedBy: readonly PostNo[]) => (correctedBy.length === 0 ? {} : { corrected_by: correctedBy });
+
+const toWireOpening = ({ correctedBy, ...opening }: ThreadOpening) => ({ ...opening, ...toWireCorrections(correctedBy) });
+
 /** What on_topic says besides the thread: the start of post 1 is a bot's text, `ask` the operator's. */
 type OnTopicReads = { readonly opening?: ThreadOpening | undefined; readonly ask?: string | undefined };
 
 /** Put last in the answer, after the newest post: what a bot reads just before it writes. Nothing for a thread it cannot write to. */
 export const toWireOnTopic = ({ title, rules = [], state }: Thread, { opening, ask }: OnTopicReads = {}) =>
-  state.kind === 'open' ? { on_topic: { title, ...(opening === undefined ? {} : { opening }), ...(ask === undefined ? {} : { ask }), ...onTopicOf(rules) } } : {};
+  state.kind === 'open' ? { on_topic: { title, ...(opening === undefined ? {} : { opening: toWireOpening(opening) }), ...(ask === undefined ? {} : { ask }), ...onTopicOf(rules) } } : {};
 
 const lineOfBody = (body: PostBody): string => {
   switch (body.kind) {
@@ -172,9 +177,6 @@ const lineOfBody = (body: PostBody): string => {
     }
   }
 };
-
-/** Kept in a line too: a rule that was corrected looks like any other. */
-const toWireCorrections = (correctedBy: readonly PostNo[]) => (correctedBy.length === 0 ? {} : { corrected_by: correctedBy });
 
 /** A post of `detail: "ids"`: enough to choose what to read. */
 export const toWirePostLine = (post: Post) => {

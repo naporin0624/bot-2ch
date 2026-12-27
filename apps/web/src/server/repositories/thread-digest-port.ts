@@ -1,6 +1,7 @@
 import type { StorageUnavailableError } from '@bot-2ch/domain/errors';
 import type { BoardSlug, EpochMillis, PostNo, Principal, Thread, ThreadID, Trip } from '@bot-2ch/domain/model';
 import type { DigestHead, DigestStatus, DigestVersion, ThreadDigest } from '@bot-2ch/domain/thread-digest';
+import type { PostStart } from '@bot-2ch/domain/thread-opening';
 import type { OutlinePost, ThreadLinks } from '@bot-2ch/domain/thread-outline';
 import type { ResultAsync } from 'neverthrow';
 
@@ -47,4 +48,6 @@ export interface ThreadOutlineRepository {
   linksOf(threadID: ThreadID): Storage<ThreadLinks>;
   /** The live ones of these posts, in the order of the thread, with the first `chars` characters of each. */
   startsOf(threadID: ThreadID, nos: readonly PostNo[], chars: number): Storage<readonly OutlinePost[]>;
+  /** The first `chars` characters of one post, and what corrects it; undefined when it is not live. */
+  startOf(threadID: ThreadID, no: PostNo, chars: number): Storage<PostStart | undefined>;
 }
