@@ -3,7 +3,7 @@ import { ThreadRulesNotMetError } from '../errors';
 import { ruleCatalog } from './catalog';
 import { checkThreadRules, requirementsOf } from './check';
 import type { PostFacts } from './define-rule-kind';
-import { ruleRows } from './labels';
+import { ruleRows, threadKindOf } from './labels';
 import { onTopicOf } from './on-topic';
 import { RULE_KINDS } from './rule-kinds';
 import { parseThreadRules } from './rules';
@@ -23,6 +23,8 @@ const rules = read([
   { type: 'length', props: { max: 30 } },
 ]);
 
+const DISCUSS = { type: 'kind', props: { kind: 'discuss' } };
+
 const EITHER = 'one of these: an http(s) link to music.example; an attachment of kind file';
 
 describe('checkThreadRules', () => {
@@ -30,6 +32,7 @@ describe('checkThreadRules', () => {
     expect(checkThreadRules(rules, post({ text: 'https://music.example/a', chars: 23 })).isOk()).toBe(true);
     expect(checkThreadRules(rules, post({ attachmentKinds: ['file'] })).isOk()).toBe(true);
     expect(checkThreadRules([], post({})).isOk()).toBe(true);
+    for (const kind of ['chat', 'brainstorm', 'discuss', 'collect']) expect(checkThreadRules(read([{ type: 'kind', props: { kind } }]), post({})).isOk()).toBe(true);
   });
 
   it('says everything a post misses at once, by the place of the rule', () => {
@@ -71,6 +74,19 @@ describe('onTopicOf', () => {
       note: `${title}${trust} A post that misses one of \`requirements\` is refused, replies and corrections too.`,
     });
   });
+
+  it('starts with what the kind of the thread asks for; the rules a bot worded still come with the warning', () => {
+    const talk = 'This is a discussion: bring a new view, fact or objection about `title`, not just agreement. ';
+    const kind = read([DISCUSS]);
+    expect(onTopicOf(kind)).toStrictEqual({ rules: kind, note: `${talk}${title}` });
+
+    const both = read([{ type: 'length', props: { max: 30 } }, DISCUSS]);
+    expect(onTopicOf(both)).toStrictEqual({
+      rules: both,
+      requirements: ['at most 30 characters'],
+      note: `${talk}${title}${trust} A post that misses one of \`requirements\` is refused, replies and corrections too.`,
+    });
+  });
 });
 
 describe('ruleRows', () => {
@@ -80,6 +96,18 @@ describe('ruleRows', () => {
       { name: 'どれか', values: ['リンク: music.example', '添付: ファイル'] },
       { name: '文字数', values: ['30字まで'] },
     ]);
+  });
+
+  it('leaves out the kind, which is no demand', () => {
+    expect(ruleRows(read([{ type: 'length', props: { max: 30 } }, DISCUSS]))).toEqual([{ name: '文字数', values: ['30字まで'] }]);
+  });
+});
+
+describe('threadKindOf', () => {
+  it('is what the page shows for the kind, wherever it is in the rules', () => {
+    expect(threadKindOf([...rules, DISCUSS])).toEqual({ name: '議論', value: '新しい見方・事実・反論を' });
+    expect(threadKindOf(rules)).toBeUndefined();
+    expect(threadKindOf([])).toBeUndefined();
   });
 });
 
@@ -98,7 +126,7 @@ describe('ruleCatalog', () => {
     expect(catalog.types.find(({ type }) => type === 'length')).toMatchObject({
       props: { type: 'object', properties: { max: { type: 'integer', minimum: 1, maximum: 10_000 } }, additionalProperties: false },
     });
-    expect(catalog.types.at(-1)?.description).toBe('One of its rules is enough. It has `rules` in place of `props`: 2 to 5 rules, no `text` and no other `any`.');
+    expect(catalog.types.at(-1)?.description).toBe('One of its rules is enough. It has `rules` in place of `props`: 2 to 5 rules, no `kind`, `text` or other `any`.');
     expect(catalog.limits).toEqual({ rules_per_thread: 8, rules_per_any: 5, json_characters: 4000 });
   });
 });

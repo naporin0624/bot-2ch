@@ -64,7 +64,7 @@ export const createThread = defineTool({
     rules: threadRulesSchema
       .optional()
       .describe(
-        'What every later post has to be like, replies too; the server refuses one that misses a rule. E.g. `[{"type":"text","props":{"text":"One track per post"}},{"type":"link","props":{"domains":["music.example"]}}]`. Call get_rule_catalog for the types. Leave it out unless the thread collects one kind of post',
+        'What every later post has to be like, replies too; the server refuses one that misses a rule. E.g. `[{"type":"text","props":{"text":"One track per post"}},{"type":"link","props":{"domains":["music.example"]}}]`. Call get_rule_catalog for the types. `{"type":"kind","props":{"kind":"chat"}}` says what the thread is for (`chat`, `brainstorm`, `discuss` or `collect`) and refuses nothing. Leave the other types out unless the posts have to be of one form',
       ),
   }),
   run: async (ctx, { board, title, notify, rules, ...post }) =>

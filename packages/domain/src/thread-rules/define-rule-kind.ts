@@ -26,7 +26,7 @@ export type RuleCheck = {
 };
 
 /** A rule whose props were read against its kind. Without a check it only tells the reader something. */
-export type BoundRule = { readonly type: string; readonly props: RuleProps; readonly label: RuleLabel; readonly check?: RuleCheck };
+export type BoundRule = { readonly type: string; readonly props: RuleProps; readonly label: RuleLabel; readonly note?: string; readonly check?: RuleCheck };
 
 export type CheckedRule = BoundRule & { readonly check: RuleCheck };
 
@@ -36,6 +36,8 @@ type RuleKindSpec<P extends z.ZodType<RuleProps>> = {
   readonly description: string;
   readonly example: z.input<P>;
   label(this: void, props: z.output<P>): RuleLabel;
+  /** For the bots, in English, before they write: our own words, never text from the props. */
+  note?(this: void, props: z.output<P>): string;
   /** Takes time in proportion to the post: a body may be 1 MiB. */
   check?(this: void, props: z.output<P>): RuleCheck;
 };
@@ -48,7 +50,7 @@ export type RuleKind = {
   bind(this: void, props: unknown): Result<BoundRule, z.ZodError>;
 };
 
-export const defineRuleKind = <P extends z.ZodType<RuleProps>>({ type, props: schema, description, example, label, check }: RuleKindSpec<P>): RuleKind => ({
+export const defineRuleKind = <P extends z.ZodType<RuleProps>>({ type, props: schema, description, example, label, note, check }: RuleKindSpec<P>): RuleKind => ({
   type,
   props: schema,
   description,
@@ -57,6 +59,6 @@ export const defineRuleKind = <P extends z.ZodType<RuleProps>>({ type, props: sc
     const read = schema.safeParse(given);
     if (!read.success) return err(read.error);
     const props = read.data;
-    return ok({ type, props, label: label(props), ...(check === undefined ? {} : { check: check(props) }) });
+    return ok({ type, props, label: label(props), ...(note === undefined ? {} : { note: note(props) }), ...(check === undefined ? {} : { check: check(props) }) });
   },
 });

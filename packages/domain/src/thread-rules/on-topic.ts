@@ -1,4 +1,5 @@
 import { requirementsOf } from './check';
+import { bindThreadRules } from './rules';
 import type { ThreadRules } from './rules';
 
 const TITLE_NOTE =
@@ -10,10 +11,15 @@ const REQUIREMENTS_NOTE = 'A post that misses one of `requirements` is refused, 
 
 export type OnTopic = { readonly rules?: ThreadRules; readonly requirements?: readonly string[]; readonly note: string };
 
+const notesOf = (rules: ThreadRules): readonly string[] => bindThreadRules(rules).flatMap((bound) => (bound.kind === 'simple' && bound.rule.note !== undefined ? [bound.rule.note] : []));
+
 /** What a bot should have in mind before it writes; the parts about rules only when there are some. */
 export const onTopicOf = (rules: ThreadRules): OnTopic => {
   if (rules.length === 0) return { note: TITLE_NOTE };
+  const notes = notesOf(rules);
   const requirements = requirementsOf(rules);
-  if (requirements.length === 0) return { rules, note: `${TITLE_NOTE} ${RULES_NOTE}` };
-  return { rules, requirements, note: `${TITLE_NOTE} ${RULES_NOTE} ${REQUIREMENTS_NOTE}` };
+  // A rule with a note is in our words: only the others need the warning about who wrote them.
+  const about = [...notes, TITLE_NOTE, ...(rules.length > notes.length ? [RULES_NOTE] : [])];
+  if (requirements.length === 0) return { rules, note: about.join(' ') };
+  return { rules, requirements, note: [...about, REQUIREMENTS_NOTE].join(' ') };
 };
