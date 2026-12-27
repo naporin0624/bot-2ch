@@ -1,5 +1,5 @@
 import { env } from 'cloudflare:workers';
-import type { BoardSlug, ThreadID, Trip } from '@bot-2ch/domain/model';
+import type { BoardSlug, SearchCursor, ThreadID, Trip } from '@bot-2ch/domain/model';
 import { RELEVANCE_WINDOW } from '@bot-2ch/domain/read-params';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { DB } from '../../src/server/repositories/d1';
@@ -18,6 +18,8 @@ const TRIP = 'AbCdEfGhIj' as Trip;
 
 /** Rows read for each post the index names: its entry and the post. */
 const PER_CANDIDATE = 2;
+/** The board of a post stands in its thread: to leave a board out, a call reads the thread of each candidate. */
+const PER_THREAD = 2;
 /** For each hit on the page: also its thread, its board and the links to it. */
 const PER_HIT = 9;
 /** A call that stops reads each post of its walk, its entry again to find where it stopped, and the times around there. */
@@ -92,6 +94,9 @@ describe('rows read for several words', () => {
         ['an author no post has', { authorName: 'nobody' }, 0, STOPPED],
         ['attachments no post has', { hasAttachment: true }, 0, STOPPED],
         ['a board of few posts', { board: 'quiet' as BoardSlug }, 0, STOPPED + 100],
+        ['all boards but one of few posts', { excludeBoards: ['news' as BoardSlug] }, 0, STOPPED + WALKED_POSTS * PER_THREAD + PAGE * PER_HIT],
+        ['every board left out', { excludeBoards: ['news', 'quiet'] as BoardSlug[] }, 0, STOPPED + WALKED_POSTS * PER_THREAD],
+        ['a trip left out', { excludeTrips: [TRIP] }, PAGE, 2 * (PAGE + 1) * PER_HIT],
         ['a trip of many posts', { trip: TRIP }, PAGE, 2 * (PAGE + 1) * PER_HIT],
         ['a URL and an author no post has', { url: { kind: 'any' }, authorName: 'nobody' }, 0, STOPPED + WALKED_POSTS * PER_CANDIDATE],
         ['a thread', { threadID: 'thread-004' as ThreadID }, PAGE, 500],
@@ -114,6 +119,9 @@ describe('rows read for several words', () => {
     ['an author no post has', { authorName: 'nobody' }, RANKED],
     ['attachments no post has', { hasAttachment: true }, RANKED],
     ['a board of few posts', { board: 'quiet' as BoardSlug }, RANKED + RANKED_POSTS + 100 * PER_SCORED + PAGE * PER_HIT],
+    ['all boards but one of few posts', { excludeBoards: ['news' as BoardSlug] }, RANKED + RANKED_POSTS * PER_THREAD + 100 * PER_SCORED + PAGE * PER_HIT],
+    ['every board left out', { excludeBoards: ['news', 'quiet'] as BoardSlug[] }, RANKED + RANKED_POSTS * PER_THREAD],
+    ['a trip left out', { excludeTrips: [TRIP] }, 2 * RANKED_POSTS + RELEVANCE_WINDOW * PER_SCORED + PAGE * PER_HIT],
     ['a trip and an author no post has', { trip: TRIP, authorName: 'nobody' }, (POSTS / 3) * (PER_CANDIDATE + 1)],
     ['no filter', {}, RELEVANCE_WINDOW * PER_SCORED + PAGE * PER_HIT],
   ] as const)('by relevance with %s: a bounded walk', async (_name, filter, limit) => {
@@ -121,6 +129,39 @@ describe('rows read for several words', () => {
 
     expect(answer.isOk()).toBe(true);
     expect(rowsRead).toBeLessThanOrEqual(limit + FEW);
+  });
+
+  const NOTHING_LEFT = { excludeBoards: ['news', 'quiet'] as BoardSlug[] };
+
+  it.each([
+    ['everywhere', 'new', undefined, STOPPED + WALKED_POSTS * PER_THREAD],
+    ['everywhere', 'new', { kind: 'any' }, STOPPED + WALKED_POSTS * (PER_CANDIDATE + 2 * PER_THREAD)],
+    ['everywhere', 'relevance', { kind: 'any' }, RANKED + RANKED_POSTS * (PER_CANDIDATE + 2 * PER_THREAD)],
+    ['/', 'new', undefined, SHORT_QUERY_SCAN_LIMIT * (1 + PER_THREAD)],
+    ['/', 'new', { kind: 'any' }, 3 * SHORT_QUERY_SCAN_LIMIT * (1 + PER_THREAD)],
+  ] as const)('%s by %s with the URL filter %j and every board left out: a bounded read', async (query, sort, url, limit) => {
+    const { answer, rowsRead } = await request({ db, cacheName: 'rows-words' }, async (services) => services.search.search({ query, sort, url, limit: PAGE, ...NOTHING_LEFT }));
+
+    expect(answer._unsafeUnwrap().hits).toEqual([]);
+    expect(rowsRead).toBeLessThanOrEqual(limit + FEW);
+  });
+
+  it.each(['new', 'old'] as const)('by %s goes on past a walk that leaves out every post it looked at, up to the last hit', async (sort) => {
+    const input = { query: 'everywhere', sort, limit: 100, excludeBoards: ['news' as BoardSlug] };
+    const page = async (cursor?: SearchCursor) => {
+      const { answer } = await request({ db, cacheName: 'rows-words' }, async (services) => services.search.search({ ...input, cursor }));
+      return answer._unsafeUnwrap();
+    };
+    const pages = async (cursor?: SearchCursor): Promise<readonly number[]> => {
+      const { hits, nextCursor } = await page(cursor);
+      return nextCursor === null ? [hits.length] : [hits.length, ...(await pages(nextCursor))];
+    };
+    const { answer } = await request({ db, cacheName: 'rows-words' }, async (services) => services.search.search({ ...input, ...NOTHING_LEFT }));
+
+    const counts = await pages();
+    expect(counts.length).toBeGreaterThan(1);
+    expect(counts.reduce((sum, count) => sum + count, 0)).toBe(100);
+    expect(answer._unsafeUnwrap()).toMatchObject({ hits: [], nextCursor: expect.any(String) });
   });
 
   it.each([

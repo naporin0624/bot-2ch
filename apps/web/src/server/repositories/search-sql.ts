@@ -84,11 +84,15 @@ export const hasURL = (url: URLFilter): Fragment => {
   }
 };
 
+const EXCLUDED = '(SELECT value FROM json_each(?))';
+
 /** Every filter goes into the scan itself, so relevance cuts its window from posts that already passed. */
 const filterOf = (filter: SearchFilter, boardColumn: string): readonly (Fragment | undefined)[] => [
   filter.board === undefined ? undefined : fragment(`${boardColumn} = ?`, filter.board),
+  filter.excludeBoards === undefined ? undefined : fragment(`${boardColumn} NOT IN ${EXCLUDED}`, JSON.stringify(filter.excludeBoards)),
   filter.threadID === undefined ? undefined : fragment('p.thread_id = ?', filter.threadID),
   filter.trip === undefined ? undefined : fragment('p.author_trip = ?', filter.trip),
+  filter.excludeTrips === undefined ? undefined : fragment(`(p.author_trip IS NULL OR p.author_trip NOT IN ${EXCLUDED})`, JSON.stringify(filter.excludeTrips)),
   filter.authorName === undefined ? undefined : fragment('p.author_name = ?', filter.authorName),
   ...withinRange('p.created_at', filter),
   filter.hasAttachment === true ? fragment(HAS_ATTACHMENT) : undefined,

@@ -163,7 +163,18 @@ const run = (read: Read, match: PostTextMatch): ResultAsync<Found, StorageUnavai
   }
 };
 
-export const filterOf = ({ board, threadID, trip, authorName, from, to, hasAttachment, url }: SearchInput): SearchFilter => ({ board, threadID, trip, authorName, from, to, hasAttachment, url });
+export const filterOf = ({ board, excludeBoards, threadID, trip, excludeTrips, authorName, from, to, hasAttachment, url }: SearchInput): SearchFilter => ({
+  board,
+  excludeBoards,
+  threadID,
+  trip,
+  excludeTrips,
+  authorName,
+  from,
+  to,
+  hasAttachment,
+  url,
+});
 
 export const toHit = ({ seq: _seq, ceiling: _ceiling, ...hit }: SearchRow): SearchHit => hit;
 

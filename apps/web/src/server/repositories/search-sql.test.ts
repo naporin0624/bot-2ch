@@ -20,6 +20,9 @@ type Hit = {
 };
 
 const TRIP = 'AbCdEfGh_-' as Trip;
+/** The steps of a plan that read a table, in order, without the lists of what is excluded. */
+const tablesRead = (plan: string): readonly string[] => plan.split('\n').filter((step) => /^(SCAN|SEARCH) (?!json_each)/.test(step));
+const EXCLUDED: SearchFilter = { excludeBoards: ['misc' as BoardSlug], excludeTrips: ['zzzzzzzzzz' as Trip] };
 let db: DatabaseSync;
 
 /** The score the SQL computes, in JS: BM25's tf part, k1 = 1.2, b = 0.75, average length 1000. */
@@ -124,6 +127,12 @@ describe.each([
     [{ hasAttachment: false }, [5, 3, 2, 1]],
     [{ board: 'misc' as BoardSlug, trip: TRIP, authorName: 'bot', from: 20, to: 21, hasAttachment: true }, [2]],
     [{ threadID: 'T' as ThreadID, from: 10, to: 31, hasAttachment: true }, [1]],
+    [{ excludeBoards: ['misc'] as BoardSlug[] }, [5, 3, 1]],
+    [{ excludeBoards: ['misc', 'news'] as BoardSlug[] }, []],
+    [{ excludeBoards: ['nowhere'] as BoardSlug[] }, [5, 3, 2, 1]],
+    [{ excludeTrips: [TRIP] }, [3, 1]],
+    [{ excludeTrips: ['zzzzzzzzzz' as Trip] }, [5, 3, 2, 1]],
+    [{ excludeTrips: ['zzzzzzzzzz' as Trip, TRIP], board: 'news' as BoardSlug, from: 20 }, [3]],
   ])('filters by %j', (filter, expected) => {
     expect(seqs(source(filter), page({ sort: 'new' }))).toEqual(expected);
   });
@@ -175,6 +184,9 @@ describe('candidatesSQL', () => {
     [{ from: 20, to: 40 }, [2, 3]],
     [{ hasAttachment: true }, [1, 2]],
     [{ url: { kind: 'any' } }, []],
+    [{ excludeBoards: ['misc' as BoardSlug] }, [1, 3, 5]],
+    [{ excludeTrips: [TRIP] }, [1, 3, 4]],
+    [{ excludeBoards: ['misc' as BoardSlug], excludeTrips: [TRIP] }, [1, 3]],
   ] as const)('filters by %j', (filter, expected) => {
     expect(found(ALL, filter)).toEqual(expected);
   });
@@ -187,8 +199,8 @@ describe('candidatesSQL', () => {
   });
 
   it.each([ALL, { kind: 'posts', posts: [at('T', 1)] } as const])('reads no post but those, whatever the filter', (posts) => {
-    const { sql, binds } = candidatesSQL(posts, { trip: TRIP, board: 'news' as BoardSlug, from: 1 });
-    const plan = (db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...binds) as { detail: string }[]).map((step) => step.detail);
+    const { sql, binds } = candidatesSQL(posts, { trip: TRIP, board: 'news' as BoardSlug, excludeBoards: ['misc' as BoardSlug], excludeTrips: ['zzzzzzzzzz' as Trip], from: 1 });
+    const plan = tablesRead((db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...binds) as { detail: string }[]).map((step) => step.detail).join('\n'));
 
     expect(plan[0]).toContain('SCAN k');
     expect(plan[1]).toMatch(/^SEARCH p USING .*(rowid=\?|seq=\?|thread_id=\? AND no=\?)\)/);
@@ -204,6 +216,7 @@ describe('searchSQL query plans', () => {
     const byTrip = plan(searchSQL(fullText({ trip: TRIP }), page({ sort })));
 
     expect(plain).not.toContain('TEMP B-TREE');
+    expect(tablesRead(plan(searchSQL(fullText(EXCLUDED), page({ sort }))))).toEqual(tablesRead(plain));
     expect(byTrip).toContain('posts_author_trip_idx');
     expect(byTrip).not.toContain('TEMP B-TREE');
   });
@@ -213,9 +226,12 @@ describe('date range query plans of a short query', () => {
   const plan = (sql: { readonly sql: string; readonly binds: readonly (string | number | null)[] }): string =>
     (db.prepare(`EXPLAIN QUERY PLAN ${sql.sql}`).all(...sql.binds) as { detail: string }[]).map((row) => row.detail).join('\n');
 
-  it.each([{ from: 20 }, { to: 50 }, { from: 20, to: 50, trip: TRIP }, { from: 20, board: 'news' as BoardSlug }])('seeks the time index for %j, never the whole table', (filter) => {
-    expect(plan(searchSQL(substring(filter), page({ sort: 'new' })))).toMatch(/posts_created_idx \(created_at>/);
-  });
+  it.each([{ from: 20 }, { to: 50 }, { from: 20, to: 50, trip: TRIP }, { from: 20, board: 'news' as BoardSlug }, { from: 20, ...EXCLUDED }])(
+    'seeks the time index for %j, never the whole table',
+    (filter) => {
+      expect(plan(searchSQL(substring(filter), page({ sort: 'new' })))).toMatch(/posts_created_idx \(created_at>/);
+    },
+  );
 
   it.each([
     [{ from: 20 }, true],
@@ -244,7 +260,7 @@ describe('date range query plans of a short query', () => {
     db.exec('ANALYZE sqlite_schema');
   };
 
-  it.each([{ from: 20 }, { from: 20, to: 60 }, { from: 20, trip: TRIP }, { trip: TRIP }, {}, { from: 20, board: 'news' as BoardSlug }] satisfies readonly SearchFilter[])(
+  it.each([{ from: 20 }, { from: 20, to: 60 }, { from: 20, trip: TRIP }, { trip: TRIP }, {}, { from: 20, board: 'news' as BoardSlug }, EXCLUDED] satisfies readonly SearchFilter[])(
     'reads only the posts of a thread for %j, whatever the statistics say',
     (filter) => {
       misleadingStats();

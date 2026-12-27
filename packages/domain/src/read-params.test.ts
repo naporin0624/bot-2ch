@@ -9,6 +9,7 @@ import {
   listBoardsQuery,
   listSortSchema,
   MAX_EXCLUDED_BOARDS,
+  MAX_EXCLUDED_TRIPS,
   MAX_SEARCH_CONTEXT,
   listThreadsInput,
   listThreadsQuery,
@@ -243,6 +244,46 @@ describe('search', () => {
   });
 
   const issuesOf = (schema: z.ZodType, value: unknown) => schema.safeParse(value).error?.issues.map((issue) => ({ path: issue.path, message: issue.message }));
+
+  const TRIPS = Array.from({ length: MAX_EXCLUDED_TRIPS + 1 }, (_, i) => `AbCdEfGhI${i}`);
+  const BOARDS = Array.from({ length: MAX_EXCLUDED_BOARDS + 1 }, (_, i) => `board-${i}`);
+
+  it('takes what to exclude as an array, and from a query string as one value or several', () => {
+    const several = { exclude_board: ['news', 'dev'], exclude_trip: ['AbCdEfGh_-', 'AbCdEfGhI0'] };
+
+    expect(searchInput.parse({ query: 'cat', ...several })).toEqual({ query: 'cat', sort: 'relevance', ...several });
+    expect(searchQuery.parse({ q: 'cat', ...several })).toEqual({ q: 'cat', sort: 'relevance', ...several });
+    expect(searchQuery.parse({ q: 'cat', exclude_board: 'news', exclude_trip: 'AbCdEfGh_-' })).toEqual({ q: 'cat', sort: 'relevance', exclude_board: ['news'], exclude_trip: ['AbCdEfGh_-'] });
+    expect(passes(searchInput, { query: 'cat', exclude_trip: 'AbCdEfGh_-' })).toBe(false);
+  });
+
+  it.each([
+    ['exclude_board', BOARDS, 'News'],
+    ['exclude_trip', TRIPS, '◆AbCdEfGhI'],
+  ])('caps %s at 8 different values and checks each', (field, values, wrong) => {
+    expect(values).toHaveLength(9);
+    for (const [schema, query] of [[searchInput, { query: 'cat' }] as const, [searchQuery, { q: 'cat' }] as const]) {
+      expect(passes(schema, { ...query, [field]: values.slice(1) })).toBe(true);
+      expect(passes(schema, { ...query, [field]: values })).toBe(false);
+      expect(passes(schema, { ...query, [field]: [wrong] })).toBe(false);
+      expect(schema.parse({ ...query, [field]: [...values.slice(1), ...values.slice(1)] })).toMatchObject({ [field]: values.slice(1) });
+    }
+  });
+
+  it.each([
+    [{ board: 'news', exclude_board: ['dev'] }, 'exclude_board', 'pass either board or exclude_board, not both'],
+    [{ trip: 'AbCdEfGh_-', exclude_trip: ['AbCdEfGhI0'] }, 'exclude_trip', 'pass either trip or exclude_trip, not both'],
+  ])('rejects %j, naming %s', (scopes, field, message) => {
+    expect(issuesOf(searchInput, { query: 'cat', ...scopes })).toEqual([{ path: [field], message }]);
+    expect(issuesOf(searchQuery, { q: 'cat', ...scopes })).toEqual([{ path: [field], message }]);
+    expect(passes(searchInput, { query: 'cat', ...scopes, [field]: [] })).toBe(true);
+    expect(passes(searchQuery, { q: 'cat', ...scopes, [field]: [] })).toBe(true);
+  });
+
+  it('takes a board without a trip, or a trip without a board', () => {
+    expect(passes(searchInput, { query: 'cat', board: 'news', exclude_trip: ['AbCdEfGh_-'] })).toBe(true);
+    expect(passes(searchInput, { query: 'cat', trip: 'AbCdEfGh_-', exclude_board: ['news'] })).toBe(true);
+  });
 
   it('takes the date, name and attachment filters, and booleans as text from a query string', () => {
     const range = { from_time: '2026-12-01T00:00:00+09:00', to_time: '2026-12-02t00:00:00z' };

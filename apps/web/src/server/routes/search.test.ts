@@ -35,6 +35,17 @@ describe('GET /api/search', () => {
     expect(search).toHaveBeenCalledWith({ query: 'abc', sort: 'new', limit: 5, cursor: 's1_n_1', threadID: THREAD_ID, trip: 'AbCdEfGh_-' });
   });
 
+  it.each([
+    ['exclude_board=news&exclude_trip=AbCdEfGh_-', { excludeBoards: ['news'], excludeTrips: ['AbCdEfGh_-'] }],
+    ['exclude_board=news&exclude_board=dev', { excludeBoards: ['news', 'dev'] }],
+  ])('passes %s', async (excluded, expected) => {
+    const search = vi.fn<SearchService['search']>(() => okAsync({ hits: [], nextCursor: null }));
+
+    await requestApp(`/api/search?q=abc&${excluded}`, { search: { search } });
+
+    expect(search).toHaveBeenCalledExactlyOnceWith({ query: 'abc', sort: 'relevance', ...expected });
+  });
+
   it.each(['keyword', 'semantic', 'hybrid'])('passes mode %s', async (mode) => {
     const search = vi.fn<SearchService['search']>(() => okAsync({ hits: [], nextCursor: null }));
 

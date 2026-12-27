@@ -1,7 +1,7 @@
 import { StorageUnavailableError } from '@bot-2ch/domain/errors';
 import { err, ok, ResultAsync } from 'neverthrow';
 import type { Result } from 'neverthrow';
-import type { SearchFilter, SemanticIndex } from './ports';
+import type { VectorScope, SemanticIndex } from './ports';
 
 export const EMBEDDING_MODEL = '@cf/baai/bge-m3';
 /** The index is created with this many dimensions (README). */
@@ -32,7 +32,9 @@ const vectorsOf = (answer: unknown, texts: number): Result<readonly (readonly nu
     : err(storageError(new Error(`${EMBEDDING_MODEL} did not answer ${texts} vectors of ${EMBEDDING_DIMENSIONS}`)));
 };
 
-const metadataFilterOf = ({ board, threadID, trip, from, to }: Pick<SearchFilter, 'board' | 'threadID' | 'trip' | 'from' | 'to'>): VectorizeVectorMetadataFilter => ({
+const metadataFilterOf = ({ board, excludeBoards, threadID, trip, excludeTrips, from, to }: VectorScope): VectorizeVectorMetadataFilter => ({
+  ...(excludeBoards === undefined ? {} : { board: { $nin: [...excludeBoards] } }),
+  ...(excludeTrips === undefined ? {} : { trip: { $nin: [...excludeTrips] } }),
   ...(board === undefined ? {} : { board: { $eq: board } }),
   ...(threadID === undefined ? {} : { thread: { $eq: threadID } }),
   ...(trip === undefined ? {} : { trip: { $eq: trip } }),

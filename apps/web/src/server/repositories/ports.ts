@@ -290,8 +290,11 @@ export type PostPlace = Pick<SearchRow, 'threadID' | 'no'>;
 /** Which posts may match, besides the text. */
 export type SearchFilter = TimeRange & {
   readonly board?: BoardSlug;
+  /** One or more, like excludeTrips; a post without a trip passes. */
+  readonly excludeBoards?: readonly BoardSlug[];
   readonly threadID?: ThreadID;
   readonly trip?: Trip;
+  readonly excludeTrips?: readonly Trip[];
   /** The whole display name, as stored. */
   readonly authorName?: string;
   /** Only posts with an attachment; false filters nothing. */
@@ -352,6 +355,9 @@ export type PostVector = {
   readonly metadata: { readonly board: BoardSlug; readonly thread: ThreadID; readonly trip?: Trip; readonly at: EpochMillis };
 };
 
+/** The filters the metadata of a vector can answer. */
+export type VectorScope = Pick<SearchFilter, 'board' | 'excludeBoards' | 'threadID' | 'trip' | 'excludeTrips' | 'from' | 'to'>;
+
 export type VectorMatch = { readonly id: string; readonly similarity: number };
 
 /** Workers AI and Vectorize. Writes to the index show up in searches some seconds later. */
@@ -361,7 +367,7 @@ export interface SemanticIndex {
   upsert(vectors: readonly PostVector[]): Storage<void>;
   remove(ids: readonly string[]): Storage<void>;
   /** The at most 100 nearest vectors. Only a first cut: `board` is stale after a move until the cron ran. */
-  nearest(values: readonly number[], filter: Pick<SearchFilter, 'board' | 'threadID' | 'trip' | 'from' | 'to'>): Storage<readonly VectorMatch[]>;
+  nearest(values: readonly number[], filter: VectorScope): Storage<readonly VectorMatch[]>;
 }
 
 /** The embedding state of a post as it was read; `after` (embed_after) tells it from a later version of the row. */

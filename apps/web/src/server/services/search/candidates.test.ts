@@ -82,6 +82,17 @@ describe('semantic', () => {
     expect(seqs(page)).toEqual([[1, 900]]);
   });
 
+  it('hands what is excluded to the index before it picks the nearest, and to D1, on every page', async () => {
+    const { service, search, index } = setup([row(1), row(2)], [match(1, 0.9), match(2, 0.8)]);
+    const excluded = { excludeBoards: [SLUG], excludeTrips: ['AbCdEfGh_-' as Trip] };
+
+    const { nextCursor } = (await service.search({ ...semantic, ...excluded, limit: 1 }))._unsafeUnwrap();
+    await service.search({ ...semantic, ...excluded, limit: 1, cursor: nextCursor ?? undefined });
+
+    expect(index.nearest).toHaveBeenCalledExactlyOnceWith([1, 2], excluded);
+    expect(search.candidates.mock.calls.map(([, filter]) => filter)).toEqual([excluded, excluded]);
+  });
+
   it('answers nothing when the index is empty or its ids are not posts', async () => {
     const { service, search } = setup([], [{ id: 'x', similarity: 1 }]);
 
