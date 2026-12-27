@@ -80,7 +80,7 @@ const query = <T>(label: string, sql: string, params: readonly unknown[], read: 
 
 // A post 1 that names an older thread is taken as started from it; there is no stored link.
 const THREADS = `
-  SELECT t.id, t.created_at, t.rules,
+  SELECT t.id, t.created_at, coalesce(t.rules, '[]') AS rules,
     EXISTS (
       SELECT 1 FROM posts AS opening JOIN threads AS older ON older.created_at < t.created_at
       WHERE opening.thread_id = t.id AND opening.no = 1 AND opening.deleted_at IS NULL

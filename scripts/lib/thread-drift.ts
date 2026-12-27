@@ -16,22 +16,24 @@ const rowsOf = (response: unknown): readonly Fields[] | undefined => {
 /** Every row, or nothing: a row left out would make the numbers wrong. */
 const readAll = <T>(response: unknown, read: (row: Fields) => T | undefined): readonly T[] | undefined => {
   const rows = rowsOf(response);
-  const values = (rows ?? []).map(read).filter((value) => value !== undefined);
-  return values.length === rows?.length ? values : undefined;
+  if (rows === undefined) return undefined;
+  const values = rows.map(read).filter((value) => value !== undefined);
+  return values.length === rows.length ? values : undefined;
 };
 
 export type ThreadRow = { readonly id: string; readonly createdAt: number; readonly maxChars: number | undefined; readonly isFromAnother: boolean };
 
 /** Only a `length` rule of its own: one inside `any` does not have to be met. */
 const maxCharsOf = (rules: string): number | undefined => {
-  const max = readStoredRules(rules).flatMap((rule) => (rule.type === 'length' && 'props' in rule ? [rule.props['max']] : []))[0];
-  return typeof max === 'number' ? max : undefined;
+  const rule = readStoredRules(rules).find(({ type }) => type === 'length');
+  const max = rule !== undefined && 'props' in rule ? rule.props['max'] : undefined;
+  return max === undefined ? undefined : Number(max);
 };
 
 export const threadsOf = (response: unknown): readonly ThreadRow[] | undefined =>
   readAll(response, ({ id, created_at: createdAt, rules, from_another: fromAnother }) =>
-    typeof id === 'string' && typeof createdAt === 'number' && typeof fromAnother === 'number' && (rules === null || typeof rules === 'string')
-      ? { id, createdAt, maxChars: rules === null ? undefined : maxCharsOf(rules), isFromAnother: fromAnother === 1 }
+    typeof id === 'string' && typeof createdAt === 'number' && typeof fromAnother === 'number' && typeof rules === 'string'
+      ? { id, createdAt, maxChars: maxCharsOf(rules), isFromAnother: fromAnother === 1 }
       : undefined,
   );
 
@@ -50,10 +52,11 @@ export const postsOf = (response: unknown): readonly PostRow[] | undefined => re
 
 export const countOf = (response: unknown): number | undefined => readAll(response, ({ n }) => (typeof n === 'number' ? n : undefined))?.[0];
 
-const RFC_3339 = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
+/** Without a zone, a time would be read in the zone of this machine. */
+const ZONE = /Z|[+-]\d+:/;
 
 export const timeOf = (text: string): number | undefined => {
-  const time = RFC_3339.test(text) ? Date.parse(text) : Number.NaN;
+  const time = ZONE.test(text) ? Date.parse(text) : Number.NaN;
   return Number.isNaN(time) ? undefined : time;
 };
 
@@ -62,12 +65,12 @@ export type MeasuredThread = ThreadRow & { readonly openingChars: number | undef
 const isWithin = ({ since, until }: Period, time: number): boolean => time >= since && time < until;
 
 /** Oldest first. Before `split` no rule was checked, so no post there was near its limit. */
-export const measureThreads = (threads: readonly ThreadRow[], posts: readonly PostRow[], split: number | undefined): readonly MeasuredThread[] =>
+export const measureThreads = (threads: readonly ThreadRow[], posts: readonly PostRow[], split = 0): readonly MeasuredThread[] =>
   threads
     .toSorted((a, b) => a.createdAt - b.createdAt)
     .map((thread) => {
       const own = posts.filter(({ threadID }) => threadID === thread.id);
-      const measured = measurePosts(own, thread.maxChars).map((post) => (split !== undefined && post.createdAt < split ? { ...post, nearLimit: undefined } : post));
+      const measured = measurePosts(own, thread.maxChars).map((post) => (post.createdAt < split ? { ...post, nearLimit: undefined } : post));
       return { ...thread, openingChars: own.find(({ no }) => no === 1)?.chars, measured };
     });
 

@@ -4,7 +4,7 @@ import { countOf, driftLines, postsOf, sampleLinesOf, threadsOf, timeOf } from '
 const at = (text: string) => Date.parse(text);
 const answer = (...results: readonly unknown[]) => [{ results, success: true }];
 
-const threadRow = { id: 'A', created_at: at('2026-12-21T00:00:00Z'), rules: null, from_another: 0 };
+const threadRow = { id: 'A', created_at: at('2026-12-21T00:00:00Z'), rules: '[]', from_another: 0 };
 const postRow = { thread_id: 'A', no: 2, seq: 9, created_at: 5, chars: 12, author: 3, reply_to: '1,4' };
 
 describe('threadsOf', () => {
@@ -13,7 +13,7 @@ describe('threadsOf', () => {
     ['a limit beside another rule', JSON.stringify([{ type: 'reply' }, { type: 'length', props: { max: 80 } }]), 80],
     ['only a minimum', JSON.stringify([{ type: 'length', props: { min: 5 } }]), undefined],
     ['another rule', JSON.stringify([{ type: 'lines', props: { max: 3 } }]), undefined],
-    ['no rules', null, undefined],
+    ['no rules', '[]', undefined],
   ])('reads a thread with %s', (_, rules, maxChars) => {
     expect(threadsOf(answer({ ...threadRow, rules, from_another: 1 }))).toEqual([{ id: 'A', createdAt: threadRow.created_at, maxChars, isFromAnother: true }]);
   });
@@ -79,8 +79,8 @@ describe('driftLines', () => {
   const split = at('2026-12-23T00:00:00Z');
   const window = { since: at('2026-12-21T00:00:00Z'), until: at('2026-12-29T00:00:00Z') };
   const threads = [
-    { id: 'A', createdAt: at('2026-12-21T00:00:00Z'), maxChars: 100, isFromAnother: false },
     { id: 'B', createdAt: at('2026-12-28T00:00:00Z'), maxChars: undefined, isFromAnother: true },
+    { id: 'A', createdAt: at('2026-12-21T00:00:00Z'), maxChars: 100, isFromAnother: false },
     { id: 'C', createdAt: at('2026-12-28T12:00:00Z'), maxChars: undefined, isFromAnother: false },
   ];
   const post = (threadID: string, no: number, createdAt: string, replyTo: readonly number[], chars: number, author = 1) => ({
@@ -99,6 +99,7 @@ describe('driftLines', () => {
     post('A', 4, '2026-12-24T00:00:00Z', [3], 20),
     post('B', 1, '2026-12-28T00:00:00Z', [], 30),
     post('B', 2, '2026-12-28T06:00:00Z', [], 40, 3),
+    post('B', 3, '2026-12-28T07:00:00Z', [], 40, 3),
     post('C', 1, '2026-12-28T12:00:00Z', [], 50),
   ];
   const lines = driftLines({ threads, posts, window, split, minPosts: 1 }).map((line) => line.split('\t'));
@@ -125,9 +126,9 @@ describe('driftLines', () => {
       ['T1', 'all', '8.0', '3', '0.4', '2', '3', '4', '0%', '100%', '95', '95', '50%', '777', 'no'],
       ['T1', 'before', '2.0', '1', '0.5', '1', '2', '2', '0%', '100%', '95', '95', '-', '777', 'no'],
       ['T1', 'after', '6.0', '2', '0.3', '2', '3.5', '4', '0%', '100%', '57.5', '95', '50%', '777', 'no'],
-      ['T2', 'all', '1.0', '1', '1.0', '1', '1', '1', '0%', '0%', '40', '40', '-', '30', 'yes'],
+      ['T2', 'all', '1.0', '2', '2.0', '1', '1', '1', '0%', '0%', '40', '40', '-', '30', 'yes'],
       ['T2', 'before', '0.0', '0', '-', '0', '-', '-', '-', '-', '-', '-', '-', '30', 'yes'],
-      ['T2', 'after', '1.0', '1', '1.0', '1', '1', '1', '0%', '0%', '40', '40', '-', '30', 'yes'],
+      ['T2', 'after', '1.0', '2', '2.0', '1', '1', '1', '0%', '0%', '40', '40', '-', '30', 'yes'],
     ]);
   });
 
@@ -154,18 +155,21 @@ describe('driftLines', () => {
       ],
       ['2026-12-21T00:00:00Z', '2026-12-23T00:00:00Z', '2.0', '1', '0.5', '1', '2', '2', '0%', '100%', '95', '95', '-', '1', '0', '0'],
       ['2026-12-23T00:00:00Z', '2026-12-27T15:00:00Z', '4.6', '2', '0.4', '2', '3.5', '4', '0%', '100%', '57.5', '95', '50%', '0', '0', '0'],
-      ['2026-12-27T15:00:00Z', '2026-12-29T00:00:00Z', '1.4', '1', '0.7', '1', '1', '1', '0%', '0%', '40', '40', '-', '2', '1', '1'],
+      ['2026-12-27T15:00:00Z', '2026-12-29T00:00:00Z', '1.4', '2', '1.5', '1', '1', '1', '0%', '0%', '40', '40', '-', '2', '1', '2'],
     ]);
   });
 
   it('gives one line per thread, and the limit from the start, without a split', () => {
-    const whole = driftLines({ threads, posts, window, split: undefined, minPosts: 2 }).map((line) => line.split('\t'));
+    const whole = driftLines({ threads, posts, window, split: undefined, minPosts: 3 }).map((line) => line.split('\t'));
     expect(whole.slice(1, 3)).toEqual([['T1', 'all', '8.0', '3', '0.4', '2', '3', '4', '0%', '100%', '95', '95', '67%', '777', 'no'], ['']]);
   });
 
   it('counts only the posts of the window, in chains that start before it', () => {
     const late = driftLines({ threads, posts, window: { since: at('2026-12-23T12:00:00Z'), until: window.until }, split: undefined, minPosts: 1 }).map((line) => line.split('\t'));
     expect(late[1]?.slice(0, 8)).toEqual(['T1', 'all', '5.5', '1', '0.2', '1', '4', '4']);
+    expect(late[2]?.[0]).toBe('T2');
+    const busy = driftLines({ threads, posts, window: { since: at('2026-12-23T12:00:00Z'), until: window.until }, split: undefined, minPosts: 2 }).map((line) => line.split('\t'));
+    expect(busy[1]?.slice(0, 4)).toEqual(['T1', 'all', '1.0', '2']);
   });
 
   it('says so when post 1 is deleted', () => {

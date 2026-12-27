@@ -33,6 +33,16 @@ describe('driftPeriodsOf', () => {
   });
 });
 
+describe('driftPeriodsOf at the edges', () => {
+  it('keeps the periods in order when the split comes after a Monday, and ends on a Monday without an empty week', () => {
+    expect(shown(driftPeriodsOf({ since: at('2026-12-18T00:00:00Z'), until: at('2026-12-27T15:00:00Z'), split: at('2026-12-22T00:00:00Z') }))).toEqual([
+      ['2026-12-18T00:00:00.000Z', '2026-12-20T15:00:00.000Z'],
+      ['2026-12-20T15:00:00.000Z', '2026-12-22T00:00:00.000Z'],
+      ['2026-12-22T00:00:00.000Z', '2026-12-27T15:00:00.000Z'],
+    ]);
+  });
+});
+
 describe('daysWithin', () => {
   const period = { since: at('2026-12-20T00:00:00Z'), until: at('2026-12-24T00:00:00Z') };
 

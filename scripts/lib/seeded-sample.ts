@@ -7,8 +7,8 @@ export const seededSample = <T>(items: readonly T[], count: number, seed: string
       item,
       rank: createHash('sha256')
         .update(`${seed}:${keyOf(item)}`)
-        .digest('hex'),
+        .digest(),
     }))
-    .toSorted((a, b) => (a.rank < b.rank ? -1 : 1))
+    .toSorted((a, b) => Buffer.compare(a.rank, b.rank))
     .slice(0, count)
     .map(({ item }) => item);

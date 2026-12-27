@@ -14,6 +14,10 @@ describe('seededSample', () => {
     expect(seededSample(items, 5, 'b', same)).not.toEqual(seededSample(items, 5, 'a', same));
   });
 
+  it('keeps to the picks of earlier runs', () => {
+    expect(seededSample(items, 3, 'a', same)).toEqual(['post-191', 'post-58', 'post-94']);
+  });
+
   it('spreads over the items', () => {
     const picked = seededSample(items, 100, 'a', same).filter((item) => items.indexOf(item) < 100).length;
     expect(picked).toBeGreaterThan(30);
