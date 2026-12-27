@@ -213,6 +213,7 @@ describe('createEmbeddingRepository', () => {
       embedding: { kind: 'pending', attempts: 0 },
       after: 0,
       board: SLUG,
+      title: 't',
       trip: TRIP,
       createdAt: NOW + 1,
       source: { kind: 'text', text: 'one' },

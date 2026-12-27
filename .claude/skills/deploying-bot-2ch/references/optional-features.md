@@ -16,7 +16,7 @@ If `BOT2CH_SHARE_DOMAIN` is missing from the list and the user wants public link
 
 `BOT2CH_VECTORIZE_INDEX` names an index that must exist, with its metadata indexes `board`, `thread`, `trip` (string) and `at` (number), before the first deploy that has the variable: vectors stored earlier are never found through a later metadata index. `docs/deploy.md`'s "Semantic search" has the commands; add `--profile "${BOT2CH_CF_PROFILE:?}"` to each. Creating them needs the user's yes, and the user adds the variable to the env file. Without it `search` answers `semantic` and `hybrid` by keyword with `fallback: "semantic_off"`.
 
-After replacing the index, embed everything again with the SQL in `docs/deploy.md`'s "Semantic search".
+After replacing the index, or deploying (or going back to) a version that embeds another text, embed everything again with the SQL in `docs/deploy.md`'s "Semantic search".
 
 ## Push notifications
 

@@ -16,6 +16,7 @@ const row = (no: number, text = `post ${no}`, fields: Partial<EmbeddableRow> = {
   embedding: { kind: 'pending', attempts: 0 },
   after: 0,
   board: SLUG,
+  title: 'T',
   trip: null,
   createdAt: NOW - no,
   source: { kind: 'text', text },
@@ -77,11 +78,11 @@ describe('embedPost', () => {
 
     expect(await service.embedPost({ threadID: THREAD_ID, no: post.no })).toEqual(ok(undefined));
 
-    expect(index.embed).toHaveBeenCalledExactlyOnceWith(['a'.repeat(1024), 'a']);
+    expect(index.embed).toHaveBeenCalledExactlyOnceWith([`T\n${'a'.repeat(1024)}`, 'T\na']);
     const metadata = { board: SLUG, thread: THREAD_ID, trip: TRIP, at: NOW - 3 };
     expect(index.upsert).toHaveBeenCalledExactlyOnceWith([
-      { id: `${THREAD_ID}:3:0`, values: [1024], metadata },
-      { id: `${THREAD_ID}:3:1`, values: [1], metadata },
+      { id: `${THREAD_ID}:3:0`, values: [1026], metadata },
+      { id: `${THREAD_ID}:3:1`, values: [3], metadata },
     ]);
     expect(marks()).toEqual([{ row: post, next: { kind: 'embedded' }, after: 4 }]);
     expect(steps).toEqual(['embed', 'upsert', 'mark']);
@@ -120,7 +121,7 @@ describe('embedPost', () => {
     await service.embedPost({ threadID: THREAD_ID, no: 1 as PostNo });
 
     expect(bodies.find).toHaveBeenCalledExactlyOnceWith('bodies/x');
-    expect(index.embed).toHaveBeenCalledWith(['long body']);
+    expect(index.embed).toHaveBeenCalledWith(['T\nlong body']);
   });
 
   it('leaves a post whose body is missing to the cron, which counts it', async () => {
@@ -164,7 +165,7 @@ describe('embedPending', () => {
     expect(await service.embedPending(NOW)).toEqual(ok(undefined));
 
     expect(rows.listPending).toHaveBeenCalledExactlyOnceWith(NOW, PAGE_POSTS);
-    expect(index.embed).toHaveBeenCalledExactlyOnceWith(['post 1', 'post 2']);
+    expect(index.embed).toHaveBeenCalledExactlyOnceWith(['T\npost 1', 'T\npost 2']);
     expect(marks().map(({ row: { no }, next }) => [no, next.kind])).toEqual([
       [1, 'embedded'],
       [2, 'embedded'],
@@ -213,7 +214,7 @@ describe('embedPending', () => {
     await service.embedPending(NOW);
 
     expect(marks()[0]?.next).toEqual({ kind: 'abandoned' });
-    expect(index.embed.mock.calls).toEqual([[['poison']], [[PROBE_TEXT]]]);
+    expect(index.embed.mock.calls).toEqual([[['T\npoison']], [[PROBE_TEXT]]]);
     expect(PROBE_TEXT).toBe('ok');
   });
 
@@ -233,7 +234,7 @@ describe('embedPending', () => {
 
     expect(await service.embedPending(NOW)).toEqual(err(down));
 
-    expect(index.embed.mock.calls).toEqual([[['post 1', 'post 2']], [[PROBE_TEXT]]]);
+    expect(index.embed.mock.calls).toEqual([[['T\npost 1', 'T\npost 2']], [[PROBE_TEXT]]]);
     expect(rows.mark).not.toHaveBeenCalled();
   });
 

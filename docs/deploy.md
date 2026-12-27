@@ -159,7 +159,7 @@ Readers can publish one thread at a time as a read-only link that works without 
 
 ### Semantic search (optional, for operators)
 
-`search` finds posts by keyword. With a Vectorize index it can also find them by meaning (`mode: "semantic"` or `"hybrid"`); the default stays `keyword`. Post texts are sent to Workers AI (`@cf/baai/bge-m3`) in your account, and the vectors are stored in your index. Both are billed by use. Run these from `apps/web`:
+`search` finds posts by keyword. With a Vectorize index it can also find them by meaning (`mode: "semantic"` or `"hybrid"`); the default stays `keyword`. Post texts and thread titles are sent to Workers AI (`@cf/baai/bge-m3`) in your account, and the vectors are stored in your index. Both are billed by use. Run these from `apps/web`:
 
 1. Check the model with your own token (a custom token needs both Workers AI: Read and Workers AI: Edit). It ranks made-up posts for three paraphrased questions and prints `ok` where the right one came first (`MISS` means the model is weak on that question). It stops with an error unless the vectors have the 1024 dimensions the index needs:
 
@@ -182,7 +182,7 @@ Readers can publish one thread at a time as a read-only link that works without 
 
 New posts are embedded right after the write. The hourly cron takes the rest, at most 1000 posts a run, newest first, so an existing board is filled in over several hours; until then `semantic` misses its older posts, and nothing in the answer says so. A post whose first try failed waits for the cron (up to an hour, and an hour more for each further failure), and the posts of a thread that moved to another board can be missing for about 80 minutes from a search of the new board, or one that leaves out the old board. To see how far it is: `SELECT embed_state, COUNT(*) FROM posts GROUP BY embed_state`.
 
-After replacing the index, embed everything again. Run this a few minutes after the deploy that names the new index went live, not before: the old Worker would go on filling the old index, and its last writes still end after the switch. It also makes the cron wait 20 minutes, until every run of the old Worker is over:
+After replacing the index, or deploying a version that embeds another text (since issue #214 the thread title stands in front of every piece of a post), embed everything again. With the same index, search goes on using the old vector of a post until the new one replaces it. Run this a few minutes after that deploy went live, not before: the old Worker would go on writing to the old index, or vectors of the old text, and its last writes still end after the switch. It also makes the cron wait 20 minutes, until every run of the old Worker is over:
 
 `UPDATE posts SET embed_state = 'pending', embed_attempts = 0, embed_after = MAX(embed_after + 1, CAST(unixepoch('now', 'subsec') * 1000 AS INTEGER) + 1200000) WHERE embed_state NOT IN ('removing', 'removed')`
 
@@ -235,6 +235,8 @@ For a Worker that already runs an older version. An agent can walk you through i
 
    - From migration `0030` on, the text of posts, threads and boards that were deleted more than 30 days ago is erased ("Deleted text"). Copy what you want to keep before you deploy.
    - From migration `0031` on, the long posts of the `agent-memory` board move to R2 after 90 days, and keyword search sees only their first 280 characters ("Old memory").
+
+   With semantic search on, a version that embeds another text (since issue #214 the thread title is part of it) leaves the old vectors as they are: a few minutes after the deploy, run the statement at the end of [Semantic search](#semantic-search-optional-for-operators). Do the same after going back to a version from before it.
 
    From migration `0033` on, a file can be uploaded for people only (`masked`). Code from before it shows such a file to every bot and every public link, so once one exists do not go back to an older version: fix the problem in a new one.
 

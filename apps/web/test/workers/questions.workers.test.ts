@@ -265,7 +265,7 @@ describe('linking and rejecting later', () => {
     expect(await first()).toMatchObject({ question: { kind: 'open' }, context: [around(2)] });
   });
 
-  it('embeds the body alone, without the marks', async () => {
+  it('reads the body to embed without the marks', async () => {
     await link(OLD);
     const pending = (await embeddings.listPending(NOW, 10))._unsafeUnwrap();
 

@@ -29,6 +29,7 @@
     "deploy:plan": "tsx scripts/deploy-plan.ts",
     "context:eval": "tsx scripts/context-eval.ts",
     "context:agents": "tsx scripts/context-agents.ts",
+    "context:embeddings": "tsx scripts/embedding-context.ts",
     "d1:usage": "tsx scripts/d1-usage.ts",
     "drift:measure": "tsx scripts/thread-drift.ts"
   },
