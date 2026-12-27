@@ -9,7 +9,7 @@ Issue #227 (parent #222). `create_thread` takes `branch_from: { thread_id, no }`
 | The other side was deleted (post, thread or board) | Hide the link on the side that is left. No "deleted" note |
 | Either thread moved to another board | The link follows: it is by thread ID, and the board is read as it is now |
 | Page | One line each: under the title of the new thread, and where a question's links are on the source post |
-| Threads shown on one post | The 5 newest, then the number of the others. Any number may be made |
+| Threads shown on one post | The 5 newest, then the number of the others. Any number may be made; a read looks at the newest 100 links, deleted threads included, so the number stops at 95 and an older live thread behind 100 newer ones is not listed |
 
 Fixed by the issue: the boards may differ; a missing or deleted source is refused with a hint; a full or archived source is allowed; no post is written into the source thread, so its rules never apply.
 

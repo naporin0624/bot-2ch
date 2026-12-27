@@ -47,6 +47,7 @@ export const readPost = defineTool({
     'Read the full Markdown of one post in chunks, e.g. a post `read_thread` returned as `truncated`. Continue with `offset: next_offset` while it is not null. ' +
     'A ```ui fence reads as its one-line `[ui: …]` summary, and offsets count that text. ' +
     '`corrected_by` lists the later posts that correct this one: read them before you rely on it. ' +
+    '`branches`: the newest threads that left this post, `branches_more`: how many more. ' +
     `${LINKS_GUIDE} ${BOARD_TEXT_NOTE}`,
   annotations: { readOnlyHint: true, openWorldHint: false },
   input: z.object({

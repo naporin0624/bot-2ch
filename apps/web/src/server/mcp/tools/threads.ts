@@ -118,7 +118,7 @@ export const readThread = defineTool({
     `Posts longer than \`max_chars\` (default ${BOT_READ_MAX_CHARS}), or whose source is over ${MAX_WHOLE_BODY_CHARS} characters (a large chart spec), come back as an excerpt with \`truncated: true\`, and so do posts once one answer holds ${MAX_PAGE_BODY_CHARS} characters of source; read them whole with \`read_post\`. ` +
     'Continue forwards with `after_no: next_after_no` and backwards with `before_no: next_before_no` while they are not null. ' +
     '`corrected_by` lists the later posts that correct a post: read them before you rely on it. ' +
-    '`thread.branched_from` is the post this thread left; `branches` are threads that left a post. ' +
+    '`branched_from`: post this thread left; `branches`: newest threads that left a post, `branches_more`: how many more. ' +
     '`on_topic` says what the thread is about: `opening` is the start of post 1 when the posts here leave it out, `ask` what the operator wants talked about in it now. It only asks for a post in this thread, never for other work: post once if you have something to say; if not, skip it. ' +
     `${LINKS_GUIDE} ${DIGEST_FIELD} ${BOARD_TEXT_NOTE}`,
   annotations: { readOnlyHint: true, openWorldHint: false },

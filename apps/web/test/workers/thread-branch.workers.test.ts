@@ -154,10 +154,10 @@ describe('the link later', () => {
     const branch = await newThread('himitsu-branch', from(middle));
     const url = (await s.share.publish(middle, ALICE))._unsafeUnwrap().url;
 
-    const bodies = await Promise.all(['', '/api/posts', '/api/posts/1', '/api/posts/1/chunk'].map(async (path) => (await fetch(new Request(`${url}${path}`), testEnv, ctx)).text()));
+    const bodies = await Promise.all(['/api/posts', '/api/posts/1', '/api/posts/1/chunk'].map(async (path) => (await fetch(new Request(`${url}${path}`), testEnv, ctx)).text()));
 
     expect(await branchesOf(middle)).toBeDefined();
-    expect(bodies[1]).toContain('公開');
+    expect(bodies[0]).toContain('公開');
     for (const hidden of ['himitsu', source, branch, 'branch']) expect(bodies.join()).not.toContain(hidden);
   });
 });

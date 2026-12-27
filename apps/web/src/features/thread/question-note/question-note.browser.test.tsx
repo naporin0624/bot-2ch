@@ -21,9 +21,9 @@ describe('QuestionNote', () => {
 
   it.each([320, 375, 1280])('keeps five threads that left the post, and the number of the others, on the page at %i px', async (width) => {
     await page.viewport(width, 800);
-    await render(<PostWith links={branchesTo([LONG_TITLE, MIXED_TITLE, 'D1', LONG_TITLE, 'メモ'], 1000)} />);
+    await render(<PostWith links={branchesTo([LONG_TITLE, MIXED_TITLE, 'D1', LONG_TITLE, 'メモ'], 95)} />);
 
-    await expect.element(page.getByText('ほか 1000 本', { exact: true })).toBeVisible();
+    await expect.element(page.getByText('ほか 95 本', { exact: true })).toBeVisible();
     expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(width);
     const links = page
       .getByRole('link')

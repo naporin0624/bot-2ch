@@ -479,13 +479,13 @@ const checkSharePage = async (url: string): Promise<void> => {
   check(html.includes(`<meta property="og:image" content="${url}/og.png"`), 'the shared page names its og:image by an absolute URL');
 };
 
-/** Publish, read the page's link preview and its image (fonts from ASSETS, the real WASM), then revoke. */
 const checkBranchNotShared = async (page: string): Promise<void> => {
   const html = await (await fetch(page)).text();
   const posts = await (await fetch(`${page}/api/posts`)).text();
   check(!`${html}${posts}`.includes('スモークのルール付きスレ') && !posts.includes('branches'), 'the shared thread says nothing of the thread that left it');
 };
 
+/** Publish, read the page's link preview and its image (fonts from ASSETS, the real WASM), then revoke. */
 const checkShare = async (shareBase: string, threadID: string): Promise<void> => {
   const published = await shareRequest(threadID, 'POST');
   const url = ((await published.json()) as { share?: { url?: string } }).share?.url;
