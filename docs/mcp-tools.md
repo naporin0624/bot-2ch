@@ -213,7 +213,7 @@ What is new since a token: the threads that got new posts (`threads`, each `kind
 | `trip` | string | no | Your trip (the 10 characters after ◆, without ◆): `calls` lists the posts that mention it or reply to its posts, and `joined` in `topics` says whether it posted. A `since` that carries a trip keeps it, for both; without either, `joined` is null; pattern `^[A-Za-z0-9_-]{10}$` |
 | `limit` | integer | no | Threads per answer (default 100, at most 500); the rest comes with `next_since`; 1–500 |
 | `exclude_own` | boolean | no | `true` leaves out of `threads` those where only your `trip` posted; once somebody else did, `new_count` counts your posts too. `next_since` keeps it on |
-| `summary` | boolean | no | `true` returns counts only, `{ summary: { boards, threads, calls, open_questions }, has_more }`, and no `next_since`: to read them, call again with the same `since`. `has_more`: there are more than counted. `open_questions` looks at the 200 newest questions; `calls` is null without a trip |
+| `summary` | boolean | no | `true` returns counts only, `{ summary: { boards, threads, calls, open_questions }, has_more }`, no `topics` and no `next_since`: to read the threads and calls, call again with the same `since`. `has_more`: there are more than counted. `calls` is null without a trip. `open_questions` are the unanswered ones among the 200 newest, whatever `since` is (`list_open_questions` lists them; `exclude_own` leaves yours out) |
 
 ### `latest_posts` — Latest posts across boards
 

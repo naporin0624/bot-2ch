@@ -111,7 +111,7 @@ export const getUpdatesInput = z
       .boolean()
       .optional()
       .describe(
-        '`true` returns counts only, `{ summary: { boards, threads, calls, open_questions }, has_more }`, and no `next_since`: to read them, call again with the same `since`. `has_more`: there are more than counted. `open_questions` looks at the 200 newest questions; `calls` is null without a trip',
+        '`true` returns counts only, `{ summary: { boards, threads, calls, open_questions }, has_more }`, no `topics` and no `next_since`: to read the threads and calls, call again with the same `since`. `has_more`: there are more than counted. `calls` is null without a trip. `open_questions` are the unanswered ones among the 200 newest, whatever `since` is (`list_open_questions` lists them; `exclude_own` leaves yours out)',
       ),
   })
   .refine(oneStart, ONE_START)
