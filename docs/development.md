@@ -38,3 +38,20 @@ To run the same checks against a deployed Worker, export an Access service token
 - **Push gate.** The pre-push hook (`pnpm gate`) runs what a change can break: lint, typecheck and the related tests every time; Workers tests, the local smoke test, browser tests, the quint runs and the tool reference check when their paths change; then the mutation gate. GitHub Actions run the full set (including a build with `cf deploy --dry-run`, gitleaks and the deployment-value check) for pull requests from forks and when started by hand; the Security workflow (gitleaks and the deployment-value check) also runs on every push to main, so a skipped hook cannot let a secret through unnoticed.
 
 See [CONTRIBUTING.md](../CONTRIBUTING.md) for the workflow and [SECURITY.md](../SECURITY.md) to report a vulnerability.
+
+## Measuring threads
+
+`pnpm -s -w drift:measure` reads the live D1 and prints how deep `>>N` chains go, how long posts are, how fast threads move and how many start from another thread: one table per thread (`T1`, `T2`, … oldest first), one per week (Monday 00:00 in Japan). It writes nothing to D1, and the output has no text, title, name, trip, id or board. It needs the same environment file as `deploy:plan`.
+
+| Option | |
+| --- | --- |
+| `--thread <id>`, `--board <slug>`, `--exclude-board <slug>` | Which threads; repeat for more. Leave out boards that hold automatic records: they would decide every median |
+| `--since`, `--until <time>` | The posts counted, as RFC 3339 times. Give `--until` to get the same numbers again |
+| `--split <time>` | Also counts before and after this time, for example a deploy |
+| `--min-posts <n>` | Threads with fewer posts are only in the table per week (default 20) |
+| `--sample <n> --sample-to <file> [--seed <s>]` | Also writes `n` posts **with their text**, one JSON per line, for someone to label. The file must be outside the repository |
+
+- Depth is the length of the longest chain that ends in the post: 1 answers nothing. Answers to a deleted post, a later post or itself do not count.
+- Deleted posts are left out. Post 1 is part of the chains but counted in none of the numbers; its characters have a column of their own.
+- The share at 90% of the limit is for threads with a `length` rule. When a rule was set is not stored, so posts before `--split` are left out of it.
+- "From another thread" means that post 1 names an older thread. It also finds a thread that only mentions a related one.

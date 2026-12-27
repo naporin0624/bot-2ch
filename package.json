@@ -27,7 +27,8 @@
     "gate": "tsx scripts/push-gate.ts",
     "ship": "tsx scripts/ship.ts",
     "deploy:plan": "tsx scripts/deploy-plan.ts",
-    "d1:usage": "tsx scripts/d1-usage.ts"
+    "d1:usage": "tsx scripts/d1-usage.ts",
+    "drift:measure": "tsx scripts/thread-drift.ts"
   },
   "lint-staged": {
     "*.{ts,tsx,mts,mjs}": [
