@@ -3,12 +3,14 @@ import type { ChildProcess } from 'node:child_process';
 import { mkdirSync, openSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { LOCAL_D1_ID } from '../../apps/web/src/config/deployment';
+import { environmentOf, stopOnExit } from './children';
 
 // Runs the Worker of apps/web/test/context-eval on an empty local D1, on this machine only.
 
 const ROOT = join(import.meta.dirname, '../..');
 const WEB = join(ROOT, 'apps/web');
-const LOCAL_D1_ID = '00000000-0000-4000-8000-000000000000';
+const PASSED_ON = ['PATH', 'HOME', 'TMPDIR', 'LANG'];
 const START_TRIES = 240;
 
 export type ContextServer = { readonly url: string; readonly stop: () => void };
@@ -53,14 +55,14 @@ export const startContextServer = async (modelURL: string, now: number): Promise
   const child = spawn(
     process.execPath,
     [join(WEB, 'node_modules/vite/bin/vite.js'), 'dev', '--config', join(WEB, 'test/context-eval/vite.config.ts'), '--port', String(port), '--strictPort', '--host', '127.0.0.1'],
-    { cwd: WEB, env: { ...process.env, CONTEXT_EVAL_MODEL_URL: modelURL, CONTEXT_EVAL_NOW: String(now), CONTEXT_EVAL_STATE_DIR: state }, stdio: ['ignore', output, output] },
+    { cwd: WEB, env: { ...environmentOf(PASSED_ON), CONTEXT_EVAL_MODEL_URL: modelURL, CONTEXT_EVAL_NOW: String(now), CONTEXT_EVAL_STATE_DIR: state }, stdio: ['ignore', output, output] },
   );
   const stop = (): void => {
     child.kill();
     rmSync(state, { recursive: true, force: true });
     rmSync(log, { force: true });
   };
-  process.once('exit', stop);
+  stopOnExit(stop);
 
   if (await comesUp(url, child)) return { url, stop };
   const said = readFileSync(log, 'utf8').slice(-2000);

@@ -3,7 +3,7 @@ import { bindings, defineConfig } from 'cf/config';
 import { LOCAL_D1_ID } from '../../src/config/deployment.ts';
 import * as entrypoint from './worker.ts' with { type: 'cf-worker' };
 
-// The Worker of `pnpm context:eval`: the real app on a local D1, never deployed. Limits are those of cloudflare.config.ts.
+// The Worker of `pnpm context:eval`: the real app on a local D1, never deployed. Size limits are those of cloudflare.config.ts.
 export default defineConfig({
   worker: {
     name: 'bot-2ch-context-eval',

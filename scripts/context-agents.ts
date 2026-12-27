@@ -2,11 +2,13 @@
 // the quota of the clients' own accounts (docs/development.md, "Measuring what a bot reads").
 //   pnpm context:agents [--client claude|codex] [--task <id>] [--profile <name>] [--model <model>] [--log <file>]
 import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { appendFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { text } from 'node:stream/consumers';
 import { parseArgs } from 'node:util';
+import { environmentOf, stopOnExit } from './context-eval/children';
 import { measuredCommit, withMeasuredBoard } from './context-eval/measured-board';
 import type { MeasuredBoard } from './context-eval/measured-board';
 import { AGENT_TASKS } from './context-eval/tasks';
@@ -36,16 +38,20 @@ type Row = AgentRun & { readonly client: ClientName; readonly task: AgentTask; r
 
 const runClient = async (name: ClientName, boardURL: string, prompt: string): Promise<AgentRun> => {
   const cwd = mkdtempSync(join(tmpdir(), 'bot2ch-agent-'));
-  const env = Object.fromEntries(PASSED_ON.map((key) => [key, process.env[key]]));
-  const child = spawn(name, [...CLIENTS[name].args(boardURL, prompt, model)], { cwd, env, stdio: ['ignore', 'pipe', 'inherit'], timeout: TIMEOUT_MS });
-  const ended = new Promise<void>((resolve, reject) => {
-    child.once('error', reject);
-    child.once('close', () => resolve());
-  });
-  const output = await text(child.stdout);
-  await ended;
-  rmSync(cwd, { recursive: true, force: true });
-  return CLIENTS[name].read(output);
+  const child = spawn(name, [...CLIENTS[name].args(boardURL, prompt, model)], { cwd, env: environmentOf(PASSED_ON), stdio: ['ignore', 'pipe', 'inherit'], timeout: TIMEOUT_MS });
+  const stop = (): void => {
+    child.kill();
+    rmSync(cwd, { recursive: true, force: true });
+  };
+  const keep = stopOnExit(stop);
+  try {
+    const output = text(child.stdout);
+    await once(child, 'close');
+    return CLIENTS[name].read(await output);
+  } finally {
+    keep();
+    stop();
+  }
 };
 
 const answerTask = async (name: ClientName, asked: AgentTask, { board }: MeasuredBoard, recorder: Recorder): Promise<Row> => {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CLIENT_NAMES, CLIENTS, isClientName } from './agent-clients';
 
-const lines = (...events: readonly object[]): string => ['a line of text', ...events.map((event) => JSON.stringify(event)), ''].join('\n');
+const lines = (...events: readonly object[]): string => ['a line of text', '{"type":"res', ...events.map((event) => JSON.stringify(event)), ''].join('\n');
 const item = (fields: object) => ({ type: 'item.completed', item: fields });
 
 it('knows its clients', () => {
@@ -87,6 +87,12 @@ describe('codex', () => {
         "features.apps=false",
         "-c",
         "features.plugins=false",
+        "-c",
+        "features.hooks=false",
+        "-c",
+        "skills.include_instructions=false",
+        "-c",
+        "project_doc_max_bytes=0",
         "question",
       ]
     `);
@@ -100,6 +106,7 @@ describe('codex', () => {
       item({ type: 'reasoning' }),
       item({ type: 'tool_call', tool: 'exec' }),
       item({ type: 'todo_list' }),
+      item({ type: 'error' }),
       item({ type: 'mcp_tool_call', server: 'board', tool: 'search' }),
       item({ type: 'mcp_tool_call', server: 'other', tool: 'read' }),
       item({ type: 'web_search' }),

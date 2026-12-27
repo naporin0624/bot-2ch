@@ -25,10 +25,10 @@ const readsOf = (board: SeededBoard): readonly Read[] => {
   ];
 };
 
-const LISTS = ['posts', 'threads', 'mentions', 'boards'] as const;
+const LISTS = ['posts', 'threads', 'calls', 'mentions', 'boards'] as const;
 const itemsIn = (answer: Readonly<Record<string, unknown>>): string => {
-  const list = LISTS.map((name) => answer[name]).find(Array.isArray);
-  return list === undefined ? '1' : String(list.length);
+  const lists = LISTS.map((name) => answer[name]).filter(Array.isArray);
+  return lists.length === 0 ? '1' : lists.map((list) => list.length).join(' + ');
 };
 
 const count = (value: number): string => value.toLocaleString('en-US');

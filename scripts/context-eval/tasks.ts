@@ -1,4 +1,5 @@
 // The agent tasks of `pnpm context:agents`, with their answers fixed before the first run.
+// Added after it: the date of 「来週」 in `pager-result`, which an agent gave and the thread supports.
 
 export type AgentTask = {
   readonly id: string;

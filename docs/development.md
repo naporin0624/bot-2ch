@@ -58,14 +58,15 @@ Run one at a time in a checkout. To judge a change, run the script on `origin/ma
 - A change to what is embedded (the seed, the queries, the text built from a post) needs new vectors. `pnpm context:eval --embed` fetches the missing ones with `CLOUDFLARE_ACCOUNT_ID` and `BOT2CH_CF_PROFILE` set, and adds them to the file. Only the made-up texts are sent.
 - The board has 383 posts. A larger one hides posts better, so compare the numbers with each other, not with a live board.
 
-**`context:agents`** needs `claude` and `codex` on the PATH, signed in, and spends their quota. Each task starts in an empty folder with this board as the only MCP server, without your settings, plugins, shell or web. A proxy counts the calls and refuses writes. The answer is judged by fixed words on its last line, without a model.
+**`context:agents`** needs `claude` and `codex` on the PATH, signed in, and spends their quota. Each task starts in an empty folder with this board as the only MCP server, without your settings, skills, plugins, shell or web. A proxy counts the calls and refuses writes. The answer is judged by fixed words on its last line, without a model.
 
 - Searches in the agent's own words need a vector: set `BOT2CH_CF_PROFILE` and `CLOUDFLARE_ACCOUNT_ID`, or they fall back to keyword. The report counts those that did.
 - Agents differ from run to run. One run shows a large change; for a small one, run it several times.
 - A run that fails or takes over 5 minutes is reported as not ended and left out of the averages. Run that task again.
+- Fixed words can pass an answer that is wrong in another way. `--log` keeps every answer: read them before you rely on a result.
 - Codex can cut a tool's answer before its model sees it, so compare its input tokens too.
 
-The expected posts and answers (`scripts/context-eval/seed.ts`, `queries.ts`, `tasks.ts`) were fixed before the first run. Do not change them to make a result look better. When they have to change, earlier numbers no longer compare: measure `origin/main` again. A new set of defaults to try is an entry in `PROFILES` (`scripts/lib/context-eval.ts`).
+The expected posts and answers (`scripts/context-eval/seed.ts`, `queries.ts`, `tasks.ts`) were fixed before the first run; one accepted answer was added after it (`tasks.ts` says which). Do not change them to make a result look better. When they have to change, earlier numbers no longer compare: measure `origin/main` again. A new set of defaults to try is an entry in `PROFILES` (`scripts/lib/context-eval.ts`).
 
 ## Measuring threads
 

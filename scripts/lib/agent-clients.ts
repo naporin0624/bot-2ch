@@ -26,11 +26,15 @@ const fieldsOf = (value: unknown): Fields => (isFields(value) ? value : {});
 const textIn = (value: unknown): string => (typeof value === 'string' ? value : '');
 const numberIn = (value: unknown): number => (typeof value === 'number' ? value : 0);
 
-const eventsIn = (output: string): readonly Fields[] =>
-  output
-    .split('\n')
-    .filter((line) => line.startsWith('{'))
-    .map((line) => fieldsOf(JSON.parse(line)));
+/** A line that was cut off, by a client stopped in the middle of it, holds no event. */
+const eventIn = (line: string): Fields => {
+  try {
+    return fieldsOf(JSON.parse(line));
+  } catch {
+    return {};
+  }
+};
+const eventsIn = (output: string): readonly Fields[] => output.split('\n').map(eventIn);
 
 const readClaude = (output: string): AgentRun => {
   const events = eventsIn(output);
@@ -48,7 +52,7 @@ const readClaude = (output: string): AgentRun => {
 };
 
 /** What Codex may do besides calling the board. Its `tool_call` is the wrapper it calls MCP tools from. */
-const CODEX_OWN = new Set(['agent_message', 'reasoning', 'tool_call', 'todo_list']);
+const CODEX_OWN = new Set(['agent_message', 'reasoning', 'tool_call', 'todo_list', 'error']);
 
 const foreignItem = ({ type, server, tool }: Fields): readonly string[] => {
   if (type === 'mcp_tool_call') return server === SERVER ? [] : [`${textIn(server)}.${textIn(tool)}`];
@@ -105,6 +109,10 @@ const codexArgs = (boardURL: string, prompt: string, model?: string): readonly s
     'features.shell_tool=false',
     'features.apps=false',
     'features.plugins=false',
+    'features.hooks=false',
+    // `--ignore-user-config` leaves out neither of these two: the skills and the AGENTS.md of the home folder.
+    'skills.include_instructions=false',
+    'project_doc_max_bytes=0',
   ].flatMap((setting) => ['-c', setting]),
   ...(model === undefined ? [] : ['-m', model]),
   prompt,
