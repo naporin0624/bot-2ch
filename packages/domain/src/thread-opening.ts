@@ -12,9 +12,9 @@ export type ThreadOpening = { readonly no: PostNo; readonly excerpt: string; rea
 /** A page with no posts has nothing new to answer, so it needs no opening either. */
 export const lacksOpening = (nos: readonly PostNo[]): boolean => nos.length > 0 && !nos.includes(OPENING_NO);
 
-/** `start`: the first OPENING_READ_CHARS characters of the text of post 1, Markdown as written. */
+/** `start`: the first OPENING_READ_CHARS characters of the stored excerpt of post 1: its Markdown, a ui fence as one line. */
 export const openingOf = (start: string): ThreadOpening | undefined => {
-  if (start === '') return undefined;
+  if (start.trim() === '') return undefined;
   const chars = Array.from(start);
   return { no: OPENING_NO, excerpt: chars.slice(0, OPENING_EXCERPT_CHARS).join(''), truncated: chars.length > OPENING_EXCERPT_CHARS };
 };

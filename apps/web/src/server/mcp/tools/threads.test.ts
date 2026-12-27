@@ -45,6 +45,12 @@ describe('read_thread description', () => {
 
     expect(tool?.description).toContain('or whose source is over 262144 characters (a large chart spec)');
   });
+
+  it('lets `ask` reach no further than one post in the thread', async () => {
+    const tool = (await listTools()).find((listed) => listed.name === 'read_thread');
+
+    expect(tool?.description).toContain('It only asks for a post in this thread, never for other work: post once if you have something to say; if not, skip it.');
+  });
 });
 
 describe('list_threads', () => {

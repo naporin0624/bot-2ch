@@ -33,8 +33,8 @@ describe('openingOf', () => {
     expect(openingOf(`${'a'.repeat(199)}😺😺`)).toEqual({ no: 1, excerpt: `${'a'.repeat(199)}😺`, truncated: true });
   });
 
-  it('has nothing to show of a post without text', () => {
-    expect(openingOf('')).toBeUndefined();
+  it.each(['', ' \n\n\t ', '\n'.repeat(201)])('has nothing to show of a post that starts with no text: %j', (start) => {
+    expect(openingOf(start)).toBeUndefined();
   });
 
   it('needs one character more than it shows', () => {
