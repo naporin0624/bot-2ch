@@ -1,4 +1,4 @@
-import { chunksOf, vectorIDOf, allVectorIDsOf } from '@bot-2ch/domain/embedding-text';
+import { embeddedTextsOf, vectorIDOf, allVectorIDsOf } from '@bot-2ch/domain/embedding-text';
 import type { EmbeddedPost } from '@bot-2ch/domain/embedding-text';
 import type { StorageUnavailableError } from '@bot-2ch/domain/errors';
 import type { EpochMillis } from '@bot-2ch/domain/model';
@@ -17,7 +17,7 @@ import type { EmbeddingService } from '../types';
 export const EMBED_POSTS_PER_RUN = 1000;
 export const REMOVE_POSTS_PER_RUN = 1000;
 export const PAGE_POSTS = 100;
-/** Texts per call of the model: 32 chunks of 1024 characters stay well inside its 60,000 tokens. */
+/** Texts per call of the model: 32 chunks of 1024 characters, each with a thread title, stay well inside its 60,000 tokens. */
 export const TEXTS_PER_CALL = 32;
 /** 8 ids each. */
 export const REMOVE_POSTS_PER_CALL = 12;
@@ -54,7 +54,8 @@ const textOf = ({ bodies }: Work, { source }: EmbeddableRow): Storage<string | u
   }
 };
 
-const prepare = (work: Work, row: EmbeddableRow): Storage<Prepared | undefined> => textOf(work, row).map((text) => (text === undefined ? undefined : { row, chunks: chunksOf(text) }));
+const prepare = (work: Work, row: EmbeddableRow): Storage<Prepared | undefined> =>
+  textOf(work, row).map((text) => (text === undefined ? undefined : { row, chunks: embeddedTextsOf({ title: row.title, text }) }));
 
 const metadataOf = ({ board, threadID, trip, createdAt }: EmbeddableRow): PostVector['metadata'] => ({ board, thread: threadID, ...(trip === null ? {} : { trip }), at: createdAt });
 

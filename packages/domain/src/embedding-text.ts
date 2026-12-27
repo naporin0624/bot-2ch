@@ -1,6 +1,7 @@
 import type { PostNo, ThreadID } from './model';
 
-// A post as the texts the model reads, and the ids of their vectors. A body never changes, so neither do these.
+// A post as the texts the model reads, and the ids of their vectors. A body and a thread title never change, so neither
+// do these; a board title would, when a thread moves.
 
 /** As much of a post as keyword search reads. */
 export const EMBED_TEXT_CHARS = 8192;
@@ -22,11 +23,14 @@ const split = (chars: readonly string[]): readonly string[] => {
   return [chars.slice(0, cut).join('').trim(), ...split(chars.slice(cut))];
 };
 
-/** The texts to embed, in order; none for a blank text. */
+/** The body in pieces, in order; none for a blank text. */
 export const chunksOf = (text: string): readonly string[] =>
   split(Array.from(text).slice(0, EMBED_TEXT_CHARS))
     .filter((chunk) => chunk !== '')
     .slice(0, MAX_CHUNKS);
+
+/** The texts to embed, in order. A short reply says what it is about only in the title of its thread. */
+export const embeddedTextsOf = ({ title, text }: { readonly title: string; readonly text: string }): readonly string[] => chunksOf(text).map((chunk) => `${title}\n${chunk}`);
 
 export type EmbeddedPost = { readonly threadID: ThreadID; readonly no: PostNo };
 

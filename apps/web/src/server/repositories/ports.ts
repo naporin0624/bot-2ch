@@ -375,6 +375,8 @@ export type EmbeddingRow = EmbeddedPost & { readonly embedding: PostEmbedding; r
 
 export type EmbeddableRow = EmbeddingRow & {
   readonly board: BoardSlug;
+  /** Of the thread. */
+  readonly title: string;
   readonly trip: Trip | null;
   readonly createdAt: EpochMillis;
   /** What keyword search indexes, or the R2 body it has only an excerpt of. */

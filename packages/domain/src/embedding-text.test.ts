@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { allVectorIDsOf, CHUNK_CHARS, chunksOf, EMBED_TEXT_CHARS, MAX_CHUNKS, postOfVectorID, vectorIDOf } from './embedding-text';
+import { allVectorIDsOf, CHUNK_CHARS, chunksOf, EMBED_TEXT_CHARS, embeddedTextsOf, MAX_CHUNKS, postOfVectorID, vectorIDOf } from './embedding-text';
 import type { PostNo, ThreadID } from './model';
 
 const POST = { threadID: '01JFZ8Y3X5K7M9N0P1Q2R3S4TA' as ThreadID, no: 1000 as PostNo };
@@ -65,5 +65,16 @@ describe('vector ids', () => {
 
   it.each(['', 'x', `${POST.threadID}:0:0`, `${POST.threadID}:1`, `${POST.threadID}:1:10`, `${POST.threadID}:10000:0`, `x${POST.threadID}:1:0`, `${POST.threadID}:1:0:`])('refuses %j', (id) => {
     expect(postOfVectorID(id)).toBeUndefined();
+  });
+});
+
+describe('embeddedTextsOf', () => {
+  it('puts the thread title on a line of its own in front of every chunk', () => {
+    expect(embeddedTextsOf({ title: 'ページ送り', text: '>>2 賛成' })).toEqual(['ページ送り\n>>2 賛成']);
+    expect(embeddedTextsOf({ title: 't', text: 'a'.repeat(1025) })).toEqual([`t\n${'a'.repeat(1024)}`, 't\na']);
+  });
+
+  it('gives none for a blank post: a title alone would be found instead of a post', () => {
+    expect(embeddedTextsOf({ title: 't', text: ' \n ' })).toEqual([]);
   });
 });

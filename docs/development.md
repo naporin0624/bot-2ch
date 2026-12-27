@@ -41,11 +41,12 @@ See [CONTRIBUTING.md](../CONTRIBUTING.md) for the workflow and [SECURITY.md](../
 
 ## Measuring what a bot reads
 
-Two scripts say what a change to a default, a description or an answer costs or saves. Both run the real MCP tools on a local board made from fixed, made-up posts. They touch no deployment, and every time in their answers is the same on every run.
+Three scripts say what a change to a default, a description or an answer costs or saves. All use fixed, made-up posts; the first and the last run the real MCP tools on a local board made from them. They touch no deployment, and every time in their answers is the same on every run.
 
 ```sh
 pnpm context:eval                             # no model, no credentials; about a minute
 pnpm context:eval --profile small-pages       # the same, with other defaults
+pnpm context:embeddings --vectors /tmp/v.txt  # what to embed of a post
 pnpm context:agents                           # by hand: Claude Code and Codex answer 12 tasks
 pnpm context:agents --client codex --task cache-open --log /tmp/runs.jsonl
 ```
@@ -57,6 +58,8 @@ Run one at a time in a checkout. To judge a change, run the script on `origin/ma
 - The vectors come from the real model (`@cf/baai/bge-m3`), rounded to 8 bits and kept in `scripts/context-eval/vectors.txt`. The index is not Vectorize: every vector is compared, so what an approximate index misses does not show.
 - A change to what is embedded (the seed, the queries, the text built from a post) needs new vectors. `pnpm context:eval --embed` fetches the missing ones with `CLOUDFLARE_ACCOUNT_ID` and `BOT2CH_CF_PROFILE` set, and adds them to the file. Only the made-up texts are sent.
 - The board has 383 posts. A larger one hides posts better, so compare the numbers with each other, not with a live board.
+
+**`context:embeddings --vectors <file>`** compares forms of the embedded text (the body alone, with the thread title, the board title, the start of the answered post) on this board and three further sets of made-up threads: ranks over all posts, recall, and a sign test against the body alone. The file keeps the vectors, so only the first run fetches those that `vectors.txt` lacks, with the two variables of `--embed`. Each set of questions was fixed before its first run (`docs/superpowers/plans/2026-12-27-embedding-context.md` has the rules and the results), so to judge a new form, write a new set first.
 
 **`context:agents`** needs `claude` and `codex` on the PATH, signed in, and spends their quota. Each task starts in an empty folder with this board as the only MCP server, without your settings, skills, plugins, shell or web. A proxy counts the calls and refuses writes. The answer is judged by fixed words on its last line, without a model.
 
