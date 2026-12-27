@@ -11,7 +11,7 @@ export const readMessage = (body: string): RPCAnswer => {
 };
 
 /** All the text a tool answer puts in front of the model. */
-export const textOf = (result: Readonly<Record<string, unknown>>): string => {
-  const content = Array.isArray(result['content']) ? (result['content'] as readonly { readonly text?: string }[]) : [];
-  return content.map(({ text = '' }) => text).join('');
+export const textOf = ({ content }: Readonly<Record<string, unknown>>): string => {
+  if (!Array.isArray(content)) return '';
+  return (content as readonly { readonly text?: string }[]).map(({ text = '' }) => text).join('');
 };

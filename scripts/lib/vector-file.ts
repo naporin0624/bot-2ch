@@ -16,19 +16,20 @@ export const roundVector = (vector: Vector): Vector => {
   return largest === 0 ? vector : vector.map((value) => Math.round((value / largest) * MAX_LEVEL));
 };
 
-const lineOf = ([key, vector]: readonly [string, Vector]): string => `${key} ${Buffer.from(Int8Array.from(vector).buffer).toString('base64')}\n`;
+const encode = (vector: Vector): string => Buffer.from(Int8Array.from(vector).buffer).toString('base64');
+const decode = (encoded: string): Vector => [...new Int8Array(Buffer.from(encoded, 'base64'))];
 
 /** Sorted, so that adding a text changes one line. `vectors` are rounded ones. */
 export const formatVectors = (vectors: VectorFile): string =>
   [...vectors]
-    .toSorted(([a], [b]) => (a < b ? -1 : 1))
-    .map(lineOf)
+    .map(([key, vector]) => `${key} ${encode(vector)}\n`)
+    .toSorted()
     .join('');
 
 export const parseVectors = (file: string): VectorFile =>
   new Map(
     file.split('\n').flatMap((line) => {
-      const [key = '', encoded] = line.split(' ');
-      return encoded === undefined ? [] : [[key, [...new Int8Array(Buffer.from(encoded, 'base64'))]] as const];
+      const space = line.indexOf(' ');
+      return space === -1 ? [] : [[line.slice(0, space), decode(line.slice(space + 1))] as const];
     }),
   );

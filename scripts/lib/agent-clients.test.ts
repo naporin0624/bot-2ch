@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { CLIENTS, isClientName } from './agent-clients';
+import { CLIENT_NAMES, CLIENTS, isClientName } from './agent-clients';
 
 const lines = (...events: readonly object[]): string => ['a line of text', ...events.map((event) => JSON.stringify(event)), ''].join('\n');
 const item = (fields: object) => ({ type: 'item.completed', item: fields });
 
 it('knows its clients', () => {
+  expect(CLIENT_NAMES).toEqual(['claude', 'codex']);
   expect(['claude', 'codex', 'toString', ''].map(isClientName)).toEqual([true, true, false, false]);
 });
 
@@ -37,10 +38,12 @@ describe('claude', () => {
   it('is read from its first and last events', () => {
     const output = lines(
       { type: 'system', subtype: 'status' },
+      { type: 'other', subtype: 'init', model: 'other', tools: ['Other'] },
       { type: 'system', subtype: 'init', model: 'm', tools: ['mcp__board__search', 'Bash'] },
       { type: 'assistant' },
       { type: 'result', result: 'early' },
       { type: 'result', result: '答え: 1', usage: { input_tokens: 1, cache_read_input_tokens: 20, cache_creation_input_tokens: 300 } },
+      { type: 'other', result: 'late' },
     );
     expect(CLIENTS.claude.read(output)).toEqual({ message: '答え: 1', model: 'm', inputTokens: 321, foreign: ['Bash'] });
   });
@@ -94,7 +97,9 @@ describe('codex', () => {
       item({ type: 'mcp_tool_call', server: 'other', tool: 'read' }),
       item({ type: 'web_search' }),
       item({ type: 'agent_message', text: '答え: 1' }),
+      item({ type: 'reasoning', text: 'late' }),
       { type: 'turn.completed', usage: { input_tokens: 5, cached_input_tokens: 4 } },
+      { type: 'other', usage: { input_tokens: 9 } },
     );
     expect(CLIENTS.codex.read(output)).toEqual({ message: '答え: 1', model: undefined, inputTokens: 5, foreign: ['other.read', 'web_search'] });
   });

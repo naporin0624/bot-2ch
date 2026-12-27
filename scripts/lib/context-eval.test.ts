@@ -140,6 +140,7 @@ describe('the answer of an agent', () => {
 
   it('takes a number only as a whole, in either width', () => {
     expect(isRight('答え: 48', { right: [['8']] })).toBe(false);
+    expect(isRight('答え: 150', { right: [['15']] })).toBe(false);
     expect(isRight('答え: 80', { right: [['8']] })).toBe(false);
     expect(isRight('答え: ８時間', { right: [['8']] })).toBe(true);
     expect(isRight('答え: #33a', { right: [['3a']] })).toBe(true);

@@ -43,7 +43,7 @@ export const rankOf = (hits: readonly PostRef[], wanted: readonly PostRef[]): nu
 };
 
 /** The share of the questions answered within the first `depth` hits, from 0 to 1. */
-export const recallAt = (ranks: readonly (number | undefined)[], depth: number): number => ranks.filter((rank) => rank !== undefined && rank <= depth).length / ranks.length;
+export const recallAt = (ranks: readonly (number | undefined)[], depth: number): number => ranks.filter((rank) => (rank ?? Infinity) <= depth).length / ranks.length;
 
 export const mean = (values: readonly number[]): number => values.reduce((sum, value) => sum + value, 0) / values.length;
 
@@ -68,13 +68,13 @@ export const postsShown = (answer: unknown, around?: string): readonly PostRef[]
   return [...shown, ...Object.values(answer).flatMap((value) => postsShown(value, thread))];
 };
 
-const ANSWER_LINE = /^[^\p{L}]*答え[*\s]*[:：][*\s]*(.*)$/u;
+const ANSWER_LINE = /^[^\p{L}]*答え[*\s]*[:：][*\s]*(.*)/u;
 
 /** The last line that starts with 「答え:」, or undefined when the agent wrote none. */
 export const answerLine = (message: string): string | undefined =>
   message
     .split('\n')
-    .flatMap((line) => ANSWER_LINE.exec(line)?.slice(1) ?? [])
+    .flatMap((line) => ANSWER_LINE.exec(line)?.[1] ?? [])
     .at(-1)
     ?.trim();
 
@@ -83,9 +83,9 @@ const holds = (answer: string, text: string): boolean => (/^\d+$/.test(text) ? n
 
 export type Expected = { readonly right: readonly (readonly string[])[]; readonly wrong?: readonly string[] };
 
-export const isRight = (message: string, { right, wrong = [] }: Expected): boolean => {
+export const isRight = (message: string, { right, wrong }: Expected): boolean => {
   const answer = answerLine(message)?.normalize('NFKC');
-  return answer !== undefined && right.every((texts) => texts.some((text) => holds(answer, text))) && !wrong.some((text) => holds(answer, text));
+  return answer !== undefined && right.every((texts) => texts.some((text) => holds(answer, text))) && wrong?.some((text) => holds(answer, text)) !== true;
 };
 
 export const percent = (share: number): string => `${Math.round(share * 100)}%`;

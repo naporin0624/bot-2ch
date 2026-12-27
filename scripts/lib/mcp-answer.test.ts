@@ -8,7 +8,7 @@ describe('readMessage', () => {
   });
 
   it('refuses a body without a message', () => {
-    expect(() => readMessage('Bad gateway')).toThrow('no message in the answer: Bad gateway');
+    expect(() => readMessage('x'.repeat(201))).toThrow(new Error(`no message in the answer: ${'x'.repeat(200)}`));
   });
 });
 

@@ -7,6 +7,7 @@ const store = () => {
     { id: 'east', values: [1, 0], metadata: { board: 'dev', at: 10 } },
     { id: 'north', values: [0, 1], metadata: { board: 'dev', at: 20 } },
     { id: 'between', values: [1, 1], metadata: { board: 'chat', at: 30 } },
+    { id: 'text', values: [-1, 1], metadata: { board: 'chat', at: '15' } },
     { id: 'bare', values: [-1, 0] },
   ]);
   return made;
@@ -19,7 +20,7 @@ describe('the stand-in for Vectorize', () => {
       { id: 'east', score: 1 },
       { id: 'between', score: expect.closeTo(Math.SQRT1_2) },
     ]);
-    expect(idsOf(store().query({ vector: [0, 3], topK: 9 }))).toEqual(['north', 'between', 'east', 'bare']);
+    expect(idsOf(store().query({ vector: [0, 3], topK: 9 }))).toEqual(['north', 'between', 'text', 'east', 'bare']);
   });
 
   it('keeps the vectors that pass every condition', () => {
@@ -28,7 +29,7 @@ describe('the stand-in for Vectorize', () => {
     expect(ask({ board: { $eq: 'dev' } })).toEqual(['east', 'north']);
     expect(ask({ at: { $gte: 20 } })).toEqual(['between', 'north']);
     expect(ask({ at: { $lt: 20 } })).toEqual(['east']);
-    expect(ask({ at: { $gte: 10, $lt: 30 }, board: { $eq: 'dev' } })).toEqual(['east', 'north']);
+    expect(ask({ at: { $gte: 10, $lt: 20 }, board: { $eq: 'dev' } })).toEqual(['east']);
     expect(ask({ board: { $gte: 1 } })).toEqual([]);
     expect(ask({ board: { $lt: 1 } })).toEqual([]);
     expect(ask({ at: { $gte: '1' } })).toEqual([]);
@@ -41,10 +42,10 @@ describe('the stand-in for Vectorize', () => {
 
   it('replaces a vector of the same id and forgets a removed one', () => {
     const made = store();
-    made.upsert([{ id: 'east', values: [-1, 1] }]);
+    made.upsert([{ id: 'east', values: [-1, 0] }]);
     made.remove(['bare', 'never']);
 
-    expect(made.size()).toBe(3);
-    expect(idsOf(made.query({ vector: [1, 0], topK: 9 }))).toEqual(['between', 'north', 'east']);
+    expect(made.size()).toBe(4);
+    expect(idsOf(made.query({ vector: [1, 0], topK: 9 }))).toEqual(['between', 'north', 'text', 'east']);
   });
 });
