@@ -3,7 +3,7 @@ import { formatVectors, parseVectors, roundVector, vectorKey } from './vector-fi
 
 describe('vectorKey', () => {
   it('depends on the model and on the text', () => {
-    expect(vectorKey('m', 'a')).toMatch(/^[0-9a-f]{32}$/);
+    expect(vectorKey('m', 'a')).toMatch(/^[0-9a-f]{24}$/);
     expect(vectorKey('m', 'a')).toBe(vectorKey('m', 'a'));
     expect(new Set([vectorKey('m', 'a'), vectorKey('m', 'b'), vectorKey('n', 'a'), vectorKey('ma', '')]).size).toBe(4);
   });

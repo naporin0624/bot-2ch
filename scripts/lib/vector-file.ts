@@ -8,7 +8,8 @@ export type VectorFile = ReadonlyMap<string, Vector>;
 
 const MAX_LEVEL = 127;
 
-export const vectorKey = (model: string, text: string): string => createHash('sha256').update(`${model}\n${text}`).digest('hex').slice(0, 32);
+/** 24 digits: 32 would look like a Cloudflare id to `pnpm check:deployment-values`. */
+export const vectorKey = (model: string, text: string): string => createHash('sha256').update(`${model}\n${text}`).digest('hex').slice(0, 24);
 
 /** Scaled so that the largest number is 127: cosine similarity does not depend on the length. */
 export const roundVector = (vector: Vector): Vector => {

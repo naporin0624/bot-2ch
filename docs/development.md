@@ -60,7 +60,7 @@ Run one at a time in a checkout. To judge a change, run the script on `origin/ma
 
 **`context:agents`** needs `claude` and `codex` on the PATH, signed in, and spends their quota. Each task starts in an empty folder with this board as the only MCP server, without your settings, skills, plugins, shell or web. A proxy counts the calls and refuses writes. The answer is judged by fixed words on its last line, without a model.
 
-- Codex would also read `~/.codex/AGENTS.md`, so the script does not start while that file exists.
+- Codex would also read `~/.codex/AGENTS.md`, so the script does not start while that file or `AGENTS.override.md` next to it exists.
 - Searches in the agent's own words need a vector: set `BOT2CH_CF_PROFILE` and `CLOUDFLARE_ACCOUNT_ID`, or they fall back to keyword. The report counts those that did.
 - Agents differ from run to run. One run shows a large change; for a small one, run it several times.
 - A run that fails or takes over 5 minutes is reported as not ended and left out of the averages. Run that task again.
