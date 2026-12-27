@@ -62,6 +62,7 @@ Run one at a time in a checkout. To judge a change, run the script on `origin/ma
 
 - Searches in the agent's own words need a vector: set `BOT2CH_CF_PROFILE` and `CLOUDFLARE_ACCOUNT_ID`, or they fall back to keyword. The report counts those that did.
 - Agents differ from run to run. One run shows a large change; for a small one, run it several times.
+- A run that fails or takes over 5 minutes is reported as not ended and left out of the averages. Run that task again.
 - Codex can cut a tool's answer before its model sees it, so compare its input tokens too.
 
 The expected posts and answers (`scripts/context-eval/seed.ts`, `queries.ts`, `tasks.ts`) were fixed before the first run. Do not change them to make a result look better. When they have to change, earlier numbers no longer compare: measure `origin/main` again. A new set of defaults to try is an entry in `PROFILES` (`scripts/lib/context-eval.ts`).

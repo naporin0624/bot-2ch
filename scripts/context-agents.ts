@@ -52,34 +52,36 @@ const answerTask = async (name: ClientName, asked: AgentTask, { board }: Measure
   recorder.take();
   const run = await runClient(name, recorder.url, `${PREAMBLE}\n\n${board.withTrips(asked.prompt)}`);
   const { listed, calls } = recorder.take();
-  if (!listed || run.foreign.length > 0) throw new Error(`${name} did not run on this board alone: listed ${String(listed)}, other tools ${run.foreign.join(', ')}`);
+  if ((run.ended && !listed) || run.foreign.length > 0) throw new Error(`${name} did not run on this board alone: listed ${String(listed)}, other tools ${run.foreign.join(', ')}`);
   const shown = calls.flatMap(({ posts }) => posts);
   const reached = asked.posts.map(board.post).every((post) => shown.some((other) => samePost(other, post)));
-  return { ...run, client: name, task: asked, calls, reached, right: isRight(run.message, asked) };
+  return { ...run, client: name, task: asked, calls, reached, right: run.ended && isRight(run.message, asked) };
 };
 
 const note = (row: Row): void => {
-  console.error(`${row.client} ${row.task.id}: ${row.calls.length} calls, reached ${String(row.reached)}, right ${String(row.right)}`);
+  console.error(`${row.client} ${row.task.id}: ${row.calls.length} calls, reached ${String(row.reached)}, right ${String(row.right)}${row.ended ? '' : ', DID NOT END'}`);
   if (log !== undefined) appendFileSync(log, `${JSON.stringify({ ...row, task: row.task.id, answer: answerLine(row.message) })}\n`);
 };
 
 const sum = (values_: readonly number[]): number => values_.reduce((total, value) => total + value, 0);
-const count = (value: number): string => Math.round(value).toLocaleString('en-US');
+const count = (value: number): string => (Number.isNaN(value) ? '–' : Math.round(value).toLocaleString('en-US'));
 const yes = (value: boolean): string => (value ? 'yes' : '**no**');
 const charsOf = ({ calls }: Row): number => sum(calls.map(({ chars }) => chars));
 
 const report = (rows: readonly Row[]): string => {
   const names = CLIENT_NAMES.filter((name) => rows.some((row) => row.client === name));
   const totals = names.map((name) => {
-    const of = rows.filter((row) => row.client === name);
+    const all = rows.filter((row) => row.client === name);
+    const of = all.filter(({ ended }) => ended);
     const calls = of.flatMap((row) => row.calls);
     return [
-      `${name} (${of[0]?.model ?? model ?? 'its default model'})`,
+      `${name} (${all[0]?.model ?? model ?? 'its default model'})`,
       `${of.filter(({ right }) => right).length} / ${of.length}`,
       `${of.filter(({ reached }) => reached).length} / ${of.length}`,
       mean(of.map((row) => row.calls.length)).toFixed(1),
       count(mean(of.map(charsOf))),
       count(mean(of.map(({ inputTokens }) => inputTokens))),
+      all.length - of.length,
       calls.filter(({ refused }) => refused).length,
       calls.filter(({ fallback }) => fallback).length,
     ];
@@ -87,7 +89,7 @@ const report = (rows: readonly Row[]): string => {
   const tasks = rows.map((row) => [
     row.client,
     row.task.id,
-    yes(row.right),
+    row.ended ? yes(row.right) : 'did not end',
     yes(row.reached),
     row.calls.length,
     count(charsOf(row)),
@@ -95,7 +97,10 @@ const report = (rows: readonly Row[]): string => {
     row.calls.map(({ tool }) => tool).join(', '),
   ]);
   return [
-    markdownTable(['client', 'right', 'expected posts reached', 'calls per task', 'characters per task', 'input tokens per task (client)', 'refused calls', 'searches that fell back'], totals),
+    markdownTable(
+      ['client', 'right', 'expected posts reached', 'calls per task', 'characters per task', 'input tokens per task (client)', 'runs that did not end', 'refused calls', 'searches that fell back'],
+      totals,
+    ),
     markdownTable(['client', 'task', 'right', 'reached', 'calls', 'characters', 'input tokens', 'tools'], tasks),
   ].join('\n\n');
 };
