@@ -16,6 +16,7 @@ import { err, errAsync, ok, okAsync, ResultAsync } from 'neverthrow';
 import { describe, expect, it, vi } from 'vitest';
 import type { MentionRow, PostRecord, UpdatesRepository } from '../../repositories/ports';
 import type { WriteGuard } from '../moderation/write-guard';
+import type { UpdatesInput } from '../types';
 import { A1, ALICE, fakeBoards, fakeWriteDeps, NOW, no, OTHER_ID, pendingAttachment, QUOTA_BYTES, SLUG, thread, THREAD_ID, threadRecord, visibleRecord } from '../write.fixture';
 import type { PageOrder } from '@bot-2ch/domain/cursor';
 import { DEFAULT_READ_MAX_CHARS } from '@bot-2ch/domain/limits';
@@ -596,6 +597,87 @@ describe('thread.updates', () => {
     expect(await service.updates({ since: encodeUpdatesCursor(3), trip: TRIP, limit: 1 })).toEqual(
       ok({ threads: [update], calls: calls(2), nextSince: encodeUpdatesToken({ u: 5, c: 9, trip: TRIP }), hasMore: true }),
     );
+  });
+
+  const mine = (seq: number, thread = THREAD_ID) => ({ seq, threadID: thread, board: SLUG, title: 't', no: no(seq), trip: TRIP, live: true });
+
+  it('leaves out the threads only the trip wrote in, moves past them and keeps saying so in the token', async () => {
+    const { service, updates } = setup();
+    updates.whatsNew.mockReturnValue(okAsync({ rows: [mine(4)], calls: calls(1), maxSeq: 9 }));
+
+    const result = await service.updates({ since: encodeUpdatesCursor(3), trip: TRIP, excludeOwn: true });
+
+    expect(result).toEqual(ok({ threads: [], calls: calls(1), nextSince: encodeUpdatesToken({ u: 9, c: 9, trip: TRIP, excludeOwn: true }), hasMore: false }));
+    expect(updates.whatsNew).toHaveBeenCalledExactlyOnceWith({ from: { kind: 'at', u: 3, c: 3 }, trip: TRIP, ...PAGES });
+  });
+
+  it('goes by the token alone, and lists the thread without exclude_own', async () => {
+    const { service, updates } = setup();
+    updates.whatsNew.mockReturnValue(okAsync({ rows: [mine(4)], calls: [], maxSeq: 9 }));
+
+    const threadsAfter = async (input: UpdatesInput) => (await service.updates(input)).map((value) => value.threads.length);
+
+    expect(await threadsAfter({ since: encodeUpdatesToken({ u: 3, c: 3, trip: TRIP, excludeOwn: true }) })).toEqual(ok(0));
+    expect(await threadsAfter({ since: encodeUpdatesToken({ u: 3, c: 3, trip: TRIP }) })).toEqual(ok(1));
+  });
+
+  it('stops after a full page of own posts, not at the newest post', async () => {
+    const { service, updates } = setup();
+    updates.whatsNew.mockReturnValue(okAsync({ rows: Array.from({ length: UPDATES_PAGE_POSTS }, (_, index) => mine(index + 1)), calls: [], maxSeq: 900 }));
+
+    expect(await service.updates({ trip: TRIP, excludeOwn: true })).toEqual(
+      ok({ threads: [], calls: [], nextSince: encodeUpdatesToken({ u: UPDATES_PAGE_POSTS, c: 900, trip: TRIP, excludeOwn: true }), hasMore: true }),
+    );
+  });
+
+  it('does not count the threads left out towards the limit', async () => {
+    const { service, updates } = setup();
+    updates.whatsNew.mockReturnValue(okAsync({ rows: [mine(1, 'T2' as typeof THREAD_ID), ...rows], calls: [], maxSeq: 5 }));
+
+    expect((await service.updates({ trip: TRIP, excludeOwn: true, limit: 1 })).map((value) => [value.threads, value.hasMore])).toEqual(ok([[update], false]));
+  });
+
+  describe('summarize', () => {
+    it('counts what updates would return, whatever the limit, without a token', async () => {
+      const { service, updates } = setup();
+      const other = { ...mine(6, 'T2' as typeof THREAD_ID), trip: OTHER_TRIP };
+      updates.whatsNew.mockReturnValue(okAsync({ rows: [...rows, other], calls: calls(2), maxSeq: 9 }));
+
+      expect(await service.summarize({ since: encodeUpdatesCursor(3), trip: TRIP, limit: 1 })).toEqual(
+        ok({ boards: [{ board: SLUG, threads: 2, newPosts: 3 }], threads: 2, calls: 2, hasMore: false }),
+      );
+      expect(updates.whatsNew).toHaveBeenCalledExactlyOnceWith({ from: { kind: 'at', u: 3, c: 3 }, trip: TRIP, ...PAGES });
+    });
+
+    it('is all zeros when only the trip wrote', async () => {
+      const { service, updates } = setup();
+      updates.whatsNew.mockReturnValue(okAsync({ rows: [mine(4)], calls: [], maxSeq: 4 }));
+
+      expect(await service.summarize({ trip: TRIP, excludeOwn: true })).toEqual(ok({ boards: [], threads: 0, calls: 0, hasMore: false }));
+    });
+
+    it('says null calls without a trip', async () => {
+      const { service } = setup();
+
+      expect((await service.summarize({})).map((value) => value.calls)).toEqual(ok(null));
+    });
+
+    it('has more when the posts or the calls did not fit, and counts at most a page of calls', async () => {
+      const { service, updates } = setup();
+      updates.whatsNew.mockReturnValueOnce(okAsync({ rows: [], calls: calls(CALLS_PAGE + 1), maxSeq: 900 }));
+      updates.whatsNew.mockReturnValueOnce(okAsync({ rows: Array.from({ length: UPDATES_PAGE_POSTS }, (_, index) => mine(index + 1)), calls: [], maxSeq: 900 }));
+
+      expect((await service.summarize({ trip: TRIP })).map((value) => [value.calls, value.hasMore])).toEqual(ok([CALLS_PAGE, true]));
+      expect((await service.summarize({ trip: TRIP })).map((value) => [value.calls, value.hasMore])).toEqual(ok([0, true]));
+    });
+
+    it('refuses what updates refuses', async () => {
+      const { service, updates } = setup();
+
+      expect((await service.summarize({ excludeOwn: true }))._unsafeUnwrapErr()).toBeInstanceOf(ValidationError);
+      expect((await service.summarize({ board: 'nope' as BoardSlug }))._unsafeUnwrapErr()).toBeInstanceOf(BoardNotFoundError);
+      expect(updates.whatsNew).not.toHaveBeenCalled();
+    });
   });
 
   it('keeps every thread up to the default limit', async () => {

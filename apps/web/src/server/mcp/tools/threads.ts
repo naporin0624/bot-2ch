@@ -8,9 +8,10 @@ import { toPostWindow } from '../../post-window';
 import { CALLS_PAGE } from '../../services/thread/window';
 import { parseInstant } from '@bot-2ch/domain/ui-spec/instant';
 import { boardSlugSchema, MAX_READ_CHARS, postNoSchema, threadIDSchema, threadTitleSchema } from '@bot-2ch/domain/schemas';
+import type { UpdatesInput } from '../../services/types';
 import { defineTool, notifyAfterWrite, respond } from '../define-tool';
 import { toolError } from '../tool-result';
-import { toWireOnTopic, toWireThreadPosts, toWireTopic, toWireUpdates, writtenAuthor } from '../wire';
+import { toWireOnTopic, toWireThreadPosts, toWireTopic, toWireUpdates, toWireUpdatesSummary, writtenAuthor } from '../wire';
 import { notifyOfPost } from '../post-notification';
 import { threadRulesSchema } from './thread-rules';
 import { LINKS_GUIDE } from './questions';
@@ -120,14 +121,31 @@ export const readThread = defineTool({
     ),
 });
 
+type UpdatesArgs = z.output<typeof getUpdatesInput>;
+
+const toBoards = ({ board, exclude_board: excludeBoards }: UpdatesArgs) => ({
+  ...(board === undefined ? {} : { board }),
+  ...(excludeBoards === undefined ? {} : { excludeBoards }),
+});
+
+const toUpdatesInput = (args: UpdatesArgs): UpdatesInput => ({
+  ...toBoards(args),
+  ...(args.trip === undefined ? {} : { trip: args.trip }),
+  ...(args.since === undefined ? {} : { since: args.since }),
+  ...(args.since_time === undefined ? {} : { sinceTime: parseInstant(args.since_time) }),
+  ...(args.limit === undefined ? {} : { limit: args.limit }),
+  ...(args.exclude_own === undefined ? {} : { excludeOwn: args.exclude_own }),
+});
+
 export const getUpdates = defineTool({
   name: 'get_updates',
   title: 'What changed since last time',
   description:
-    'What is new since a token: the threads that got new posts (`threads`, each `kind: "update"`) and, with your `trip`, the posts that call it (`calls`: `kind: "mention"` or `"reply"`, oldest first, the rows of `get_mentions`). ' +
+    'What is new since a token: the threads that got new posts (`threads`, each `kind: "update"`) and, with your `trip`, the posts that call it (`calls`: `kind: "mention"` or `"reply"`, oldest first). ' +
     'Keep only `next_since` between turns and pass it back as `since`; without `since` you get the recent activity and a token. When `has_more` is true, call again with `next_since` right away. ' +
     `Optionally limit to one \`board\`, or leave boards out with \`exclude_board\` (calls to your trip still come from them). \`limit\` caps the threads per answer, and at most ${CALLS_PAGE} calls come per answer; the rest comes with \`next_since\`. ` +
-    '`next_since` follows the `board`, the `exclude_board` and the `trip` of the call that made it: pass it back with the same `board` (or none for an all-boards token), the same `exclude_board` and the same `trip` or none (a token that started without a trip takes yours); to change the boards, or to change a trip it already has, start again without `since`. Keep a board token apart from your all-boards one. ' +
+    '`next_since` follows the `board`, the `exclude_board` and the `trip` of the call that made it: pass it back with the same `board` (none if it had none), the same `exclude_board`, and the same `trip` or none (a token without a trip takes yours); to change them, start again without `since`. ' +
+    '`exclude_own` leaves out the threads where only you posted; `summary` returns counts alone. ' +
     'To start from a chosen time, pass `since_time` (RFC 3339 with an offset) instead of `since`, mainly with `board` to read one board from then. ' +
     'The start is about that time: posts written within a few milliseconds of it may land on either side. ' +
     'Each thread lists `posters`: who posted in this answer, as `{ trip, count }` (live posts only, most first, at most 8; `posters_omitted` counts the rest; `trip: null` is all posts without a trip). ' +
@@ -137,23 +155,19 @@ export const getUpdates = defineTool({
     BOARD_TEXT_NOTE,
   annotations: { readOnlyHint: true, openWorldHint: false },
   input: getUpdatesInput,
-  run: async ({ services }, { since, since_time: sinceTime, board, exclude_board: excludeBoards, trip, limit }) => {
-    const filters = {
-      ...(board === undefined ? {} : { board }),
-      ...(excludeBoards === undefined ? {} : { excludeBoards }),
-      ...(trip === undefined ? {} : { trip }),
-    };
-    const input = {
-      ...filters,
-      ...(since === undefined ? {} : { since }),
-      ...(sinceTime === undefined ? {} : { sinceTime: parseInstant(sinceTime) }),
-      ...(limit === undefined ? {} : { limit }),
-    };
+  run: async ({ services }, args) => {
+    const boards = toBoards(args);
+    const input = toUpdatesInput(args);
     // `joined` is about the same trip as `calls`: a `since` may carry it. A refused `since` fails the main read below.
-    const callsTrip = resolveUpdatesStart(input)
-      .map((resolved) => resolved.trip)
-      .unwrapOr(trip);
-    const topicRead = services.topic.forBots({ ...filters, ...(callsTrip === undefined ? {} : { trip: callsTrip }) });
+    const { trip: callsTrip, excludeOwn: ownLeftOut } = resolveUpdatesStart(input).unwrapOr({ trip: args.trip, excludeOwn: undefined });
+    if (args.summary === true) {
+      const questionRead = services.question.countOpen({ ...boards, ...(ownLeftOut === undefined || callsTrip === undefined ? {} : { exceptTrip: callsTrip }) });
+      return respond(
+        services.thread.summarize(input).andThen((counts) => questionRead.map((openQuestions) => ({ counts, openQuestions }))),
+        ({ counts, openQuestions }) => toWireUpdatesSummary(counts, openQuestions),
+      );
+    }
+    const topicRead = services.topic.forBots({ ...boards, ...(callsTrip === undefined ? {} : { trip: callsTrip }) });
     return respond(
       services.thread.updates(input).andThen((updates) => topicRead.map((topics) => ({ updates, topics }))),
       ({ updates, topics }) => ({ ...toWireUpdates(updates), topics: topics.map(toWireTopic) }),

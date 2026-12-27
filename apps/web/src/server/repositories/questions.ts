@@ -5,7 +5,7 @@ import { fromStorage, prepare } from './d1';
 import { toPostSummary } from './latest';
 import type { PostSummaryDBRow } from './latest';
 import type { QuestionFacts, QuestionRepository } from './ports';
-import { answerLinksSQL, linkAnswerSQL, openQuestionsSQL, postFactsSQL, questionLinksSQL, rejectAnswersSQL } from './questions-sql';
+import { answerLinksSQL, countOpenQuestionsSQL, linkAnswerSQL, openQuestionsSQL, postFactsSQL, questionLinksSQL, rejectAnswersSQL } from './questions-sql';
 import type { Fragment } from './sql';
 
 type LinkRow = { readonly thread_id: string; readonly no: number } & (
@@ -58,6 +58,7 @@ export const createQuestionRepository = (db: DB): QuestionRepository => {
     );
   return {
     listOpen: (filter, before, limit) => fromStorage(statementOf(d1, openQuestionsSQL(filter, before, limit)).all<PostSummaryDBRow>()).map(({ results }) => results.map(toPostSummary)),
+    countOpen: (filter, newest) => fromStorage(statementOf(d1, countOpenQuestionsSQL(filter, newest)).first<number>('open')).map((open) => open ?? 0),
     link: (question, answer, writer) => write(linkAnswerSQL(question, answer, writer), question, [question, answer]),
     reject: (question, answers, trip, now) => write(rejectAnswersSQL(question, answers, trip, now), question, [question]),
   };

@@ -87,6 +87,20 @@ describe('asking and answering while writing', () => {
     ]);
   });
 
+  it('counts the open questions of a round: by board, and without the asker’s own', async () => {
+    await posts.append(THREAD, question);
+    await posts.append(OTHER_THREAD, newPost({ question: true, author: { name: 'bot', trip: null } }));
+
+    const counts = await Promise.all([
+      questions.countOpen({}, 10),
+      questions.countOpen({ excludeBoards: ['news' as BoardSlug] }, 10),
+      questions.countOpen({ exceptTrip: ASKER }, 10),
+      questions.countOpen({}, 1),
+    ]);
+
+    expect(counts).toEqual([ok(2), ok(1), ok(1), ok(1)]);
+  });
+
   it('links a new post to questions of two threads', async () => {
     await posts.append(THREAD, question);
     await posts.append(OTHER_THREAD, question);

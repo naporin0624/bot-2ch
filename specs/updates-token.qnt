@@ -13,6 +13,7 @@
  *     skew, so created_at is any value here, not ordered by seq
  *   - updates: the in-scope posts after u, at most UPDATES_PAGE; u' = the last row on a full page, else maxSeq (the
  *     thread-limit cut is updates-paging.qnt's)
+ *   - exclude_own (`o` in the token) and summary: updates-paging.qnt
  *   - exclude_board: the updates skip those boards; calls still come from them (a bot is never deaf to its trip)
  *   - calls: the trip's live in-scope calls in (c, maxSeq], oldest first, CALLS_PAGE + 1 read; c' = the last one
  *     returned when cut, else maxSeq

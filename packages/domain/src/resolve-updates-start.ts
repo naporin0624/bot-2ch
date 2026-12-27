@@ -16,9 +16,10 @@ export type UpdatesStart = { readonly kind: 'at'; readonly u: number; readonly c
 /** What an answer and its next token follow: one board, or all but `excludeBoards` (canonical), and the calls of `trip`. */
 type UpdatesScope = { readonly board?: BoardSlug; readonly excludeBoards?: readonly BoardSlug[]; readonly trip?: Trip };
 
-export type ResolvedUpdates = UpdatesScope & { readonly start: UpdatesStart };
+/** `excludeOwn`: leave out the threads whose new posts are all by `trip`, which is then present. */
+export type ResolvedUpdates = UpdatesScope & { readonly excludeOwn?: true; readonly start: UpdatesStart };
 
-export type UpdatesStartInput = UpdatesScope & { readonly since?: UpdatesCursor; readonly sinceTime?: EpochMillis };
+export type UpdatesStartInput = UpdatesScope & { readonly excludeOwn?: boolean; readonly since?: UpdatesCursor; readonly sinceTime?: EpochMillis };
 
 const TOKEN_PREFIX = 'g1_';
 
@@ -40,7 +41,7 @@ const followToken = (token: UpdatesPosition, { board, excludeBoards, trip }: Upd
   if (token.board !== board) return err(refuse('board', boardMismatch(token.board)));
   if (!sameBoards(token.excludeBoards, excludeBoards)) return err(refuse('exclude_board', exclusionMismatch(token.excludeBoards)));
   if (token.trip !== undefined && trip !== undefined && token.trip !== trip) return err(refuse('trip', `this since follows trip ${token.trip}; omit trip, or start again without since`));
-  return ok({ start: { kind: 'at', u: token.u, c: token.c }, board, excludeBoards, trip: token.trip ?? trip });
+  return ok({ start: { kind: 'at', u: token.u, c: token.c }, board, excludeBoards, trip: token.trip ?? trip, excludeOwn: token.excludeOwn });
 };
 
 /** A u1_X cursor read both streams up to X and binds neither the boards nor the trip. */
@@ -49,11 +50,23 @@ const followSince = (since: UpdatesCursor, scope: UpdatesScope): Result<Resolved
     ? decodeUpdatesToken(since).andThen((token) => followToken(token, scope))
     : decodeUpdatesCursor(since).map((seq) => ({ start: { kind: 'at', u: seq, c: seq }, ...scope }));
 
-/** design spec §5.3: the start, or why the arguments disagree with the token. */
-export const resolveUpdatesStart = ({ since, sinceTime, board, excludeBoards, trip }: UpdatesStartInput): Result<ResolvedUpdates, ValidationError> => {
+const resolveScope = ({ since, sinceTime, board, excludeBoards, trip }: Omit<UpdatesStartInput, 'excludeOwn'>): Result<ResolvedUpdates, ValidationError> => {
   const scope = { board, excludeBoards: canonicalBoards(excludeBoards), trip };
   if (since !== undefined && sinceTime !== undefined) return err(refuse('since_time', 'pass either since or since_time, not both'));
   if (scope.board !== undefined && scope.excludeBoards !== undefined) return err(refuse('exclude_board', 'pass either board or exclude_board, not both'));
   if (since !== undefined) return followSince(since, scope);
   return ok({ start: sinceTime === undefined ? { kind: 'recent' } : { kind: 'time', at: sinceTime }, ...scope });
 };
+
+/** exclude_own can start at any `since`: it skips no post by somebody else. Turning it off is refused, since the own posts already passed would not come back. */
+const followExcludeOwn =
+  (asked: boolean | undefined) =>
+  (resolved: ResolvedUpdates): Result<ResolvedUpdates, ValidationError> => {
+    if (resolved.excludeOwn === true && asked === false)
+      return err(refuse('exclude_own', 'this since leaves out your own threads; omit exclude_own, or start again without since (since_time picks where)'));
+    if (asked !== true) return ok(resolved);
+    return resolved.trip === undefined ? err(refuse('exclude_own', 'exclude_own needs your trip; pass trip too')) : ok({ ...resolved, excludeOwn: true });
+  };
+
+/** design spec §5.3: the start, or why the arguments disagree with the token. */
+export const resolveUpdatesStart = ({ excludeOwn, ...input }: UpdatesStartInput): Result<ResolvedUpdates, ValidationError> => resolveScope(input).andThen(followExcludeOwn(excludeOwn));

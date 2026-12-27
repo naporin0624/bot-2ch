@@ -14,6 +14,7 @@ export const unimplementedServices: Services = {
     create: storage('thread.create'),
     read: storage('thread.read'),
     updates: storage('thread.updates'),
+    summarize: storage('thread.summarize'),
   },
   post: { create: storage('post.create'), get: storage('post.get'), readChunk: storage('post.readChunk'), replies: storage('post.replies') },
   search: { search: storage('search.search') },
@@ -62,7 +63,7 @@ export const unimplementedServices: Services = {
     statusOf: storage('threadDigest.statusOf'),
     remove: storage('threadDigest.remove'),
   },
-  question: { listOpen: storage('question.listOpen'), link: storage('question.link'), reopen: storage('question.reopen') },
+  question: { listOpen: storage('question.listOpen'), countOpen: storage('question.countOpen'), link: storage('question.link'), reopen: storage('question.reopen') },
   ogImage: { render: storage('ogImage.render') },
   // forBots never fails, so it answers as a board with no topic does.
   topic: { list: storage('topic.list'), forBots: () => okAsync([]), set: storage('topic.set'), end: storage('topic.end') },
