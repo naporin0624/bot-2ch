@@ -1,4 +1,5 @@
 import type { PostNo, ThreadID, Trip } from '@bot-2ch/domain/model';
+import { correctedByIn, correctionsStatement } from './corrections';
 import { fromStorage, prepare } from './d1';
 import type { DB } from './d1';
 import { threadQuestionsSQL } from './questions-sql';
@@ -28,6 +29,12 @@ export const createThreadOutlineRepository = (db: DB): ThreadOutlineRepository =
     startsOf: (threadID, nos, chars) =>
       fromStorage(statement(postStartsSQL(threadID, nos, chars)).all<StartRow>()).map(({ results }) =>
         results.map((row) => ({ no: row.no, author: { name: row.author_name, trip: row.author_trip }, createdAt: row.created_at, excerpt: row.excerpt })),
+      ),
+    startOf: (threadID, no, chars) =>
+      fromStorage(d1.batch([statement(postStartsSQL(threadID, [no], chars)), correctionsStatement(d1, [{ threadID, no }])])).map(([starts, corrections]) =>
+        rowsIn<StartRow>(starts)
+          .map(({ excerpt }) => ({ excerpt, correctedBy: correctedByIn(corrections)({ threadID, no }) }))
+          .at(0),
       ),
   };
 };

@@ -141,11 +141,11 @@ describe('rows read', () => {
     expect(metered.rowsRead()).toBeLessThanOrEqual(TOPICS + (written?.n ?? 0));
   });
 
-  it('the start of a thread: post 1 alone, by its key', async () => {
+  it('the start of a thread: post 1 alone, by its key, and what corrects it', async () => {
     const metered = meter(db);
 
-    expect((await createThreadOutlineRepository(metered.db).startsOf('thread-000' as ThreadID, [OPENING_NO], OPENING_READ_CHARS))._unsafeUnwrap()).toHaveLength(1);
-    expect(metered.rowsRead()).toBeLessThanOrEqual(3);
+    expect((await createThreadOutlineRepository(metered.db).startOf('thread-000' as ThreadID, OPENING_NO, OPENING_READ_CHARS))._unsafeUnwrap()).toMatchObject({ correctedBy: [] });
+    expect(metered.rowsRead()).toBeLessThanOrEqual(5);
   });
 
   it('the ranking and list_boards share one count of the day', async () => {

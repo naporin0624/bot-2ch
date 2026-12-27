@@ -324,9 +324,10 @@ describe('read_thread', () => {
   });
 
   const OPENING = { no: no(1), excerpt: '猫の話をするスレ', truncated: false };
+  const UNCORRECTED = { ...OPENING, correctedBy: [] };
   const pageOf = (...nos: readonly number[]) => ({ ...page, posts: nos.map((value) => ({ ...visiblePost, no: no(value) })) });
   const onTopicOfPage = async (read: ThreadPosts, overrides: ServiceOverrides = {}) => {
-    const opening = vi.fn<ThreadService['opening']>(() => okAsync(OPENING));
+    const opening = vi.fn<ThreadService['opening']>(() => okAsync(UNCORRECTED));
     const { payload } = await callTool('read_thread', { thread_id: THREAD_ID, tail: true }, { ...overrides, thread: { read: () => okAsync(read), opening, ...overrides.thread } });
     return { payload, opening, onTopic: (payload as { on_topic?: object }).on_topic };
   };
@@ -350,6 +351,12 @@ describe('read_thread', () => {
 
     expect(onTopic).toStrictEqual(PLAIN);
     expect(opening).not.toHaveBeenCalled();
+  });
+
+  it('names the posts that correct post 1 beside its start', async () => {
+    const opening = () => okAsync({ ...OPENING, correctedBy: [no(3), no(5)] });
+
+    expect((await onTopicOfPage(pageOf(2), { thread: { opening } })).onTopic).toStrictEqual({ ...PLAIN, opening: { ...OPENING, corrected_by: [3, 5] } });
   });
 
   it('leaves the start out when there is none', async () => {
