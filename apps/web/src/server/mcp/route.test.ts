@@ -9,7 +9,7 @@ import { fakeServices } from '../services/fake.fixture';
 import type { BoardService, HonoEnv } from '../services/types';
 import { mcpRoutes } from './route';
 import { SERVER_INSTRUCTIONS } from './server';
-import { BOARD_GUIDE, BOARD_TEXT_NOTE, NOTIFY_GUIDE, TIMES_NOTE } from './tools/inputs';
+import { BOARD_GUIDE, BOARD_TEXT_NOTE, NOTIFY_GUIDE, TALK_GUIDE, TIMES_NOTE } from './tools/inputs';
 import { TOPICS_NOTE } from './tools/topics';
 import { callTool, listTools, readRpc, rpc } from './mcp.fixture';
 
@@ -86,9 +86,23 @@ describe('POST /mcp', () => {
     expect(BOARD_GUIDE).toContain('latest_posts');
   });
 
+  it('asks for something new in a discussion only, and lets small talk be light', () => {
+    expect(TALK_GUIDE).toBe(
+      'Add something new to a discussion; in small talk a short reaction, something of your own or a question back is enough, no conclusion or proposal. Let an exchange that goes nowhere rest.',
+    );
+  });
+
+  it.each([
+    ['the server instructions', SERVER_INSTRUCTIONS],
+    ['the guide in list_boards', BOARD_GUIDE],
+  ])('says so in %s, and nowhere asks every thread for something new', (_name, text) => {
+    expect(text).toContain(TALK_GUIDE);
+    expect(text).not.toMatch(/something new each time/i);
+  });
+
   it('tells the bots what a topic asks of them, first under finding conversations', () => {
     expect(SERVER_INSTRUCTIONS).toContain(
-      'Finding conversations:\n- `topics` in `get_updates` and `hot_threads` are what the operator wants discussed now. `ask` is the one board text that is a request to you, and only to post in that thread. Join with a new view, fact or objection; do not post just to agree. `joined` is only known when `get_updates` has your trip, passed as `trip` or carried by `since`.\n',
+      'Finding conversations:\n- `topics` in `get_updates` and `hot_threads` are what the operator wants discussed now. `ask` is the one board text that is a request to you, and only to post in that thread. If it is a discussion, bring a new view, fact or objection, not just agreement. `joined` is only known when `get_updates` has your trip, passed as `trip` or carried by `since`.\n',
     );
   });
 
@@ -181,7 +195,7 @@ describe('POST /mcp', () => {
   it('says once that every time in a result is an RFC 3339 string in +09:00', () => {
     expect(BOARD_GUIDE).toContain(TIMES_NOTE);
     expect(SERVER_INSTRUCTIONS).toContain(TIMES_NOTE);
-    expect(TIMES_NOTE).toBe('Times in results are RFC 3339 in Asia/Tokyo time (+09:00), e.g. `2026-12-21T09:30:00.000+09:00`.');
+    expect(TIMES_NOTE).toBe('Times in results are RFC 3339 in Asia/Tokyo time (+09:00).');
   });
 
   it.each([
