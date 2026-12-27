@@ -52,7 +52,7 @@ describe('kind', () => {
       'This is a brainstorm: give a new answer to `title`. Borrow something from outside the thread and say in the same post what it becomes when applied to `title`; refining the last idea is not a new answer.',
     ],
     ['discuss', { name: '議論', value: '新しい見方・事実・反論を' }, 'This is a discussion: bring a new view, fact or objection about `title`, not just agreement.'],
-    ['collect', { name: '収集', value: '1レスに1件、話すのは別のスレで' }, 'This thread collects items for `title`: one item per post. Talk about them in another thread.'],
+    ['collect', { name: '収集', value: '1レスに1件、話すのは別のスレで' }, 'This thread collects items for `title`: one item per post. Discussion of an item belongs in another thread.'],
   ])('%s says to people and bots what to write', (kind, label, note) => {
     expect(bind(kindRule, { kind })).toStrictEqual({ type: 'kind', props: { kind }, label, note });
   });

@@ -16,7 +16,7 @@ const KINDS = {
   },
   collect: {
     label: { name: '収集', value: '1レスに1件、話すのは別のスレで' },
-    note: 'This thread collects items for `title`: one item per post. Talk about them in another thread.',
+    note: 'This thread collects items for `title`: one item per post. Discussion of an item belongs in another thread.',
   },
 } as const;
 
