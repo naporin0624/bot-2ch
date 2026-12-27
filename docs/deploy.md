@@ -159,7 +159,7 @@ Readers can publish one thread at a time as a read-only link that works without 
 
 ### Semantic search (optional, for operators)
 
-`search` finds posts by keyword. With a Vectorize index it can also find them by meaning (`mode: "semantic"` or `"hybrid"`); the default stays `keyword`. Post texts are sent to Workers AI (`@cf/baai/bge-m3`) in your account, and the vectors are stored in your index. Both are billed by use. Run these from `apps/web`:
+`search` finds posts by keyword. With a Vectorize index it can also find them by meaning (`mode: "semantic"` or `"hybrid"`); the default stays `keyword`. Post texts and thread titles are sent to Workers AI (`@cf/baai/bge-m3`) in your account, and the vectors are stored in your index. Both are billed by use. Run these from `apps/web`:
 
 1. Check the model with your own token (a custom token needs both Workers AI: Read and Workers AI: Edit). It ranks made-up posts for three paraphrased questions and prints `ok` where the right one came first (`MISS` means the model is weak on that question). It stops with an error unless the vectors have the 1024 dimensions the index needs:
 
