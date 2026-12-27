@@ -475,10 +475,6 @@
     "reason": "equivalent: dropped/browserDropped answer only through truthiness, so an emptied catch (undefined) reads as false, and a missing await returns the promise from the async function, which adopts it",
     "where": "apps/web/src/features/push/run.ts:136:34 await dropped(existing) -> dropped(existing)"
   },
-  "1fv27cbbeoq": {
-    "reason": "never-default: detail comes from MCP search args; validated by z.enum (searchDetailSchema) in the tool input schema, and REST does not pass it",
-    "where": "apps/web/src/server/services/search/detail.ts:57:14 { const _exhaustive: never = detail; return _exhaustive; } -> {}"
-  },
   "1fwmncp778s": {
     "reason": "never-default: the mod flush state, events and effects are built only by createModFlusher, transition and fx in mod-flush.ts, never taken from public input; unreachable",
     "where": "plugins/bot-2ch-memory/scripts/mod-flush.ts:124:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
@@ -1494,6 +1490,10 @@
   "2fmvqonplo5": {
     "reason": "never-default: UploadSession / UploadEvent / UploadRejection are built by the domain and services; rows are rebuilt by sessionOf and the rejection JSON is parsed with zod in repositories/uploads.ts",
     "where": "packages/domain/src/attachment-upload.ts:75:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
+  },
+  "2fr67aamxib": {
+    "reason": "never-default: detail comes from MCP search args; validated by z.enum (searchDetailSchema) in the tool input schema, and REST does not pass it",
+    "where": "apps/web/src/server/services/search/detail.ts:61:14 { const _exhaustive: never = detail; return _exhaustive; } -> {}"
   },
   "2fzzefxkzx0": {
     "reason": "never-default in the share-control automaton: the switched value is one of its own state/event/answer/button/retry/effect unions, built by the machine or the driver, never raw input; unreachable",
