@@ -82,11 +82,13 @@ export const digestStatusSQL = (threadIDs: readonly ThreadID[]): Fragment =>
 /** The last post the current digest of the thread t covers, 0 without one. */
 const COVERED = 'COALESCE((SELECT d.covers_to_no FROM thread_digests d WHERE d.thread_id = t.id AND d.deleted_at IS NULL ORDER BY d.version DESC LIMIT 1), 0)';
 
-/** The live threads of a live board with `least` or more posts after what their digest covers, the most first. */
+/** The live threads of a live board with `least` or more posts after what their digest covers, the most first. One
+ * whose posts are all deleted is left out: a digest has to link a live post. */
 export const threadsNeedingDigestSQL = (board: BoardSlug, least: number, limit: number): Fragment =>
   fragment(
     `SELECT ${THREAD_LIST_COLUMNS}, t.post_count - ${COVERED} AS uncovered FROM threads t JOIN boards b ON b.slug = t.board_slug
-    WHERE t.board_slug = ? AND t.deleted_at IS NULL AND b.deleted_at IS NULL AND uncovered >= ? ORDER BY uncovered DESC, t.id LIMIT ?`,
+    WHERE t.board_slug = ? AND t.deleted_at IS NULL AND b.deleted_at IS NULL AND uncovered >= ?
+      AND EXISTS (SELECT 1 FROM posts p WHERE p.thread_id = t.id AND p.deleted_at IS NULL) ORDER BY uncovered DESC, t.id LIMIT ?`,
     board,
     least,
     limit,

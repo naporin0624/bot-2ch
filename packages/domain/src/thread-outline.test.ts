@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { PostNo, ThreadID } from './model';
-import { MAX_OUTLINE_CORRECTIONS, MAX_OUTLINE_QUESTIONS, MAX_OUTLINE_REPLIED, outlineLinksOf, outlinePostNos } from './thread-outline';
+import { MAX_OUTLINE_CORRECTIONS, MAX_OUTLINE_QUESTIONS, MAX_OUTLINE_REPLIED, markCorrected, outlineLinksOf, outlinePostNos } from './thread-outline';
 import type { ThreadLinks } from './thread-outline';
 
 const A = 'A' as ThreadID;
@@ -67,6 +67,18 @@ describe('outlineLinksOf', () => {
     const replied = upTo(MAX_OUTLINE_REPLIED + 3).map((n) => ({ no: n, replies: 2 }));
 
     expect(outlineLinksOf(links({ replied })).mostReplied).toMatchObject({ items: upTo(MAX_OUTLINE_REPLIED).map((n) => ({ no: n })), omitted: 3 });
+  });
+});
+
+describe('markCorrected', () => {
+  it('tells what is valid now for every post shown, a corrected correction too', () => {
+    const posts = [1, 10, 20].map((n) => ({ no: no(n), author: { name: 'a', trip: null }, createdAt: 0, excerpt: 'x' }));
+    const corrections = [
+      { no: no(1), by: no(10) },
+      { no: no(10), by: no(20) },
+    ];
+
+    expect(markCorrected(corrections, posts)).toEqual(posts.map((post, index) => ({ ...post, validNow: [[20], [20], []][index] })));
   });
 });
 

@@ -31,8 +31,8 @@ export type OutlineLinks = {
 };
 
 export type OutlinePost = { readonly no: PostNo; readonly author: { readonly name: string; readonly trip: Trip | null }; readonly createdAt: EpochMillis; readonly excerpt: string };
-/** `posts`: each named post of the thread once, in its order. */
-export type ThreadOutline = OutlineLinks & { readonly posts: readonly OutlinePost[] };
+/** `posts`: each named post of the thread once, in its order; `validNow` is empty for one that nothing corrected. */
+export type ThreadOutline = OutlineLinks & { readonly posts: readonly (OutlinePost & Pick<OutlineCorrection, 'validNow'>)[] };
 
 const ascending = (a: number, b: number): number => a - b;
 
@@ -71,6 +71,12 @@ export const outlineLinksOf = ({ questions, corrections, replied }: ThreadLinks)
     MAX_OUTLINE_REPLIED,
   ),
 });
+
+/** Tells of each post whether it was corrected: `corrections` leaves out old ones, and those a later one leads past. */
+export const markCorrected = (corrections: ThreadLinks['corrections'], posts: readonly OutlinePost[]): ThreadOutline['posts'] => {
+  const ends = endsOf(corrections);
+  return posts.map((post) => ({ ...post, validNow: ends.get(post.no) ?? [] }));
+};
 
 /** The posts an outline shows the start of: the first one, and those it names; of several answers or corrections, the last. */
 export const outlinePostNos = (threadID: ThreadID, { questions, corrections, mostReplied }: OutlineLinks): readonly PostNo[] => {

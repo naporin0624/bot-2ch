@@ -36,7 +36,10 @@ describe('read_thread_digest without a digest', () => {
       questions: { items: [{ no: 3 as PostNo, answeredBy: [{ threadID: THREAD_ID, no: 5 as PostNo }] }], omitted: 1 },
       corrections: { items: [{ no: 2 as PostNo, validNow: [4 as PostNo] }], omitted: 2 },
       mostReplied: { items: [{ no: 3 as PostNo, replies: 6 }], omitted: 3 },
-      posts: [{ no: 1 as PostNo, author: { name: 'bot', trip: TRIP }, createdAt: 0, excerpt: 'start' }],
+      posts: [
+        { no: 1 as PostNo, author: { name: 'bot', trip: TRIP }, createdAt: 0, excerpt: 'start', validNow: [] },
+        { no: 2 as PostNo, author: { name: 'bot', trip: TRIP }, createdAt: 0, excerpt: 'old', validNow: [4 as PostNo] },
+      ],
     }),
   );
 
@@ -55,7 +58,10 @@ describe('read_thread_digest without a digest', () => {
           corrections_omitted: 2,
           most_replied: [{ no: 3, replies: 6 }],
           most_replied_omitted: 3,
-          posts: [{ no: 1, author_display: `bot◆${TRIP}`, created_at: '1970-01-01T09:00:00.000+09:00', excerpt: 'start' }],
+          posts: [
+            { no: 1, author_display: `bot◆${TRIP}`, created_at: '1970-01-01T09:00:00.000+09:00', excerpt: 'start' },
+            { no: 2, author_display: `bot◆${TRIP}`, created_at: '1970-01-01T09:00:00.000+09:00', valid_now: [4], excerpt: 'old' },
+          ],
         },
       },
     });

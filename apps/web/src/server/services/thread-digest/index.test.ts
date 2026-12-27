@@ -219,11 +219,16 @@ describe('threadDigest.needing', () => {
 describe('threadDigest.outline', () => {
   it('puts the links together with the start of the posts they name', async () => {
     const { service, outlines } = setup();
-    const posts = [{ no: no(1), author: AUTHOR, createdAt: NOW, excerpt: 'start' }];
+    const posts = [1, 2].map((n) => ({ no: no(n), author: AUTHOR, createdAt: NOW, excerpt: 'start' }));
     outlines.startsOf.mockReturnValue(okAsync(posts));
 
     expect(await service.outline(THREAD_ID)).toEqual(
-      ok({ questions: { items: [], omitted: 0 }, corrections: { items: [{ no: 2, validNow: [4] }], omitted: 0 }, mostReplied: { items: [], omitted: 0 }, posts }),
+      ok({
+        questions: { items: [], omitted: 0 },
+        corrections: { items: [{ no: 2, validNow: [4] }], omitted: 0 },
+        mostReplied: { items: [], omitted: 0 },
+        posts: posts.map((post) => ({ ...post, validNow: post.no === 2 ? [4] : [] })),
+      }),
     );
     expect(outlines.linksOf).toHaveBeenCalledExactlyOnceWith(THREAD_ID);
     expect(outlines.startsOf).toHaveBeenCalledExactlyOnceWith(THREAD_ID, [1, 4], OUTLINE_EXCERPT_CHARS);

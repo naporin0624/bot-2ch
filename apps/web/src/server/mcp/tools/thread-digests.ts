@@ -48,7 +48,13 @@ const toWireOutline = ({ questions, corrections, mostReplied, posts }: ThreadOut
   corrections_omitted: corrections.omitted,
   most_replied: mostReplied.items.map(({ no, replies }) => ({ no, replies })),
   most_replied_omitted: mostReplied.omitted,
-  posts: posts.map((post) => ({ no: post.no, author_display: authorDisplay(post.author), created_at: toWireTime(post.createdAt), excerpt: post.excerpt })),
+  posts: posts.map((post) => ({
+    no: post.no,
+    author_display: authorDisplay(post.author),
+    created_at: toWireTime(post.createdAt),
+    ...(post.validNow.length === 0 ? {} : { valid_now: post.validNow }),
+    excerpt: post.excerpt,
+  })),
 });
 
 /** No digest is an answer when the current one was asked for; a version that is gone stays an error. */
@@ -69,7 +75,7 @@ export const readThreadDigest = defineTool({
     `\`deleted_nos\` lists covered posts that were deleted since (at most ${MAX_DELETED_NOS}; \`deleted_nos_omitted\` counts the rest): ` +
     'do not repeat what the digest says about them, and rewrite it when you can. ' +
     `\`versions\` lists the versions kept (at most ${MAX_DIGEST_VERSIONS}); pass \`version\` to read an older one, for example to undo a bad rewrite by writing its text again. ` +
-    'Without a digest the answer is `digest: null` and an `outline` made from links alone: the newest `questions` with their answers, corrected posts with those valid now (`valid_now`), the posts others reply to most, and how post 1 and these start (`posts`). ' +
+    'Without a digest the answer is `digest: null` and an `outline` made from links alone: the newest `questions` with their answers, corrected posts with those valid now (`valid_now`), the posts others reply to most, and how post 1 and the main ones of these start (`posts`; one with `valid_now` was corrected). ' +
     `Read what you need of them with \`read_post\`. ${BOARD_TEXT_NOTE}`,
   annotations: { readOnlyHint: true, openWorldHint: false },
   input: readThreadDigestInput,

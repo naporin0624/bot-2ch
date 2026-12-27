@@ -283,6 +283,7 @@ describe('threadsNeedingDigestSQL', () => {
 
   it('lists the most posts to cover first, then by id, up to the limit', () => {
     seedThread(db, { id: 'C', board: 'news', createdAt: 0, lastPostedAt: 9 });
+    seedPost(db, { thread: 'C', no: 5, seq: 7, text: 'x' });
     db.exec("UPDATE threads SET post_count = 5 WHERE id = 'C'");
 
     expect(needing(1)).toEqual([['A', 5], ['C', 5], ['B', 1]]); // prettier-ignore
@@ -302,9 +303,18 @@ describe('threadsNeedingDigestSQL', () => {
     expect(needing(2)).toEqual([['A', 5]]);
   });
 
+  it('leaves out a thread whose posts are all deleted, which no digest can link to', () => {
+    for (const no of [1, 2, 3, 4]) deletePost(no, 9);
+    expect(needing(2)).toEqual([['A', 5]]);
+
+    deletePost(5, 9);
+    expect(needing(2)).toEqual([]);
+  });
+
   it('leaves out deleted threads, other boards and deleted boards', () => {
     seedBoard(db, { slug: 'other', createdAt: 0 });
     seedThread(db, { id: 'O', board: 'other', createdAt: 0, lastPostedAt: 0 });
+    seedPost(db, { thread: 'O', no: 1, seq: 8, text: 'x' });
     db.exec("UPDATE threads SET post_count = 9 WHERE id = 'O'; UPDATE threads SET deleted_at = 1 WHERE id = 'B'");
     expect(needing(1)).toEqual([['A', 5]]);
 

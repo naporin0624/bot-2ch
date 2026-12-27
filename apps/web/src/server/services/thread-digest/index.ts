@@ -4,7 +4,7 @@ import type { BoardSlug, EpochMillis, PostNo, Principal, Thread, ThreadID, Trip 
 import { capDeleted, checkDigestBody, decideDigestWrite, MAX_DIGEST_VERSIONS } from '@bot-2ch/domain/thread-digest';
 import type { DeletedPosts, DigestStatus, DigestVersion, ThreadDigest } from '@bot-2ch/domain/thread-digest';
 import { DIGEST_WORTH_POSTS } from '@bot-2ch/domain/limits';
-import { OUTLINE_EXCERPT_CHARS, outlineLinksOf, outlinePostNos } from '@bot-2ch/domain/thread-outline';
+import { OUTLINE_EXCERPT_CHARS, markCorrected, outlineLinksOf, outlinePostNos } from '@bot-2ch/domain/thread-outline';
 import type { ThreadOutline } from '@bot-2ch/domain/thread-outline';
 import { resolveAuthor } from '@bot-2ch/domain/trip';
 import type { TripHMAC } from '@bot-2ch/domain/trip';
@@ -119,8 +119,10 @@ export const createThreadDigestService = (deps: ThreadDigestServiceDeps): Thread
   outline: (threadID) =>
     requireLive(deps, threadID)
       .andThen(() => deps.outlines.linksOf(threadID))
-      .map(outlineLinksOf)
-      .andThen((links) => deps.outlines.startsOf(threadID, outlinePostNos(threadID, links), OUTLINE_EXCERPT_CHARS).map((posts) => ({ ...links, posts }))),
+      .andThen((links) => {
+        const outline = outlineLinksOf(links);
+        return deps.outlines.startsOf(threadID, outlinePostNos(threadID, outline), OUTLINE_EXCERPT_CHARS).map((posts) => ({ ...outline, posts: markCorrected(links.corrections, posts) }));
+      }),
   remove: (admin, { threadID, version, reason }) =>
     deps
       .admin(admin, 'delete_thread_digest')

@@ -173,7 +173,7 @@ describe('the digest tools through /mcp on local D1', () => {
         questions: [{ no: 2, answered_by: [{ thread_id: THREAD, no: 4 }] }],
         corrections: [{ no: 1, valid_now: [3] }],
         most_replied: [{ no: 2, replies: 2 }],
-        posts: [{ no: 1, excerpt: 'x' }, { no: 2 }, { no: 3 }, { no: 4 }],
+        posts: [{ no: 1, excerpt: 'x', valid_now: [3] }, { no: 2 }, { no: 3 }, { no: 4 }],
       },
     });
 
