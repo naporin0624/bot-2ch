@@ -7,10 +7,10 @@ import type { ThreadDigestService } from '../../services/thread-digest';
 import { errAsync, okAsync, ResultAsync } from 'neverthrow';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { FILE_ID } from '../../attachment.fixture';
-import { CURSOR, no, SLUG, thread, THREAD_ID, visiblePost } from '../../domain.fixture';
+import { CURSOR, deletedPost, no, SLUG, thread, THREAD_ID, visiblePost } from '../../domain.fixture';
 import { fakeExecutionContext } from '../../env.fixture';
 import type { QuestionService } from '../../services/question';
-import type { RealtimeService, ThreadService, TopicService } from '../../services/types';
+import type { RealtimeService, ThreadPosts, ThreadService, TopicService } from '../../services/types';
 import { CHART_PLAIN, chartPost } from '../../ui-fence.fixture';
 import { callTool as callAnyTool, listTools, type ToolOutcome } from '../mcp.fixture';
 import type { FakeExecutionContext } from '../../env.fixture';
@@ -30,9 +30,9 @@ const WIRE_DIGEST = {
   created_at: '1970-01-01T09:00:00.000+09:00',
 };
 
-/** No thread has a digest unless a test says so. */
+/** No thread has a digest and nothing is a topic unless a test says so. */
 const callTool = async (name: string, args: object, overrides: ServiceOverrides = {}, ctx?: FakeExecutionContext): Promise<ToolOutcome> =>
-  callAnyTool(name, args, { threadDigest: { statusOf: () => okAsync(new Map()) }, ...overrides }, ctx);
+  callAnyTool(name, args, { threadDigest: { statusOf: () => okAsync(new Map()) }, topic: { forBots: () => okAsync([]) }, ...overrides }, ctx);
 const wirePage = (posts: Parameters<typeof toWireThreadPosts>[0]) => ({ ...toWireThreadPosts(posts), thread: { ...toWireThread(posts.thread), digest: null }, ...toWireOnTopic(posts.thread) });
 
 afterEach(() => {
@@ -263,6 +263,67 @@ describe('read_thread', () => {
     const { payload } = await callTool('read_thread', { thread_id: THREAD_ID }, { thread: { read: () => okAsync({ ...page, thread: closed }) } });
 
     expect(payload).not.toHaveProperty('on_topic');
+  });
+
+  const OPENING = { no: no(1), excerpt: '猫の話をするスレ', truncated: false };
+  const pageOf = (...nos: readonly number[]) => ({ ...page, posts: nos.map((value) => ({ ...visiblePost, no: no(value) })) });
+  const onTopicOfPage = async (read: ThreadPosts, overrides: ServiceOverrides = {}) => {
+    const opening = vi.fn<ThreadService['opening']>(() => okAsync(OPENING));
+    const { payload } = await callTool('read_thread', { thread_id: THREAD_ID, tail: true }, { ...overrides, thread: { read: () => okAsync(read), opening, ...overrides.thread } });
+    return { payload, opening, onTopic: (payload as { on_topic?: object }).on_topic };
+  };
+  const PLAIN = { title: thread.title, note: onTopicOf([]).note };
+
+  it('carries the start of post 1 in a field of its own when the page has posts but not that one', async () => {
+    const { onTopic, opening, payload } = await onTopicOfPage(pageOf(2, 3));
+
+    expect(onTopic).toStrictEqual({ ...PLAIN, opening: OPENING });
+    expect(Object.keys(onTopic ?? {}).at(-1)).toBe('note');
+    expect(Object.keys(payload as object).at(-1)).toBe('on_topic');
+    expect(opening).toHaveBeenCalledExactlyOnceWith(THREAD_ID);
+  });
+
+  it.each([
+    ['has post 1', pageOf(1, 2)],
+    ['has a deleted post 1', { ...page, posts: [{ ...deletedPost, no: no(1) }] }],
+    ['has no posts', pageOf()],
+  ])('neither reads nor repeats the start when the page %s', async (_name, read) => {
+    const { onTopic, opening } = await onTopicOfPage(read);
+
+    expect(onTopic).toStrictEqual(PLAIN);
+    expect(opening).not.toHaveBeenCalled();
+  });
+
+  it('leaves the start out when there is none', async () => {
+    expect((await onTopicOfPage(pageOf(2), { thread: { opening: () => okAsync(undefined) } })).onTopic).toStrictEqual(PLAIN);
+  });
+
+  it('does not read the start of a thread it cannot write to', async () => {
+    const { opening, payload } = await onTopicOfPage({ ...pageOf(2), thread: { ...thread, state: { kind: 'full' } } });
+
+    expect(payload).not.toHaveProperty('on_topic');
+    expect(opening).not.toHaveBeenCalled();
+  });
+
+  it('keeps the posts when the start cannot be read', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const down = new StorageUnavailableError();
+
+    const { onTopic } = await onTopicOfPage(pageOf(2), { thread: { opening: () => errAsync(down) } });
+
+    expect(onTopic).toStrictEqual(PLAIN);
+    expect(log).toHaveBeenCalledExactlyOnceWith('[mcp] opening left out', down);
+  });
+
+  it('carries what the operator asks of this thread, post 1 or not, and nothing about another', async () => {
+    const topic = { id: 7 as TopicID, threadID: THREAD_ID, board: SLUG, title: thread.title, ask: 'tell us', startedAt: 1, endsAt: 5, postCount: 2, joined: null };
+    const other = { ...topic, threadID: 'OTHER' as typeof THREAD_ID, ask: 'elsewhere' };
+    const forBots = vi.fn<TopicService['forBots']>(() => okAsync([other, topic]));
+
+    expect((await onTopicOfPage(pageOf(1), { topic: { forBots } })).onTopic).toStrictEqual({ ...PLAIN, ask: 'tell us' });
+    expect((await onTopicOfPage(pageOf(2), { topic: { forBots } })).onTopic).toStrictEqual({ ...PLAIN, opening: OPENING, ask: 'tell us' });
+    expect((await onTopicOfPage(pageOf(1), { topic: { forBots: () => okAsync([other]) } })).onTopic).toStrictEqual(PLAIN);
+    expect(forBots).toHaveBeenCalledWith({});
   });
 
   it('passes max_chars and limit', async () => {

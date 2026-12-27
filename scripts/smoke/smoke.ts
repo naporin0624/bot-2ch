@@ -671,6 +671,14 @@ const exampleOfAny = async (): Promise<object | undefined> => {
   return types?.find(({ type }) => type === 'any')?.example;
 };
 
+/** For a bot that starts after post 1. */
+const checkOnTopic = async (threadID: string, text: string): Promise<void> => {
+  const read = await callTool('read_thread', { thread_id: threadID, after_no: 1 });
+  const onTopic = JSON.stringify(read['on_topic']);
+  check(Object.keys(read).at(-1) === 'on_topic' && onTopic.includes(text) && onTopic.includes('This is a brainstorm: '), 'read_thread ends with the title, the rules and what the kind asks for');
+  check(onTopic.includes('"opening":{"no":1,"excerpt":"曲を貼るスレ","truncated":false}'), 'read_thread shows a bot that starts after post 1 what post 1 says');
+};
+
 /** A thread with rules from the catalog: a post that misses them is refused with the reason, and a person sees them on the page. */
 const checkThreadRules = async (board: string): Promise<void> => {
   const text = `スモークのルール ${board}`;
@@ -682,9 +690,7 @@ const checkThreadRules = async (board: string): Promise<void> => {
   check(refused.isError && refused.payload['code'] === 'THREAD_RULES_NOT_MET', 'post refuses a reply that misses the rules of the thread');
   const track = await callTool('post', { thread_id: threadID, author: SMOKE_AUTHOR, body: 'https://music.example/smoke/track' });
   check(track['no'] === 2, 'post takes a reply that meets the rules, and the refused one took no number');
-  const read = await callTool('read_thread', { thread_id: threadID, tail: true });
-  const onTopic = JSON.stringify(read['on_topic']);
-  check(Object.keys(read).at(-1) === 'on_topic' && onTopic.includes(text) && onTopic.includes('This is a brainstorm: '), 'read_thread ends with the title, the rules and what the kind asks for');
+  await checkOnTopic(threadID, text);
   const html = await (await get(`/${board}/${threadID}`)).text();
   check(html.includes('どれか') && html.includes(text) && html.includes(BRAINSTORM_LABEL), 'the page of the thread shows its rules and its kind');
   if (SHARE_BASE !== undefined) await checkRulesNotShared(SHARE_BASE, threadID, text);

@@ -15,6 +15,7 @@ import { encodeUpdatesToken } from '@bot-2ch/domain/updates-token';
 import { err, errAsync, ok, okAsync, ResultAsync } from 'neverthrow';
 import { describe, expect, it, vi } from 'vitest';
 import type { MentionRow, PostRecord, UpdatesRepository } from '../../repositories/ports';
+import type { ThreadOutlineRepository } from '../../repositories/thread-digest-port';
 import type { WriteGuard } from '../moderation/write-guard';
 import type { UpdatesInput } from '../types';
 import { A1, ALICE, fakeBoards, fakeWriteDeps, NOW, no, OTHER_ID, pendingAttachment, QUOTA_BYTES, SLUG, thread, THREAD_ID, threadRecord, visibleRecord } from '../write.fixture';
@@ -34,8 +35,9 @@ const setup = (guard: WriteGuard = () => okAsync(undefined)) => {
   const boards = fakeBoards();
   boards.require.mockImplementation((slug) => (slug === SLUG ? okAsync(board) : errAsync(new BoardNotFoundError(slug))));
   const updates = { whatsNew: vi.fn<UpdatesRepository['whatsNew']>(() => okAsync({ rows: [], calls: [], maxSeq: 0 })) };
-  const service = createThreadService({ ...world.deps, boards, updates, guard, hmac, maxBodyBytes: 1_048_576 });
-  return { ...world, boards, updates, service };
+  const outlines = { startsOf: vi.fn<ThreadOutlineRepository['startsOf']>(() => okAsync([])) };
+  const service = createThreadService({ ...world.deps, boards, updates, outlines, guard, hmac, maxBodyBytes: 1_048_576 });
+  return { ...world, boards, updates, outlines, service };
 };
 
 const wholePost = (n: number, text: string, chars = 5, threadID = THREAD_ID, textChars = chars) => ({
@@ -99,6 +101,34 @@ describe('thread.list', () => {
     expect((await service.list({ ...base, direction: 'asc', cursor: encodePageCursor(BUMP_DESC, { at: 3, id: 'X' }) }))._unsafeUnwrapErr()).toBeInstanceOf(ValidationError);
     expect(await service.list({ ...base, query: '  ' })).toEqual(err(new ValidationError([{ path: 'query', message: 'query is empty' }])));
     expect(deps.threads.list).not.toHaveBeenCalled();
+  });
+});
+
+describe('thread.opening', () => {
+  const start = (excerpt: string) => ({ no: no(1), author: { name: 'a', trip: null }, createdAt: NOW, excerpt });
+
+  it('reads the start of post 1, one character more than it shows', async () => {
+    const { service, outlines } = setup();
+    outlines.startsOf.mockReturnValue(okAsync([start('猫の話をするスレ')]));
+
+    expect(await service.opening(THREAD_ID)).toEqual(ok({ no: 1, excerpt: '猫の話をするスレ', truncated: false }));
+    expect(outlines.startsOf).toHaveBeenCalledExactlyOnceWith(THREAD_ID, [1], 201);
+  });
+
+  it('has none when post 1 is deleted or has no text', async () => {
+    const { service, outlines } = setup();
+
+    expect(await service.opening(THREAD_ID)).toEqual(ok(undefined));
+    outlines.startsOf.mockReturnValue(okAsync([start('')]));
+    expect(await service.opening(THREAD_ID)).toEqual(ok(undefined));
+  });
+
+  it('fails when D1 does', async () => {
+    const { service, outlines } = setup();
+    const down = new StorageUnavailableError();
+    outlines.startsOf.mockReturnValue(errAsync(down));
+
+    expect(await service.opening(THREAD_ID)).toEqual(err(down));
   });
 });
 

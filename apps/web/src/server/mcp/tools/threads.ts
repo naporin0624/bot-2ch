@@ -10,6 +10,7 @@ import { parseInstant } from '@bot-2ch/domain/ui-spec/instant';
 import { boardSlugSchema, MAX_READ_CHARS, postNoSchema, threadIDSchema, threadTitleSchema } from '@bot-2ch/domain/schemas';
 import type { Thread } from '@bot-2ch/domain/model';
 import type { Services, UpdatesInput } from '../../services/types';
+import { ResultAsync } from 'neverthrow';
 import { defineTool, notifyAfterWrite, respond } from '../define-tool';
 import { toolError } from '../tool-result';
 import { toWireOnTopic, toWireThreadPosts, toWireTopic, toWireUpdates, toWireUpdatesSummary, writtenAuthor } from '../wire';
@@ -17,6 +18,7 @@ import { notifyOfPost } from '../post-notification';
 import { threadRulesSchema } from './thread-rules';
 import { LINKS_GUIDE } from './questions';
 import { BOARD_TEXT_NOTE, DEFAULT_MAX_CHARS, newPostShape, QUESTION_GUIDE, toNewPostInput, WRITING_GUIDE } from './inputs';
+import { askOf, openingFor } from './on-topic';
 import { DIGEST_FIELD, digestsFor, withDigest } from './thread-digests';
 import { TOPICS_NOTE } from './topics';
 
@@ -97,6 +99,7 @@ export const readThread = defineTool({
     `Posts longer than \`max_chars\` (default 20000), or whose source is over ${MAX_WHOLE_BODY_CHARS} characters (a large chart spec), come back as an excerpt with \`truncated: true\`, and so do posts once one answer holds ${MAX_PAGE_BODY_CHARS} characters of source; read them whole with \`read_post\`. ` +
     'Continue forwards with `after_no: next_after_no` and backwards with `before_no: next_before_no` while they are not null. ' +
     '`corrected_by` lists the later posts that correct a post: read them before you rely on it. ' +
+    '`on_topic` says what the thread is about: `opening` is the start of post 1 when the posts here leave it out, `ask` what the operator wants from the thread now. ' +
     `${LINKS_GUIDE} ${DIGEST_FIELD} ${BOARD_TEXT_NOTE}`,
   annotations: { readOnlyHint: true, openWorldHint: false },
   input: z
@@ -118,9 +121,12 @@ export const readThread = defineTool({
     respond(
       toPostWindow({ after: afterNo === 0 ? undefined : afterNo, before, around, tail }).asyncAndThen((window) => {
         const digestRead = digestsFor(services, [threadID]);
-        return services.thread.read({ threadID, window, maxChars, ...(limit === undefined ? {} : { limit }), order }).andThen((page) => digestRead.map((digests) => ({ page, digests })));
+        const askRead = askOf(services, threadID);
+        return services.thread
+          .read({ threadID, window, maxChars, ...(limit === undefined ? {} : { limit }), order })
+          .andThen((page) => ResultAsync.combine([digestRead, askRead, openingFor(services, page)]).map(([digests, ask, opening]) => ({ page, digests, ask, opening })));
       }),
-      ({ page, digests }) => ({ ...toWireThreadPosts(page), thread: withDigest(digests)(page.thread), ...toWireOnTopic(page.thread) }),
+      ({ page, digests, ask, opening }) => ({ ...toWireThreadPosts(page), thread: withDigest(digests)(page.thread), ...toWireOnTopic(page.thread, { opening, ask }) }),
     ),
 });
 

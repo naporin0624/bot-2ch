@@ -8,10 +8,12 @@ import { resolveUpdatesStart } from '@bot-2ch/domain/resolve-updates-start';
 import type { ResolvedUpdates, UpdatesStart } from '@bot-2ch/domain/resolve-updates-start';
 import { encodeUpdatesToken } from '@bot-2ch/domain/updates-token';
 import { decideCreateThread } from '@bot-2ch/domain/thread-lifecycle';
+import { OPENING_NO, OPENING_READ_CHARS, openingOf } from '@bot-2ch/domain/thread-opening';
 import type { CreateThreadDecision } from '@bot-2ch/domain/thread-lifecycle';
 import type { TripHMAC } from '@bot-2ch/domain/trip';
 import { errAsync, ok, okAsync, Result, ResultAsync } from 'neverthrow';
 import type { BoardRepository, CreateThreadOutcome, PostRecord, StoredBody, TextMatch, ThreadRecord, UpdatesFrom, UpdatesRepository, WhatsNew } from '../../repositories/ports';
+import type { ThreadOutlineRepository } from '../../repositories/thread-digest-port';
 import type { WriteGuard } from '../moderation/write-guard';
 import { pageOf, readCursor } from '../page';
 import { prepareContent, stageBody, toNewPost } from '../post/content';
@@ -31,6 +33,7 @@ export const RECENT_POSTS = 100;
 export type ThreadServiceDeps = WriteDeps & {
   readonly boards: BoardRepository;
   readonly updates: UpdatesRepository;
+  readonly outlines: Pick<ThreadOutlineRepository, 'startsOf'>;
   readonly guard: WriteGuard;
   readonly hmac: TripHMAC;
   readonly maxBodyBytes: number;
@@ -246,6 +249,7 @@ export const createThreadService = (deps: ThreadServiceDeps): ThreadService => (
         ),
       ),
     ),
+  opening: (threadID) => deps.outlines.startsOf(threadID, [OPENING_NO], OPENING_READ_CHARS).map((posts) => posts.map((post) => openingOf(post.excerpt)).at(0)),
   updates: (input) => readNews(deps, input).map((followed) => toUpdates(followed, input.limit ?? UPDATES_THREADS.default)),
   summarize: (input) => readNews(deps, input).map(toSummary),
 });
