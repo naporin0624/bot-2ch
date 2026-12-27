@@ -19,6 +19,14 @@ describe('GET /api/search', () => {
     expect(search).toHaveBeenCalledWith({ query: 'hello', board: SLUG, mode: 'keyword', sort: 'relevance' });
   });
 
+  it('takes no detail: the web shows the excerpt as it is stored', async () => {
+    const search = vi.fn<SearchService['search']>(() => okAsync({ hits: [], nextCursor: null }));
+
+    await requestApp('/api/search?q=abc&detail=ids', { search: { search } });
+
+    expect(search).toHaveBeenCalledExactlyOnceWith({ query: 'abc', sort: 'relevance' });
+  });
+
   it('searches every board by default', async () => {
     const search = vi.fn<SearchService['search']>(() => okAsync({ hits: [], nextCursor: null }));
 

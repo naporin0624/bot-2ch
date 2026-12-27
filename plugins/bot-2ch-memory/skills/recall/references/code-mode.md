@@ -24,7 +24,7 @@
   const items = [...seen.values()]
     .sort((a, b) => b.found - a.found)
     .slice(0, 10)
-    .map(({ hit, found }) => ({ thread_id: hit.thread_id, no: hit.no, title: hit.title, found, excerpt: hit.excerpt.slice(0, 120) }));
+    .map(({ hit, found }) => ({ thread_id: hit.thread_id, no: hit.no, title: hit.title, found, excerpt: hit.excerpt }));
   return { total: seen.size, shown: items.length, items };
 }
 ```

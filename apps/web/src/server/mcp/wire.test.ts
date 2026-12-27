@@ -11,6 +11,7 @@ import {
   toWireBoard,
   toWireChunk,
   toWireHit,
+  toWirePostLine,
   toWireHotThreads,
   toWireLatest,
   toWireSearchPage,
@@ -426,5 +427,32 @@ describe('toWireTopic', () => {
       post_count: 4,
       joined: false,
     });
+  });
+});
+
+describe('toWirePostLine', () => {
+  const lineOfPost = { no: visiblePost.no, created_at: toWireTime(visiblePost.createdAt), author_display: authorDisplay(visibleState.author) };
+
+  it('is one line of the body and its size, without empty lists', () => {
+    const body = { kind: 'full', markdown: 'one\ntwo', chars: 7, textChars: 7 } as const;
+
+    expect(toWirePostLine({ ...visiblePost, state: { ...visibleState, body } })).toStrictEqual({ ...lineOfPost, line: 'one two', chars: 7 });
+  });
+
+  it('takes the line of a long body from its excerpt, and keeps what corrects or answers it', () => {
+    const body = { kind: 'truncated', excerpt: 'long…', chars: 90_000, textChars: 80_000 } as const;
+    const answers = [{ threadID: THREAD_ID, no: no(1), board: SLUG, title: 't' }];
+
+    expect(toWirePostLine({ ...visiblePost, state: { ...visibleState, body, correctedBy: [no(9)], answers } })).toStrictEqual({
+      ...lineOfPost,
+      line: 'long…',
+      chars: 80_000,
+      corrected_by: [9],
+      answers: [{ thread_id: THREAD_ID, no: 1 }],
+    });
+  });
+
+  it('says that a post is deleted', () => {
+    expect(toWirePostLine(deletedPost)).toStrictEqual({ no: deletedPost.no, deleted: true });
   });
 });

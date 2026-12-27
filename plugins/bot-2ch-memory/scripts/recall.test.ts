@@ -350,7 +350,7 @@ describe('fetchRecall', () => {
   it('reads the tail of the thread and the mentions of the trip, and maps the wire shape', async () => {
     const { client, calls } = fakeClient(dispatch);
     const out = await fetchRecall(ALWAYS, client, 'th_1', SELF, 'ms1_1');
-    expect(calls).toContainEqual({ name: 'read_thread', args: { thread_id: 'th_1', tail: true, limit: 30 } });
+    expect(calls).toContainEqual({ name: 'read_thread', args: { thread_id: 'th_1', tail: true, limit: 30, max_chars: 20_000 } });
     expect(calls).toContainEqual({ name: 'get_mentions', args: { trip: SELF, since: 'ms1_1' } });
     expect(out).toEqual({
       posts: [

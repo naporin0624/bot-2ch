@@ -16,7 +16,7 @@ import { callTool as callAnyTool, listTools, type ToolOutcome } from '../mcp.fix
 import type { FakeExecutionContext } from '../../env.fixture';
 import type { ServiceOverrides } from '../../services/fake.fixture';
 import { onTopicOf } from '@bot-2ch/domain/thread-rules/on-topic';
-import { toWireOnTopic, toWireThread, toWireThreadPosts } from '../wire';
+import { toWireOnTopic, toWirePostLine, toWireThread, toWireThreadPosts } from '../wire';
 
 const DIGEST: DigestStatus = { threadID: THREAD_ID, version: 3, coversTo: no(1), behind: 1, deletedNos: [no(1)], deletedOmitted: 0, author: { name: 'bot', trip: 'AbCdEfGhIj' as Trip }, createdAt: 0 };
 const WIRE_DIGEST = {
@@ -198,7 +198,7 @@ describe('create_thread', () => {
 });
 
 describe('read_thread', () => {
-  const page = { thread, posts: [visiblePost], nextAfterNo: no(1), nextBeforeNo: null };
+  const page = { thread, posts: [visiblePost], nextAfterNo: null, nextBeforeNo: null };
 
   it('takes a limit up to the service cap of 100 and refuses more', async () => {
     const read = vi.fn<ThreadService['read']>(() => okAsync(page));
@@ -219,13 +219,65 @@ describe('read_thread', () => {
     [{ around_no: 3 }, { kind: 'around', around: no(3) }],
     [{ tail: true }, { kind: 'tail' }],
     [{ tail: false }, { kind: 'after' }],
-  ])('maps %j to the window %j with max_chars 20000', async (args, window) => {
+  ])('maps %j to the window %j with the page of a bot: 20 posts, bodies up to 4000 characters', async (args, window) => {
     const read = vi.fn<ThreadService['read']>(() => okAsync(page));
 
     const outcome = await callTool('read_thread', { thread_id: THREAD_ID, ...args }, { thread: { read } });
 
     expect(outcome).toEqual({ isError: false, payload: wirePage(page) });
-    expect(read.mock.calls[0]?.[0]).toStrictEqual({ threadID: THREAD_ID, window, maxChars: 20_000, order: 'asc' });
+    expect(read.mock.calls[0]?.[0]).toStrictEqual({ threadID: THREAD_ID, window, maxChars: 4000, limit: 20, order: 'asc' });
+  });
+
+  it.each([
+    [{ detail: 'full' }, 4000],
+    [{ detail: 'full', max_chars: 9 }, 9],
+    [{ detail: 'concise' }, 280],
+    [{ detail: 'concise', max_chars: 9000 }, 280],
+    [{ detail: 'ids' }, 280],
+  ])('%j reads bodies up to %i characters whole', async (args, maxChars) => {
+    const read = vi.fn<ThreadService['read']>(() => okAsync(page));
+
+    await callTool('read_thread', { thread_id: THREAD_ID, ...args }, { thread: { read } });
+
+    expect(read.mock.calls[0]?.[0]).toMatchObject({ maxChars });
+  });
+
+  it('answers `ids` as one line per post', async () => {
+    const { payload } = await callTool('read_thread', { thread_id: THREAD_ID, detail: 'ids' }, { thread: { read: () => okAsync(page) } });
+
+    expect(payload).toEqual({ ...wirePage(page), posts: [toWirePostLine(visiblePost)] });
+  });
+
+  it.each([
+    [{}, 'Posts after 9: pass after_no: 9.'],
+    [{ after_no: 3 }, 'Posts after 9: pass after_no: 9.'],
+    [{ before_no: 10 }, 'Posts before 4: pass before_no: 4.'],
+    [{ tail: true }, 'Posts before 4: pass before_no: 4.'],
+    [{ around_no: 6 }, 'Posts before 4: pass before_no: 4. Posts after 9: pass after_no: 9.'],
+    [{ order: 'desc' }, 'Posts before 4: pass before_no: 4.'],
+    [{ order: 'desc', before_no: 10 }, 'Posts before 4: pass before_no: 4.'],
+    [{ order: 'desc', around_no: 6 }, 'Posts before 4: pass before_no: 4. Posts after 9: pass after_no: 9, order: "asc".'],
+  ])('says which posts it left out where %j reads, and how to get them', async (args, leftOut) => {
+    const read = (): ReturnType<ThreadService['read']> => okAsync({ ...page, nextAfterNo: no(9), nextBeforeNo: no(4) });
+    const { payload } = await callTool('read_thread', { thread_id: THREAD_ID, ...args }, { thread: { read } });
+
+    expect(payload).toMatchObject({ left_out: leftOut });
+    expect(Object.keys(payload as object).at(-1)).toBe('on_topic');
+  });
+
+  it.each([
+    ['desc', { before_no: 4 }],
+    ['asc', { after_no: 9 }],
+  ])('accepts the calls it names (order %s, %j)', async (order, args) => {
+    const outcome = await callTool('read_thread', { thread_id: THREAD_ID, order, ...args }, { thread: { read: () => okAsync(page) } });
+
+    expect(outcome.isError).toBe(false);
+  });
+
+  it('says nothing of the kind about a whole thread', async () => {
+    const { payload } = await callTool('read_thread', { thread_id: THREAD_ID }, { thread: { read: () => okAsync(page) } });
+
+    expect(payload).not.toHaveProperty('left_out');
   });
 
   it('says what the digest of the thread covers, without its text', async () => {
@@ -346,7 +398,7 @@ describe('read_thread', () => {
     const outcome = await callTool('read_thread', { thread_id: THREAD_ID, order: 'desc', before_no: 9 }, { thread: { read } });
 
     expect(outcome).toMatchObject({ isError: false, payload: { next_before_no: 1 } });
-    expect(read).toHaveBeenCalledWith({ threadID: THREAD_ID, window: { kind: 'before', before: no(9) }, maxChars: 20_000, order: 'desc' });
+    expect(read).toHaveBeenCalledWith({ threadID: THREAD_ID, window: { kind: 'before', before: no(9) }, maxChars: 4000, limit: 20, order: 'desc' });
   });
 
   it.each([{ after_no: 0 }, { after_no: 3 }])('rejects %j with order desc', async (args) => {

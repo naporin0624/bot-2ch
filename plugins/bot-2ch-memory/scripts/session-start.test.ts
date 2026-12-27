@@ -76,7 +76,7 @@ describe('recallFor', () => {
       cache: cacheWith({ threadID: 'th_1', part: 1 }),
     });
     expect(call.mock.calls).toEqual([
-      ['read_thread', { thread_id: 'th_1', tail: true, limit: 30 }],
+      ['read_thread', { thread_id: 'th_1', tail: true, limit: 30, max_chars: 20_000 }],
       ['get_mentions', { trip: TRIP, since: 'c0' }],
     ]);
     expect(recalled.text).toContain('> **依頼**: 前回の作業');
@@ -157,7 +157,7 @@ describe('recallFor', () => {
     });
     expect(call.mock.calls.slice(0, 2)).toEqual([
       ['list_threads', { board: 'agent-memory', query: `memory: ${KEY}`, sort: 'new', direction: 'desc', limit: 50 }],
-      ['read_thread', { thread_id: 'th_9', tail: true, limit: 30 }],
+      ['read_thread', { thread_id: 'th_9', tail: true, limit: 30, max_chars: 20_000 }],
     ]);
     expect([recalled.text.includes('前回の作業'), sets]).toEqual([true, expectedSets]);
   });

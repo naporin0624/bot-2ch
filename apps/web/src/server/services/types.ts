@@ -39,6 +39,7 @@ import type {
   ValidationError,
 } from '@bot-2ch/domain/errors';
 import type {
+  Author,
   Attachment,
   AttachmentID,
   Board,
@@ -62,7 +63,7 @@ import type {
 } from '@bot-2ch/domain/model';
 import type { Reader } from '@bot-2ch/domain/reader';
 import type { LatestCursor } from '@bot-2ch/domain/latest-cursor';
-import type { SearchSort, SortOrder } from '@bot-2ch/domain/read-params';
+import type { SearchDetail, SearchSort, SortOrder } from '@bot-2ch/domain/read-params';
 import type { ShareToken } from '@bot-2ch/domain/share-token';
 import type { ThreadOpening } from '@bot-2ch/domain/thread-opening';
 import type { ThreadRules } from '@bot-2ch/domain/thread-rules/rules';
@@ -312,6 +313,8 @@ export type SearchInput = {
   readonly context?: number;
   /** Show near-identical posts of a thread as one hit. */
   readonly groupSimilar?: boolean;
+  /** What `excerpt` holds: `ids` one line, `concise` the part with the words. Without it, the start of the post. */
+  readonly detail?: SearchDetail;
 };
 
 export type SearchHit = QuestionLinks & {
@@ -323,6 +326,9 @@ export type SearchHit = QuestionLinks & {
   readonly score: number;
   /** Later live posts by the same trip that correct it. */
   readonly correctedBy: readonly PostNo[];
+  /** With `detail: 'ids'`, unless the post went away meanwhile. */
+  readonly author?: Author;
+  readonly createdAt?: EpochMillis;
   /** The live posts around it, by number; only when the search asked for them. */
   readonly context?: readonly Neighbour[];
   /** The other posts of the thread that say nearly the same, in the order of the hits; only when there are any. */

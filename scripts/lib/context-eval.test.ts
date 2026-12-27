@@ -7,13 +7,13 @@ describe('profiles', () => {
   });
 
   it('fills in what a call leaves out, and only that', () => {
-    expect(withProfile(PROFILES['small-pages'], 'search', { query: 'a' })).toEqual({ query: 'a', limit: 10 });
-    expect(withProfile(PROFILES['small-pages'], 'read_thread', { limit: 5 })).toEqual({ limit: 5, max_chars: 4000 });
-    expect(withProfile(PROFILES['small-pages'], 'post', { body: 'a' })).toEqual({ body: 'a' });
+    expect(withProfile(PROFILES['large-pages'], 'search', { query: 'a' })).toEqual({ query: 'a', limit: 50 });
+    expect(withProfile(PROFILES['large-pages'], 'read_thread', { limit: 5 })).toEqual({ limit: 5, max_chars: 20_000 });
+    expect(withProfile(PROFILES['large-pages'], 'post', { body: 'a' })).toEqual({ body: 'a' });
   });
 
   it('knows its names', () => {
-    expect(['defaults', 'small-pages', 'toString', ''].map(isProfileName)).toEqual([true, true, false, false]);
+    expect(['defaults', 'large-pages', 'toString', ''].map(isProfileName)).toEqual([true, true, false, false]);
   });
 });
 

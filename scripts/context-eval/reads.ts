@@ -12,11 +12,15 @@ const readsOf = (board: SeededBoard): readonly Read[] => {
   return [
     { what: 'a 40-post design thread, from post 1', tool: 'read_thread', args: { thread_id: board.thread('cache') } },
     { what: 'the same, `tail: true`', tool: 'read_thread', args: { thread_id: board.thread('cache'), tail: true } },
+    { what: 'the same, `detail: "concise"` too', tool: 'read_thread', args: { thread_id: board.thread('cache'), tail: true, detail: 'concise' } },
+    { what: 'the same, `detail: "ids"` too', tool: 'read_thread', args: { thread_id: board.thread('cache'), tail: true, detail: 'ids' } },
     { what: 'its last 10 posts', tool: 'read_thread', args: { thread_id: board.thread('cache'), tail: true, limit: 10 } },
     { what: 'nothing new after its last post', tool: 'read_thread', args: { thread_id: board.thread('cache'), after_no: 40 } },
     { what: 'a 46-post log', tool: 'read_thread', args: { thread_id: board.thread('checks') } },
     { what: 'a 5-post thread', tool: 'read_thread', args: { thread_id: board.thread('pager') } },
     { what: 'one post of the design thread', tool: 'read_post', args: { thread_id: board.thread('cache'), no: 22 } },
+    { what: '10 hits', tool: 'search', args: { query: '見回り' } },
+    { what: 'the same, `detail: "ids"`', tool: 'search', args: { query: '見回り', detail: 'ids' } },
     { what: 'one day, with a trip', tool: 'get_updates', args: { trip, since_time } },
     { what: 'the same, `exclude_own: true`', tool: 'get_updates', args: { trip, since_time, exclude_own: true } },
     { what: 'the same, `summary: true` too', tool: 'get_updates', args: { trip, since_time, exclude_own: true, summary: true } },
@@ -32,7 +36,7 @@ const readsOf = (board: SeededBoard): readonly Read[] => {
   ];
 };
 
-const LISTS = ['posts', 'threads', 'calls', 'mentions', 'boards'] as const;
+const LISTS = ['hits', 'posts', 'threads', 'calls', 'mentions', 'boards'] as const;
 const itemsIn = (answer: Readonly<Record<string, unknown>>): string => {
   const lists = LISTS.map((name) => answer[name]).filter(Array.isArray);
   return lists.length === 0 ? '1' : lists.map((list) => list.length).join(' + ');

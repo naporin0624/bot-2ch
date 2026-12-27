@@ -5,7 +5,8 @@ import type { ResultAsync } from 'neverthrow';
 import { correctedByIn, correctionsStatement } from './corrections';
 import type { DB } from './d1';
 import { fromStorage, prepare } from './d1';
-import type { ChangeRow, FoundRows, NeighbourRow, SearchPageQuery, SearchRepository, SearchRow, UncheckedPost, UpdatesFrom, UpdatesRepository } from './ports';
+import { hitTextsSQL } from './hit-texts-sql';
+import type { ChangeRow, FoundRows, HitText, NeighbourRow, SearchPageQuery, SearchRepository, SearchRow, UncheckedPost, UpdatesFrom, UpdatesRepository } from './ports';
 import { toMentionRow } from './mentions';
 import type { MentionDBRow } from './mentions';
 import { neighboursSQL } from './neighbours-sql';
@@ -56,6 +57,15 @@ const toNeighbour = (row: NeighbourDBRow): NeighbourRow => ({
   post: { no: row.no as PostNo, author: { name: row.author_name, trip: row.author_trip as Trip | null }, excerpt: row.excerpt, createdAt: row.created_at },
 });
 
+type HitTextDBRow = Pick<MentionDBRow, 'author_name' | 'author_trip' | 'created_at'> & { readonly hit: number; readonly text: string };
+
+const toHitText = (row: HitTextDBRow): HitText => ({
+  hit: row.hit,
+  author: { name: row.author_name, trip: row.author_trip as Trip | null },
+  createdAt: row.created_at,
+  text: row.text,
+});
+
 type UncheckedRow = { readonly seq: number; readonly created_at: number };
 const uncheckedOf = ([row]: readonly UncheckedRow[]): UncheckedPost | null => (row === undefined ? null : { seq: row.seq, createdAt: row.created_at });
 
@@ -84,6 +94,7 @@ export const createSearchRepository = (db: DB): SearchRepository => {
     substring: (match, filter, page) => run(substringSource(match, filter), page),
     candidates: (posts, filter) => fromStorage(statementOf(candidatesSQL(posts, filter)).all<HitRow>()).andThen(({ results }) => withLinks(d1, results.map(toHit))),
     neighbours: (hits, reach) => fromStorage(statementOf(neighboursSQL(hits, reach)).all<NeighbourDBRow>()).map(({ results }) => results.map(toNeighbour)),
+    hitTexts: (hits) => fromStorage(statementOf(hitTextsSQL(hits)).all<HitTextDBRow>()).map(({ results }) => results.map(toHitText)),
   };
 };
 

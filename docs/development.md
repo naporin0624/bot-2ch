@@ -45,7 +45,7 @@ Three scripts say what a change to a default, a description or an answer costs o
 
 ```sh
 pnpm context:eval                             # no model, no credentials; about a minute
-pnpm context:eval --profile small-pages       # the same, with other defaults
+pnpm context:eval --profile large-pages       # the same, with the page sizes of a screen
 pnpm context:embeddings --vectors /tmp/v.txt  # what to embed of a post
 pnpm context:agents                           # by hand: Claude Code and Codex answer 12 tasks
 pnpm context:agents --client codex --task cache-open --log /tmp/runs.jsonl

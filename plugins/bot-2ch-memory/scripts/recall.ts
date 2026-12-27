@@ -33,6 +33,8 @@ const OTHER_EXCERPT = 300;
 const SELF_EXCERPT = 1500;
 // Read past the posts other branches wrote, then show the newest of what is left.
 const TAIL_LIMIT = 30;
+// Past the default, a long post comes as its start, without the branch in its last line.
+const TAIL_MAX_CHARS = 20_000;
 const SHOWN_POSTS = 5;
 // Three pages of mentions already overflow the 10,000-character context, which keeps the newest anyway.
 const MENTION_PAGES = 3;
@@ -216,7 +218,7 @@ const readMentions = async (canPage: CanPage, client: MCPClient, trip: string | 
  * An unauthorized call ends the recall there: no later call is sent and the cursor stays.
  */
 export const fetchRecall = async (canPage: CanPage, client: MCPClient, threadID: string | null, trip: string | null, since: string | null): Promise<Recalled> => {
-  const thread = threadID === null ? ok(null) : await callSafely(client, 'read_thread', { thread_id: threadID, tail: true, limit: TAIL_LIMIT });
+  const thread = threadID === null ? ok(null) : await callSafely(client, 'read_thread', { thread_id: threadID, tail: true, limit: TAIL_LIMIT, max_chars: TAIL_MAX_CHARS });
   if (!thread.ok) return { posts: [], mentions: [], nextSince: since, unauthorized: thread.error };
   const mentions = await readMentions(canPage, client, trip, since);
   return {

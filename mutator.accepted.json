@@ -1491,6 +1491,10 @@
     "reason": "never-default: UploadSession / UploadEvent / UploadRejection are built by the domain and services; rows are rebuilt by sessionOf and the rejection JSON is parsed with zod in repositories/uploads.ts",
     "where": "packages/domain/src/attachment-upload.ts:75:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
+  "2fr67aamxib": {
+    "reason": "never-default: detail comes from MCP search args; validated by z.enum (searchDetailSchema) in the tool input schema, and REST does not pass it",
+    "where": "apps/web/src/server/services/search/detail.ts:61:14 { const _exhaustive: never = detail; return _exhaustive; } -> {}"
+  },
   "2fzzefxkzx0": {
     "reason": "never-default in the share-control automaton: the switched value is one of its own state/event/answer/button/retry/effect unions, built by the machine or the driver, never raw input; unreachable",
     "where": "apps/web/src/features/thread/share-control/machine.ts:188:14 { const _exhaustive: never = answer; return _exhaustive; } -> {}"

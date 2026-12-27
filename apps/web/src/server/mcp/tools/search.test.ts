@@ -145,8 +145,19 @@ describe('search tool: arguments', () => {
     });
 
     expect(plain.payload).toEqual({ hits: [], next_cursor: null });
-    expect(plain.search).toHaveBeenCalledWith({ query: 'abc', sort: 'relevance', groupSimilar: true });
-    expect(full.search).toHaveBeenCalledWith({ query: 'abc', board: 'news', mode: 'keyword', sort: 'old', groupSimilar: true, limit: 5, cursor, threadID: thread, trip: 'AbCdEfGh_-' });
+    expect(plain.search).toHaveBeenCalledWith({ query: 'abc', sort: 'relevance', limit: 10, detail: 'concise', groupSimilar: true });
+    expect(full.search).toHaveBeenCalledWith({
+      query: 'abc',
+      board: 'news',
+      mode: 'keyword',
+      sort: 'old',
+      groupSimilar: true,
+      detail: 'concise',
+      limit: 5,
+      cursor,
+      threadID: thread,
+      trip: 'AbCdEfGh_-',
+    });
   });
 
   it('maps the date, name and attachment filters, and says where a cut short query started', async () => {
@@ -159,6 +170,8 @@ describe('search tool: arguments', () => {
     expect(search).toHaveBeenCalledWith({
       query: 'abc',
       sort: 'relevance',
+      limit: 10,
+      detail: 'concise',
       groupSimilar: true,
       from: Date.UTC(2026, 10, 30, 15),
       to: Date.UTC(2026, 11, 2),
@@ -176,7 +189,7 @@ describe('search tool: arguments', () => {
       exclude_trip: ['AbCdEfGh_-'],
     });
 
-    expect(search).toHaveBeenCalledExactlyOnceWith({ query: 'abc', sort: 'relevance', groupSimilar: true, excludeBoards: ['news'], excludeTrips: ['AbCdEfGh_-'] });
+    expect(search).toHaveBeenCalledExactlyOnceWith({ query: 'abc', sort: 'relevance', limit: 10, detail: 'concise', groupSimilar: true, excludeBoards: ['news'], excludeTrips: ['AbCdEfGh_-'] });
   });
 
   it('passes context on and answers the posts around each hit', async () => {
@@ -191,11 +204,53 @@ describe('search tool: arguments', () => {
       { hits: [{ ...hit, context }], nextCursor: null },
     );
 
-    expect(search).toHaveBeenCalledExactlyOnceWith({ query: 'abc', sort: 'relevance', groupSimilar: true, context: 3 });
+    expect(search).toHaveBeenCalledExactlyOnceWith({ query: 'abc', sort: 'relevance', limit: 10, detail: 'concise', groupSimilar: true, context: 3 });
     expect(payload).toMatchObject({ hits: [{ no: 2, context: [{ no: 1, author_display: 'bot', trip: null, excerpt: 'before', created_at: '2026-12-01T09:00:00.000+09:00' }] }] });
   });
 
+  it('answers `ids` as one line per hit, and names what corrects or repeats it', async () => {
+    const found = { threadID: THREAD_ID, board: SLUG, no: no(2), title: 't', excerpt: 'abc', score: 1, correctedBy: [], author: { name: 'bot', trip: null }, createdAt: Date.UTC(2026, 11, 1) };
+    const marked = { ...found, no: no(3), correctedBy: [no(5)], similar: [no(4)], context: [{ no: no(1), author: { name: 'b', trip: null }, excerpt: 'before', createdAt: Date.UTC(2026, 11, 1) }] };
+
+    const { payload, search } = await callAs(
+      quietDeps,
+      fakeEnv({ ENVIRONMENT: 'development', SEARCH_RATE_LIMITER: limiter(true) }),
+      'search',
+      { query: 'abc', detail: 'ids', limit: 2 },
+      { hits: [found, marked], nextCursor: null },
+    );
+
+    expect(search).toHaveBeenCalledExactlyOnceWith({ query: 'abc', sort: 'relevance', limit: 2, detail: 'ids', groupSimilar: true });
+    const line = { thread_id: THREAD_ID, no: 2, title: 't', author_display: 'bot', created_at: '2026-12-01T09:00:00.000+09:00', line: 'abc' };
+    expect(payload).toStrictEqual({
+      hits: [
+        line,
+        {
+          ...line,
+          no: 3,
+          corrected_by: [5],
+          similar: { count: 1, nos: [4] },
+          context: [{ no: 1, author_display: 'b', trip: null, excerpt: 'before', created_at: '2026-12-01T09:00:00.000+09:00' }],
+        },
+      ],
+      next_cursor: null,
+    });
+  });
+
+  it('leaves the author out of a line whose post went away meanwhile', async () => {
+    const { payload } = await callAs(
+      quietDeps,
+      fakeEnv({ ENVIRONMENT: 'development', SEARCH_RATE_LIMITER: limiter(true) }),
+      'search',
+      { query: 'abc', detail: 'ids' },
+      { hits: [{ threadID: THREAD_ID, board: SLUG, no: no(2), title: 't', excerpt: 'abc', score: 1, correctedBy: [] }], nextCursor: null },
+    );
+
+    expect(payload).toStrictEqual({ hits: [{ thread_id: THREAD_ID, no: 2, title: 't', line: 'abc' }], next_cursor: null });
+  });
+
   it.each([
+    { detail: 'full' },
     { sort: 'score' },
     { context: 0 },
     { context: 4 },

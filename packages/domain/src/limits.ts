@@ -51,7 +51,7 @@ export const MAX_PUSH_RECIPIENTS = 100;
 /** Browsers one principal may subscribe; a new one beyond it is refused (pwa-webpush design §5). */
 export const MAX_PUSH_SUBSCRIPTIONS_PER_PRINCIPAL = 10;
 
-/** read_thread's default `max_chars` (design spec §8.1). */
+/** Default `max_chars` of `GET /api/threads/:id/posts` and chunk size of `read_post`; read_thread has BOT_READ_MAX_CHARS. */
 export const DEFAULT_READ_MAX_CHARS = 20_000;
 
 /** Decoded size cap of an `upload_attachment({ base64 })` payload. */
