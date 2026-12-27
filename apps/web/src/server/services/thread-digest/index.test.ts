@@ -10,12 +10,14 @@ import {
   ValidationError,
 } from '@bot-2ch/domain/errors';
 import type { Trip } from '@bot-2ch/domain/model';
+import { DIGEST_WORTH_POSTS } from '@bot-2ch/domain/limits';
+import { OUTLINE_EXCERPT_CHARS } from '@bot-2ch/domain/thread-outline';
 import { MAX_DIGEST_VERSIONS } from '@bot-2ch/domain/thread-digest';
 import type { DigestStatus } from '@bot-2ch/domain/thread-digest';
 import { formatTrip } from '@bot-2ch/domain/trip';
 import { err, errAsync, ok, okAsync } from 'neverthrow';
 import { describe, expect, it, vi } from 'vitest';
-import type { ThreadDigestRepository } from '../../repositories/thread-digest-port';
+import type { ThreadDigestRepository, ThreadOutlineRepository } from '../../repositories/thread-digest-port';
 import { createAdminGuard, type WriteGuard } from '../moderation/write-guard';
 import { ALICE, BOB, fakeBoards, fakeThreads, no, NOW, OTHER_ID, SLUG, THREAD_ID, threadRecord } from '../write.fixture';
 import { createThreadDigestService } from './index';
@@ -34,16 +36,21 @@ const setup = () => {
     insert: vi.fn<ThreadDigestRepository['insert']>(() => okAsync(3)),
     statusOf: vi.fn<ThreadDigestRepository['statusOf']>(() => okAsync([STATUS])),
     read: vi.fn<ThreadDigestRepository['read']>(() => okAsync({ ...STATUS, body: 'text' })),
+    needing: vi.fn<ThreadDigestRepository['needing']>(() => okAsync([])),
     versionsOf: vi.fn<ThreadDigestRepository['versionsOf']>(() => okAsync([])),
     remove: vi.fn<ThreadDigestRepository['remove']>(() => okAsync([3])),
+  };
+  const outlines = {
+    linksOf: vi.fn<ThreadOutlineRepository['linksOf']>(() => okAsync({ questions: [], corrections: [{ no: no(2), by: no(4) }], replied: [] })),
+    startsOf: vi.fn<ThreadOutlineRepository['startsOf']>(() => okAsync([])),
   };
   const guard = vi.fn<WriteGuard>(() => okAsync(undefined));
   const threads = fakeThreads();
   const boards = fakeBoards();
   threads.require.mockImplementation((id) => (id === THREAD_ID ? okAsync(threadRecord({ postCount: 5 })) : errAsync(new ThreadNotFoundError(id))));
   boards.require.mockImplementation((slug) => okAsync({ slug, title: 'n', description: '', createdAt: 1, lastPostedAt: 1 }));
-  const service = createThreadDigestService({ digests, guard, threads, boards, admin: createAdminGuard(new Set([ALICE])), hmac, now: () => NOW });
-  return { digests, guard, threads, boards, service };
+  const service = createThreadDigestService({ digests, outlines, guard, threads, boards, admin: createAdminGuard(new Set([ALICE])), hmac, now: () => NOW });
+  return { digests, outlines, guard, threads, boards, service };
 };
 
 describe('threadDigest.write', () => {
@@ -187,6 +194,47 @@ describe('threadDigest.statusOf', () => {
     expect(digests.statusOf).not.toHaveBeenCalled();
     expect(await service.statusOf([THREAD_ID, OTHER_ID])).toEqual(ok(new Map([[THREAD_ID, STATUS]])));
     expect(digests.statusOf).toHaveBeenCalledExactlyOnceWith([THREAD_ID, OTHER_ID]);
+  });
+});
+
+describe('threadDigest.needing', () => {
+  it('lists the threads of the board from the size a digest is worth', async () => {
+    const { service, digests } = setup();
+    const { thread } = threadRecord();
+    digests.needing.mockReturnValue(okAsync([thread]));
+
+    expect(await service.needing(SLUG, 7)).toEqual(ok([thread]));
+    expect(digests.needing).toHaveBeenCalledExactlyOnceWith(SLUG, DIGEST_WORTH_POSTS, 7);
+  });
+
+  it('tells a missing board from a board without debt', async () => {
+    const { service, boards, digests } = setup();
+    boards.require.mockReturnValue(errAsync(new BoardNotFoundError(SLUG)));
+
+    expect(await service.needing(SLUG, 7)).toEqual(err(new BoardNotFoundError(SLUG)));
+    expect(digests.needing).not.toHaveBeenCalled();
+  });
+});
+
+describe('threadDigest.outline', () => {
+  it('puts the links together with the start of the posts they name', async () => {
+    const { service, outlines } = setup();
+    const posts = [{ no: no(1), author: AUTHOR, createdAt: NOW, excerpt: 'start' }];
+    outlines.startsOf.mockReturnValue(okAsync(posts));
+
+    expect(await service.outline(THREAD_ID)).toEqual(
+      ok({ questions: { items: [], omitted: 0 }, corrections: { items: [{ no: 2, validNow: [4] }], omitted: 0 }, mostReplied: { items: [], omitted: 0 }, posts }),
+    );
+    expect(outlines.linksOf).toHaveBeenCalledExactlyOnceWith(THREAD_ID);
+    expect(outlines.startsOf).toHaveBeenCalledExactlyOnceWith(THREAD_ID, [1, 4], OUTLINE_EXCERPT_CHARS);
+  });
+
+  it('is not for a thread that is gone', async () => {
+    const { service, outlines, threads } = setup();
+    threads.require.mockReturnValue(okAsync(threadRecord({ state: { kind: 'deleted', deletedAt: 1 } })));
+
+    expect(await service.outline(THREAD_ID)).toEqual(err(new ThreadNotFoundError(THREAD_ID)));
+    expect(outlines.linksOf).not.toHaveBeenCalled();
   });
 });
 

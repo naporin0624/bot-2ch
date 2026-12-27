@@ -4,7 +4,7 @@ import type { BoardSlug, PostNo, ThreadID, Trip } from '@bot-2ch/domain/model';
 import type { PostKey } from '@bot-2ch/domain/question';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { AnswerWriter } from './questions-sql';
-import { answerableQuestionSQL, answerLinksSQL, countOpenQuestionsSQL, linkAnswerSQL, openQuestionsSQL, postFactsSQL, questionLinksSQL, rejectAnswersSQL } from './questions-sql';
+import { answerableQuestionSQL, answerLinksSQL, countOpenQuestionsSQL, linkAnswerSQL, openQuestionsSQL, postFactsSQL, questionLinksSQL, rejectAnswersSQL, threadQuestionsSQL } from './questions-sql';
 import { migratedSQLite, rowsOf, seedBoard, seedPost, seedThread } from './sqlite.fixture';
 
 const MINE = 'AbCdEfGhIj' as Trip;
@@ -306,4 +306,31 @@ describe('countOpenQuestionsSQL', () => {
     expect(plan).toMatch(/SCAN post_questions USING INDEX post_questions_seq_idx/);
     expect(plan).not.toMatch(/TEMP B-TREE|SCAN [ptba]\b/);
   });
+});
+
+describe('threadQuestionsSQL', () => {
+  const questions = () => rowsOf<{ no: number; answers: string }>(db, threadQuestionsSQL('T1' as ThreadID)).map(({ no, answers }) => [no, JSON.parse(answers)]);
+
+  it('lists the questions of the thread with their live answers, those of other threads too', () => {
+    ask('T1', 5, 50);
+    ask('T2', 6, 60);
+    link(Q, key('T2', 1));
+    link(Q, key('T1', 2));
+
+    expect(questions()).toEqual([[1, [['T1', 2], ['T2', 1]]], [5, []]]); // prettier-ignore
+  });
+
+  it('leaves out rejected answers, deleted answers and deleted questions', () => {
+    ask('T1', 5, 50);
+    link(Q, key('T2', 1));
+    link(Q, key('T1', 2));
+    reject(Q, [key('T1', 2)]);
+    expect(questions()).toEqual([[1, [['T2', 1]]], [5, []]]); // prettier-ignore
+
+    remove('boards', "slug = 'b2'");
+    remove('posts', "thread_id = 'T1' AND no = 5");
+    expect(questions()).toEqual([[1, []]]);
+  });
+
+  it('finds them through the thread', () => expect(planOf(threadQuestionsSQL('T1' as ThreadID))).toMatch(/SEARCH q USING/));
 });

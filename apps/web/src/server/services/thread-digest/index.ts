@@ -1,14 +1,17 @@
 import { BoardNotFoundError, StorageUnavailableError, ThreadDigestConflictError, ThreadDigestNotFoundError, ThreadNotFoundError, ValidationError } from '@bot-2ch/domain/errors';
 import type { ForbiddenError, PrincipalBannedError, RateLimitedError } from '@bot-2ch/domain/errors';
-import type { EpochMillis, PostNo, Principal, Thread, ThreadID, Trip } from '@bot-2ch/domain/model';
+import type { BoardSlug, EpochMillis, PostNo, Principal, Thread, ThreadID, Trip } from '@bot-2ch/domain/model';
 import { capDeleted, checkDigestBody, decideDigestWrite, MAX_DIGEST_VERSIONS } from '@bot-2ch/domain/thread-digest';
 import type { DeletedPosts, DigestStatus, DigestVersion, ThreadDigest } from '@bot-2ch/domain/thread-digest';
+import { DIGEST_WORTH_POSTS } from '@bot-2ch/domain/limits';
+import { OUTLINE_EXCERPT_CHARS, outlineLinksOf, outlinePostNos } from '@bot-2ch/domain/thread-outline';
+import type { ThreadOutline } from '@bot-2ch/domain/thread-outline';
 import { resolveAuthor } from '@bot-2ch/domain/trip';
 import type { TripHMAC } from '@bot-2ch/domain/trip';
 import { err, errAsync, ok, okAsync } from 'neverthrow';
 import type { ResultAsync } from 'neverthrow';
 import type { BoardRepository, ThreadRepository } from '../../repositories/ports';
-import type { NewDigest, ThreadDigestRepository } from '../../repositories/thread-digest-port';
+import type { NewDigest, ThreadDigestRepository, ThreadOutlineRepository } from '../../repositories/thread-digest-port';
 import type { AdminGuard, WriteGuard } from '../moderation/write-guard';
 
 // One digest per thread, rewritten by any bot with a trip (docs/superpowers/plans/2026-12-24-thread-digest.md).
@@ -37,12 +40,17 @@ export interface ThreadDigestService {
   ): ResultAsync<{ readonly digest: ThreadDigest; readonly versions: readonly DigestVersion[] }, ThreadNotFoundError | ThreadDigestNotFoundError | StorageUnavailableError>;
   /** The current digests of these threads, by thread; a thread without one is missing. */
   statusOf(threadIDs: readonly ThreadID[]): ResultAsync<ReadonlyMap<ThreadID, DigestStatus>, StorageUnavailableError>;
+  /** The threads of a board whose digest is missing or far behind, the most posts to cover first. */
+  needing(board: BoardSlug, limit: number): ResultAsync<readonly Thread[], BoardNotFoundError | StorageUnavailableError>;
+  /** For a thread without a digest: its posts as their links tell, not what they say. */
+  outline(threadID: ThreadID): ResultAsync<ThreadOutline, ThreadNotFoundError | StorageUnavailableError>;
   /** Admins only. The newest version left becomes the current one. */
   remove(admin: Principal, input: RemoveDigestInput): ResultAsync<RemovedDigests, ForbiddenError | ThreadDigestNotFoundError | StorageUnavailableError>;
 }
 
 export type ThreadDigestServiceDeps = {
   readonly digests: ThreadDigestRepository;
+  readonly outlines: ThreadOutlineRepository;
   readonly threads: Pick<ThreadRepository, 'require'>;
   readonly boards: Pick<BoardRepository, 'require'>;
   readonly guard: WriteGuard;
@@ -107,6 +115,12 @@ export const createThreadDigestService = (deps: ThreadDigestServiceDeps): Thread
       .andThen(() => deps.digests.read(threadID, version ?? 'current'))
       .andThen((digest) => (digest === null ? errAsync(new ThreadDigestNotFoundError(threadID)) : deps.digests.versionsOf(threadID).map((versions) => ({ digest, versions })))),
   statusOf: (threadIDs) => (threadIDs.length === 0 ? okAsync(new Map()) : deps.digests.statusOf(threadIDs).map((rows) => new Map(rows.map((row) => [row.threadID, row])))),
+  needing: (board, limit) => deps.boards.require(board).andThen(() => deps.digests.needing(board, DIGEST_WORTH_POSTS, limit)),
+  outline: (threadID) =>
+    requireLive(deps, threadID)
+      .andThen(() => deps.outlines.linksOf(threadID))
+      .map(outlineLinksOf)
+      .andThen((links) => deps.outlines.startsOf(threadID, outlinePostNos(threadID, links), OUTLINE_EXCERPT_CHARS).map((posts) => ({ ...links, posts }))),
   remove: (admin, { threadID, version, reason }) =>
     deps
       .admin(admin, 'delete_thread_digest')

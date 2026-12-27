@@ -4,8 +4,10 @@ import type { DigestHead, DigestStatus, DigestVersion } from '@bot-2ch/domain/th
 import { fromStorage, prepare } from './d1';
 import type { DB } from './d1';
 import type { Fragment } from './sql';
+import { toThread } from './rows';
+import type { ThreadRow } from './rows';
 import type { ThreadDigestRepository } from './thread-digest-port';
-import { digestHeadSQL, digestStatusSQL, insertDigestSQL, pruneDigestsSQL, readDigestSQL, removeDigestsSQL } from './thread-digests-sql';
+import { digestHeadSQL, digestStatusSQL, insertDigestSQL, pruneDigestsSQL, readDigestSQL, removeDigestsSQL, threadsNeedingDigestSQL } from './thread-digests-sql';
 
 type VersionRow = { readonly version: number; readonly covers_to_no: PostNo; readonly author_name: string; readonly author_trip: Trip; readonly created_at: number };
 type StatusRow = VersionRow & { readonly thread_id: ThreadID; readonly behind: number; readonly deleted_nos: string };
@@ -38,6 +40,7 @@ export const createThreadDigestRepository = (db: DB): ThreadDigestRepository => 
     insert: (digest, cap) =>
       fromStorage(d1.batch<{ readonly version: number }>([statement(insertDigestSQL(digest)), statement(pruneDigestsSQL(digest, cap))])).map(([inserted]) => inserted?.results[0]?.version ?? null),
     statusOf: (threadIDs) => fromStorage(statement(digestStatusSQL(threadIDs)).all<StatusRow>()).map(({ results }) => results.map(toStatus)),
+    needing: (board, least, limit) => fromStorage(statement(threadsNeedingDigestSQL(board, least, limit)).all<ThreadRow>()).map(({ results }) => results.map(toThread)),
     read: (threadID, version) =>
       fromStorage(statement(readDigestSQL(threadID, version)).first<StatusRow & { readonly body: string }>()).map((row) => (row === null ? null : { ...toStatus(row), body: row.body })),
     versionsOf: (threadID) => fromStorage(d1.prepare(VERSIONS_SQL).bind(threadID).all<VersionRow>()).map(({ results }) => results.map(toVersion)),

@@ -31,6 +31,7 @@ import { createSearchRepository, createUpdatesRepository } from './repositories/
 import { createShareRepository } from './repositories/shares';
 import { createSharedAnswers } from './repositories/shared-answers';
 import { createThreadDigestRepository } from './repositories/thread-digests';
+import { createThreadOutlineRepository } from './repositories/thread-outline';
 import { createQuestionRepository } from './repositories/questions';
 import { createThreadNoteRepository } from './repositories/thread-notes';
 import { createThreadRulesRepository } from './repositories/thread-rules';
@@ -195,6 +196,8 @@ const makeEmbedding = (env: Env, db: DB, bodies: BodyStore, defer: WriteDeps['de
 const makeSweeper = (db: DB, deps: Omit<SweeperDeps, 'erasures' | 'archive' | 'newID'>) =>
   createSweeper({ ...deps, erasures: createTextErasureRepository(db), archive: createBodyArchiveRepository(db), newID: () => ulid() });
 
+const digestRepositories = (db: DB) => ({ digests: createThreadDigestRepository(db), outlines: createThreadOutlineRepository(db) });
+
 /**
  * Every service but realtime, built per request from env and ctx (design spec §3.2). The Room DO service comes
  * from the realtime stream and is passed in, so moderation's threadDeleted signals go through the same bundle.
@@ -238,7 +241,7 @@ export const makeWriteServices = (env: Env, ctx: ExecutionContext, realtime: Rea
     moderation: createModerationService({ ...purge, boards, threads, admin: createAdminGuard(admins), admins, now, defer }),
     webPush: makePushService(env, db, { threads, boards, posts, guard, rateGuard: createRateGuard(guardDeps), now, defer }),
     threadNote: createThreadNoteService({ notes: createThreadNoteRepository(db), threads, boards, guard, hmac, now }),
-    threadDigest: createThreadDigestService({ digests: createThreadDigestRepository(db), threads, boards, guard, admin: createAdminGuard(admins), hmac, now }),
+    threadDigest: createThreadDigestService({ ...digestRepositories(db), threads, boards, guard, admin: createAdminGuard(admins), hmac, now }),
     question: createQuestionService({ questions: createQuestionRepository(db), threads, boards, guard, hmac, now }),
     topic: createTopicService({ topics: createTopicRepository(db), threads, boards, admin: createAdminGuard(admins), now }),
     threadRules: createThreadRulesService({ rules: createThreadRulesRepository(db), threads, boards, admin: createAdminGuard(admins) }),

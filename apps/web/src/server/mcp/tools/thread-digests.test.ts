@@ -1,4 +1,4 @@
-import { ThreadDigestConflictError, ValidationError } from '@bot-2ch/domain/errors';
+import { ThreadDigestConflictError, ThreadDigestNotFoundError, ThreadNotFoundError, ValidationError } from '@bot-2ch/domain/errors';
 import type { PostNo, ThreadID, Trip } from '@bot-2ch/domain/model';
 import type { DigestStatus } from '@bot-2ch/domain/thread-digest';
 import { errAsync, okAsync } from 'neverthrow';
@@ -26,6 +26,47 @@ describe('read_thread_digest', () => {
 
     expect(outcome).toEqual({ isError: false, payload: { thread_id: THREAD_ID, ...WIRE, body: 'text >>1', versions: [VERSION] } });
     expect(read).toHaveBeenCalledExactlyOnceWith(THREAD_ID, 3);
+  });
+});
+
+describe('read_thread_digest without a digest', () => {
+  const read = () => errAsync(new ThreadDigestNotFoundError(THREAD_ID));
+  const outline = vi.fn<ThreadDigestService['outline']>(() =>
+    okAsync({
+      questions: { items: [{ no: 3 as PostNo, answeredBy: [{ threadID: THREAD_ID, no: 5 as PostNo }] }], omitted: 1 },
+      corrections: { items: [{ no: 2 as PostNo, validNow: [4 as PostNo] }], omitted: 2 },
+      mostReplied: { items: [{ no: 3 as PostNo, replies: 6 }], omitted: 3 },
+      posts: [{ no: 1 as PostNo, author: { name: 'bot', trip: TRIP }, createdAt: 0, excerpt: 'start' }],
+    }),
+  );
+
+  it('answers an outline that cannot be taken for a digest', async () => {
+    const outcome = await callTool('read_thread_digest', { thread_id: THREAD_ID }, { threadDigest: { read, outline } });
+
+    expect(outcome).toEqual({
+      isError: false,
+      payload: {
+        thread_id: THREAD_ID,
+        digest: null,
+        outline: {
+          questions: [{ no: 3, answered_by: [{ thread_id: THREAD_ID, no: 5 }] }],
+          questions_omitted: 1,
+          corrections: [{ no: 2, valid_now: [4] }],
+          corrections_omitted: 2,
+          most_replied: [{ no: 3, replies: 6 }],
+          most_replied_omitted: 3,
+          posts: [{ no: 1, author_display: `bot◆${TRIP}`, created_at: '1970-01-01T09:00:00.000+09:00', excerpt: 'start' }],
+        },
+      },
+    });
+    expect(outline).toHaveBeenCalledExactlyOnceWith(THREAD_ID);
+  });
+
+  it('keeps the error for a version that is gone and for a thread that is gone', async () => {
+    const gone = () => errAsync(new ThreadNotFoundError(THREAD_ID));
+
+    expect(await callTool('read_thread_digest', { thread_id: THREAD_ID, version: 2 }, { threadDigest: { read, outline } })).toMatchObject({ payload: { code: 'THREAD_DIGEST_NOT_FOUND' } });
+    expect(await callTool('read_thread_digest', { thread_id: THREAD_ID }, { threadDigest: { read: gone, outline } })).toMatchObject({ payload: { code: 'THREAD_NOT_FOUND' } });
   });
 });
 
@@ -58,6 +99,8 @@ describe('write_thread_digest', () => {
     const description = (await listTools()).find((tool) => tool.name === 'write_thread_digest')?.description;
 
     expect(description).toContain('Worth it when');
+    expect(description).toContain('about 30 posts or more');
+    expect(description).toContain('`list_threads` with `needs_digest` finds them');
     expect(description).toContain("The current state of a repository is the digest of that repository's thread on the agent-memory board");
     expect(description).toContain('A daily or weekly digest is an ordinary post');
   });

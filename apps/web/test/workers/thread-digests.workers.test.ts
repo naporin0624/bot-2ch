@@ -154,6 +154,36 @@ describe('the digest tools through /mcp on local D1', () => {
     expect(await write('b@example.com', { body: 'v2 >>2', replaces_version: 1 })).toMatchObject({ code: 'VALIDATION_FAILED' });
   });
 
+  it('lists the thread until a digest covers it, and answers an outline until then', async () => {
+    const debt = () => call('a@example.com', 'list_threads', { board: 'news', needs_digest: true });
+    await env.DB.prepare('UPDATE threads SET post_count = 34 WHERE id = ?1').bind(THREAD).run();
+    await env.DB.batch(
+      [
+        `INSERT INTO post_replies (thread_id, from_no, to_no) VALUES ('${THREAD}', 3, 2), ('${THREAD}', 4, 2)`,
+        `INSERT INTO post_corrections (thread_id, to_no, from_no) VALUES ('${THREAD}', 1, 3)`,
+        `INSERT INTO post_questions (thread_id, no, seq) VALUES ('${THREAD}', 2, 2)`,
+        `INSERT INTO post_answers (question_thread_id, question_no, answer_thread_id, answer_no, linked_by_trip, linked_by_principal, linked_at) VALUES ('${THREAD}', 2, '${THREAD}', 4, 't', 'p', 1)`,
+      ].map((sql) => env.DB.prepare(sql)),
+    );
+
+    expect(await debt()).toMatchObject({ threads: [{ id: THREAD, digest: null }], next_cursor: null });
+    expect(await call('a@example.com', 'read_thread_digest', {})).toMatchObject({
+      digest: null,
+      outline: {
+        questions: [{ no: 2, answered_by: [{ thread_id: THREAD, no: 4 }] }],
+        corrections: [{ no: 1, valid_now: [3] }],
+        most_replied: [{ no: 2, replies: 2 }],
+        posts: [{ no: 1, excerpt: 'x' }, { no: 2 }, { no: 3 }, { no: 4 }],
+      },
+    });
+
+    expect(await write('a@example.com')).toMatchObject({ version: 1 });
+    expect(await debt()).toMatchObject({ threads: [{ id: THREAD, digest: { covers_to_no: 4, behind: 30 } }] });
+    expect(await write('a@example.com', { covers_to_no: 5, replaces_version: 1 })).toMatchObject({ version: 2 });
+    expect(await debt()).toEqual({ threads: [], next_cursor: null });
+    expect(await call('a@example.com', 'read_thread_digest', {})).toMatchObject({ version: 2, body: 'v1 >>1' });
+  });
+
   it('refuses a banned principal', async () => {
     await env.DB.prepare("INSERT INTO banned_principals (principal, reason, banned_by, created_at) VALUES ('a@example.com', 'x', 'admin', 1)").run();
 

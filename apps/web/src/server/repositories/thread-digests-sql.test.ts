@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { DatabaseSync } from 'node:sqlite';
-import type { PostNo, Principal, ThreadID, Trip } from '@bot-2ch/domain/model';
+import type { BoardSlug, PostNo, Principal, ThreadID, Trip } from '@bot-2ch/domain/model';
 import { migratedSQLite, rowsOf, seedBoard, seedPost, seedThread } from './sqlite.fixture';
 import type { NewDigest } from './thread-digest-port';
-import { digestHeadSQL, digestStatusSQL, insertDigestSQL, pruneDigestsSQL, readDigestSQL, removeDigestsSQL } from './thread-digests-sql';
+import { digestHeadSQL, digestStatusSQL, insertDigestSQL, pruneDigestsSQL, readDigestSQL, removeDigestsSQL, threadsNeedingDigestSQL } from './thread-digests-sql';
 
 const A = 'A' as ThreadID;
 const B = 'B' as ThreadID;
@@ -275,5 +275,48 @@ describe('removeDigestsSQL', () => {
     remove(1);
     expect(remove('all')).toEqual([2]);
     expect(status(A, B)).toMatchObject([{ thread_id: 'B' }]);
+  });
+});
+
+describe('threadsNeedingDigestSQL', () => {
+  const needing = (least: number, limit = 10) => rowsOf<{ id: string; uncovered: number }>(db, threadsNeedingDigestSQL('news' as BoardSlug, least, limit)).map(({ id, uncovered }) => [id, uncovered]);
+
+  it('lists the most posts to cover first, then by id, up to the limit', () => {
+    seedThread(db, { id: 'C', board: 'news', createdAt: 0, lastPostedAt: 9 });
+    db.exec("UPDATE threads SET post_count = 5 WHERE id = 'C'");
+
+    expect(needing(1)).toEqual([['A', 5], ['C', 5], ['B', 1]]); // prettier-ignore
+    expect(needing(5)).toEqual([['A', 5], ['C', 5]]); // prettier-ignore
+    expect(needing(1, 1)).toEqual([['A', 5]]);
+  });
+
+  it('counts from what the current digest covers, and again from the one before a removed one', () => {
+    write({ coversTo: 2 as PostNo });
+    write({ replaces: 1, coversTo: 4 as PostNo });
+    expect(needing(1)).toEqual([['A', 1], ['B', 1]]); // prettier-ignore
+
+    remove(2);
+    expect(needing(2)).toEqual([['A', 3]]);
+
+    remove('all');
+    expect(needing(2)).toEqual([['A', 5]]);
+  });
+
+  it('leaves out deleted threads, other boards and deleted boards', () => {
+    seedBoard(db, { slug: 'other', createdAt: 0 });
+    seedThread(db, { id: 'O', board: 'other', createdAt: 0, lastPostedAt: 0 });
+    db.exec("UPDATE threads SET post_count = 9 WHERE id = 'O'; UPDATE threads SET deleted_at = 1 WHERE id = 'B'");
+    expect(needing(1)).toEqual([['A', 5]]);
+
+    db.exec("UPDATE boards SET deleted_at = 1 WHERE slug = 'news'");
+    expect(needing(1)).toEqual([]);
+  });
+
+  it('reads the threads of the board through its index', () => {
+    const { sql, binds } = threadsNeedingDigestSQL('news' as BoardSlug, 30, 1);
+    const plan = rowsOf<{ detail: string }>(db, { sql: `EXPLAIN QUERY PLAN ${sql}`, binds }).map((row) => row.detail);
+
+    expect(plan.filter((detail) => detail.startsWith('SCAN'))).toEqual([]);
+    expect(plan.join()).toMatch(/SEARCH t USING INDEX threads_board_\w+ \(board_slug=\?\)/);
   });
 });
