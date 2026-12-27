@@ -101,7 +101,19 @@ const oneScope = (input: { readonly board?: unknown; readonly exclude_board?: re
   input.board === undefined || input.exclude_board === undefined || input.exclude_board.length === 0;
 const ONE_SCOPE = { path: ['exclude_board'], message: 'pass either board or exclude_board, not both' };
 export const getUpdatesInput = z
-  .object(getUpdatesFields(limitSchema(UPDATES_THREADS), excludedBoardsSchema))
+  .object({
+    ...getUpdatesFields(limitSchema(UPDATES_THREADS), excludedBoardsSchema),
+    exclude_own: z
+      .boolean()
+      .optional()
+      .describe('`true` leaves out of `threads` those where only your `trip` posted; once somebody else did, `new_count` counts your posts too. `next_since` keeps it on'),
+    summary: z
+      .boolean()
+      .optional()
+      .describe(
+        '`true` returns counts only, `{ summary: { boards, threads, calls, open_questions }, has_more }`, and no `next_since`: to read them, call again with the same `since`. `has_more`: there are more than counted. `open_questions` looks at the 200 newest questions; `calls` is null without a trip',
+      ),
+  })
   .refine(oneStart, ONE_START)
   .refine(oneScope, ONE_SCOPE);
 export const getUpdatesQuery = z

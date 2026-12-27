@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { FILE_ID } from '../../attachment.fixture';
 import { CURSOR, no, SLUG, thread, THREAD_ID, visiblePost } from '../../domain.fixture';
 import { fakeExecutionContext } from '../../env.fixture';
+import type { QuestionService } from '../../services/question';
 import type { RealtimeService, ThreadService, TopicService } from '../../services/types';
 import { CHART_PLAIN, chartPost } from '../../ui-fence.fixture';
 import { callTool as callAnyTool, listTools, type ToolOutcome } from '../mcp.fixture';
@@ -384,6 +385,60 @@ describe('get_updates', () => {
 
     expect(updates).toHaveBeenCalledExactlyOnceWith({ excludeBoards: ['agent-memory', 'dev'], trip: 'AbCdEfGhIj' });
     expect(refused).toMatchObject({ isError: true, payload: { hint: 'Fix these arguments and call again: exclude_board: pass either board or exclude_board, not both.' } });
+  });
+
+  it('passes exclude_own on', async () => {
+    const updates = vi.fn<ThreadService['updates']>(() => okAsync(EMPTY));
+
+    await callTool('get_updates', { exclude_own: true, trip: 'AbCdEfGhIj' }, { thread: { updates } });
+
+    expect(updates).toHaveBeenCalledExactlyOnceWith({ excludeOwn: true, trip: 'AbCdEfGhIj' });
+  });
+
+  describe('summary', () => {
+    const COUNTS = { boards: [{ board: SLUG, threads: 2, newPosts: 7 }], threads: 2, calls: 1, hasMore: true };
+    const setup = () => ({ summarize: vi.fn<ThreadService['summarize']>(() => okAsync(COUNTS)), countOpen: vi.fn<QuestionService['countOpen']>(() => okAsync(3)) });
+
+    it('returns counts only: no lists, no next_since', async () => {
+      const { summarize, countOpen } = setup();
+
+      const outcome = await callTool('get_updates', { summary: true, since: encodeUpdatesToken({ u: 1, c: 1 }) }, { thread: { summarize }, question: { countOpen } });
+
+      expect(outcome).toEqual({
+        isError: false,
+        payload: { summary: { boards: [{ board: 'news', threads: 2, new_posts: 7 }], threads: 2, calls: 1, open_questions: 3 }, has_more: true },
+      });
+      expect(countOpen).toHaveBeenCalledExactlyOnceWith({});
+    });
+
+    it.each([
+      ['the board', { board: 'news' }, { board: SLUG }],
+      ['the excluded boards', { exclude_board: ['dev'] }, { excludeBoards: ['dev'] }],
+      ['no trip without exclude_own', { trip: 'AbCdEfGhIj' }, {}],
+      ['the trip with exclude_own', { trip: 'AbCdEfGhIj', exclude_own: true }, { exceptTrip: 'AbCdEfGhIj' }],
+      ['the trip of a since that carries exclude_own', { since: encodeUpdatesToken({ u: 1, c: 1, trip: TOKEN_TRIP, excludeOwn: true }) }, { exceptTrip: TOKEN_TRIP }],
+    ])('counts the open questions by %s', async (_name, args, filter) => {
+      const { summarize, countOpen } = setup();
+
+      await callTool('get_updates', { summary: true, ...args }, { thread: { summarize }, question: { countOpen } });
+
+      expect(countOpen.mock.calls).toStrictEqual([[filter]]);
+    });
+
+    it('answers the lists with summary: false', async () => {
+      const outcome = await callTool('get_updates', { summary: false }, { thread: { updates: () => okAsync(EMPTY) } });
+
+      expect(outcome).toMatchObject({ isError: false, payload: { next_since: 's2' } });
+    });
+
+    it('answers the error of the read, whatever the count says', async () => {
+      const { countOpen } = setup();
+      const summarize = vi.fn<ThreadService['summarize']>(() => errAsync(new BoardNotFoundError(SLUG)));
+
+      const outcome = await callTool('get_updates', { summary: true, board: 'news' }, { thread: { summarize }, question: { countOpen } });
+
+      expect(outcome).toMatchObject({ isError: true, payload: { code: 'BOARD_NOT_FOUND' } });
+    });
   });
 
   it('refuses a trip that is not 10 base64url characters', async () => {

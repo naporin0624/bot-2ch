@@ -4,7 +4,7 @@ import type { BoardSlug, PostNo, ThreadID, Trip } from '@bot-2ch/domain/model';
 import type { PostKey } from '@bot-2ch/domain/question';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { AnswerWriter } from './questions-sql';
-import { answerableQuestionSQL, answerLinksSQL, linkAnswerSQL, openQuestionsSQL, postFactsSQL, questionLinksSQL, rejectAnswersSQL } from './questions-sql';
+import { answerableQuestionSQL, answerLinksSQL, countOpenQuestionsSQL, linkAnswerSQL, openQuestionsSQL, postFactsSQL, questionLinksSQL, rejectAnswersSQL } from './questions-sql';
 import { migratedSQLite, rowsOf, seedBoard, seedPost, seedThread } from './sqlite.fixture';
 
 const MINE = 'AbCdEfGhIj' as Trip;
@@ -269,5 +269,41 @@ describe('openQuestionsSQL', () => {
     const plan = planOf(openQuestionsSQL({ board: 'b1' as BoardSlug }, 5, 10));
     expect(plan).toMatch(/SEARCH q USING INDEX post_questions_seq_idx \(seq<\?\)/);
     expect(plan).not.toMatch(/TEMP B-TREE/);
+  });
+});
+
+describe('countOpenQuestionsSQL', () => {
+  const count = (filter: Parameters<typeof countOpenQuestionsSQL>[0] = {}, newest = 10) => rowsOf<{ open: number }>(db, countOpenQuestionsSQL(filter, newest)).map((row) => row.open);
+
+  beforeEach(() => {
+    ask('T2', 2, 10, YOURS);
+    ask('T1', 3, 11);
+  });
+
+  it('counts the questions openQuestionsSQL lists', () => {
+    expect(count()).toEqual([open().length]);
+    link(Q, key('T2', 1));
+    expect(count()).toEqual([2]);
+    remove('threads', "id = 'T2'");
+    expect(count()).toEqual([open().length]);
+  });
+
+  it('stays inside a board, or outside some', () => {
+    expect([count({ board: 'b1' as BoardSlug }), count({ excludeBoards: ['b1' as BoardSlug] }), count({ excludeBoards: ['b1' as BoardSlug, 'b2' as BoardSlug] })]).toEqual([[2], [1], [0]]);
+  });
+
+  it('leaves out the questions of a trip, and keeps those without one', () => {
+    db.exec("UPDATE posts SET author_trip = NULL WHERE thread_id = 'T1' AND no = 3");
+    expect([count({ exceptTrip: MINE }), count({ exceptTrip: YOURS })]).toEqual([[2], [2]]);
+  });
+
+  it('looks at the newest questions only, answered or not, before any filter', () => {
+    expect([count({}, 2), count({ board: 'b2' as BoardSlug }, 1)]).toEqual([[2], [0]]);
+  });
+
+  it('reads no more than those questions and their posts by key', () => {
+    const plan = planOf(countOpenQuestionsSQL({ board: 'b1' as BoardSlug }, 10));
+    expect(plan).toMatch(/SCAN post_questions USING INDEX post_questions_seq_idx/);
+    expect(plan).not.toMatch(/TEMP B-TREE|SCAN [ptba]\b/);
   });
 });

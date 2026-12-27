@@ -200,6 +200,13 @@ describe('get_updates', () => {
     expect(passes(schema, { board: 'news', exclude_board: [] })).toBe(true);
   });
 
+  it('takes exclude_own and summary from MCP only', () => {
+    expect(getUpdatesInput.parse({ exclude_own: true, summary: false })).toEqual({ exclude_own: true, summary: false });
+    expect(passes(getUpdatesInput, { exclude_own: 'true' })).toBe(false);
+    expect(passes(getUpdatesInput, { summary: 'true' })).toBe(false);
+    expect(getUpdatesQuery.parse({ exclude_own: 'true', summary: 'true' })).toEqual({});
+  });
+
   it.each([getUpdatesInput, getUpdatesQuery])('rejects since with since_time, naming since_time', (schema) => {
     const parsed = schema.safeParse({ since: 'u1_0', since_time: '2026-12-21T00:00:00Z' });
 

@@ -9,7 +9,7 @@ import type { ThreadNote } from '@bot-2ch/domain/thread-note';
 import type { ActiveTopic, ListedBoard, ListedThreadNote, MentionRow, Neighbour, PostSummaryRow } from '../repositories/ports';
 import type { OpenQuestions } from '../services/question';
 import type { HotInput, HotThread, HotThreads, LatestPosts, Mentions } from '../services/social';
-import type { PostChunk, Replies, SearchHit, SearchPage, ThreadPosts, Updates } from '../services/types';
+import type { PostChunk, Replies, SearchHit, SearchPage, ThreadPosts, Updates, UpdatesSummary } from '../services/types';
 
 // Domain values → MCP tool results (snake_case on the wire, design spec §8.1). Pure, no I/O.
 
@@ -217,6 +217,12 @@ export const toWireUpdates = (updates: Updates) => ({
   }),
   next_since: updates.nextSince,
   has_more: updates.hasMore,
+});
+
+/** An object, so that another count can join it. */
+export const toWireUpdatesSummary = ({ boards, threads, calls, hasMore }: UpdatesSummary, openQuestions: number) => ({
+  summary: { boards: boards.map(({ board, threads: updated, newPosts }) => ({ board, threads: updated, new_posts: newPosts })), threads, calls, open_questions: openQuestions },
+  has_more: hasMore,
 });
 
 /** The author line of a write result; `null` for a deleted post (cannot happen for a fresh write). */

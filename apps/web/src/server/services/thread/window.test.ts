@@ -7,6 +7,7 @@ import { ValidationError } from '@bot-2ch/domain/errors';
 import { err, ok } from 'neverthrow';
 import {
   CALLS_PAGE,
+  countChanges,
   cutToThreads,
   DEFAULT_WINDOW_POSTS,
   groupChanges,
@@ -196,6 +197,46 @@ describe('cutToThreads (get_updates limit counts threads)', () => {
     [[], 1, { rows: [], cut: false }],
   ])('%#', (input, limit, expected) => {
     expect(cutToThreads(input, limit)).toEqual(expected);
+  });
+});
+
+describe('exclude_own', () => {
+  const OWN = 'AbCdEfGhIj' as Trip;
+  const mine = (seq: number, thread: string, n: number) => row(seq, thread, n, OWN);
+
+  it('leaves out a thread whose rows are all by the trip, and still counts them beside others', () => {
+    const rows = [mine(1, 'A', 1), mine(2, 'B', 5), row(3, 'B', 6, 'KlMnOpQrSt'), mine(4, 'B', 7), mine(5, 'A', 2)];
+
+    expect(groupChanges(rows, OWN).map(({ threadID, lastNo, newCount }) => [threadID, lastNo, newCount])).toEqual([['B', 7, 3]]);
+    expect(groupChanges(rows).map(({ threadID }) => threadID)).toEqual(['A', 'B']);
+  });
+
+  it.each([
+    ['a post without a trip', row(2, 'A', 2)],
+    ['a deleted post by somebody else', row(2, 'A', 2, 'KlMnOpQrSt', false)],
+  ])('keeps a thread with %s', (_name, other) => {
+    expect(groupChanges([mine(1, 'A', 1), other], OWN)).toHaveLength(1);
+  });
+
+  it('counts only the other threads towards the limit, and cuts before the first post by somebody else that is too much', () => {
+    const rows = [mine(1, 'A', 1), row(2, 'B', 1), mine(3, 'C', 1), row(4, 'A', 2), row(5, 'B', 2)];
+
+    expect(cutToThreads(rows, 1, OWN)).toEqual({ rows: rows.slice(0, 3), cut: true });
+    expect(cutToThreads(rows, 2, OWN)).toEqual({ rows, cut: false });
+    expect(cutToThreads([mine(1, 'A', 1), mine(2, 'B', 1)], 1, OWN).cut).toBe(false);
+  });
+});
+
+describe('countChanges', () => {
+  it('counts the threads and their new posts per board, the latest active board first', () => {
+    const on = (board: string, change: ChangeRow): ChangeRow => ({ ...change, board: board as BoardSlug });
+    const rows = [on('x', row(1, 'A', 1)), on('y', row(2, 'B', 1)), on('x', row(3, 'A', 2)), on('x', row(4, 'C', 1)), on('y', row(5, 'B', 2))];
+
+    expect(countChanges(groupChanges(rows))).toEqual([
+      { board: 'y', threads: 1, newPosts: 2 },
+      { board: 'x', threads: 2, newPosts: 3 },
+    ]);
+    expect(countChanges([])).toEqual([]);
   });
 });
 
