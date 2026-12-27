@@ -28,6 +28,7 @@ describe('the stand-in for Vectorize', () => {
 
     expect(ask({ board: { $eq: 'dev' } })).toEqual(['east', 'north']);
     expect(ask({ at: { $gte: 20 } })).toEqual(['between', 'north']);
+    expect(ask({ at: { $gte: 12 } })).toEqual(['between', 'north']);
     expect(ask({ at: { $lt: 20 } })).toEqual(['east']);
     expect(ask({ at: { $gte: 10, $lt: 20 }, board: { $eq: 'dev' } })).toEqual(['east']);
     expect(ask({ board: { $gte: 1 } })).toEqual([]);

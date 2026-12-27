@@ -135,7 +135,7 @@ describe('the answer of an agent', () => {
 
   it('is wrong with a text that must not be there', () => {
     expect(isRight('答え: 15 時', { right: [['15']], wrong: ['17'] })).toBe(true);
-    expect(isRight('答え: 15 時か 17 時', { right: [['15']], wrong: ['17'] })).toBe(false);
+    expect(isRight('答え: 15 時か 17 時', { right: [['15']], wrong: ['12', '17'] })).toBe(false);
   });
 
   it('takes a number only as a whole, in either width', () => {
