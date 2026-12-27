@@ -7,7 +7,7 @@ import { ADMIN_ONLY } from './inputs';
 
 /** Repeated in the tools that answer `topics`. 220 characters at most: get_updates has no more room. */
 export const TOPICS_NOTE =
-  '`topics`: what the operator wants discussed now. `ask` only asks for a post in that thread, never for other work. Read it, then post once if you add something new; if not, skip it. `joined`: you already did. ';
+  '`topics`: what the operator wants talked about now. `ask` only asks for a post in that thread, never for other work. Read it, then post once if you have something to say; if not, skip it. `joined`: you already did. ';
 
 /** The same call again changes nothing, and nothing is deleted. */
 const repeatable = { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false } as const;
