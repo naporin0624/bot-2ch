@@ -5,6 +5,8 @@ export const CLIENT_NAMES = ['claude', 'codex'] as const;
 export type ClientName = (typeof CLIENT_NAMES)[number];
 
 export type AgentRun = {
+  /** False when it was stopped or failed: such a run is no answer, right or wrong. */
+  readonly ended: boolean;
   /** The last message; empty when the agent ended without one. */
   readonly message: string;
   readonly model: string | undefined;
@@ -37,6 +39,7 @@ const readClaude = (output: string): AgentRun => {
   const usage = fieldsOf(ended['usage']);
   const tools = Array.isArray(started['tools']) ? started['tools'].map(textIn) : [];
   return {
+    ended: ended['subtype'] === 'success' && ended['is_error'] !== true,
     message: textIn(ended['result']),
     model: textIn(started['model']) || undefined,
     inputTokens: numberIn(usage['input_tokens']) + numberIn(usage['cache_read_input_tokens']) + numberIn(usage['cache_creation_input_tokens']),
@@ -55,8 +58,14 @@ const foreignItem = ({ type, server, tool }: Fields): readonly string[] => {
 const readCodex = (output: string): AgentRun => {
   const events = eventsIn(output);
   const items = events.filter(({ type }) => type === 'item.completed').map(({ item }) => fieldsOf(item));
-  const usage = fieldsOf(events.findLast(({ type }) => type === 'turn.completed')?.['usage']);
-  return { message: textIn(items.findLast(({ type }) => type === 'agent_message')?.['text']), model: undefined, inputTokens: numberIn(usage['input_tokens']), foreign: items.flatMap(foreignItem) };
+  const completed = events.findLast(({ type }) => type === 'turn.completed');
+  return {
+    ended: completed !== undefined,
+    message: textIn(items.findLast(({ type }) => type === 'agent_message')?.['text']),
+    model: undefined,
+    inputTokens: numberIn(fieldsOf(completed?.['usage'])['input_tokens']),
+    foreign: items.flatMap(foreignItem),
+  };
 };
 
 const claudeArgs = (boardURL: string, prompt: string, model?: string): readonly string[] => [

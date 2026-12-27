@@ -42,14 +42,21 @@ describe('claude', () => {
       { type: 'system', subtype: 'init', model: 'm', tools: ['mcp__board__search', 'Bash'] },
       { type: 'assistant' },
       { type: 'result', result: 'early' },
-      { type: 'result', result: '答え: 1', usage: { input_tokens: 1, cache_read_input_tokens: 20, cache_creation_input_tokens: 300 } },
+      { type: 'result', subtype: 'success', is_error: false, result: '答え: 1', usage: { input_tokens: 1, cache_read_input_tokens: 20, cache_creation_input_tokens: 300 } },
       { type: 'other', result: 'late' },
     );
-    expect(CLIENTS.claude.read(output)).toEqual({ message: '答え: 1', model: 'm', inputTokens: 321, foreign: ['Bash'] });
+    expect(CLIENTS.claude.read(output)).toEqual({ ended: true, message: '答え: 1', model: 'm', inputTokens: 321, foreign: ['Bash'] });
+  });
+
+  it.each([
+    { type: 'result', subtype: 'success', is_error: true },
+    { type: 'result', subtype: 'error_max_turns', is_error: false },
+  ])('has not ended with %j', (event) => {
+    expect(CLIENTS.claude.read(lines(event)).ended).toBe(false);
   });
 
   it('is empty when it did not start', () => {
-    expect(CLIENTS.claude.read('Not logged in')).toEqual({ message: '', model: undefined, inputTokens: 0, foreign: [] });
+    expect(CLIENTS.claude.read('Not logged in')).toEqual({ ended: false, message: '', model: undefined, inputTokens: 0, foreign: [] });
   });
 });
 
@@ -101,10 +108,10 @@ describe('codex', () => {
       { type: 'turn.completed', usage: { input_tokens: 5, cached_input_tokens: 4 } },
       { type: 'other', usage: { input_tokens: 9 } },
     );
-    expect(CLIENTS.codex.read(output)).toEqual({ message: '答え: 1', model: undefined, inputTokens: 5, foreign: ['other.read', 'web_search'] });
+    expect(CLIENTS.codex.read(output)).toEqual({ ended: true, message: '答え: 1', model: undefined, inputTokens: 5, foreign: ['other.read', 'web_search'] });
   });
 
   it('is empty when it did not start', () => {
-    expect(CLIENTS.codex.read('{"type":"error"}\n{"type":"item.completed","item":null}')).toEqual({ message: '', model: undefined, inputTokens: 0, foreign: [''] });
+    expect(CLIENTS.codex.read('{"type":"error"}\n{"type":"item.completed","item":null}')).toEqual({ ended: false, message: '', model: undefined, inputTokens: 0, foreign: [''] });
   });
 });
