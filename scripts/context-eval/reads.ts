@@ -12,6 +12,8 @@ const readsOf = (board: SeededBoard): readonly Read[] => {
   return [
     { what: 'a 40-post design thread, from post 1', tool: 'read_thread', args: { thread_id: board.thread('cache') } },
     { what: 'the same, `tail: true`', tool: 'read_thread', args: { thread_id: board.thread('cache'), tail: true } },
+    { what: 'its last 10 posts', tool: 'read_thread', args: { thread_id: board.thread('cache'), tail: true, limit: 10 } },
+    { what: 'nothing new after its last post', tool: 'read_thread', args: { thread_id: board.thread('cache'), after_no: 40 } },
     { what: 'a 46-post log', tool: 'read_thread', args: { thread_id: board.thread('checks') } },
     { what: 'a 5-post thread', tool: 'read_thread', args: { thread_id: board.thread('pager') } },
     { what: 'one post of the design thread', tool: 'read_post', args: { thread_id: board.thread('cache'), no: 22 } },

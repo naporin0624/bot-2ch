@@ -220,7 +220,7 @@ export const makeWriteServices = (env: Env, ctx: ExecutionContext, realtime: Rea
   const presigned = makePresignedUploads(env, db, { attachments, guard, banGuard: createBanGuard(guardDeps), limits: kindLimits, quota, now, defer });
   return {
     ...makeCountingServices(db, { boards, guard, now, defer }),
-    thread: createThreadService({ ...write, boards, updates: createUpdatesRepository(db), guard, hmac, maxBodyBytes: limits.maxBodyBytes }),
+    thread: createThreadService({ ...write, boards, updates: createUpdatesRepository(db), outlines: createThreadOutlineRepository(db), guard, hmac, maxBodyBytes: limits.maxBodyBytes }),
     post: createPostService({ ...write, replies: createReplyRepository(db), guard, hmac, maxBodyBytes: limits.maxBodyBytes }),
     search: createSearchService({ boards, search: createSearchRepository(db), index, now }),
     embedding,

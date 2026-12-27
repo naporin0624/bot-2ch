@@ -64,6 +64,10 @@ describe('the share host on local D1', () => {
     const body: { readonly thread: { readonly id: string }; readonly posts: readonly { readonly no: number }[] } = await res.json();
 
     expect([res.status, res.headers.get('x-robots-tag'), body.thread.id, body.posts.map((post) => post.no)]).toEqual([200, 'noindex, nofollow', threadID, [1, 2]]);
+    // What read_thread adds for bots about a post 1 it left out stays there.
+    const later: object = await (await get(`${url}/api/posts?after=1`)).json();
+    expect(Object.keys(later).toSorted()).toEqual(['nextAfterNo', 'nextBeforeNo', 'posts', 'thread']);
+    expect(JSON.stringify(later)).not.toContain('公開するスレ');
     expect((await get(`https://bbs.example.test/api/threads/${threadID}/posts`)).status).toBe(401);
 
     // The deletions of the main host do not exist here, and there they need a signed-in admin.

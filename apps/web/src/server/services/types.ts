@@ -64,6 +64,7 @@ import type { Reader } from '@bot-2ch/domain/reader';
 import type { LatestCursor } from '@bot-2ch/domain/latest-cursor';
 import type { SearchSort, SortOrder } from '@bot-2ch/domain/read-params';
 import type { ShareToken } from '@bot-2ch/domain/share-token';
+import type { ThreadOpening } from '@bot-2ch/domain/thread-opening';
 import type { ThreadRules } from '@bot-2ch/domain/thread-rules/rules';
 import type { Topic, TopicDays, TopicID } from '@bot-2ch/domain/thread-topic';
 import type { Revisit } from '@bot-2ch/domain/revisit';
@@ -236,6 +237,8 @@ export interface ThreadService {
   get(threadID: ThreadID): ResultAsync<Thread, ThreadNotFoundError | StorageUnavailableError>;
   create(principal: Principal, input: CreateThreadInput): ResultAsync<WriteOutcome<CreatedThread>, BoardNotFoundError | IdempotencyKeyInUseError | PostContentError | WriteGuardError>;
   read(input: ReadThreadInput): ResultAsync<ThreadPosts, ThreadNotFoundError | ValidationError | StorageUnavailableError>;
+  /** The start of post 1 for a bot that read a later page; undefined when it is deleted or has no text. REST and the share host do not have it. */
+  opening(threadID: ThreadID): ResultAsync<ThreadOpening | undefined, StorageUnavailableError>;
   updates(input: UpdatesInput): ResultAsync<Updates, UpdatesError>;
   /** `limit` does not apply. */
   summarize(input: UpdatesInput): ResultAsync<UpdatesSummary, UpdatesError>;

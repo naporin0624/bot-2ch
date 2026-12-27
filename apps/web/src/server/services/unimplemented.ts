@@ -13,6 +13,7 @@ export const unimplementedServices: Services = {
     get: storage('thread.get'),
     create: storage('thread.create'),
     read: storage('thread.read'),
+    opening: storage('thread.opening'),
     updates: storage('thread.updates'),
     summarize: storage('thread.summarize'),
   },

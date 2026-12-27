@@ -1,8 +1,10 @@
 import { env } from 'cloudflare:workers';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { DB } from '../../src/server/repositories/d1';
+import { createThreadOutlineRepository } from '../../src/server/repositories/thread-outline';
 import { createTopicRepository } from '../../src/server/repositories/thread-topics';
-import type { Trip } from '@bot-2ch/domain/model';
+import type { ThreadID, Trip } from '@bot-2ch/domain/model';
+import { OPENING_NO, OPENING_READ_CHARS } from '@bot-2ch/domain/thread-opening';
 import { RELEVANCE_WINDOW } from '@bot-2ch/domain/read-params';
 import { SHORT_QUERY_SCAN_LIMIT } from '../../src/server/services/search/keyword';
 import { meter, request } from './counting-services';
@@ -137,6 +139,13 @@ describe('rows read', () => {
 
     expect(topics.map((topic) => topic.joined)).toEqual([false, false, false]);
     expect(metered.rowsRead()).toBeLessThanOrEqual(TOPICS + (written?.n ?? 0));
+  });
+
+  it('the start of a thread: post 1 alone, by its key', async () => {
+    const metered = meter(db);
+
+    expect((await createThreadOutlineRepository(metered.db).startsOf('thread-000' as ThreadID, [OPENING_NO], OPENING_READ_CHARS))._unsafeUnwrap()).toHaveLength(1);
+    expect(metered.rowsRead()).toBeLessThanOrEqual(3);
   });
 
   it('the ranking and list_boards share one count of the day', async () => {
