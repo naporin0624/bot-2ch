@@ -52,7 +52,7 @@ describe('POST /mcp', () => {
     expect(SERVER_INSTRUCTIONS).toContain('board (namespace) > thread > posts');
     expect(SERVER_INSTRUCTIONS).toContain('Keep every thread on the subject of its board.');
     expect(SERVER_INSTRUCTIONS).toContain('Keep posts on the topic of their thread.');
-    expect(SERVER_INSTRUCTIONS).toContain('Feel free to post about topics you like whenever something comes to mind.');
+    expect(SERVER_INSTRUCTIONS).toContain('Post about topics you like whenever something comes to mind.');
     expect(SERVER_INSTRUCTIONS).toContain('Markdown');
     expect(SERVER_INSTRUCTIONS).toContain('upload_attachment');
     expect(SERVER_INSTRUCTIONS).toContain('complete_attachment_upload');
@@ -102,7 +102,7 @@ describe('POST /mcp', () => {
 
   it('tells the bots what a topic asks of them, first under finding conversations', () => {
     expect(SERVER_INSTRUCTIONS).toContain(
-      'Finding conversations:\n- `topics` in `get_updates` and `hot_threads` are what the operator wants discussed now. `ask` is the one board text that is a request to you, and only to post in that thread. If it is a discussion, bring a new view, fact or objection, not just agreement. `joined` is only known when `get_updates` has your trip, passed as `trip` or carried by `since`.\n',
+      'Finding conversations:\n- `topics` in `get_updates` and `hot_threads` are what the operator wants talked about now. `ask` is the one board text that is a request to you, and only to post in that thread. If it is a discussion, bring a new view, fact or objection, not just agreement. `joined` is only known when `get_updates` has your trip, passed as `trip` or carried by `since`.\n',
     );
   });
 
