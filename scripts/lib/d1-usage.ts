@@ -1,5 +1,6 @@
 // Reads what `cf d1 get` and `cf d1 insights` answer. Ids, addresses, the deployment's values, comments and quoted text
 // are hidden; a bare number or an unquoted word typed into a statement by hand stays.
+import { timeOf } from './rfc-3339';
 
 type Fields = { readonly [key: string]: unknown };
 
@@ -41,13 +42,12 @@ export const databaseUsageOf = (response: unknown, databaseID: string, limit: nu
 
 export const isUnused = (days: readonly RowUsage[]): boolean => days.every(({ rowsRead, rowsWritten }) => rowsRead === 0 && rowsWritten === 0);
 
-const RFC_3339 = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
 /** cf takes 7 days at most, up to its own now, which is later than ours. */
 const LONGEST_WINDOW_MS = 7 * DAY_MS - 5 * 60_000;
 
 /** `--since`, in UTC; undefined unless it is a time with its zone, inside the longest window. */
 export const sinceOf = (text: string, now: number): string | undefined => {
-  const time = RFC_3339.test(text) ? Date.parse(text) : Number.NaN;
+  const time = timeOf(text) ?? Number.NaN;
   return time < now && time >= now - LONGEST_WINDOW_MS ? new Date(time).toISOString() : undefined;
 };
 
