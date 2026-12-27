@@ -1,10 +1,11 @@
 // Prints how deep replies go, how long posts are and how threads branch, per thread and per week. Numbers only.
 // Read-only. Run: pnpm -s -w drift:measure, with the deploy env file loaded. docs/development.md lists the options.
 import { spawnSync } from 'node:child_process';
-import { writeFileSync } from 'node:fs';
-import { isAbsolute, join, relative, resolve } from 'node:path';
+import { existsSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { maskValues } from './lib/d1-usage';
+import { newFileOutside } from './lib/new-file-outside';
 import { seededSample } from './lib/seeded-sample';
 import { type PostRow, countOf, driftLines, measureThreads, postsOf, sampleLinesOf, threadsOf, timeOf } from './lib/thread-drift';
 
@@ -49,10 +50,12 @@ if (split !== undefined && (split <= since || split >= until)) fail('--split mus
 
 /** The sample holds text of the board, so it never lands in this repository or one of its worktrees. */
 const samplePath = (): string => {
-  const path = resolve(values['sample-to'] ?? fail('--sample needs --sample-to <file outside the repository>.'));
-  const common = spawnSync('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'], { cwd: import.meta.dirname, encoding: 'utf8' }).stdout.trim();
-  const isOutside = [join(common, '..'), join(import.meta.dirname, '..')].map((root) => relative(root, path)).every((from) => from.startsWith('..') || isAbsolute(from));
-  return isOutside ? path : fail('--sample-to must be outside the repository.');
+  const { status, stdout } = spawnSync('git', ['worktree', 'list', '--porcelain'], { cwd: import.meta.dirname, encoding: 'utf8' });
+  if (status !== 0) return fail('git cannot list the worktrees of this repository.');
+  const roots = stdout.split('\n').flatMap((line) => (line.startsWith('worktree ') ? [line.slice('worktree '.length)] : []));
+  const path = newFileOutside(values['sample-to'] ?? fail('--sample needs --sample-to <file outside the repository>.'), roots);
+  if (path === undefined) return fail('--sample-to must be in a folder that exists, outside the repository.');
+  return existsSync(path) ? fail('--sample-to is there already; it is not overwritten.') : path;
 };
 const sample = values.sample === undefined ? undefined : { count: countArgument('sample', values.sample), path: samplePath() };
 
@@ -103,9 +106,9 @@ const POSTS = `
   FROM live WHERE seq > CAST(?3 AS INTEGER) ORDER BY seq LIMIT ${PAGE}`;
 
 const SAMPLED = `
-  SELECT p.thread_id, p.no, t.title, p.created_at, coalesce(p.body_inline, p.search_text, p.excerpt) AS body,
+  SELECT p.thread_id, p.no, t.title, p.created_at, coalesce(p.body_inline, p.search_text, p.excerpt) AS body, p.body_inline IS NULL AS is_cut,
     (SELECT coalesce(o.body_inline, o.search_text, o.excerpt) FROM posts AS o WHERE o.thread_id = p.thread_id AND o.no = 1 AND o.deleted_at IS NULL) AS opening,
-    (SELECT json_group_array(json_object('no', a.no, 'body', coalesce(a.body_inline, a.search_text, a.excerpt)))
+    (SELECT json_group_array(json_object('no', a.no, 'body', coalesce(a.body_inline, a.search_text, a.excerpt), 'is_cut', a.body_inline IS NULL))
       FROM post_replies AS r JOIN posts AS a ON a.thread_id = r.thread_id AND a.no = r.to_no
       WHERE r.thread_id = p.thread_id AND r.from_no = p.no AND a.deleted_at IS NULL) AS answered
   FROM json_each(?1) AS picked JOIN threads AS t ON t.id = json_extract(picked.value, '$[0]')
@@ -122,9 +125,11 @@ const postsAfter = (seq: number): readonly PostRow[] => {
   return last === undefined || page.length < PAGE ? page : [...page, ...postsAfter(last.seq)];
 };
 
+const countPosts = (): number => query('the number of posts', POST_COUNT, [until, threadIDs], countOf);
+const expected = countPosts();
 const posts = postsAfter(0);
-const expected = query('the number of posts', POST_COUNT, [until, threadIDs], countOf);
-if (posts.length !== expected) fail(`read ${posts.length} posts of ${expected}. Run it again.`);
+// A post deleted between two pages would also shift the ranks of the authors.
+if (posts.length !== expected || countPosts() !== expected) fail(`read ${posts.length} posts of ${expected}. Run it again.`);
 
 const first = threads.reduce((earliest, { createdAt }) => Math.min(earliest, createdAt), until);
 const window = { since: Math.max(since, first), until };
@@ -134,7 +139,7 @@ const writeSample = ({ count, path }: { readonly count: number; readonly path: s
   const candidates = measureThreads(threads, posts, split).flatMap(({ id, measured }) => measured.filter(({ createdAt }) => createdAt >= window.since).map(({ no }) => [id, no] as const));
   const picked = seededSample(candidates, count, values.seed, ([id, no]) => `${id}#${no}`);
   const lines = query('the sample', SAMPLED, [JSON.stringify(picked)], sampleLinesOf);
-  writeFileSync(path, `${lines.join('\n')}\n`, { mode: 0o600 });
+  writeFileSync(path, `${lines.join('\n')}\n`, { flag: 'wx', mode: 0o600 });
   console.error(`thread drift: wrote ${lines.length} posts to label.`);
 };
 

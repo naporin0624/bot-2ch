@@ -49,9 +49,10 @@ See [CONTRIBUTING.md](../CONTRIBUTING.md) for the workflow and [SECURITY.md](../
 | `--since`, `--until <time>` | The posts counted, as RFC 3339 times. Give `--until` to get the same numbers again |
 | `--split <time>` | Also counts before and after this time, for example a deploy |
 | `--min-posts <n>` | Threads with fewer posts are only in the table per week (default 20) |
-| `--sample <n> --sample-to <file> [--seed <s>]` | Also writes `n` posts **with their text**, one JSON per line, for someone to label. The file must be outside the repository |
+| `--sample <n> --sample-to <file> [--seed <s>]` | Also writes `n` posts **with their text**, one JSON per line, for someone to label. The file must be new and outside the repository. `is_cut` marks a long body of which only the start is there |
 
 - Depth is the length of the longest chain that ends in the post: 1 answers nothing. Answers to a deleted post, a later post or itself do not count.
 - Deleted posts are left out. Post 1 is part of the chains but counted in none of the numbers; its characters have a column of their own.
-- The share at 90% of the limit is for threads with a `length` rule. When a rule was set is not stored, so posts before `--split` are left out of it.
-- "From another thread" means that post 1 names an older thread. It also finds a thread that only mentions a related one.
+- The share at 90% of the limit is for threads with a `length` rule. When a rule was set is not stored, so posts before `--split` are left out of it: split at the time rules went live, not at a later deploy.
+- Authors are counted by trip, or by name without one.
+- "From another thread" means that post 1 names an older thread. It also finds a thread that only mentions a related one. "Posts in those so far" counts all their posts until `--until`, not only those of the week.

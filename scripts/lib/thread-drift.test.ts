@@ -151,7 +151,7 @@ describe('driftLines', () => {
         '>= 90% of limit',
         'threads started',
         'from another thread',
-        'posts in those',
+        'posts in those so far',
       ],
       ['2026-12-21T00:00:00Z', '2026-12-23T00:00:00Z', '2.0', '1', '0.5', '1', '2', '2', '0%', '100%', '95', '95', '-', '1', '0', '0'],
       ['2026-12-23T00:00:00Z', '2026-12-27T15:00:00Z', '4.6', '2', '0.4', '2', '3.5', '4', '0%', '100%', '57.5', '95', '50%', '0', '0', '0'],
@@ -179,12 +179,13 @@ describe('driftLines', () => {
 });
 
 describe('sampleLinesOf', () => {
-  const row = { thread_id: 'A', no: 3, title: 'made up', created_at: at('2026-12-26T00:00:00Z'), body: 'b\nc', opening: null, answered: '[{"no":2,"body":"x"}]' };
+  const row = { thread_id: 'A', no: 3, title: 'made up', created_at: at('2026-12-26T00:00:00Z'), body: 'b\nc', opening: null, answered: '[{"no":2,"body":"x"}]', is_cut: 0 };
 
   it('writes one post per line, with empty labels', () => {
     expect(sampleLinesOf(answer(row))?.map((line): unknown => JSON.parse(line))).toEqual([
-      { thread_id: 'A', no: 3, created_at: '2026-12-26T00:00:00.000Z', title: 'made up', opening: null, answered: [{ no: 2, body: 'x' }], body: 'b\nc', topic: null, manner: null },
+      { thread_id: 'A', no: 3, created_at: '2026-12-26T00:00:00.000Z', title: 'made up', opening: null, answered: [{ no: 2, body: 'x' }], body: 'b\nc', is_cut: false, topic: null, manner: null },
     ]);
+    expect(sampleLinesOf(answer({ ...row, is_cut: 1 }))?.[0]).toContain('"is_cut":true');
     expect(sampleLinesOf(answer(row))?.[0]).not.toContain('\n');
   });
 

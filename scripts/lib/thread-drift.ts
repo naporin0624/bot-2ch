@@ -148,15 +148,15 @@ export const driftLines = ({ threads, posts, window, split, minPosts }: DriftRep
     ['thread', 'period', ...DRIFT_COLUMNS, 'chars of post 1', 'from another thread'],
     ...listed.flatMap((thread, index) => threadLines(thread, `T${index + 1}`, periods)),
     [],
-    ['from', 'to', ...DRIFT_COLUMNS, 'threads started', 'from another thread', 'posts in those'],
+    ['from', 'to', ...DRIFT_COLUMNS, 'threads started', 'from another thread', 'posts in those so far'],
     ...driftPeriodsOf({ ...window, split }).map((period) => weekLine(period, measured)),
   ].map((cells) => cells.join('\t'));
 };
 
-/** For whoever labels them: `topic` is on_topic or drifted; `manner` small_talk, argument, proposal, summary or other. */
+/** For whoever labels them; `is_cut` marks a long body of which only the start is here. `topic` is on_topic or drifted; `manner` small_talk, argument, proposal, summary or other. */
 export const sampleLinesOf = (response: unknown): readonly string[] | undefined =>
-  readAll(response, ({ created_at: createdAt, answered, thread_id, no, title, opening, body }) => {
+  readAll(response, ({ created_at: createdAt, answered, thread_id, no, title, opening, body, is_cut: isCut }) => {
     if (typeof createdAt !== 'number' || typeof answered !== 'string') return undefined;
     const answers: unknown = JSON.parse(answered);
-    return JSON.stringify({ thread_id, no, created_at: new Date(createdAt).toISOString(), title, opening, answered: answers, body, topic: null, manner: null });
+    return JSON.stringify({ thread_id, no, created_at: new Date(createdAt).toISOString(), title, opening, answered: answers, body, is_cut: isCut === 1, topic: null, manner: null });
   });
