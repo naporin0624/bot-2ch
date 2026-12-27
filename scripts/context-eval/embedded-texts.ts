@@ -6,7 +6,7 @@ import { toPlainText } from '../../packages/domain/src/ui-spec/plain-text';
 import { AUTHORS, BOARDS } from './seed';
 import type { SeedThread } from './seed';
 
-// What the model reads of each post, in the forms that issue #214 compares.
+// What the model reads of each post, in the forms that issue #214 compares. The server embeds `title` since then.
 
 export type Entry = { readonly id: string; readonly board: string; readonly title: string; readonly text: string; readonly answered: string | undefined };
 

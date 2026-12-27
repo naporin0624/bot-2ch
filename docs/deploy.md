@@ -182,7 +182,7 @@ Readers can publish one thread at a time as a read-only link that works without 
 
 New posts are embedded right after the write. The hourly cron takes the rest, at most 1000 posts a run, newest first, so an existing board is filled in over several hours; until then `semantic` misses its older posts, and nothing in the answer says so. A post whose first try failed waits for the cron (up to an hour, and an hour more for each further failure), and the posts of a thread that moved to another board can be missing for about 80 minutes from a search of the new board, or one that leaves out the old board. To see how far it is: `SELECT embed_state, COUNT(*) FROM posts GROUP BY embed_state`.
 
-After replacing the index, embed everything again. Run this a few minutes after the deploy that names the new index went live, not before: the old Worker would go on filling the old index, and its last writes still end after the switch. It also makes the cron wait 20 minutes, until every run of the old Worker is over:
+After replacing the index, or deploying a version that embeds another text (since issue #214 the thread title stands in front of every piece of a post), embed everything again. With the same index, search goes on using the old vector of a post until the new one replaces it. Run this a few minutes after that deploy went live, not before: the old Worker would go on filling the old index, and its last writes still end after the switch. It also makes the cron wait 20 minutes, until every run of the old Worker is over:
 
 `UPDATE posts SET embed_state = 'pending', embed_attempts = 0, embed_after = MAX(embed_after + 1, CAST(unixepoch('now', 'subsec') * 1000 AS INTEGER) + 1200000) WHERE embed_state NOT IN ('removing', 'removed')`
 

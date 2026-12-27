@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { embeddedTextsOf } from '../../packages/domain/src/embedding-text';
 import { entriesOf, textsOf, VARIANTS } from './embedded-texts';
 import type { Entry } from './embedded-texts';
 import { LONG_QUERIES, LONG_REPLY_THREADS } from './long-replies';
@@ -25,6 +26,11 @@ describe('textsOf', () => {
     const texts = textsOf('title', { ...reply, text: 'あ'.repeat(1500) });
     expect(texts).toHaveLength(2);
     expect(texts.every((text) => text.startsWith('ページ送り\n'))).toBe(true);
+  });
+
+  it('has the form the server embeds as `title`', () => {
+    const long = { ...reply, text: 'あ'.repeat(1500) };
+    expect(textsOf('title', long)).toEqual(embeddedTextsOf(long));
   });
 
   it('leaves the answered post out when there is none', () => {

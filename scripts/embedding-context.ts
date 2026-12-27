@@ -46,7 +46,7 @@ const withMissing = async (known: VectorFile, texts: readonly string[]): Promise
 /** The vectors of `pnpm context:eval`; fails when the texts made here are not the ones its server embeds. */
 const checkedVectors = (seeded: readonly Entry[]): VectorFile => {
   const committed = readVectors(COMMITTED);
-  const unlike = missingIn(committed, [...seeded.flatMap((entry) => textsOf('bare', entry)), ...EVAL_QUERIES.map(({ query }) => query)]);
+  const unlike = missingIn(committed, [...seeded.flatMap((entry) => textsOf('title', entry)), ...EVAL_QUERIES.map(({ query }) => query)]);
   if (unlike.length > 0) throw new Error(`${unlike.length} texts are not those of context:eval, for example: ${unlike[0]?.slice(0, 80)}`);
   return committed;
 };
