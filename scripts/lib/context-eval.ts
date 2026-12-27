@@ -1,5 +1,7 @@
 // What `pnpm context:eval` and `pnpm context:agents` count (issue #210): pure, so two runs of one answer agree.
 
+import { skeletonOf } from '../../packages/domain/src/similar-posts';
+
 export type PostRef = { readonly thread_id: string; readonly no: number };
 
 /** Arguments put into a call that leaves them out, per tool: what a changed default would do. */
@@ -21,12 +23,6 @@ export const estimateTokens = (text: string): number => {
   const ascii = chars.filter((char) => char < '\u0080').length;
   return chars.length - ascii + Math.ceil(ascii / 4);
 };
-
-const WORDS_WITH_DIGITS = /[A-Za-z0-9_-]*\p{N}[A-Za-z0-9_-]*/gu;
-const NOT_LETTERS = /[^\p{L}\p{M}]/gu;
-
-/** An excerpt without its numbers, dates, ids, signs and spaces: near-identical posts have the same one. */
-export const skeletonOf = (excerpt: string): string => excerpt.replace(WORDS_WITH_DIGITS, '').replace(NOT_LETTERS, '');
 
 /** Every post after the first of its kind; a post of numbers and signs alone is like no other. */
 export const nearIdentical = (excerpts: readonly string[]): number => {

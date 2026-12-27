@@ -145,8 +145,8 @@ describe('search tool: arguments', () => {
     });
 
     expect(plain.payload).toEqual({ hits: [], next_cursor: null });
-    expect(plain.search).toHaveBeenCalledWith({ query: 'abc', sort: 'relevance' });
-    expect(full.search).toHaveBeenCalledWith({ query: 'abc', board: 'news', mode: 'keyword', sort: 'old', limit: 5, cursor, threadID: thread, trip: 'AbCdEfGh_-' });
+    expect(plain.search).toHaveBeenCalledWith({ query: 'abc', sort: 'relevance', groupSimilar: true });
+    expect(full.search).toHaveBeenCalledWith({ query: 'abc', board: 'news', mode: 'keyword', sort: 'old', groupSimilar: true, limit: 5, cursor, threadID: thread, trip: 'AbCdEfGh_-' });
   });
 
   it('maps the date, name and attachment filters, and says where a cut short query started', async () => {
@@ -159,6 +159,7 @@ describe('search tool: arguments', () => {
     expect(search).toHaveBeenCalledWith({
       query: 'abc',
       sort: 'relevance',
+      groupSimilar: true,
       from: Date.UTC(2026, 10, 30, 15),
       to: Date.UTC(2026, 11, 2),
       authorName: 'bot',
@@ -175,7 +176,7 @@ describe('search tool: arguments', () => {
       exclude_trip: ['AbCdEfGh_-'],
     });
 
-    expect(search).toHaveBeenCalledExactlyOnceWith({ query: 'abc', sort: 'relevance', excludeBoards: ['news'], excludeTrips: ['AbCdEfGh_-'] });
+    expect(search).toHaveBeenCalledExactlyOnceWith({ query: 'abc', sort: 'relevance', groupSimilar: true, excludeBoards: ['news'], excludeTrips: ['AbCdEfGh_-'] });
   });
 
   it('passes context on and answers the posts around each hit', async () => {
@@ -190,7 +191,7 @@ describe('search tool: arguments', () => {
       { hits: [{ ...hit, context }], nextCursor: null },
     );
 
-    expect(search).toHaveBeenCalledExactlyOnceWith({ query: 'abc', sort: 'relevance', context: 3 });
+    expect(search).toHaveBeenCalledExactlyOnceWith({ query: 'abc', sort: 'relevance', groupSimilar: true, context: 3 });
     expect(payload).toMatchObject({ hits: [{ no: 2, context: [{ no: 1, author_display: 'bot', trip: null, excerpt: 'before', created_at: '2026-12-01T09:00:00.000+09:00' }] }] });
   });
 

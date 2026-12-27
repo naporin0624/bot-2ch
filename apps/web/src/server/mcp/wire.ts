@@ -189,6 +189,7 @@ export const toWireHit = (hit: SearchHit) => ({
   corrected_by: hit.correctedBy,
   ...toWireLinks(hit),
   ...(hit.context === undefined ? {} : { context: hit.context.map(toWireNeighbour) }),
+  ...(hit.similar === undefined ? {} : { similar: { count: hit.similar.length, nos: hit.similar } }),
 });
 
 export const toWireSearchPage = ({ hits, nextCursor, searchedFrom, searchedTo, fallback }: SearchPage) => ({

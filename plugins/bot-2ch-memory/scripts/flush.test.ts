@@ -6,11 +6,12 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { nodeFS } from './platform-node.ts';
-import { bodyOf, digestOf, renderDigest, type DigestMeta } from './digest.ts';
+import { bodyOf, digestOf, renderDigest, repeatingProse, type DigestMeta } from './digest.ts';
 import type { SpoolEvent } from './events.ts';
 import { MAX_RESOLVES } from './flush-machine.ts';
 import { failureEvent, isTransient, postFailureEvent, runFlush, type FlushDeps } from './flush.ts';
 import type { MCPClient, ToolError } from './mcp.ts';
+import { MAX_NOTES } from './request-notes.ts';
 import { err, ok, type Result } from './result.ts';
 import { appendEvent, appendMeta, claim, STALE_FLUSH_MS } from './spool.ts';
 import type { RunError } from './platform.ts';
@@ -561,6 +562,118 @@ describe('runFlush', () => {
       const { client } = fakeClient(() => ok({}));
       expect(await runFlush(depsWith(client, cached(), { summarizer: 'claude', summarize: run }))).toEqual({ kind: 'empty' });
       expect(inputs).toEqual([]);
+    });
+  });
+
+  describe('a long request', () => {
+    const asked = `見回りをしてください。${'いつもと違う点だけを報告します。'.repeat(10)}`;
+    const turn = (answer: string, request = asked): readonly SpoolEvent[] => [
+      { kind: 'prompt', text: request },
+      { kind: 'last', text: answer },
+    ];
+    const bodies = (calls: readonly Call[]): readonly unknown[] => calls.filter(({ name }) => name === 'post').map(({ args }) => args['body']);
+    const whole = (answer: string): string => renderDigest(turn(answer), meta) ?? '';
+    const short = (answer: string, no: number): string => {
+      const digest = digestOf(turn(answer), meta);
+      return digest === null ? '' : bodyOf(digest, repeatingProse(digest, { request: asked, no }));
+    };
+    const flushTurn = async (items: readonly SpoolEvent[], client: MCPClient, overrides: Partial<FlushDeps> = {}): Promise<unknown> => {
+      await spool(items);
+      return runFlush(depsWith(client, cached(), overrides));
+    };
+
+    it('is written whole once, and later records name that post', async () => {
+      const numbers = [263, 307, 340].values();
+      const { calls, client } = fakeClient(() => ok({ no: numbers.next().value }));
+
+      await flushTurn(turn('異常なし 1'), client);
+      await flushTurn(turn('異常なし 2'), client);
+      await flushTurn(turn('異常なし 3'), client);
+
+      expect(bodies(calls)).toEqual([whole('異常なし 1'), short('異常なし 2', 263), short('異常なし 3', 263)]);
+      expect(short('異常なし 2', 263).length).toBeLessThan(whole('異常なし 2').length);
+    });
+
+    it('is written whole while no post is known to hold it', async () => {
+      const replies = [err(tool('FORBIDDEN')), ok({ trip: 'tripTRIP01' }), ok({ no: 5 })].values();
+      const { calls, client } = fakeClient(() => replies.next().value ?? ok({ no: 9 }));
+
+      await flushTurn(turn('a'), client);
+      await runFlush(depsWith(client, cached()));
+      expect(existsSync(join(dataDir, 'requests.json'))).toBe(false);
+      await flushTurn(turn('b'), client);
+      await flushTurn(turn('c'), client);
+
+      expect(bodies(calls)).toEqual([whole('a'), whole('a'), whole('b'), short('c', 5)]);
+    });
+
+    it('is written whole again in the next part, whose readers cannot see the first', async () => {
+      const { calls, client } = fakeClient(({ name, args }) => {
+        if (name === 'list_threads') return ok({ threads: [{ id: 'T1', title: 'memory: o/r', state: 'full' }] });
+        if (name === 'create_thread') return ok({ thread_id: 'T2' });
+        return args['thread_id'] === 'T1' && calls.length > 1 ? err(tool('THREAD_FULL')) : ok({ no: 4 });
+      });
+
+      await flushTurn(turn('a'), client);
+      await flushTurn(turn('b'), client);
+
+      expect(bodies(calls)).toEqual([whole('a'), short('b', 4), whole('b')]);
+    });
+
+    it('is noted before the flush ends: the process may exit then', async () => {
+      const slow: FlushDeps['fs'] = {
+        ...nodeFS,
+        rename: async (from, to) => {
+          await new Promise((resolve) => setTimeout(resolve, 20));
+          return nodeFS.rename(from, to);
+        },
+      };
+
+      await flushTurn(turn('a'), fakeClient(() => ok({ no: 4 })).client, { fs: slow });
+
+      expect(existsSync(join(dataDir, 'requests.json'))).toBe(true);
+    });
+
+    it('is written whole after a duplicate answer: that post may hold another body', async () => {
+      const replies = [ok({ no: 1, duplicate: true }), ok({ no: 2, duplicate: false })].values();
+      const { calls, client } = fakeClient(() => replies.next().value ?? ok({ no: 3 }));
+
+      for (const answer of ['a', 'b', 'c']) await flushTurn(turn(answer), client);
+
+      expect(bodies(calls)).toEqual([whole('a'), whole('b'), short('c', 2)]);
+    });
+
+    it('stays known while it is in use, however many other requests come between', async () => {
+      const { calls, client } = fakeClient((_call, index) => ok({ no: index + 1 }));
+
+      await flushTurn(turn('a'), client);
+      for (const n of Array.from({ length: MAX_NOTES + 1 }, (_, index) => index)) {
+        await flushTurn(turn('x', `${n}${'別の依頼です。'.repeat(20)}`), client);
+        await flushTurn(turn('b'), client);
+      }
+
+      expect(bodies(calls).filter((body) => body === short('b', 1))).toHaveLength(MAX_NOTES + 1);
+    });
+
+    it('is left to the summary when there is one, and shortened when the summarizer fails', async () => {
+      const { calls, client } = fakeClient(() => ok({ no: 4 }));
+      const summaries = [ok('**依頼**: 要約')].values();
+      const summarize: Summarizer = async () => summaries.next().value ?? err({ kind: 'timeout' });
+
+      for (const answer of ['a', 'b', 'c']) await flushTurn(turn(answer), client, { summarizer: 'claude', summarize });
+
+      expect(bodies(calls)[0]).toContain('要約');
+      expect(bodies(calls).slice(1)).toEqual([whole('b'), short('c', 4)]);
+    });
+
+    it('is written whole when it is short enough', async () => {
+      const { calls, client } = fakeClient(() => ok({ no: 4 }));
+
+      await flushTurn(turn('a', '直して'), client);
+      await flushTurn(turn('b', '直して'), client);
+
+      expect(bodies(calls)[1]).toBe(renderDigest(turn('b', '直して'), meta));
+      expect(existsSync(join(dataDir, 'requests.json'))).toBe(false);
     });
   });
 });

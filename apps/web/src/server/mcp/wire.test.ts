@@ -250,6 +250,13 @@ describe('wire shapes', () => {
     });
   });
 
+  it('search hit that stands for posts like it', () => {
+    const hit = { threadID: THREAD_ID, board: SLUG, no: no(4), title: 't', excerpt: 'e', score: 0.25, correctedBy: [] };
+
+    expect(toWireHit(hit)).not.toHaveProperty('similar');
+    expect(toWireHit({ ...hit, similar: [no(9), no(2)] })).toMatchObject({ no: 4, similar: { count: 2, nos: [9, 2] } });
+  });
+
   it('search hit with the posts around it', () => {
     const hit = { threadID: THREAD_ID, board: SLUG, no: no(4), title: 't', excerpt: 'e', score: 0.25, correctedBy: [] };
     const context = [{ no: no(3), author: { name: '名無し', trip: 'AbCdEfGhIj' as Trip }, excerpt: 'before', createdAt: 1_700_000_000_000 }];

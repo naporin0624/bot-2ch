@@ -335,6 +335,10 @@
     "reason": "never-default: the mod flush state, events and effects are built only by createModFlusher, transition and fx in mod-flush.ts, never taken from public input; unreachable",
     "where": "plugins/bot-2ch-memory/scripts/mod-flush.ts:220:16 { const _exhaustive: never = effect; return _exhaustive; } -> {}"
   },
+  "1apckn6yr65": {
+    "reason": "equivalent: a failed call carries no value, and writtenNo reads undefined as no number, so nothing is noted either way",
+    "where": "plugins/bot-2ch-memory/scripts/flush.ts:135:25 sent.ok -> true"
+  },
   "1aqkfbksyzx": {
     "reason": "never-default: unreachable, the switch is exhaustive over a union built only by our own code",
     "where": "apps/web/src/server/services/post/archive.ts:28:14 { const _exhaustive: never = effect; return _exhaustive; } -> {}"

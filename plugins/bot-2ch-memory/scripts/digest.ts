@@ -17,6 +17,10 @@ export type DigestMeta = SessionMeta & { readonly home: string };
 export type Digest = {
   /** 依頼 and 結果, shown unfolded; null when the turn has neither. */
   readonly prose: string | null;
+  /** The only prompt of the turn when it is long enough to be worth writing once per thread; null otherwise. */
+  readonly request: string | null;
+  /** 結果 alone, as in `prose`. */
+  readonly result: string | null;
   /** Every section as plain Markdown, with the full paths and the commands, for the summarizer only. */
   readonly material: string;
   /** The changed files' names; null when nothing was edited. */
@@ -31,6 +35,8 @@ const SHORT_LAST = 200;
 // Codex ids are UUIDv7 (time first), so only the tail tells apart sessions started close together.
 const SESSION_TAIL = 8;
 const LIST_LIMIT = 4000;
+const REPEATABLE_CHARS = 120;
+const REPEATED_HEAD = 60;
 
 const unique = (values: readonly string[]): readonly string[] => [...new Set(values)];
 
@@ -62,6 +68,11 @@ const requestSection = (prompts: readonly string[]): string | null => {
   if (only === undefined) return null;
   if (others.length === 0) return `**依頼**: ${only}`;
   return `**依頼**:\n${prompts.map((p) => `- ${collapse(p)}`).join('\n')}`;
+};
+
+const repeatable = (prompts: readonly string[]): string | null => {
+  const [only, ...others] = prompts;
+  return only === undefined || others.length > 0 || Array.from(only).length <= REPEATABLE_CHARS ? null : only;
 };
 
 /** Shows as many of the first `max` items as fit in LIST_LIMIT, and counts the rest; null without items. */
@@ -161,13 +172,16 @@ export const digestOf = (events: readonly SpoolEvent[], meta: DigestMeta): Diges
   if (isEmptyTurn(events)) return null;
   const clean = (text: string): string => tildeHome(redact(text), meta.home);
   const last = lastText(events);
-  const request = requestSection(pick(events, 'prompt').map((e) => clean(e.text)));
+  const prompts = pick(events, 'prompt').map((e) => clean(e.text));
+  const request = requestSection(prompts);
   const result = last === null || last === '' ? null : `**結果**: ${clean(last.slice(0, RESULT_LIMIT))}`;
   const paths = unique(pick(events, 'edit').map((e) => clean(e.path)));
   const commands = unique(pick(events, 'command').map((e) => clean(e.command)));
   const prose = present([request, result]);
   return {
     prose: prose.length === 0 ? null : prose.map(closeOpenFence).join('\n\n'),
+    request: repeatable(prompts),
+    result: result === null ? null : closeOpenFence(result),
     material: present([request, listSection('変更', paths, MAX_PATHS), listSection('実行', commands, MAX_COMMANDS), result]).join('\n\n'),
     files: filesLine(paths),
     footer: clean(footer(meta, batchCheckout(events))),
@@ -175,6 +189,12 @@ export const digestOf = (events: readonly SpoolEvent[], meta: DigestMeta): Diges
 };
 
 export const bodyOf = (digest: Digest, prose: string | null): string => present([prose, digest.files, digest.footer]).join('\n\n');
+
+/** The prose of a turn whose request the post `no` of the same thread holds whole. */
+export const repeatingProse = ({ result }: Digest, { request, no }: { readonly request: string; readonly no: number }): string => {
+  const head = Array.from(collapse(request)).slice(0, REPEATED_HEAD).join('');
+  return present([`**依頼**: ${head}…（全文はレス ${no}）`, result]).join('\n\n');
+};
 
 export const renderDigest = (events: readonly SpoolEvent[], meta: DigestMeta): string | null => {
   const digest = digestOf(events, meta);

@@ -6,7 +6,7 @@ import { dropBody } from './http-reply.ts';
 import type { HttpFetch, HttpReply, PlatformFS } from './platform.ts';
 import { createFileSessionStore, openSession, type SessionStore } from './portal-session.ts';
 import { err, fromPromise, ok, type Result } from './result.ts';
-import { isRecord, timeoutSignal, toIOError } from './values.ts';
+import { fieldOf, isPostNo, isRecord, timeoutSignal, toIOError } from './values.ts';
 
 export type ToolError =
   | { readonly kind: 'http'; readonly status: number }
@@ -221,3 +221,9 @@ export const isKeyInUse = (error: ToolError, sentKey: string): boolean => {
 };
 
 export const postedTrip = (result: unknown): string | null => (isRecord(result) && typeof result['trip'] === 'string' ? result['trip'] : null);
+
+/** The number of the post this call wrote. A duplicate is an earlier post under the same key, whose body may differ. */
+export const writtenNo = (result: unknown): number | null => {
+  const no = fieldOf(result, 'no');
+  return isPostNo(no) && fieldOf(result, 'duplicate') !== true ? no : null;
+};

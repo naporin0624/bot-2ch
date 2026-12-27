@@ -24,6 +24,7 @@ import { RELEVANCE_WINDOW, SEARCH_PAGE } from '@bot-2ch/domain/read-params';
 import type { SearchSort } from '@bot-2ch/domain/read-params';
 import type { SearchHit, SearchInput, SearchPage, SearchService } from '../types';
 import type { StorageUnavailableError } from '@bot-2ch/domain/errors';
+import { foldedHit, foldHits } from './fold-hits';
 
 /** The trigram index needs 3 characters; shorter queries scan excerpts instead. */
 export const MIN_FULL_TEXT_CHARS = 3;
@@ -216,10 +217,18 @@ export const searchedFromOf = (found: Found, sort: SearchSort, asked: EpochMilli
   return sort === 'relevance' && found.unchecked !== null ? Math.max(found.unchecked.createdAt + 1, start) : start;
 };
 
-const searchPageOf = (found: Found, limit: number, sort: SearchSort, asked: EpochMillis): SearchPage => {
+/** Folds only the rows of this page: the extra one belongs to the next, and so may others like them. */
+const hitsOf = ({ rows }: Found, limit: number, input: SearchInput): readonly SearchHit[] =>
+  foldHits(
+    rows.slice(0, limit).map((row) => ({ hit: toHit(row) })),
+    input,
+  ).map(foldedHit);
+
+const searchPageOf = (found: Found, input: SearchInput, asked: EpochMillis): SearchPage => {
+  const { sort, limit = SEARCH_PAGE.default } = input;
   const searchedFrom = searchedFromOf(found, sort, asked);
   return {
-    hits: found.rows.slice(0, limit).map(toHit),
+    hits: hitsOf(found, limit, input),
     nextCursor: nextCursorOf(found, limit, sort),
     ...(searchedFrom > asked ? { searchedFrom } : {}),
     ...stoppedPart(found, sort),
@@ -249,6 +258,6 @@ export const searchKeyword = (deps: SearchServiceDeps, input: SearchInput): Sear
     .asyncAndThen(([checked, after]) => requireBoardIfGiven(deps, input.board).map(() => ({ checked, after })))
     .andThen(({ checked, after }) => {
       const { asked, found } = findKeyword(deps, checked, filterOf(input), { sort, after, limit: limit + 1 });
-      return found.map((rows) => searchPageOf(rows, limit, sort, asked));
+      return found.map((rows) => searchPageOf(rows, input, asked));
     });
 };
