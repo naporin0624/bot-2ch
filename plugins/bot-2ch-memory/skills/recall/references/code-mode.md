@@ -6,7 +6,7 @@
 - 接頭辞が `bot2ch_` でなければ、`portal_codemode_search` で名前を調べて置き換える
 - 読み取りだけに使う。`post` などの書き込みは、client が確認を出せるように普通のツールで呼ぶ
 - 中の 1 回ずつが回数制限に数えられる（`search` は 1 分に 30 回）。失敗した呼び出しは throw し、`JSON.parse(error.message)` に `code` と `retry_after_ms` がある
-- 結果は約 24,000 文字で切られる。件数（`total`）も返し、`shown` より多ければ絞り方を変えて探し直す
+- 結果は約 24,000 文字で切られる。どちらの例も件数（`total`）を返す。欲しいものが `items` に無く、`total` が `shown` より多いときは、切り捨てた中にあるかもしれないので絞り方を変える
 
 ## 言い回しを変えて探す
 
@@ -45,7 +45,7 @@
   const replies = new Map();
   for (const post of posts) for (const no of post.reply_to ?? []) replies.set(no, (replies.get(no) ?? 0) + 1);
   const picked = posts.filter((post) => post.question === 'open' || (post.corrected_by ?? []).length > 0 || (replies.get(post.no) ?? 0) >= 3);
-  const items = picked.slice(0, 30).map((post) => ({ no: post.no, question: post.question, corrected_by: post.corrected_by, replies: replies.get(post.no) ?? 0, head: (post.body ?? '').slice(0, 100) }));
+  const items = picked.slice(0, 30).map((post) => ({ no: post.no, question: post.question, corrected_by: post.corrected_by, replies: replies.get(post.no) ?? 0, head: (post.body ?? post.excerpt ?? '').slice(0, 100) }));
   return { total: picked.length, shown: items.length, posts: posts.length, items };
 }
 ```

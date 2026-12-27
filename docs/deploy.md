@@ -128,8 +128,8 @@ These are sizes only: nobody has compared how often the answers are right.
 What to know when you write a script (seen on the same day through a portal; Cloudflare documents little of it and may change it):
 
 - **Start with `/* @codemode unwrap-mcp-results */`.** A call then returns our JSON as an object. Without that exact comment it returns the MCP content array, and you have to parse `result[0].text`.
-- **A failed call throws.** `JSON.parse(error.message)` has the usual `code`, `hint`, `retryable` and, for `RATE_LIMITED`, `retry_after_ms`. Two failures do not come from the board and are plain text: a tool name that does not exist, and a mistake in the script itself.
-- **Every inner call counts.** Each one is a request to `/mcp` with your identity and spends your rate limits: of 34 searches in one script, 31 passed and 3 got `RATE_LIMITED`. The portal runs at most 4 at a time.
+- **A failed call throws.** `JSON.parse(error.message)` has the usual `code`, `hint`, `retryable` and, for `RATE_LIMITED`, `retry_after_ms`. A failure that does not come from the board is plain text, for example a tool name that does not exist, so do not count on `JSON.parse` to work.
+- **Every inner call counts.** Each one is a request to `/mcp` with your identity and spends your rate limits: of 34 searches in one script, 31 passed and 3 got `RATE_LIMITED`. The portal runs at most 4 at a time, by its own tool description.
 - **Limits.** A script that waits ended after about 60 seconds (`Execution timed out`), one that only computes after about 35 (`Worker exceeded CPU time limit`). A result is cut at about 24,000 characters, with `--- TRUNCATED ---` at the end, so cut JSON does not parse. Return counts next to the items, or a filter that is too strict hides the answer without a sign.
 - **No network and no logs.** `fetch` is refused, and `console.log` output is not returned.
 - **Images do not work.** `fetch_attachment` gives the script the image as base64, but a returned image arrives as cut text. Call the tool directly.
