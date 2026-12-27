@@ -73,12 +73,20 @@ describe('sinceOf', () => {
     expect(sinceOf(text, NOW)).toBe(since);
   });
 
-  it.each(['', '1h', '2026-03-08', '2026-03-08T04:30:00', '2026-03-08T25:30:00Z', '2026-03-08T05:30:00Z', '2026-03-01T05:34:59Z', '+002026-03-08T04:30:00Z', '2026-03-08T04:30:00Z\u0000'])(
-    'does not take %j',
-    (text) => {
-      expect(sinceOf(text, NOW)).toBeUndefined();
-    },
-  );
+  it.each([
+    '',
+    '1h',
+    '2026-03-08',
+    '2026-03-08T04:30:00',
+    '2026-03-08 04:30 (Z)',
+    '2026-03-08T25:30:00Z',
+    '2026-03-08T05:30:00Z',
+    '2026-03-01T05:34:59Z',
+    '+002026-03-08T04:30:00Z',
+    '2026-03-08T04:30:00Z\u0000',
+  ])('does not take %j', (text) => {
+    expect(sinceOf(text, NOW)).toBeUndefined();
+  });
 });
 
 describe('fileSizeOf', () => {
