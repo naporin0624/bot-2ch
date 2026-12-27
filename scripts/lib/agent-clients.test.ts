@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CLIENT_NAMES, CLIENTS, isClientName } from './agent-clients';
+import { CLIENT_NAMES, CLIENTS, isClientName, PERSONAL_FILES } from './agent-clients';
 
 const lines = (...events: readonly object[]): string => ['a line of text', '{"type":"res', ...events.map((event) => JSON.stringify(event)), ''].join('\n');
 const item = (fields: object) => ({ type: 'item.completed', item: fields });
@@ -7,6 +7,10 @@ const item = (fields: object) => ({ type: 'item.completed', item: fields });
 it('knows its clients', () => {
   expect(CLIENT_NAMES).toEqual(['claude', 'codex']);
   expect(['claude', 'codex', 'toString', ''].map(isClientName)).toEqual([true, true, false, false]);
+});
+
+it('knows the instructions a client cannot be kept from', () => {
+  expect(PERSONAL_FILES).toEqual({ claude: [], codex: ['.codex/AGENTS.md', '.codex/AGENTS.override.md'] });
 });
 
 describe('claude', () => {
@@ -91,8 +95,6 @@ describe('codex', () => {
         "features.hooks=false",
         "-c",
         "skills.include_instructions=false",
-        "-c",
-        "project_doc_max_bytes=0",
         "question",
       ]
     `);

@@ -48,6 +48,11 @@ const migrate = (state: string): void => {
 export const startContextServer = async (modelURL: string, now: number): Promise<ContextServer> => {
   const state = join(WEB, '.cloudflare', `context-eval-${process.pid}`);
   const log = `${state}.log`;
+  const clean = (): void => {
+    rmSync(state, { recursive: true, force: true });
+    rmSync(log, { force: true });
+  };
+  stopOnExit(clean);
   migrate(state);
   const port = freePort();
   const url = `http://127.0.0.1:${port}`;
@@ -59,8 +64,7 @@ export const startContextServer = async (modelURL: string, now: number): Promise
   );
   const stop = (): void => {
     child.kill();
-    rmSync(state, { recursive: true, force: true });
-    rmSync(log, { force: true });
+    clean();
   };
   stopOnExit(stop);
 

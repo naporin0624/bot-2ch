@@ -110,13 +110,14 @@ const codexArgs = (boardURL: string, prompt: string, model?: string): readonly s
     'features.apps=false',
     'features.plugins=false',
     'features.hooks=false',
-    // `--ignore-user-config` leaves out neither of these two: the skills and the AGENTS.md of the home folder.
     'skills.include_instructions=false',
-    'project_doc_max_bytes=0',
   ].flatMap((setting) => ['-c', setting]),
   ...(model === undefined ? [] : ['-m', model]),
   prompt,
 ];
+
+/** Personal instructions, from the home folder, that a client reads and no option turns off. */
+export const PERSONAL_FILES: Readonly<Record<ClientName, readonly string[]>> = { claude: [], codex: ['.codex/AGENTS.md', '.codex/AGENTS.override.md'] };
 
 export const CLIENTS: Readonly<Record<ClientName, Client>> = { claude: { args: claudeArgs, read: readClaude }, codex: { args: codexArgs, read: readCodex } };
 

@@ -3,8 +3,8 @@
 //   pnpm context:agents [--client claude|codex] [--task <id>] [--profile <name>] [--model <model>] [--log <file>]
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { appendFileSync, mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { appendFileSync, existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { text } from 'node:stream/consumers';
 import { parseArgs } from 'node:util';
@@ -13,7 +13,7 @@ import { measuredCommit, withMeasuredBoard } from './context-eval/measured-board
 import type { MeasuredBoard } from './context-eval/measured-board';
 import { AGENT_TASKS } from './context-eval/tasks';
 import type { AgentTask } from './context-eval/tasks';
-import { CLIENT_NAMES, CLIENTS, isClientName } from './lib/agent-clients';
+import { CLIENT_NAMES, CLIENTS, isClientName, PERSONAL_FILES } from './lib/agent-clients';
 import type { AgentRun, ClientName } from './lib/agent-clients';
 import { rpc } from './context-eval/client';
 import { answerLine, isProfileName, isRight, markdownTable, mean, PROFILES, samePost } from './lib/context-eval';
@@ -119,6 +119,11 @@ const main = async (): Promise<number> => {
   }
   if (cfProfile === '') console.error('BOT2CH_CF_PROFILE is not set: a search in words of the agent has no vector and falls back to keyword');
   const names = client === undefined ? CLIENT_NAMES : [client];
+  const personal = names.flatMap((name) => PERSONAL_FILES[name]).filter((file) => existsSync(join(homedir(), file)));
+  if (personal.length > 0) {
+    console.error(`The agents would read your own instructions: move ${personal.map((file) => `~/${file}`).join(' and ')} away first`);
+    return 2;
+  }
   const rows = await withMeasuredBoard(cfProfile === '' ? undefined : embedWithCF(cfProfile), async (measured) => {
     const { tools } = (await rpc(measured.url, 'tools/list', {})) as { readonly tools: Parameters<typeof startRecorder>[1] };
     const recorder = await startRecorder(measured.url, tools, PROFILES[profile]);
