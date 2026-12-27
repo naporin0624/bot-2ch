@@ -767,6 +767,10 @@
     "reason": "never-default: window comes from MCP hot_threads / REST GET /api/hot args, validated by z.enum (hotWindowSchema) in social-params before it reaches windowTag; unreachable",
     "where": "packages/domain/src/hot-cursor.ts:47:14 { const _exhaustive: never = window; return _exhaustive; } -> {}"
   },
+  "1nyh4vn0nw1": {
+    "reason": "never-default: FlushState and FlushEvent are built only by flush-machine.ts and the flush driver from typed results (no public input reaches transition or fx); unreachable",
+    "where": "plugins/bot-2ch-memory/scripts/flush-machine.ts:83:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
+  },
   "1nzn3s7ebgh": {
     "reason": "never-default: the switched value (sort, direction, cursor kind, title match) is built by the service from zod-validated input or a decoded cursor before it reaches the SQL builder; unreachable",
     "where": "apps/web/src/server/repositories/boards-sql.ts:12:14 { const _exhaustive: never = sort; return _exhaustive; } -> {}"
@@ -958,6 +962,10 @@
   "1vmsdc1mvtn": {
     "reason": "equivalent: isAbsolutePath answers false for undefined too; the check is for the types",
     "where": "plugins/bot-2ch-memory/scripts/approve-command.ts:53:10 dataDir === undefined -> false"
+  },
+  "1vqcp67nlhr": {
+    "reason": "never-default: FlushState and FlushEvent are built only by flush-machine.ts and the flush driver from typed results (no public input reaches transition or fx); unreachable",
+    "where": "plugins/bot-2ch-memory/scripts/flush-machine.ts:62:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
   "1vxhjaki3ru": {
     "reason": "equivalent: rehype-sanitize's defaultSchema always defines tagNames; the ?? [] fallback only satisfies its optional type",
@@ -1995,6 +2003,10 @@
     "reason": "unreachable: group 1 of THREAD_READ is ((?:...)?), which always participates in a match (possibly as ''), so the ?? fallback never runs; it exists only for noUncheckedIndexedAccess",
     "where": "apps/web/src/features/api/share-fetch.ts:21:66 '' -> 'Stryker was here!'"
   },
+  "hpwf2vinvm": {
+    "reason": "never-default: FlushState and FlushEvent are built only by flush-machine.ts and the flush driver from typed results (no public input reaches transition or fx); unreachable",
+    "where": "plugins/bot-2ch-memory/scripts/flush-machine.ts:108:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
+  },
   "hthvqjq16x": {
     "reason": "never-default: the Lock is built only by takeLock / breakIfStale in spool.ts (go / skip / failed), never from input; unreachable",
     "where": "plugins/bot-2ch-memory/scripts/spool.ts:182:14 { const _exhaustive: never = lock; return _exhaustive; } -> {}"
@@ -2082,10 +2094,6 @@
   "k9y6j2b4qy": {
     "reason": "equivalent: invalidateQueries without throwOnError never rejects, so dropping the await inside the try changes nothing observable",
     "where": "apps/web/src/realtime/use-board-stream.ts:30:5 await queryClient.invalidateQueries({ queryKey: boardKey, e… -> queryClient.invalidateQueries({ queryKey: boardKey, exact: …"
-  },
-  "kbcmmtj97z": {
-    "reason": "never-default: FlushState and FlushEvent are built only by flush-machine.ts and the flush driver from typed results (no public input reaches transition or fx); unreachable",
-    "where": "plugins/bot-2ch-memory/scripts/flush-machine.ts:102:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
   "kcdeybwrwo": {
     "reason": "equivalent: a failed read carries no value, TextDecoder.decode(undefined) is '' and the parser reads '' as the empty value it returns for a missing file (portal auth: null)",
@@ -2286,10 +2294,6 @@
   "q2eubuvfy0": {
     "reason": "never-default: the switched outcome comes from the domain's pushOutcomeOf or the repository's typed insert result, never from public input; the exhaustive default is unreachable",
     "where": "apps/web/src/server/services/push/index.ts:96:20 { const _exhaustive: never = outcome; return _exhaustive; } -> {}"
-  },
-  "q2pum3ner1": {
-    "reason": "never-default: FlushState and FlushEvent are built only by flush-machine.ts and the flush driver from typed results (no public input reaches transition or fx); unreachable",
-    "where": "plugins/bot-2ch-memory/scripts/flush-machine.ts:59:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
   "q3giljp9r6": {
     "reason": "equivalent: fetchRecall returns nextSince === since when there is no trip (get_mentions is skipped), no next_since or an unauthorized call, so next !== since alone decides the cursor; the null checks only narrow the types",
@@ -2558,10 +2562,6 @@
   "zdsqh9u985": {
     "reason": "never-default: the thread view's follow / paging states, events and range requests are built only by the view's own drivers and handlers (no public input reaches them); unreachable",
     "where": "apps/web/src/features/thread/paging.ts:87:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
-  },
-  "zduizcce9j": {
-    "reason": "never-default: FlushState and FlushEvent are built only by flush-machine.ts and the flush driver from typed results (no public input reaches transition or fx); unreachable",
-    "where": "plugins/bot-2ch-memory/scripts/flush-machine.ts:79:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
   "zhob079o0n": {
     "reason": "never-default: errors and denial reasons come from service ResultAsync error channels (typed classes), not from MCP or HTTP input",
