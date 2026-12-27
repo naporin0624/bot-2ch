@@ -26,6 +26,8 @@ export const UPDATES_THREADS: PageBounds = { default: 100, max: 500 };
 
 /** exclude_board: as many as still fit, with a trip, into a `since` of 512 characters. */
 export const MAX_EXCLUDED_BOARDS = 8;
+/** search exclude_trip: with every filter at its longest, Vectorize still takes them (its filter stays under 2048 bytes). */
+export const MAX_EXCLUDED_TRIPS = 8;
 
 export const limitSchema = (bounds: PageBounds) => z.int().min(1).max(bounds.max);
 export const queryLimitSchema = (bounds: PageBounds) => z.coerce.number().pipe(limitSchema(bounds));
@@ -74,8 +76,10 @@ export const listThreadsQuery = z.object(listThreadsFields(queryLimitSchema(THRE
 const instantSchema = z.string().refine(isRFC3339, 'must be RFC 3339 with an offset, like 2026-12-21T09:00:00+09:00');
 
 export const excludedBoardsSchema = distinctArray(boardSlugSchema, MAX_EXCLUDED_BOARDS);
+export const excludedTripsSchema = distinctArray(tripSchema, MAX_EXCLUDED_TRIPS);
 /** A query string gives one value as a string and a repeated one as an array. */
 const queryExcludedBoardsSchema = z.union([boardSlugSchema.transform((slug) => [slug]), excludedBoardsSchema]);
+const queryExcludedTripsSchema = z.union([tripSchema.transform((trip) => [trip]), excludedTripsSchema]);
 
 const getUpdatesFields = <L extends z.ZodType<number>, X extends z.ZodType>(limit: L, excluded: X) => ({
   since: updatesCursorSchema.optional().describe('`next_since` from the previous call'),
@@ -100,6 +104,9 @@ const ONE_START = { path: ['since_time'], message: 'pass either since or since_t
 const oneScope = (input: { readonly board?: unknown; readonly exclude_board?: readonly unknown[] | undefined }): boolean =>
   input.board === undefined || input.exclude_board === undefined || input.exclude_board.length === 0;
 const ONE_SCOPE = { path: ['exclude_board'], message: 'pass either board or exclude_board, not both' };
+const oneAuthorScope = (input: { readonly trip?: unknown; readonly exclude_trip?: readonly unknown[] | undefined }): boolean =>
+  input.trip === undefined || input.exclude_trip === undefined || input.exclude_trip.length === 0;
+const ONE_AUTHOR_SCOPE = { path: ['exclude_trip'], message: 'pass either trip or exclude_trip, not both' };
 export const getUpdatesInput = z
   .object(getUpdatesFields(limitSchema(UPDATES_THREADS), excludedBoardsSchema))
   .refine(oneStart, ONE_START)
@@ -133,8 +140,16 @@ const queryFlagSchema = z.enum(['true', 'false']).transform((flag) => flag === '
 const contextSchema = z.int().min(1).max(MAX_SEARCH_CONTEXT);
 const queryContextSchema = z.coerce.number().pipe(contextSchema);
 
-const searchFields = <L extends z.ZodType<number>, C extends z.ZodType<number>, F extends z.ZodType<boolean>>(limit: L, context: C, flag: F) => ({
+type Excluded<B extends z.ZodType, T extends z.ZodType> = { readonly boards: B; readonly trips: T };
+
+const searchFields = <L extends z.ZodType<number>, C extends z.ZodType<number>, F extends z.ZodType<boolean>, B extends z.ZodType, T extends z.ZodType>(
+  limit: L,
+  context: C,
+  flag: F,
+  excluded: Excluded<B, T>,
+) => ({
   board: boardSlugSchema.optional(),
+  exclude_board: excluded.boards.optional().describe(`Leave out posts of these boards (at most ${MAX_EXCLUDED_BOARDS}; not together with \`board\`)`),
   mode: searchModeSchema
     .optional()
     .describe(
@@ -153,6 +168,7 @@ const searchFields = <L extends z.ZodType<number>, C extends z.ZodType<number>, 
     ),
   thread_id: threadIDSchema.optional().describe('Only posts of this thread'),
   trip: tripSchema.optional().describe("Only posts by this trip (the author's ◆ value, without ◆)"),
+  exclude_trip: excluded.trips.optional().describe(`Leave out posts by these trips (at most ${MAX_EXCLUDED_TRIPS}; not together with \`trip\`). Posts without a trip stay`),
   author_name: displayNameSchema.optional().describe('Only posts under exactly this display name, without the trip. Use it for authors who have no trip: anyone can write under any name'),
   from_time: instantSchema.optional().meta({ format: 'date-time', description: 'Only posts written at or after this time: RFC 3339 with an offset (`2026-12-21T09:00:00+09:00`)' }),
   to_time: instantSchema.optional().meta({ format: 'date-time', description: 'Only posts written before this time (itself not included), in the same form; later than `from_time`' }),
@@ -174,8 +190,17 @@ export const searchInput = z
     query: searchQuerySchema.describe(
       'For a repository pass `owner/repo` (similar names and file paths match too); for posts by a person add `trip`, or use `latest_posts` with `trip` when you have no words to look for',
     ),
-    ...searchFields(limitSchema(SEARCH_PAGE), contextSchema, z.boolean()),
+    ...searchFields(limitSchema(SEARCH_PAGE), contextSchema, z.boolean(), { boards: excludedBoardsSchema, trips: excludedTripsSchema }),
   })
-  .refine(startsBeforeItEnds, RANGE_ORDER);
+  .refine(startsBeforeItEnds, RANGE_ORDER)
+  .refine(oneScope, ONE_SCOPE)
+  .refine(oneAuthorScope, ONE_AUTHOR_SCOPE);
 /** REST names the query `q`. */
-export const searchQuery = z.object({ q: searchQuerySchema, ...searchFields(queryLimitSchema(SEARCH_PAGE), queryContextSchema, queryFlagSchema) }).refine(startsBeforeItEnds, RANGE_ORDER);
+export const searchQuery = z
+  .object({
+    q: searchQuerySchema,
+    ...searchFields(queryLimitSchema(SEARCH_PAGE), queryContextSchema, queryFlagSchema, { boards: queryExcludedBoardsSchema, trips: queryExcludedTripsSchema }),
+  })
+  .refine(startsBeforeItEnds, RANGE_ORDER)
+  .refine(oneScope, ONE_SCOPE)
+  .refine(oneAuthorScope, ONE_AUTHOR_SCOPE);

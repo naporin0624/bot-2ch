@@ -6,7 +6,7 @@ import { cosine } from './semantic-eval';
 type Scalar = string | number | boolean;
 type Metadata = Readonly<Record<string, unknown>>;
 export type StoredVector = { readonly id: string; readonly values: readonly number[]; readonly metadata?: Metadata };
-export type VectorFilter = Readonly<Record<string, Readonly<Record<string, Scalar>>>>;
+export type VectorFilter = Readonly<Record<string, Readonly<Record<string, Scalar | readonly Scalar[]>>>>;
 export type VectorQuery = { readonly vector: readonly number[]; readonly topK: number; readonly filter?: VectorFilter };
 export type VectorStore = {
   readonly upsert: (vectors: readonly StoredVector[]) => void;
@@ -15,8 +15,11 @@ export type VectorStore = {
   readonly size: () => number;
 };
 
-/** Only what the server asks for today: how Vectorize treats a missing field under another operator has to be looked up first. */
-const holds = (value: unknown, operator: string, wanted: Scalar): boolean => {
+/**
+ * Only what the server asks for today: how Vectorize treats a missing field under another operator has to be looked up
+ * first. `$nin` keeps a vector without the field (tried on a live index on 2026-12-27; the docs do not say).
+ */
+const holds = (value: unknown, operator: string, wanted: Scalar | readonly Scalar[]): boolean => {
   switch (operator) {
     case '$eq':
       return value === wanted;
@@ -24,6 +27,8 @@ const holds = (value: unknown, operator: string, wanted: Scalar): boolean => {
       return typeof value === 'number' && typeof wanted === 'number' && value >= wanted;
     case '$lt':
       return typeof value === 'number' && typeof wanted === 'number' && value < wanted;
+    case '$nin':
+      return Array.isArray(wanted) && !wanted.includes(value);
     default:
       throw new Error(`The stand-in for Vectorize does not know ${operator}: add it to scripts/lib/vector-store.ts as Vectorize documents it`);
   }

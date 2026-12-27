@@ -272,12 +272,15 @@ export type SearchMode = 'keyword' | 'semantic' | 'hybrid';
 export type SearchInput = {
   readonly query: string;
   readonly board?: BoardSlug;
+  /** One or more, like excludeTrips; posts without a trip are never excluded. */
+  readonly excludeBoards?: readonly BoardSlug[];
   readonly mode?: SearchMode;
   readonly sort: SearchSort;
   readonly limit?: number;
   readonly cursor?: SearchCursor;
   readonly threadID?: ThreadID;
   readonly trip?: Trip;
+  readonly excludeTrips?: readonly Trip[];
   /** The whole display name, normalized as stored. */
   readonly authorName?: string;
   /** Written at or after `from` and before `to`. */

@@ -56,3 +56,6 @@ export const EVAL_QUERIES: readonly EvalQuery[] = [
   { group: 'record', query: '写真を小さくしてから送る', wanted: ['harbor-image'] },
   { group: 'record', query: '一覧の鍵に閲覧者を入れるか', wanted: ['cache-key'] },
 ];
+
+/** What a bot that looks for a rule may leave out (issue #212): asked with the `crowded` questions, apart from the 40. */
+export const EXCLUSIONS = { boards: ['stories', 'chat'], authors: ['recorder', 'patrol'] } as const;

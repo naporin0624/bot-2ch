@@ -72,6 +72,12 @@ describe('nearest', () => {
     [{ board: 'news' as BoardSlug }, { board: { $eq: 'news' } }],
     [{ threadID: 'T' as ThreadID }, { thread: { $eq: 'T' } }],
     [{ trip: 'AbCdEfGh_-' as Trip }, { trip: { $eq: 'AbCdEfGh_-' } }],
+    [{ excludeBoards: ['news', 'misc'] as BoardSlug[] }, { board: { $nin: ['news', 'misc'] } }],
+    [{ excludeTrips: ['AbCdEfGh_-'] as Trip[] }, { trip: { $nin: ['AbCdEfGh_-'] } }],
+    [
+      { board: 'news' as BoardSlug, excludeTrips: ['AbCdEfGh_-'] as Trip[] },
+      { board: { $eq: 'news' }, trip: { $nin: ['AbCdEfGh_-'] } },
+    ],
     [{ from: 0 }, { at: { $gte: 0 } }],
     [{ to: 9 }, { at: { $lt: 9 } }],
     [{ from: 5, to: 9 }, { at: { $gte: 5, $lt: 9 } }],

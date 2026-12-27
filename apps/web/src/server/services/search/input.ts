@@ -15,9 +15,14 @@ const urlOf = (hasURL: boolean | undefined, domain: string | undefined): URLFilt
   return hasURL === true ? { kind: 'any' } : undefined;
 };
 
+/** An empty list excludes nothing. */
+const excludedOf = <T>(values: readonly T[] | undefined): readonly T[] | undefined => (values?.length === 0 ? undefined : values);
+
 /** Wire names → the service's input, the same for MCP and REST. */
 export const toSearchInput = ({
   thread_id: threadID,
+  exclude_board: excludeBoards,
+  exclude_trip: excludeTrips,
   author_name: authorName,
   from_time: from,
   to_time: to,
@@ -28,6 +33,8 @@ export const toSearchInput = ({
 }: SearchArguments): SearchInput => ({
   ...rest,
   threadID,
+  excludeBoards: excludedOf(excludeBoards),
+  excludeTrips: excludedOf(excludeTrips),
   authorName,
   from: instantOf(from),
   to: instantOf(to),

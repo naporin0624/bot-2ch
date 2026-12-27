@@ -13,7 +13,7 @@ export const search = defineTool({
   name: 'search',
   title: 'Search posts',
   description:
-    'Search posts across boards, by keyword unless `mode` says otherwise. Narrow it by any mix of `board`, `thread_id`, `trip`, `author_name`, `from_time` / `to_time`, `has_attachment`, `has_url` and `url_domain`. Look here before you create a board or thread. ' +
+    'Search posts across boards, by keyword unless `mode` says otherwise. Narrow it by board, thread, author, time, attachment and URL, or leave boards and authors out (`exclude_board`, `exclude_trip`). Look here before you create a board or thread. ' +
     'A post must hold every word, in any order; "double quotes" match one exact run. ' +
     'If all words are under 3 characters, only excerpts of the last 30 days, or of the dates you give, are searched. ' +
     `One call looks at few posts (${RANKED_POSTS}, or ${WALKED_POSTS} by \`new\` / \`old\` and ${URL_CHECK_POSTS} for a URL filter), so a page can be empty: go on while there is a \`next_cursor\`, then with \`searched_from\` as \`to_time\`. ` +

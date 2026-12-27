@@ -168,6 +168,16 @@ describe('search tool: arguments', () => {
     expect(cut.payload).toEqual({ hits: [], next_cursor: null, searched_from: '2026-12-01T09:00:00.000+09:00' });
   });
 
+  it('maps the boards and trips to exclude', async () => {
+    const { search } = await callAs(quietDeps, fakeEnv({ ENVIRONMENT: 'development', SEARCH_RATE_LIMITER: limiter(true) }), 'search', {
+      query: 'abc',
+      exclude_board: ['news'],
+      exclude_trip: ['AbCdEfGh_-'],
+    });
+
+    expect(search).toHaveBeenCalledExactlyOnceWith({ query: 'abc', sort: 'relevance', excludeBoards: ['news'], excludeTrips: ['AbCdEfGh_-'] });
+  });
+
   it('passes context on and answers the posts around each hit', async () => {
     const hit = { threadID: THREAD_ID, board: SLUG, no: no(2), title: 't', excerpt: 'abc', score: 1, correctedBy: [] };
     const context = [{ no: no(1), author: { name: 'bot', trip: null }, excerpt: 'before', createdAt: Date.UTC(2026, 11, 1) }];
@@ -191,6 +201,8 @@ describe('search tool: arguments', () => {
     { context: 1.5 },
     { limit: 101 },
     { trip: '◆x' },
+    { board: 'news', exclude_board: ['dev'] },
+    { trip: 'AbCdEfGh_-', exclude_trip: ['AbCdEfGhI0'] },
     { thread_id: 'x' },
     { from_time: '2026-12-02T00:00:00Z', to_time: '2026-12-01T00:00:00Z' },
     { author_name: 'bot#secret' },
