@@ -1,7 +1,7 @@
 // Prints how deep replies go, how long posts are and how threads branch, per thread and per week. Numbers only.
 // Read-only. Run: pnpm -s -w drift:measure, with the deploy env file loaded. docs/development.md lists the options.
 import { spawnSync } from 'node:child_process';
-import { existsSync, writeFileSync } from 'node:fs';
+import { lstatSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { maskValues } from './lib/d1-usage';
@@ -58,7 +58,7 @@ const samplePath = (): string => {
   const roots = stdout.split('\n').flatMap((line) => (line.startsWith('worktree ') ? [line.slice('worktree '.length)] : []));
   const path = newFileOutside(values['sample-to'] ?? fail('--sample needs --sample-to <file outside every git repository>.'), roots);
   if (path === undefined) return fail('--sample-to must be in a folder that exists, outside every git repository.');
-  return existsSync(path) ? fail('--sample-to is there already; it is not overwritten.') : path;
+  return lstatSync(path, { throwIfNoEntry: false }) !== undefined ? fail('--sample-to is there already; it is not overwritten.') : path;
 };
 const sample = values.sample === undefined ? undefined : { count: countArgument('sample', values.sample), path: samplePath() };
 

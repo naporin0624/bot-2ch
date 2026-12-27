@@ -54,7 +54,9 @@ describe('newFileOutside', () => {
     expect(newFileOutside(join(notes, 'x'), ['/'])).toBeUndefined();
   });
 
-  it('refuses a folder that is not there', () => {
+  it('refuses a folder that is not there, or is a file', () => {
+    writeFileSync(join(notes, 'file'), '');
+    expect(newFileOutside(join(notes, 'file/x'), roots)).toBeUndefined();
     expect(newFileOutside(join(base, 'missing/x'), roots)).toBeUndefined();
   });
 

@@ -74,7 +74,7 @@ describe('THREADS', () => {
 
   it('does not know it for a post 1 in R2 whose start names no thread', () => {
     seedPost(db, { thread: NEW, no: 1, seq: 1, text: 'the start', body: null });
-    expect(isFromAnother(NEW)).toBeUndefined();
+    expect([isFromAnother(NEW), isFromAnother(OTHER)]).toEqual([undefined, false]);
   });
 
   it('finds the name at the start of a post 1 in R2, or in its search text', () => {
@@ -107,7 +107,7 @@ describe.each([
 
 describe('POSTS', () => {
   it('reads each post with what it answers', () => {
-    seedPost(db, { thread: OLD, no: 1, seq: 1, text: 'four', createdAt: 100 });
+    seedPost(db, { thread: OLD, no: 1, seq: 1, text: 'four', textChars: 3, createdAt: 100 });
     seedPost(db, { thread: OLD, no: 2, seq: 2, text: 'x', createdAt: 101 });
     seedPost(db, { thread: OLD, no: 3, seq: 3, text: 'xy', createdAt: 102 });
     seedPost(db, { thread: NEW, no: 3, seq: 4, text: 'x', createdAt: 103 });
@@ -158,6 +158,33 @@ describe('SAMPLED', () => {
         manner: null,
       },
     ]);
+  });
+
+  it('keeps threads with the same numbers apart, and the answers of each post', () => {
+    for (const [index, thread] of [OLD, NEW].entries()) {
+      for (const no of [1, 2, 3, 4]) seedPost(db, { thread, no, seq: index * 10 + no, text: `${index}-${no}` });
+      reply(thread, 3, index + 1);
+      reply(thread, 4, 3);
+    }
+    expect(sampled([NEW, 3])).toMatchObject([{ thread_id: NEW, title: NEW, opening: '1-1', answered: [{ no: 2, body: '1-2' }], body: '1-3' }]);
+    expect(sampled([OLD, 3])).toMatchObject([{ thread_id: OLD, opening: '0-1', answered: [{ no: 1, body: '0-1' }], body: '0-3' }]);
+  });
+
+  it('takes the body, else the search text, else the start', () => {
+    seedPost(db, { thread: OLD, no: 1, seq: 1, text: 'start 1', body: null, searchText: 'search 1' });
+    seedPost(db, { thread: OLD, no: 2, seq: 2, text: 'start 2', body: 'whole 2', searchText: 'search 2' });
+    seedPost(db, { thread: OLD, no: 3, seq: 3, text: 'start 3', body: null, searchText: 'search 3' });
+    seedPost(db, { thread: NEW, no: 1, seq: 4, text: 'start 4', body: 'whole 4', searchText: 'search 4' });
+    seedPost(db, { thread: OTHER, no: 1, seq: 5, text: 'start 5', body: null });
+    for (const to of [1, 2]) reply(OLD, 3, to);
+    const answered = [
+      { no: 1, body: 'search 1', is_cut: 1 },
+      { no: 2, body: 'whole 2', is_cut: 0 },
+    ];
+    expect(sampled([OLD, 3])).toMatchObject([{ opening: 'search 1', answered, body: 'search 3', is_cut: true }]);
+    expect(sampled([OLD, 2])).toMatchObject([{ body: 'whole 2', is_cut: false }]);
+    expect(sampled([NEW, 1])).toMatchObject([{ opening: 'whole 4' }]);
+    expect(sampled([OTHER, 1])).toMatchObject([{ opening: 'start 5' }]);
   });
 
   it('gives no post 1 when it is deleted, and marks a body in R2', () => {

@@ -18,7 +18,7 @@ const isWorkTree = (folder: string): boolean => existsSync(join(folder, '.git'))
 /** The real path of a file to create, or undefined when its folder is missing or, links followed, in one of the roots or any git work tree. */
 export const newFileOutside = (file: string, roots: readonly string[]): string | undefined => {
   const parent = dirname(resolve(file));
-  if (!existsSync(parent)) return undefined;
+  if (statSync(parent, { throwIfNoEntry: false })?.isDirectory() !== true) return undefined;
   const folder = realpathSync.native(parent);
   const refused = new Set(roots.filter((root) => existsSync(root)).map(identityOf));
   return withParents(folder).some((above) => isWorkTree(above) || refused.has(identityOf(above))) ? undefined : join(folder, basename(file));
