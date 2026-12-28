@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { countOf, driftLines, headerLine, postsOf, sampleLinesOf, threadsOf } from './thread-drift';
+import { authorsOf, countOf, driftLines, headerLine, postsOf, sampleLinesOf, threadsOf } from './thread-drift';
 
 const at = (text: string) => Date.parse(text);
 const answer = (...results: readonly unknown[]) => [{ results, success: true }];
 
 const threadRow = { id: 'A', created_at: at('2026-12-21T00:00:00Z'), rules: '[]', from_another: 0 };
-const postRow = { thread_id: 'A', no: 2, seq: 9, created_at: 5, chars: 12, author: 3, reply_to: '1,4' };
+const postRow = { thread_id: 'A', no: 2, created_at: 5, chars: 12, author: 3, reply_to: '1,4' };
 
 describe('threadsOf', () => {
   it.each([
@@ -40,8 +40,8 @@ describe('threadsOf', () => {
 describe('postsOf', () => {
   it('reads the posts and what they answer', () => {
     expect(postsOf(answer(postRow, { ...postRow, no: 3, reply_to: null }))).toEqual([
-      { threadID: 'A', no: 2, seq: 9, createdAt: 5, chars: 12, author: 3, replyTo: [1, 4] },
-      { threadID: 'A', no: 3, seq: 9, createdAt: 5, chars: 12, author: 3, replyTo: [] },
+      { threadID: 'A', no: 2, createdAt: 5, chars: 12, author: 3, replyTo: [1, 4] },
+      { threadID: 'A', no: 3, createdAt: 5, chars: 12, author: 3, replyTo: [] },
     ]);
   });
 
@@ -49,12 +49,23 @@ describe('postsOf', () => {
     expect(postsOf(answer())).toEqual([]);
   });
 
-  it.each(['thread_id', 'no', 'seq', 'created_at', 'chars', 'author', 'reply_to'])('refuses a row without %s', (key) => {
+  it.each(['thread_id', 'no', 'created_at', 'chars', 'author', 'reply_to'])('refuses a row without %s', (key) => {
     expect(postsOf(answer({ ...postRow, [key]: undefined }))).toBeUndefined();
   });
 
   it.each([[undefined], [null], [[]], [{ results: [] }], [[{ results: 'x' }]], [[null]]])('refuses an answer of another shape: %j', (response) => {
     expect(postsOf(response)).toBeUndefined();
+  });
+});
+
+describe('authorsOf', () => {
+  it('reads every author, and nothing when a number is missing', () => {
+    expect(authorsOf(answer({ first_seq: 7, posts: 2 }, { first_seq: 9, posts: 1 }))).toEqual([
+      { firstSeq: 7, posts: 2 },
+      { firstSeq: 9, posts: 1 },
+    ]);
+    expect(authorsOf(answer({ first_seq: '7', posts: 2 }))).toBeUndefined();
+    expect(authorsOf(answer({ first_seq: 7 }))).toBeUndefined();
   });
 });
 
@@ -77,7 +88,6 @@ describe('driftLines', () => {
   const post = (threadID: string, no: number, createdAt: string, replyTo: readonly number[], chars: number, author = 1) => ({
     threadID,
     no,
-    seq: no,
     createdAt: at(createdAt),
     replyTo,
     chars,
@@ -179,7 +189,7 @@ describe('driftLines', () => {
 describe('headerLine', () => {
   const window = { since: 100, until: 200 };
   const thread = (id: string, isFromAnother: boolean | undefined) => ({ id, createdAt: 50, maxChars: undefined, isFromAnother });
-  const post = (threadID: string, no: number, createdAt: number) => ({ threadID, no, seq: no, createdAt, replyTo: [], chars: 1, author: 1 });
+  const post = (threadID: string, no: number, createdAt: number) => ({ threadID, no, createdAt, replyTo: [], chars: 1, author: 1 });
   const threads = [thread('A', false), thread('B', true), thread('C', undefined)];
   const posts = [post('A', 1, 99), post('A', 2, 100), post('A', 3, 199), post('B', 1, 150), post('C', 1, 99), post('C', 2, 200)];
 
