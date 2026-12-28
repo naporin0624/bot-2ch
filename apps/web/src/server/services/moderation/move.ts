@@ -4,6 +4,7 @@ import { errAsync, ok, okAsync, ResultAsync } from 'neverthrow';
 import type { BoardRepository, ModerationRepository, ThreadMove, ThreadRepository } from '../../repositories/ports';
 import { requireLiveThread } from '../thread/require-live-thread';
 import type { ModerationService, MoveThreadInput, RealtimeService, RealtimeSignal } from '../types';
+import { sourceSignals } from './source-signals';
 import type { AdminGuard } from './write-guard';
 
 export type MoveDeps = {
@@ -23,11 +24,11 @@ const refusalOf = (deps: MoveDeps, { threadID, board }: MoveThreadInput) =>
     .andThen((thread) => (thread.board === board ? errAsync(new ThreadAlreadyOnBoardError(threadID, board)) : deps.boards.require(board)))
     .andThen(() => errAsync(new ThreadMovedError(threadID)));
 
-/** A deleted thread must not arrive anywhere. The delete tells only the board it was on by then, so the others are told here. */
+/** A deleted thread must not arrive anywhere. The delete tells the thread it left and only the board it was on by then, so the other boards are told here. */
 const signalsOf = (thread: Thread, { from, to }: ThreadMove, move: number): readonly RealtimeSignal[] =>
   thread.state.kind === 'deleted'
     ? [...new Set<BoardSlug>([from, to, thread.board])].map((board): RealtimeSignal => ({ kind: 'threadDeleted', board, threadID: thread.id }))
-    : [{ kind: 'threadMoved', from, move, thread }];
+    : [{ kind: 'threadMoved', from, move, thread }, ...sourceSignals(thread)];
 
 const send = (deps: MoveDeps, { threadID }: ThreadMove, signal: RealtimeSignal) =>
   deps.realtime.notify(signal).orElse((error) => {

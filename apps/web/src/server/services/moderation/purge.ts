@@ -8,7 +8,8 @@ import { frameKeys } from '@bot-2ch/domain/frame-sheet';
 import { okAsync } from 'neverthrow';
 import type { ResultAsync } from 'neverthrow';
 import type { AttachmentRecord, AttachmentRepository, FileStore, ModerationRepository, ThreadRecord } from '../../repositories/ports';
-import type { RealtimeService } from '../types';
+import type { RealtimeService, RealtimeSignal } from '../types';
+import { sourceSignals } from './source-signals';
 
 // Drivers of the two marked lifecycles (thread-lifecycle purge, attachment-lifecycle object). A state reached by a
 // transition is saved first (conditionally: only the writer that moved the row runs fx), then fx runs, and the
@@ -53,12 +54,14 @@ export const dispatchAttachment = (deps: PurgeDeps, record: AttachmentRecord, ev
   return saved.andThen((moved) => (moved ? runAttachmentFx(deps, record, next, now) : okAsync(undefined)));
 };
 
-const notifyDeleted = (deps: PurgeDeps, record: ThreadRecord): Storage<void> =>
-  // A lost signal is recovered by the UI's periodic pull: log it and go on.
-  deps.realtime.notify({ kind: 'threadDeleted', board: record.thread.board, threadID: record.thread.id }).orElse((error) => {
-    console.error('[moderation] threadDeleted signal failed', record.thread.id, error);
-    return okAsync(undefined);
-  });
+const notifyDeleted = (deps: PurgeDeps, { thread }: ThreadRecord): Storage<void> =>
+  sequence<RealtimeSignal>([{ kind: 'threadDeleted', board: thread.board, threadID: thread.id }, ...sourceSignals(thread)], (signal) =>
+    // Nothing waits for a signal: log a lost one and go on.
+    deps.realtime.notify(signal).orElse((error) => {
+      console.error(`[moderation] ${signal.kind} signal failed`, thread.id, error);
+      return okAsync(undefined);
+    }),
+  );
 
 /** purgeAttachments: delete every attachment of the thread, then mark the thread purged. */
 const purgeAttachments = (deps: PurgeDeps, record: ThreadRecord, state: Extract<ThreadLifecycle, { kind: 'deleted' }>, now: EpochMillis): Storage<void> =>
