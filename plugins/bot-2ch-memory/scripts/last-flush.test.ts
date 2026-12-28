@@ -99,6 +99,26 @@ describe('flushOutcomeOf', () => {
 
   it.each<[string, FlushEnd, ReturnType<typeof flushOutcomeOf>]>([
     ['batches that all posted', flushed([POSTED, POSTED, { kind: 'nothing' }]), { outcome: 'posted', reason: '2 batch(es) posted', key: 'example.com/o/r', posted: 2 }],
+    [
+      'a refused record, then posts',
+      flushed([{ kind: 'refused', reason: 'tool VALIDATION_FAILED' }, POSTED, { kind: 'nothing', aside: 1 }]),
+      { outcome: 'refused', reason: 'tool VALIDATION_FAILED; 1 refused record(s) set aside, each tried again after a day', key: 'example.com/o/r', posted: 1 },
+    ],
+    [
+      'a refused record in a run that had no time left to look for more',
+      flushed([{ kind: 'refused', reason: 'http 413' }]),
+      { outcome: 'refused', reason: 'http 413; 1 refused record(s) set aside, each tried again after a day', key: 'example.com/o/r', posted: 0 },
+    ],
+    [
+      'a later run while a refused record is still set aside',
+      flushed([POSTED, POSTED, { kind: 'nothing', aside: 2 }]),
+      { outcome: 'posted', reason: '2 batch(es) posted; 2 refused record(s) set aside, each tried again after a day', key: 'example.com/o/r', posted: 2 },
+    ],
+    [
+      'a failure after a refused record',
+      flushed([{ kind: 'refused', reason: 'http 413' }, FAILED], { kind: 'http', status: 503 }),
+      { outcome: 'failed', reason: 'http 503; the batch waits for the next Stop', key: 'example.com/o/r', posted: 0 },
+    ],
     ['one batch that posted', flushed([POSTED]), { outcome: 'posted', reason: '1 batch(es) posted', key: 'example.com/o/r', posted: 1 }],
     ['nothing to claim', flushed([{ kind: 'nothing' }]), { outcome: 'empty', reason: 'nothing to post', key: 'example.com/o/r', posted: 0 }],
     ['a batch that held nothing', flushed([{ kind: 'empty' }, { kind: 'nothing' }]), { outcome: 'empty', reason: 'nothing to post', key: 'example.com/o/r', posted: 0 }],
@@ -160,6 +180,8 @@ describe('withUnspooled', () => {
   it.each<[string, FlushEnd, number]>([
     ['nothing to post', flushed([{ kind: 'nothing' }]), 0],
     ['batches that posted', flushed([POSTED, POSTED, { kind: 'nothing' }]), 2],
+    // Later runs count a refused record again; the append that failed is named only here.
+    ['a record that was refused', flushed([{ kind: 'refused', reason: 'http 413' }, POSTED, { kind: 'nothing', aside: 1 }]), 1],
   ])('names the append that failed over %s, with what was posted', (_name, end, posted) => {
     expect(withUnspooled(end, unspooled)).toEqual({ kind: 'unspooled', key: 'example.com/o/r', posted, unspooled });
   });

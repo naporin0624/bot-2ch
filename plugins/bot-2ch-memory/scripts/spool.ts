@@ -28,7 +28,7 @@ const sessionToken = (sessionID: string): string => (SAFE_SESSION.test(sessionID
 export const batchIDOf = (sessionID: string, now: number): string => `${sessionToken(sessionID)}-${now}`;
 
 export const spoolDirOf = (dataDir: string): string => joinPath(dataDir, 'spool');
-type Stage = 'session' | 'pending' | 'flushing';
+type Stage = 'session' | 'pending' | 'flushing' | 'refused';
 
 // The data dir is shared by every project, so every spool file carries its project and only that project's flush touches it.
 const stagePrefix = (stage: Stage, key: string): string => `${stage}-${sha16(key)}-`;
@@ -116,9 +116,13 @@ const parseSpool = (text: string): Pick<ClaimedBatch, 'events' | 'meta'> => {
 /** A flush that has held its batch this long has crashed, and a session that has not written for this long is idle. */
 export const STALE_FLUSH_MS = 5 * 60_000;
 
-const readBatch = async (fs: PlatformFS, dataDir: string, key: string, batchID: string): Promise<Result<ClaimedBatch, SpoolError>> => {
+/** How long a refused record is left alone: an update of the board or of this plugin may let it through. */
+export const REFUSED_RETRY_MS = 24 * 60 * 60_000;
+
+const readBatch = async (fs: PlatformFS, dataDir: string, key: string, batchID: string): Promise<Result<ClaimedBatch | null, SpoolError>> => {
   const text = await fromPromise(fs.read(stageFile(dataDir, 'flushing', key, batchID)), toIOError);
   if (text.ok) return ok({ batchID, ...parseSpool(new TextDecoder().decode(text.value)), bytes: text.value.length });
+  if (isMissing(text.error)) return ok(null);
   await fromPromise(fs.rename(stageFile(dataDir, 'flushing', key, batchID), stageFile(dataDir, 'pending', key, batchID)), toIOError);
   return text;
 };
@@ -216,7 +220,9 @@ const mtimeOf = async (fs: PlatformFS, file: string): Promise<number | null> => 
   return info.ok ? info.value.mtimeMs : null;
 };
 
-const isStale = (mtime: number | null, now: number): mtime is number => mtime !== null && now - mtime > STALE_FLUSH_MS;
+const isOlderThan = (age: number, mtime: number | null, now: number): mtime is number => mtime !== null && now - mtime > age;
+
+const isStale = (mtime: number | null, now: number): mtime is number => isOlderThan(STALE_FLUSH_MS, mtime, now);
 
 /** Parks the batches of crashed flushes (same batch ID) and returns the IDs it parked; rename keeps two reclaimers apart. */
 const parkStale = async (fs: PlatformFS, dataDir: string, key: string, batchIDs: readonly string[], now: number): Promise<readonly string[]> => {
@@ -228,25 +234,37 @@ const parkStale = async (fs: PlatformFS, dataDir: string, key: string, batchIDs:
   return parked ? [first, ...others] : others;
 };
 
-type Idle = { readonly token: string; readonly mtime: number };
+type Aged = { readonly id: string; readonly mtime: number };
 
-const idleSessions = async (fs: PlatformFS, dataDir: string, key: string, tokens: readonly string[], now: number): Promise<readonly Idle[]> => {
-  const [first, ...rest] = tokens;
+const agedFiles = async (fs: PlatformFS, fileOf: (id: string) => string, ids: readonly string[], age: number, now: number): Promise<readonly Aged[]> => {
+  const [first, ...rest] = ids;
   if (first === undefined) return [];
-  const mtime = await mtimeOf(fs, stageFile(dataDir, 'session', key, first));
-  const others = await idleSessions(fs, dataDir, key, rest, now);
-  return isStale(mtime, now) ? [{ token: first, mtime }, ...others] : others;
+  const mtime = await mtimeOf(fs, fileOf(first));
+  const others = await agedFiles(fs, fileOf, rest, age, now);
+  return isOlderThan(age, mtime, now) ? [{ id: first, mtime }, ...others] : others;
+};
+
+/** The IDs of the files of a stage last written more than age ago, oldest first. */
+const agedIDs = async (fs: PlatformFS, dataDir: string, key: string, stage: Stage, names: readonly string[], age: number, now: number): Promise<readonly string[]> => {
+  const aged = await agedFiles(fs, (id) => stageFile(dataDir, stage, key, id), stageIDs(names, stage, key), age, now);
+  return aged.toSorted((a, b) => a.mtime - b.mtime).map(({ id }) => id);
 };
 
 type Claim = Result<ClaimedBatch | null, SpoolError>;
 
-const orNext = async (claimed: Claim, next: () => Promise<Claim>): Promise<Claim> => (!claimed.ok || claimed.value !== null ? claimed : next());
+/** A file error stands only when nothing after it could be claimed: one file no one can read holds up no other. */
+const orNext = async (claimed: Claim, next: () => Promise<Claim>): Promise<Claim> => {
+  if (claimed.ok) return claimed.value === null ? next() : claimed;
+  const later = await next();
+  return later.ok && later.value !== null ? later : claimed;
+};
 
-const claimPending = async (fs: PlatformFS, dataDir: string, key: string, batchIDs: readonly string[], now: () => number): Promise<Claim> => {
+/** Batches that keep their ID: parked, or refused and due again. */
+const claimBatches = async (fs: PlatformFS, dataDir: string, key: string, stage: 'pending' | 'refused', batchIDs: readonly string[], now: () => number): Promise<Claim> => {
   const [first, ...rest] = batchIDs;
   if (first === undefined) return ok(null);
-  const claimed = await claimFile(fs, dataDir, key, stageFile(dataDir, 'pending', key, first), first, now);
-  return orNext(claimed, () => claimPending(fs, dataDir, key, rest, now));
+  const claimed = await claimFile(fs, dataDir, key, stageFile(dataDir, stage, key, first), first, now);
+  return orNext(claimed, () => claimBatches(fs, dataDir, key, stage, rest, now));
 };
 
 const claimSessions = async (fs: PlatformFS, dataDir: string, key: string, tokens: readonly string[], now: () => number): Promise<Claim> => {
@@ -257,31 +275,38 @@ const claimSessions = async (fs: PlatformFS, dataDir: string, key: string, token
 };
 
 const claimCrashed = async (fs: PlatformFS, dataDir: string, key: string, names: readonly string[], now: () => number): Promise<Claim> =>
-  claimPending(fs, dataDir, key, [...(await parkStale(fs, dataDir, key, stageIDs(names, 'flushing', key), now()))].sort(byStamp), now);
+  claimBatches(fs, dataDir, key, 'pending', [...(await parkStale(fs, dataDir, key, stageIDs(names, 'flushing', key), now()))].sort(byStamp), now);
 
-const claimIdle = async (fs: PlatformFS, dataDir: string, key: string, names: readonly string[], now: () => number): Promise<Claim> => {
-  const idle = await idleSessions(fs, dataDir, key, stageIDs(names, 'session', key), now());
-  return claimSessions(
-    fs,
-    dataDir,
-    key,
-    [...idle].sort((a, b) => a.mtime - b.mtime).map((session) => session.token),
-    now,
-  );
+const claimIdle = async (fs: PlatformFS, dataDir: string, key: string, names: readonly string[], now: () => number): Promise<Claim> =>
+  claimSessions(fs, dataDir, key, await agedIDs(fs, dataDir, key, 'session', names, STALE_FLUSH_MS, now()), now);
+
+const claimRefused = async (fs: PlatformFS, dataDir: string, key: string, names: readonly string[], now: () => number): Promise<Claim> =>
+  claimBatches(fs, dataDir, key, 'refused', await agedIDs(fs, dataDir, key, 'refused', names, REFUSED_RETRY_MS, now()), now);
+
+/** What waits beside the session's own spool. */
+const claimWaiting = async (fs: PlatformFS, dataDir: string, key: string, now: () => number): Promise<Claim> => {
+  const listed = await fromPromise(fs.list(spoolDirOf(dataDir)), toIOError);
+  if (!listed.ok) return isMissing(listed.error) ? ok(null) : listed;
+  const names = listed.value;
+  const pending = await claimBatches(fs, dataDir, key, 'pending', [...stageIDs(names, 'pending', key)].sort(byStamp), now);
+  const crashed = await orNext(pending, async () => claimCrashed(fs, dataDir, key, names, now));
+  const idle = await orNext(crashed, async () => claimIdle(fs, dataDir, key, names, now));
+  return orNext(idle, async () => claimRefused(fs, dataDir, key, names, now));
 };
 
 /**
  * In order, this project's: own session spool (new batch ID, so a batch that keeps failing never blocks new turns);
- * oldest parked batch; oldest batch of a crashed flush; oldest spool of an idle session (new batch ID).
+ * oldest parked batch; oldest batch of a crashed flush; oldest spool of an idle session (new batch ID); a refused batch that is due again.
  */
 export const claim = async (fs: PlatformFS, dataDir: string, sessionID: string, key: string, now: () => number): Promise<Claim> => {
   const own = await claimFile(fs, dataDir, key, stageFile(dataDir, 'session', key, sessionToken(sessionID)), batchIDOf(sessionID, now()), now);
-  if (!own.ok || own.value !== null) return own;
+  return orNext(own, async () => claimWaiting(fs, dataDir, key, now));
+};
+
+/** How many refused batches of the project are set aside. */
+export const asideCount = async (fs: PlatformFS, dataDir: string, key: string): Promise<number> => {
   const listed = await fromPromise(fs.list(spoolDirOf(dataDir)), toIOError);
-  if (!listed.ok) return isMissing(listed.error) ? ok(null) : listed;
-  const names = listed.value;
-  const pending = await claimPending(fs, dataDir, key, [...stageIDs(names, 'pending', key)].sort(byStamp), now);
-  return orNext(pending, async () => orNext(await claimCrashed(fs, dataDir, key, names, now), async () => claimIdle(fs, dataDir, key, names, now)));
+  return listed.ok ? stageIDs(listed.value, 'refused', key).length : 0;
 };
 
 /** Appends whatever was written to the batch file after the claim read it to the session spool; true when there was any. */
@@ -293,8 +318,8 @@ const rescueTail = async (fs: PlatformFS, dataDir: string, key: string, file: st
   return saved.ok ? ok(true) : saved;
 };
 
-/** Parks exactly the claimed lines under the batch ID, so a re-send under the same key carries what the first send did. */
-export const restore = async (fs: PlatformFS, dataDir: string, batchID: string, key: string, rescue: Rescue): Promise<Result<void, SpoolError>> => {
+/** Moves exactly the claimed lines to the stage under the batch ID, so a re-send under the same key carries what the first send did. */
+const putBack = async (fs: PlatformFS, dataDir: string, batchID: string, key: string, stage: 'pending' | 'refused', rescue: Rescue): Promise<Result<void, SpoolError>> => {
   const file = stageFile(dataDir, 'flushing', key, batchID);
   const rescued = await rescueTail(fs, dataDir, key, file, rescue);
   if (!rescued.ok) return rescued;
@@ -302,9 +327,14 @@ export const restore = async (fs: PlatformFS, dataDir: string, batchID: string, 
     const cut = await fromPromise(fs.truncate(file, rescue.bytes), toIOError);
     if (!cut.ok) return cut;
   }
-  const renamed = await fromPromise(fs.rename(file, stageFile(dataDir, 'pending', key, batchID)), toIOError);
+  const renamed = await fromPromise(fs.rename(file, stageFile(dataDir, stage, key, batchID)), toIOError);
   return renamed.ok || isMissing(renamed.error) ? ok(undefined) : renamed;
 };
+
+export const restore = (fs: PlatformFS, dataDir: string, batchID: string, key: string, rescue: Rescue): Promise<Result<void, SpoolError>> => putBack(fs, dataDir, batchID, key, 'pending', rescue);
+
+/** Out of the queue: claimed again only once nothing else waits and REFUSED_RETRY_MS has passed since this claim. */
+export const setAside = (fs: PlatformFS, dataDir: string, batchID: string, key: string, rescue: Rescue): Promise<Result<void, SpoolError>> => putBack(fs, dataDir, batchID, key, 'refused', rescue);
 
 export const discard = async (fs: PlatformFS, dataDir: string, batchID: string, key: string, rescue: Rescue): Promise<Result<void, SpoolError>> => {
   const file = stageFile(dataDir, 'flushing', key, batchID);

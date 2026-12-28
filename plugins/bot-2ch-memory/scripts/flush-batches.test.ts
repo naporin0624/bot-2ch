@@ -29,6 +29,13 @@ describe('flushBatches', () => {
     expect(flush).toHaveBeenCalledTimes(2);
   });
 
+  // A record the board refuses for good must not hold up the ones behind it (#256).
+  it('goes on to the next batch after a refused record', async () => {
+    const { deps, flush } = fakes([{ kind: 'refused', reason: 'tool VALIDATION_FAILED' }, POSTED, { kind: 'nothing' }]);
+    await flushBatches(deps);
+    expect(flush).toHaveBeenCalledTimes(3);
+  });
+
   it('saves the trip a post answered with, and only that', async () => {
     const { deps, saveTrip } = fakes([{ kind: 'posted', trip: 'AbCdEfGhIj' }, POSTED, { kind: 'failed' }]);
     await flushBatches(deps);

@@ -88,8 +88,8 @@ const fileName = (path: string): string => path.slice(path.lastIndexOf('/') + 1)
 
 const filesLine = (paths: readonly string[]): string | null => listSection('変更', unique(paths.map(fileName)), MAX_PATHS);
 
-/** A code block and its first line: the column its lines start at, which past 0 is the content of the list item whose marker it follows. */
-type OpenFence = { readonly marker: string; readonly line: string; readonly at: number; readonly column: number };
+/** A code block and its first line: `column` is where its lines start, which past 0 is the content of the list item whose marker it follows. */
+type OpenFence = { readonly marker: string; readonly line: string; readonly column: number };
 
 const LIST_MARKERS = /^ {0,3}(?:(?:[-*+]|\d{1,9}[.)]) {1,4})+(?=`{3}|~{3})/;
 const FENCE_OPEN = /^ {0,3}(`{3,}|~{3,})/;
@@ -98,12 +98,12 @@ const FENCE_CLOSE = /^ {0,3}(`{3,}|~{3,})[ \t]*$/;
 const listPrefix = (line: string): string => LIST_MARKERS.exec(line)?.[0] ?? '';
 
 // A backtick fence's info string cannot hold a backtick; a tilde fence's can.
-const opens = (line: string, at: number): OpenFence | null => {
+const opens = (line: string): OpenFence | null => {
   const column = listPrefix(line).length;
   const fence = line.slice(column);
   const marker = FENCE_OPEN.exec(fence)?.[1];
   if (marker === undefined) return null;
-  return marker[0] === '`' && fence.trimStart().slice(marker.length).includes('`') ? null : { marker, line, at, column };
+  return marker[0] === '`' && fence.trimStart().slice(marker.length).includes('`') ? null : { marker, line, column };
 };
 
 const closes = ({ marker: open, column }: OpenFence, line: string): boolean => {
@@ -114,15 +114,9 @@ const closes = ({ marker: open, column }: OpenFence, line: string): boolean => {
 /** A line further left than the list item ends it, and the code block with it. */
 const leaves = ({ column }: OpenFence, line: string): boolean => /[^ \t\r\n]/.test(line.slice(0, column));
 
-const nextFence = (open: OpenFence | null, line: string, at: number): OpenFence | null => {
-  if (open === null || leaves(open, line)) return opens(line, at);
+const nextFence = (open: OpenFence | null, line: string): OpenFence | null => {
+  if (open === null || leaves(open, line)) return opens(line);
   return closes(open, line) ? null : open;
-};
-
-/** The board refuses a `ui` fence whose JSON was cut, so its first line loses the `ui`. */
-const asPlainCode = (line: string, marker: string): string => {
-  const end = line.indexOf(marker) + marker.length;
-  return line.slice(end).trim() === 'ui' ? line.slice(0, end) : line;
 };
 
 /**
@@ -131,11 +125,10 @@ const asPlainCode = (line: string, marker: string): string => {
  */
 export const closeOpenFence = (text: string): string => {
   const pieces = text.split(/(\r\n|\n|\r)/);
-  const open = pieces.reduce(nextFence, null);
+  const open = pieces.reduce<OpenFence | null>((fence, line) => nextFence(fence, line), null);
   if (open === null) return text;
-  const { marker, line, at } = open;
-  const closed = pieces.with(at, asPlainCode(line, marker)).join('');
-  return `${closed}\n${' '.repeat(line.indexOf(marker))}${marker}`;
+  const { marker, line } = open;
+  return `${text}\n${' '.repeat(line.indexOf(marker))}${marker}`;
 };
 
 const pick = <K extends SpoolEvent['kind']>(events: readonly SpoolEvent[], kind: K): readonly Extract<SpoolEvent, { kind: K }>[] =>
@@ -188,7 +181,16 @@ export const digestOf = (events: readonly SpoolEvent[], meta: DigestMeta): Diges
   };
 };
 
-export const bodyOf = (digest: Digest, prose: string | null): string => present([prose, digest.files, digest.footer]).join('\n\n');
+// Backticks with another one after them are inline code, not a fence.
+const FENCE_LINE = /^( {0,3}(?:`{3,}(?!.*`)|~{3,}))(.*)/gm;
+
+/**
+ * Any line the board could read as opening a `ui` fence says `text` instead: it refuses a post whose `ui` fence is no
+ * chart. It decodes `\\` and `&#…;` in the info string, so one with either is not kept.
+ */
+const withoutUIFences = (text: string): string => text.replace(FENCE_LINE, (line: string, opening: string, info: string) => (info.trim() === 'ui' || /[\\&]/.test(info) ? `${opening}text` : line));
+
+export const bodyOf = (digest: Digest, prose: string | null): string => withoutUIFences(present([prose, digest.files, digest.footer]).join('\n\n'));
 
 /** The prose of a turn whose request the post `no` of the same thread holds whole. */
 export const repeatingProse = ({ result }: Digest, { request, no }: { readonly request: string; readonly no: number }): string => {
