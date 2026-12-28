@@ -1,12 +1,13 @@
 import type { Agent, MemoryConfig } from './config.ts';
 import { bodyOf, closeOpenFence, digestOf, repeatingProse, type Digest, type DigestMeta } from './digest.ts';
 import { fx, transition, type FlushEffect, type FlushEvent, type FlushState } from './flush-machine.ts';
+import { errorOf } from './last-flush.ts';
 import { isKeyInUse, postedTrip, writtenNo, type MCPClient, type ToolError } from './mcp.ts';
 import { tildeHome } from './events.ts';
 import { redact } from './redact.ts';
 import { notedPost, noteRequest } from './request-notes.ts';
 import type { Result } from './result.ts';
-import { claim, discard, restore, sessionOfBatch, type ClaimedBatch } from './spool.ts';
+import { asideCount, claim, discard, restore, sessionOfBatch, setAside, type ClaimedBatch } from './spool.ts';
 import type { PlatformFS } from './platform.ts';
 import type { Summarizer } from './summarize.ts';
 import { ensureThread, type ThreadCache } from './thread.ts';
@@ -15,7 +16,9 @@ import { fieldOf } from './values.ts';
 export type FlushOutcome =
   | { readonly kind: 'posted'; readonly trip: string | null }
   | { readonly kind: 'empty' }
-  | { readonly kind: 'nothing' }
+  /** aside: the refused records that stay set aside, when there are any. */
+  | { readonly kind: 'nothing'; readonly aside?: number }
+  | { readonly kind: 'refused'; readonly reason: string }
   | { readonly kind: 'failed'; readonly reason?: string };
 
 export type FlushDeps = {
@@ -37,8 +40,8 @@ export type FlushDeps = {
 };
 
 type Failure = Extract<FlushEvent, { readonly kind: 'transientError' | 'fatalError' }>;
-type PostEvent = Extract<FlushEvent, { readonly kind: 'posted' | 'threadFull' | 'threadGone' | 'threadRefused' }> | Failure;
-type Terminal = Extract<FlushEffect, { readonly kind: 'discard' | 'restore' | 'none' }>;
+type PostEvent = Extract<FlushEvent, { readonly kind: 'posted' | 'threadFull' | 'threadGone' | 'threadRefused' | 'recordRefused' }> | Failure;
+type Terminal = Extract<FlushEffect, { readonly kind: 'discard' | 'restore' | 'setAside' | 'none' }>;
 type Working = Exclude<FlushEffect, Terminal>;
 
 /** What an effect fed back: the event for transition, the outcome it settles (if any) and, from claim, the bytes it read. */
@@ -76,18 +79,35 @@ const isRefusedByRules = (error: ToolError): boolean => error.kind === 'tool' &&
 
 const isThreadGone = (error: ToolError): boolean => error.kind === 'tool' && (error.code === 'THREAD_NOT_FOUND' || error.code === 'THREAD_ARCHIVED');
 
+// The message lists the fields the board does not accept. Any other than the body (the author, the thread) fails every record alike.
+const BODY_ONLY = /^invalid input: (?:(?:body(?=[.[,]|$)|\(more\))[^,]*(?:, |$))+$/;
+
+const namesBodyOnly = (error: Extract<ToolError, { readonly kind: 'tool' }>): boolean => BODY_ONLY.test(String(fieldOf(error.body, 'message')));
+
+const isRecordRefused = (error: ToolError): boolean => {
+  if (error.kind === 'http') return error.status === 413;
+  if (error.kind !== 'tool') return false;
+  return error.code === 'BODY_TOO_LARGE' || error.code === 'STORAGE_QUOTA_EXCEEDED' || (error.code === 'VALIDATION_FAILED' && namesBodyOnly(error));
+};
+
 /** A key already in use means the batch is on the board; a full, gone or refusing thread sends the batch back to resolving one. */
 export const postFailureEvent = (error: ToolError, sentKey: string): PostEvent => {
   if (isKeyInUse(error, sentKey)) return { kind: 'posted' };
   if (isThreadFull(error)) return { kind: 'threadFull' };
   if (isThreadGone(error)) return { kind: 'threadGone' };
   if (isRefusedByRules(error)) return { kind: 'threadRefused' };
-  return failureEvent(error);
+  return isRecordRefused(error) ? { kind: 'recordRefused' } : failureEvent(error);
 };
 
 const posted = (result: unknown): Step => ({ event: { kind: 'posted' }, outcome: { kind: 'posted', trip: postedTrip(result) } });
 
 const eventOnly = (event: FlushEvent): Step => ({ event, outcome: null });
+
+/** The outcome names the error: the calls of the batches after a refused one would hide it. */
+const postFailed = (error: ToolError, sentKey: string): Step => {
+  const event = postFailureEvent(error, sentKey);
+  return { event, outcome: event.kind === 'recordRefused' ? { kind: 'refused', reason: errorOf(error) } : null };
+};
 
 /** A summary replaces only the prose; the file names and the footer stay as the digest wrote them. */
 const proseOf = async (digest: Digest, deps: FlushDeps): Promise<string | null> => {
@@ -99,9 +119,15 @@ const proseOf = async (digest: Digest, deps: FlushDeps): Promise<string | null> 
 /** A batch is labelled with the session that spooled it; one without a meta line claims no model it cannot know. */
 const digestMetaOf = (batch: ClaimedBatch, deps: FlushDeps): DigestMeta => ({ ...(batch.meta ?? { sessionID: sessionOfBatch(batch.batchID), agent: deps.agent, model: null }), home: deps.home });
 
+const nothingLeft = async ({ fs, dataDir, key }: FlushDeps): Promise<FlushOutcome> => {
+  const aside = await asideCount(fs, dataDir, key);
+  return { kind: 'nothing', ...(aside === 0 ? {} : { aside }) };
+};
+
 const runClaim = async (deps: FlushDeps): Promise<Step> => {
   const claimed = await claim(deps.fs, deps.dataDir, deps.sessionID, deps.key, deps.now);
-  if (!claimed.ok || claimed.value === null) return { event: { kind: 'nothingToClaim' }, outcome: null };
+  if (!claimed.ok) return { event: { kind: 'nothingToClaim' }, outcome: { kind: 'failed', reason: `spool: io ${claimed.error.code ?? 'unknown'}` } };
+  if (claimed.value === null) return { event: { kind: 'nothingToClaim' }, outcome: await nothingLeft(deps) };
   const { batchID, events, bytes } = claimed.value;
   const digest = digestOf(events, digestMetaOf(claimed.value, deps));
   if (digest === null) {
@@ -139,7 +165,7 @@ const sendRepeatable = async (deps: FlushDeps, effect: PostEffect, { digest, req
 
 const runPost = async (deps: FlushDeps, effect: PostEffect, repeatable: Repeatable | undefined): Promise<Step> => {
   const sent = await (repeatable === undefined ? sendPost(deps, effect, effect.body) : sendRepeatable(deps, effect, repeatable));
-  return sent.ok ? posted(sent.value) : eventOnly(postFailureEvent(sent.error, effect.idempotencyKey));
+  return sent.ok ? posted(sent.value) : postFailed(sent.error, effect.idempotencyKey);
 };
 
 const runWorking = async (deps: FlushDeps, effect: Working, { repeatable }: Carry): Promise<Step> => {
@@ -165,6 +191,9 @@ const settle = async (deps: FlushDeps, effect: Terminal, carry: Carry): Promise<
     case 'restore':
       await restore(deps.fs, deps.dataDir, effect.batchID, deps.key, { sessionID: deps.sessionID, bytes: carry.bytes });
       return carry.outcome?.kind === 'failed' ? carry.outcome : { kind: 'failed' };
+    case 'setAside':
+      await setAside(deps.fs, deps.dataDir, effect.batchID, deps.key, { sessionID: deps.sessionID, bytes: carry.bytes });
+      return carry.outcome ?? { kind: 'failed' };
     case 'none':
       return carry.outcome ?? { kind: 'nothing' };
     default: {
@@ -174,7 +203,7 @@ const settle = async (deps: FlushDeps, effect: Terminal, carry: Carry): Promise<
   }
 };
 
-const isTerminal = (effect: FlushEffect): effect is Terminal => effect.kind === 'discard' || effect.kind === 'restore' || effect.kind === 'none';
+const isTerminal = (effect: FlushEffect): effect is Terminal => effect.kind === 'discard' || effect.kind === 'restore' || effect.kind === 'setAside' || effect.kind === 'none';
 
 const step = async (deps: FlushDeps, state: FlushState, carry: Carry): Promise<FlushOutcome> => {
   const effect = fx(state);

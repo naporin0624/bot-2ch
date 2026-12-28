@@ -10,7 +10,7 @@ import { windowsLikeFS } from './windows-fs.fixture.ts';
 import type { SpoolEvent } from './events.ts';
 import { isValidIdempotencyKey } from './mcp.ts';
 import { err, ok } from './result.ts';
-import { appendEvent, appendMeta, batchIDOf, claim, createFileThreadCache, discard, restore, STALE_FLUSH_MS } from './spool.ts';
+import { appendEvent, appendMeta, asideCount, batchIDOf, claim, createFileThreadCache, discard, REFUSED_RETRY_MS, restore, setAside, STALE_FLUSH_MS } from './spool.ts';
 
 let dataDir = '';
 beforeEach(() => {
@@ -30,6 +30,7 @@ const KEY = 'o/r';
 const PENDING = 'pending-964584196b5c2751-';
 const FLUSHING = 'flushing-964584196b5c2751-';
 const SESSION = 'session-964584196b5c2751-';
+const REFUSED = 'refused-964584196b5c2751-';
 const lines = (events: readonly SpoolEvent[]): string => events.map((event) => `${JSON.stringify(event)}\n`).join('');
 const batch = (batchID: string, events: SpoolEvent[]) => ({ batchID, events, meta: null, bytes: Buffer.byteLength(lines(events)) });
 const rescue = (events: SpoolEvent[], sessionID = 's1') => ({ sessionID, bytes: Buffer.byteLength(lines(events)) });
@@ -444,6 +445,92 @@ describe('claim', () => {
     mkdirSync(join(dataDir, 'spool', `${SESSION}s1.jsonl`), { recursive: true });
     expect(await claim(nodeFS, dataDir, 's1', KEY, at(4))).toMatchObject({ ok: false, error: { kind: 'io' } });
     expect(spoolFiles()).toEqual([`${PENDING}s1-4.jsonl`]);
+  });
+});
+
+describe('a claim that meets a file error', () => {
+  it('moves on when another flush finished the batch before it was read', async () => {
+    writeSpool(`${PENDING}a-1.jsonl`, [JSON.stringify(prompt)]);
+    const read: typeof nodeFS.read = async (path) => {
+      rmSync(path);
+      return nodeFS.read(path);
+    };
+    expect(await claim({ ...nodeFS, read }, dataDir, 's1', KEY, at(9))).toEqual(ok(null));
+    expect(spoolFiles()).toEqual([]);
+  });
+
+  const unreadable = (part: string): typeof nodeFS => ({
+    ...nodeFS,
+    read: async (path) => (path.includes(part) ? Promise.reject(Object.assign(new Error('EACCES'), { code: 'EACCES' })) : nodeFS.read(path)),
+  });
+
+  it('takes the next batch instead, whichever source the error is in', async () => {
+    writeSpool(`${PENDING}a-1.jsonl`, [JSON.stringify(prompt)]);
+    writeSpool(`${PENDING}b-2.jsonl`, [JSON.stringify(edit)]);
+    expect(await claim(unreadable('a-1'), dataDir, 's1', KEY, at(9))).toEqual(ok(batch('b-2', [edit])));
+    rmSync(join(dataDir, 'spool', `${FLUSHING}b-2.jsonl`));
+    await appendEvent(nodeFS, dataDir, 's1', KEY, prompt);
+    writeSpool(`${REFUSED}c-3.jsonl`, [JSON.stringify(edit)]);
+    ageFile(`${REFUSED}c-3.jsonl`, 0);
+    const fs = {
+      ...unreadable('a-1'),
+      createExclusive: async (path: string) => (path.includes('session-') ? Promise.reject(Object.assign(new Error('EACCES'), { code: 'EACCES' })) : nodeFS.createExclusive?.(path)),
+    };
+    expect(await claim(fs, dataDir, 's1', KEY, at(REFUSED_RETRY_MS + 1))).toEqual(ok(batch('c-3', [edit])));
+  });
+
+  it('answers the first error once nothing else is left', async () => {
+    writeSpool(`${PENDING}a-1.jsonl`, [JSON.stringify(prompt)]);
+    writeSpool(`${SESSION}s2.jsonl`, [JSON.stringify(edit)]);
+    ageFile(`${SESSION}s2.jsonl`, 0);
+    const rename: typeof nodeFS.rename = async (from, to) => (from.includes(`${SESSION}s2`) ? Promise.reject(Object.assign(new Error('EROFS'), { code: 'EROFS' })) : nodeFS.rename(from, to));
+    expect(await claim({ ...unreadable('a-1'), rename }, dataDir, 's1', KEY, at(STALE_FLUSH_MS + 1))).toEqual(err({ kind: 'io', code: 'EACCES' }));
+  });
+});
+
+describe('a record set aside', () => {
+  const refuse = async (batchID: string, now: number): Promise<void> => {
+    writeSpool(`${PENDING}${batchID}.jsonl`, [JSON.stringify(prompt)]);
+    await claim(nodeFS, dataDir, 's1', KEY, at(now));
+    expect(await setAside(nodeFS, dataDir, batchID, KEY, rescue([prompt]))).toEqual(ok(undefined));
+  };
+
+  it('leaves the queue under its batch ID, and the lines added meanwhile go to the session spool', async () => {
+    writeSpool(`${FLUSHING}a-1.jsonl`, [JSON.stringify(prompt), JSON.stringify(edit)]);
+    expect(await setAside(nodeFS, dataDir, 'a-1', KEY, rescue([prompt]))).toEqual(ok(undefined));
+    expect(readSpool(`${REFUSED}a-1.jsonl`)).toBe(lines([prompt]));
+    expect(readSpool(`${SESSION}s1.jsonl`)).toBe(lines([edit]));
+    expect(spoolFiles()).toEqual([`${REFUSED}a-1.jsonl`, `${SESSION}s1.jsonl`]);
+  });
+
+  it('is claimed again only after REFUSED_RETRY_MS, a day', async () => {
+    await refuse('a-1', 1000);
+    expect(REFUSED_RETRY_MS).toBe(86_400_000);
+    expect(await claim(nodeFS, dataDir, 's1', KEY, at(1000 + REFUSED_RETRY_MS))).toEqual(ok(null));
+    expect(await claim(nodeFS, dataDir, 's1', KEY, at(1001 + REFUSED_RETRY_MS))).toEqual(ok(batch('a-1', [prompt])));
+  });
+
+  it('comes after everything that waits, the one refused first ahead of the others', async () => {
+    await refuse('a-9', 1000);
+    await refuse('b-1', 2000);
+    writeSpool(`${SESSION}s2.jsonl`, [JSON.stringify(edit)]);
+    ageFile(`${SESSION}s2.jsonl`, 0);
+    const now = 2001 + REFUSED_RETRY_MS;
+    const claimed = [await claim(nodeFS, dataDir, 's1', KEY, at(now)), await claim(nodeFS, dataDir, 's1', KEY, at(now)), await claim(nodeFS, dataDir, 's1', KEY, at(now))];
+    expect(claimed).toEqual([ok(batch(`s2-${now}`, [edit])), ok(batch('a-9', [prompt])), ok(batch('b-1', [prompt]))]);
+  });
+
+  it('is counted for its own project', async () => {
+    expect(await asideCount(nodeFS, dataDir, KEY)).toBe(0);
+    await refuse('a-1', 1000);
+    await refuse('b-2', 1000);
+    expect(await asideCount(nodeFS, dataDir, KEY)).toBe(2);
+    expect(await asideCount(nodeFS, dataDir, 'o/other')).toBe(0);
+  });
+
+  it('is not mistaken for a session whose ID starts like the stage', async () => {
+    await appendEvent(nodeFS, dataDir, 'refused-x', KEY, prompt);
+    expect(spoolFiles()).toEqual([`${SESSION}refused-x.jsonl`]);
   });
 });
 

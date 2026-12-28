@@ -19,13 +19,17 @@
  * send the process back to resolving the thread (thread.ts ensureThread: list first, create the next Part only
  * when no open Part exists), bounded by MAX_RESOLVES. Other participants post too and roll over on their own,
  * so a process can hold a stale Part. Retries are bounded by MAX_ATTEMPTS; a failed flush restores its batch,
- * keeping its batchID, so the next Stop re-sends the same key.
+ * keeping its batchID, so the next Stop re-sends the same key. A batch whose record the board refuses for good leaves
+ * the queue instead (setAside, a file of its own stage): it is claimed again only after the session's own spool and the
+ * parked batches, so it holds up no other batch, and it is never dropped. That it is left alone for REFUSED_RETRY_MS
+ * is abstracted (due), and so is a file error, which only moves the claim on to the next file.
  *
  *   CLAIM_BY_COPY     <-> false: claim is rename(spool, flushing-<id>); true: copy the spool, drop it after posting
  *   RESTORE_KEEPS_ID  <-> true: restore{batchID} parks the batch with its id; false: merges it back into the spool
- *   Proc variants     <-> FlushState (idle / claimed{resolves} / posting{attempt, resolves} / done{batchID} / empty / failed{batchID})
- *   Ev                <-> FlushEvent (EvFull = threadFull, EvGone = threadGone; threadRefused (THREAD_RULES_NOT_MET) moves the same way, and resolve then always opens the next Part); flush(p, ev) <-> transition()
- *   claim / resolve / post / discard / restore <-> fx = claim / resolveThread / post / discard / restore
+ *   REFUSED_ASIDE     <-> true: a refused batch is set aside (refused-<id>); false: it is parked like a failed one (issue #256)
+ *   Proc variants     <-> FlushState (idle / claimed{resolves} / posting{attempt, resolves} / done{batchID} / empty / failed{batchID} / refused{batchID})
+ *   Ev                <-> FlushEvent (EvFull = threadFull, EvGone = threadGone, EvRefused = recordRefused; threadRefused (THREAD_RULES_NOT_MET) moves the same way, and resolve then always opens the next Part); flush(p, ev) <-> transition()
+ *   claim / resolve / post / discard / restore / setAside <-> fx = claim / resolveThread / post / discard / restore / setAside
  *   parts             <-> the Parts on the board; resolve creates parts + 1 only when the newest is full
  *   MAX_RESOLVES      <-> flush-machine.ts MAX_RESOLVES (5 there, 3 here to keep the search small)
  *   others            <-> another participant's post, which also rolls over a full Part
@@ -37,6 +41,9 @@
  *   mise exec -- quint run specs/memory-flush.qnt --main=flushCorrect --invariant=safety --max-samples 10000 --max-steps 30         # holds
  *   mise exec -- quint run specs/memory-flush.qnt --main=flushBugCopy --invariant=noDuplicate --max-samples 10000 --max-steps 30    # violated (bug instance)
  *   mise exec -- quint run specs/memory-flush.qnt --main=flushBugNewID --invariant=noDuplicate --max-samples 10000 --max-steps 30   # violated (bug instance)
+ *   mise exec -- quint run specs/memory-flush.qnt --main=flushBugRefusedParked --invariant=refusedLeavesQueue --max-samples 10000 --max-steps 30 # violated (bug instance)
+ *   mise exec -- quint run specs/memory-flush.qnt --main=flushCorrect --invariant=neverSetAside --max-samples 10000 --max-steps 30     # violated by design (witness)
+ *   mise exec -- quint run specs/memory-flush.qnt --main=flushCorrect --invariant=neverAsideRetried --max-samples 10000 --max-steps 30 # violated by design (witness)
  *   mise exec -- quint run specs/memory-flush.qnt --main=flushCorrect --invariant=neverLostResponse --max-samples 10000 --max-steps 30 # violated by design (witness)
  *   mise exec -- quint run specs/memory-flush.qnt --main=flushCorrect --invariant=neverDedup --max-samples 10000 --max-steps 30        # violated by design (witness)
  *   mise exec -- quint run specs/memory-flush.qnt --main=flushCorrect --invariant=neverReclaimed --max-samples 10000 --max-steps 30    # violated by design (witness)
@@ -63,6 +70,8 @@ module memoryFlush {
   const CLAIM_BY_COPY: bool
   /** false models a restore that merges the batch back into the spool, so the next claim mints a new batchID. */
   const RESTORE_KEEPS_ID: bool
+  /** false models a refused batch parked like a failed one, so it is claimed ahead of the batches behind it again. */
+  const REFUSED_ASIDE: bool
 
   pure val PIDS = Set("A", "B")
   pure val SIDS = Set("S1", "S2")
@@ -75,10 +84,10 @@ module memoryFlush {
 
   type Resolving = { batch: int, resolves: int }
   type Attempt = { batch: int, part: int, attempt: int, resolves: int }
-  type Proc = Idle | Claimed(Resolving) | Posting(Attempt) | Done(int) | Empty | Failed(int)
-  type Ev = EvResolved(int) | EvPosted | EvFull | EvGone | EvTransient | EvFatal
-  /** What the network did with one call: answered, applied but lost the answer, failed before the board, or met a deleted thread. */
-  type Net = Ok | Lost | Transient | Fatal | Gone
+  type Proc = Idle | Claimed(Resolving) | Posting(Attempt) | Done(int) | Empty | Failed(int) | Refused(int)
+  type Ev = EvResolved(int) | EvPosted | EvFull | EvGone | EvRefused | EvTransient | EvFatal
+  /** What the network did with one call: answered, applied but lost the answer, failed before the board, met a deleted thread, or had its record refused. */
+  type Net = Ok | Lost | Transient | Fatal | Gone | Refuse
   type Reply = Applied | KeyInUse | Full
   type Post = { key: int, events: Set[int], part: int }
 
@@ -93,6 +102,10 @@ module memoryFlush {
     flushing: int -> Set[int],
     /** restored batches waiting for the next claim, keyed by their batchID. */
     parked: int -> Set[int],
+    /** refused-<batchID> files: batches whose record the board refused. */
+    aside: int -> Set[int],
+    /** batches put away after a refusal and not claimed since. */
+    refusedLast: Set[int],
     board: List[Post],
     /** the newest Part on the board (Part1 exists from the start). */
     parts: int,
@@ -110,6 +123,7 @@ module memoryFlush {
     /** resolves after THREAD_FULL that found a Part someone else had already opened. */
     rejoins: int,
     gones: int,
+    asideRetries: int,
   }
 
   var w: World
@@ -136,6 +150,7 @@ module memoryFlush {
         | EvGone => reresolve(s)
         | EvTransient => if (s.attempt < MAX_ATTEMPTS) Posting({ ...s, attempt: s.attempt + 1 }) else Failed(s.batch)
         | EvFatal => Failed(s.batch)
+        | EvRefused => Refused(s.batch)
         | _ => p
       }
     | _ => p
@@ -169,6 +184,7 @@ module memoryFlush {
       | Transient => settle(st, pid, flush(proc, EvTransient))
       | Fatal => settle(st, pid, flush(proc, EvFatal))
       | Gone => settle({ ...st, gones: st.gones + 1 }, pid, flush(proc, EvGone))
+      | Refuse => settle(st, pid, flush(proc, EvRefused))
     }
 
   pure def isIdle(p: Proc): bool = match p { | Idle => true | _ => false }
@@ -180,10 +196,12 @@ module memoryFlush {
   pure def resolvesOf(p: Proc): int = match p { | Claimed(c) => c.resolves | _ => 0 }
   /** The batch a failed process holds, or -1. */
   pure def failedBatch(p: Proc): int = match p { | Failed(b) => b | _ => -1 }
+  /** The batch a process holds whose record was refused, or -1. */
+  pure def refusedBatch(p: Proc): int = match p { | Refused(b) => b | _ => -1 }
   /** The batch a done process posted, or -1. */
   pure def doneBatch(p: Proc): int = match p { | Done(b) => b | _ => -1 }
   /** The batch a process holds, or -1. */
-  pure def heldBatch(p: Proc): int = match p { | Claimed(c) => c.batch | Posting(s) => s.batch | Done(b) => b | Failed(b) => b | _ => -1 }
+  pure def heldBatch(p: Proc): int = match p { | Claimed(c) => c.batch | Posting(s) => s.batch | Done(b) => b | Failed(b) => b | Refused(b) => b | _ => -1 }
   pure def anySpool(st: World, e: int): bool = SIDS.exists(sid => st.spools.get(sid).contains(e))
 
   /** A spool becomes a new batch (renamed away, or copied under CLAIM_BY_COPY). */
@@ -205,6 +223,8 @@ module memoryFlush {
       batches: 0,
       flushing: Map(),
       parked: Map(),
+      aside: Map(),
+      refusedLast: Set(),
       board: List(),
       parts: 1,
       procs: PIDS.mapBy(_ => Idle),
@@ -218,6 +238,7 @@ module memoryFlush {
       othersRollovers: 0,
       rejoins: 0,
       gones: 0,
+      asideRetries: 0,
     },
   }
 
@@ -230,12 +251,13 @@ module memoryFlush {
     }
   }
 
-  /** fx(idle) = claim for session sid: its own spool, else a parked batch (keeping its id), else an idle session's spool. */
+  /** fx(idle) = claim for session sid: its own spool, else a parked batch (keeping its id), else an idle session's spool, else a refused batch that is due (keeping its id). */
   action claim = {
     nondet pid = PIDS.oneOf()
     nondet sid = SIDS.oneOf()
     nondet other = SIDS.oneOf()
     nondet idle = Set(true, false).oneOf()
+    nondet due = Set(true, false).oneOf()
     all {
       isIdle(w.procs.get(pid)),
       if (w.spools.get(sid).size() > 0) {
@@ -248,9 +270,20 @@ module memoryFlush {
           parked: without(w.parked, b),
           procs: w.procs.set(pid, Claimed({ batch: b, resolves: 1 })),
           reclaims: w.reclaims + 1,
+          refusedLast: w.refusedLast.exclude(Set(b)),
         }
       } else if (idle and other != sid and w.spools.get(other).size() > 0 and w.batches < MAX_BATCHES) {
         w' = mint(w, pid, other, true)
+      } else if (due and w.aside.keys().size() > 0) {
+        nondet b = w.aside.keys().oneOf()
+        w' = {
+          ...w,
+          flushing: w.flushing.put(b, w.aside.get(b)),
+          aside: without(w.aside, b),
+          procs: w.procs.set(pid, Claimed({ batch: b, resolves: 1 })),
+          refusedLast: w.refusedLast.exclude(Set(b)),
+          asideRetries: w.asideRetries + 1,
+        }
       } else {
         w' = { ...w, procs: w.procs.set(pid, Empty) }
       },
@@ -294,7 +327,7 @@ module memoryFlush {
   /** fx(posting) = post{threadID, body, idempotencyKey}. */
   action post = {
     nondet pid = PIDS.oneOf()
-    nondet net = Set(Ok, Lost, Transient, Fatal, Gone).oneOf()
+    nondet net = Set(Ok, Lost, Transient, Fatal, Gone, Refuse).oneOf()
     all { isPosting(w.procs.get(pid)), w' = call(w, pid, attemptOf(w.procs.get(pid)), net) }
   }
 
@@ -331,6 +364,24 @@ module memoryFlush {
     }
   }
 
+  /** fx(refused) = setAside{batchID}: rename the (possibly shared) flushing file to refused; gone (reclaimed) is a no-op. */
+  action setAside = {
+    nondet pid = PIDS.oneOf()
+    val b = refusedBatch(w.procs.get(pid))
+    val held = w.flushing.keys().contains(b)
+    all {
+      b >= 0,
+      w' = {
+        ...w,
+        flushing: without(w.flushing, b),
+        aside: if (REFUSED_ASIDE and held) w.aside.put(b, w.flushing.get(b)) else w.aside,
+        parked: if (not(REFUSED_ASIDE) and held) w.parked.put(b, w.flushing.get(b)) else w.parked,
+        refusedLast: if (held) w.refusedLast.union(Set(b)) else w.refusedLast,
+        procs: w.procs.set(pid, Idle),
+      },
+    }
+  }
+
   /** fx(done) = discard{batchID}: delete the (possibly shared) flushing-<id> (copying: drop those events from the spools). */
   action discard = {
     nondet pid = PIDS.oneOf()
@@ -352,14 +403,16 @@ module memoryFlush {
     all { w.procs.get(pid) == Empty, w' = { ...w, procs: w.procs.set(pid, Idle) } }
   }
 
-  action step = any { record, claim, reclaim, resolve, post, othersPost, discard, restore, finish }
+  action step = any { record, claim, reclaim, resolve, post, othersPost, discard, restore, setAside, finish }
 
   // --- invariants ---
-  /** Every appended event is in a spool, in a flushing or parked batch, or on the board. */
-  val noLoss = 0.to(w.appended - 1).forall(e => anySpool(w, e) or heldIn(w.flushing, e) or heldIn(w.parked, e) or onBoard(w.board, e))
+  /** Every appended event is in a spool, in a flushing, parked or refused batch, or on the board. */
+  val noLoss = 0.to(w.appended - 1).forall(e => anySpool(w, e) or heldIn(w.flushing, e) or heldIn(w.parked, e) or heldIn(w.aside, e) or onBoard(w.board, e))
   /** No event appears in two posts on the board. */
   val noDuplicate = w.board.indices().forall(i => w.board.indices().forall(j => i == j or w.board[i].events.intersect(w.board[j].events) == Set()))
-  val safety = noLoss and noDuplicate
+  /** A batch put away after a refusal does not wait in the queue, where it would be claimed ahead of the others again. */
+  val refusedLeavesQueue = w.refusedLast.intersect(w.parked.keys()) == Set()
+  val safety = noLoss and noDuplicate and refusedLeavesQueue
 
   // --- reachability witnesses (violated by design) ---
   val neverLostResponse = w.lost == 0
@@ -374,18 +427,25 @@ module memoryFlush {
   /** A process that met THREAD_FULL on a stale Part joined the Part another participant had opened. */
   val neverRejoined = w.rejoins == 0
   val neverGone = w.gones == 0
+  val neverSetAside = w.aside.keys() == Set()
+  /** A refused batch is claimed again once the own spool and the parked batches are gone. */
+  val neverAsideRetried = w.asideRetries == 0
 }
 
 module flushCorrect {
-  import memoryFlush(CLAIM_BY_COPY = false, RESTORE_KEEPS_ID = true).*
+  import memoryFlush(CLAIM_BY_COPY = false, RESTORE_KEEPS_ID = true, REFUSED_ASIDE = true).*
 }
 
 module flushBugCopy {
-  import memoryFlush(CLAIM_BY_COPY = true, RESTORE_KEEPS_ID = true).*
+  import memoryFlush(CLAIM_BY_COPY = true, RESTORE_KEEPS_ID = true, REFUSED_ASIDE = true).*
 }
 
 module flushBugNewID {
-  import memoryFlush(CLAIM_BY_COPY = false, RESTORE_KEEPS_ID = false).*
+  import memoryFlush(CLAIM_BY_COPY = false, RESTORE_KEEPS_ID = false, REFUSED_ASIDE = true).*
+}
+
+module flushBugRefusedParked {
+  import memoryFlush(CLAIM_BY_COPY = false, RESTORE_KEEPS_ID = true, REFUSED_ASIDE = false).*
 }
 
 /**
