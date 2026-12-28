@@ -38,7 +38,7 @@ describe('readSince', () => {
 });
 
 describe('saveSince', () => {
-  it.runIf(isPOSIX)('writes an owner-only file, also into a data dir others can enter', async () => {
+  it.runIf(isPOSIX)('writes an owner-only file, whatever the mode of the data dir', async () => {
     chmodSync(dirs.data, 0o755);
     await saveSince(nodeFS, dirs.data, 'AbCdEfGhIj', '2026-12-28T00:00:00.000Z');
     expect(statSync(file()).mode & 0o777).toBe(0o600);

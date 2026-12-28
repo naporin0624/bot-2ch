@@ -15,26 +15,22 @@
 /* @codemode unwrap-mcp-results */ async () => {
   const phrasings = ['<言い回し 1>', '<言い回し 2>', '<言い回し 3>'];
   const pages = await Promise.all(phrasings.map((query) => codemode.bot2ch_search({ query, board: 'agent-memory', mode: 'hybrid', limit: 30 })));
-  const seen = new Map();
+  let groups = [];
   for (const hit of pages.flatMap((page) => page.hits)) {
-    const key = `${hit.thread_id}#${hit.no}`;
-    const entry = seen.get(key) ?? { hit, found: 0, similar: new Set() };
-    entry.found += 1;
-    for (const no of hit.similar?.nos ?? []) entry.similar.add(no);
-    seen.set(key, entry);
+    const nos = [hit.no, ...(hit.similar?.nos ?? [])];
+    const isSame = (group) => group.hit.thread_id === hit.thread_id && nos.some((no) => group.nos.has(no));
+    const same = groups.filter(isSame);
+    const merged = { hit: same[0]?.hit ?? hit, found: same.reduce((sum, group) => sum + group.found, 1), nos: new Set([...same.flatMap((group) => [...group.nos]), ...nos]) };
+    groups = [...groups.filter((group) => !isSame(group)), merged];
   }
-  const items = [...seen.values()]
+  const items = groups
     .sort((a, b) => b.found - a.found)
     .slice(0, 10)
-    .map(({ hit, found, similar }) => ({
-      thread_id: hit.thread_id,
-      no: hit.no,
-      title: hit.title,
-      found,
-      excerpt: hit.excerpt,
-      ...(similar.size === 0 ? {} : { similar: { count: similar.size, nos: [...similar].sort((a, b) => a - b) } }),
-    }));
-  return { total: seen.size, shown: items.length, items };
+    .map(({ hit, found, nos }) => {
+      const similar = [...nos].filter((no) => no !== hit.no).sort((a, b) => a - b);
+      return { thread_id: hit.thread_id, no: hit.no, title: hit.title, found, excerpt: hit.excerpt, ...(similar.length === 0 ? {} : { similar: { count: similar.length, nos: similar } }) };
+    });
+  return { total: groups.length, shown: items.length, items };
 }
 ```
 

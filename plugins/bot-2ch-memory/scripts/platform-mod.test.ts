@@ -383,9 +383,9 @@ describe('createModPlatform private files', () => {
   it('writes a file Node writes with the default mode anywhere, without chmod', async () => {
     const { host, textOf, calls } = fakeHost();
     const { fs } = await createModPlatform(host);
-    await fs.write('/d/threads.json', '{}');
+    await fs.write('/d/plain', '{}');
     await fs.write('/d/loose', 'x', { mode: 0o644 });
-    expect([textOf('/d/threads.json'), textOf('/d/loose')]).toEqual(['{}', 'x']);
+    expect([textOf('/d/plain'), textOf('/d/loose')]).toEqual(['{}', 'x']);
     expect(calls.filter((call) => call.startsWith('run'))).toEqual([]);
   });
 

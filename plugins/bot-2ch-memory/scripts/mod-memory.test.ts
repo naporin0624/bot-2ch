@@ -335,6 +335,22 @@ describe('createModMemory, the recall', () => {
     expect([before, cursorFiles().length]).toEqual([[], 1]);
   });
 
+  it('writes to and reads from the thread of the configured board, not one kept for another board', async () => {
+    const { memory, board, files, settle } = setUp({ options: { ...OPTIONS, board: 'board-b' } });
+    const kept = { 'github.com/owner/repo': { threadID: 'T-old', part: 1 }, 'board-a#github.com/owner/repo': { threadID: 'T-a', part: 1 } };
+    files.write(`${DATA}/threads.json`, JSON.stringify(kept));
+    await memory.promptContext(CORE);
+    await memory.promptSubmit({ text: 'wire the mod' });
+    await memory.turnComplete(turn);
+    await settle();
+    await memory.promptContext(CORE);
+    expect(board.calls.filter(({ name }) => name === 'create_thread' || name === 'read_thread').map(({ name, args }) => [name, args['board'] ?? args['thread_id']])).toEqual([
+      ['create_thread', 'board-b'],
+      ['read_thread', 'th_1'],
+    ]);
+    expect(JSON.parse(files.text(`${DATA}/threads.json`) ?? '')).toEqual({ ...kept, 'board-b#github.com/owner/repo': { threadID: 'th_1', part: 1 } });
+  });
+
   it('tells a project that has not opted in how to opt in', async () => {
     const { memory } = setUp({ marker: false });
     const blocks = await memory.promptContext(CORE);

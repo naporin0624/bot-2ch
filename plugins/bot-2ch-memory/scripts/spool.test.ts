@@ -865,7 +865,7 @@ describe('createFileThreadCache', () => {
     expect(JSON.parse(readFileSync(join(dataDir, 'threads.json'), 'utf8'))).toEqual({ 'o/r': { threadID: 'T0', part: 1 }, 'memory#o/r': { threadID: 'T1', part: 1 } });
   });
 
-  it.runIf(isPOSIX)('is written owner-only, also into a data dir others can enter', async () => {
+  it.runIf(isPOSIX)('is written owner-only, whatever the mode of the data dir', async () => {
     chmodSync(dataDir, 0o755);
     await createFileThreadCache(nodeFS, dataDir, BOARD).set('o/r', { threadID: 'T1', part: 1 });
     expect(statSync(join(dataDir, 'threads.json')).mode & 0o777).toBe(0o600);
