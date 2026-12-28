@@ -185,7 +185,7 @@ const makeEmbedding = (env: Env, db: DB, bodies: BodyStore, defer: WriteDeps['de
   const embedding = createEmbeddingService({ index, rows: createEmbeddingRepository(db), bodies });
   const embedAfterResponse: WriteDeps['embedLater'] = (post) =>
     defer(
-      embedding.embedPost(post).match(
+      embedding.embedPost(post, Date.now()).match(
         () => undefined,
         (error) => console.error('[embedding] left to the cron', post.threadID, post.no, error),
       ),

@@ -361,7 +361,7 @@ export interface SearchService {
 
 export interface EmbeddingService {
   /** Embeds one post right after its write (waitUntil). */
-  embedPost(post: EmbeddedPost): ResultAsync<void, StorageUnavailableError>;
+  embedPost(post: EmbeddedPost, now: EpochMillis): ResultAsync<void, StorageUnavailableError>;
   /** Cron: embeds what is not embedded yet, a bounded number a run. */
   embedPending(now: EpochMillis): ResultAsync<void, StorageUnavailableError>;
   /** Cron: takes the vectors of deleted posts out of the index. */

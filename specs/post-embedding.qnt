@@ -8,7 +8,7 @@
  * the thread can move to another board (the board is in the vectors' metadata) and the post can be deleted.
  *   mark  — a conditional UPDATE: only while the row is the one that was read (`version` stands for embed_after).
  *   grace — a move, a delete and a counted failure set embed_after ahead of now by more than any worker lives. The cron
- *           takes the row only then, so `graceEnds` requires that every worker that read an older row is gone.
+ *           takes the row only then, and so does the write, so `graceEnds` requires that every worker that read an older row is gone.
  * MAX_FAILURES stands for 5: the instances use 2.
  *
  * Mirrors post-embedding.ts 1:1:
@@ -19,6 +19,8 @@
  * Commands (from the repo root, MISE_EXEC_AUTO_INSTALL=0):
  *   mise exec -- quint typecheck specs/post-embedding.qnt
  *   mise exec -- quint run specs/post-embedding.qnt --main=correct --invariant=safety --max-samples 20000 --max-steps 40                       # holds
+ *   mise exec -- quint run specs/post-embedding.qnt --main=correct --step=race --invariant=safety --max-samples 200000 --max-steps 15 # holds
+ *   mise exec -- quint run specs/post-embedding.qnt --main=bugWriteInGrace --step=race --invariant=embeddedIsCurrent --max-samples 200000 --max-steps 15 # violated (bug instance)
  *   mise exec -- quint run specs/post-embedding.qnt --main=bugNoGrace --step=race --invariant=embeddedIsCurrent --max-samples 50000 --max-steps 15 # violated (bug instance)
  *   mise exec -- quint run specs/post-embedding.qnt --main=bugNoGrace --step=race --invariant=removedIsClean --max-samples 50000 --max-steps 15    # violated (bug instance)
  *   mise exec -- quint run specs/post-embedding.qnt --main=bugMarkUnchecked --invariant=embeddedIsCurrent --max-samples 50000 --max-steps 30    # violated (bug instance)
@@ -43,6 +45,8 @@ module postEmbedding {
   const MOVE_RESETS: bool
   /** false: a move also sets the posts already deleted back to pending. */
   const MOVE_SKIPS_DELETED: bool
+  /** false: the write takes its post while the grace runs, next to a cron run that read it before the move. */
+  const WRITE_WAITS: bool
   /** false: a failure while the model or the index is down counts against the post. */
   const OUTAGE_FREE: bool
   /** false: a body that R2 does not answer for counts against the post, as a missing one does. */
@@ -129,9 +133,10 @@ module postEmbedding {
 
   def reading(task: Task): Slot = Busy({ task: task, version: version, attempts: attemptsOf(state), board: board, wrote: false })
 
-  /** waitUntil: once, right after the write, whatever embed_after says. */
+  /** waitUntil: once, right after the write. In the grace it leaves the row to the cron. */
   action writeReads = all {
     not(writeRan),
+    not(WRITE_WAITS) or due,
     match state { | Pending(_) => true | _ => false },
     workers' = workers.set("write", reading(Embed)), writeRan' = true,
     unchangedRow, vectors' = vectors, unchangedGhosts,
@@ -264,10 +269,11 @@ module postEmbedding {
   val neverDiedAfterUpsert = not(diedAfterUpsert)
 }
 
-module correct { import postEmbedding(MAX_FAILURES = 2, GRACE = true, MARK_CHECKED = true, MOVE_RESETS = true, MOVE_SKIPS_DELETED = true, OUTAGE_FREE = true, BODY_OUTAGE_FREE = true).* }
-module bugNoGrace { import postEmbedding(MAX_FAILURES = 2, GRACE = false, MARK_CHECKED = true, MOVE_RESETS = true, MOVE_SKIPS_DELETED = true, OUTAGE_FREE = true, BODY_OUTAGE_FREE = true).* }
-module bugMarkUnchecked { import postEmbedding(MAX_FAILURES = 2, GRACE = true, MARK_CHECKED = false, MOVE_RESETS = true, MOVE_SKIPS_DELETED = true, OUTAGE_FREE = true, BODY_OUTAGE_FREE = true).* }
-module bugMoveKeepsState { import postEmbedding(MAX_FAILURES = 2, GRACE = true, MARK_CHECKED = true, MOVE_RESETS = false, MOVE_SKIPS_DELETED = true, OUTAGE_FREE = true, BODY_OUTAGE_FREE = true).* }
-module bugMoveRevives { import postEmbedding(MAX_FAILURES = 2, GRACE = true, MARK_CHECKED = true, MOVE_RESETS = true, MOVE_SKIPS_DELETED = false, OUTAGE_FREE = true, BODY_OUTAGE_FREE = true).* }
-module bugOutageCounts { import postEmbedding(MAX_FAILURES = 2, GRACE = true, MARK_CHECKED = true, MOVE_RESETS = true, MOVE_SKIPS_DELETED = true, OUTAGE_FREE = false, BODY_OUTAGE_FREE = true).* }
-module bugBodyOutageCounts { import postEmbedding(MAX_FAILURES = 2, GRACE = true, MARK_CHECKED = true, MOVE_RESETS = true, MOVE_SKIPS_DELETED = true, OUTAGE_FREE = true, BODY_OUTAGE_FREE = false).* }
+module correct { import postEmbedding(MAX_FAILURES = 2, GRACE = true, MARK_CHECKED = true, MOVE_RESETS = true, MOVE_SKIPS_DELETED = true, WRITE_WAITS = true, OUTAGE_FREE = true, BODY_OUTAGE_FREE = true).* }
+module bugNoGrace { import postEmbedding(MAX_FAILURES = 2, GRACE = false, MARK_CHECKED = true, MOVE_RESETS = true, MOVE_SKIPS_DELETED = true, WRITE_WAITS = true, OUTAGE_FREE = true, BODY_OUTAGE_FREE = true).* }
+module bugMarkUnchecked { import postEmbedding(MAX_FAILURES = 2, GRACE = true, MARK_CHECKED = false, MOVE_RESETS = true, MOVE_SKIPS_DELETED = true, WRITE_WAITS = true, OUTAGE_FREE = true, BODY_OUTAGE_FREE = true).* }
+module bugMoveKeepsState { import postEmbedding(MAX_FAILURES = 2, GRACE = true, MARK_CHECKED = true, MOVE_RESETS = false, MOVE_SKIPS_DELETED = true, WRITE_WAITS = true, OUTAGE_FREE = true, BODY_OUTAGE_FREE = true).* }
+module bugMoveRevives { import postEmbedding(MAX_FAILURES = 2, GRACE = true, MARK_CHECKED = true, MOVE_RESETS = true, MOVE_SKIPS_DELETED = false, WRITE_WAITS = true, OUTAGE_FREE = true, BODY_OUTAGE_FREE = true).* }
+module bugOutageCounts { import postEmbedding(MAX_FAILURES = 2, GRACE = true, MARK_CHECKED = true, MOVE_RESETS = true, MOVE_SKIPS_DELETED = true, WRITE_WAITS = true, OUTAGE_FREE = false, BODY_OUTAGE_FREE = true).* }
+module bugBodyOutageCounts { import postEmbedding(MAX_FAILURES = 2, GRACE = true, MARK_CHECKED = true, MOVE_RESETS = true, MOVE_SKIPS_DELETED = true, WRITE_WAITS = true, OUTAGE_FREE = true, BODY_OUTAGE_FREE = false).* }
+module bugWriteInGrace { import postEmbedding(MAX_FAILURES = 2, GRACE = true, MARK_CHECKED = true, MOVE_RESETS = true, MOVE_SKIPS_DELETED = true, WRITE_WAITS = false, OUTAGE_FREE = true, BODY_OUTAGE_FREE = true).* }

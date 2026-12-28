@@ -3,7 +3,7 @@ import type { Attachment, AttachmentID, EpochMillis } from '@bot-2ch/domain/mode
 import { err, errAsync, ok, okAsync, ResultAsync, type Result } from 'neverthrow';
 import type { AttachmentRecord, AttachmentRepository, ClaimResult, FileStore, StoredInfo } from '../../repositories/ports';
 import { FRAME_CLAIM_TTL_MS, frameKeys, fx as sheetFx, markerBlocks, parseReason, transition as sheetTransition } from '@bot-2ch/domain/frame-sheet';
-import type { FrameKeys, FrameSheet, FrameSheetEvent } from '@bot-2ch/domain/frame-sheet';
+import type { FrameKeys, FrameSheet, FrameSheetEffect, FrameSheetEvent } from '@bot-2ch/domain/frame-sheet';
 import type { FrameMaker } from '../../repositories/media';
 import { FRAME_COUNT, MEDIA_INPUT_LIMIT_BYTES } from '../../repositories/media';
 import { streamOf } from './fetcher';
@@ -116,44 +116,50 @@ const outcomeOf = (deps: DeliveryDeps, make: FrameMaker, { attachment, key }: At
       return okAsync(ABANDONED);
     });
 
-const logSaveFailure = (attachment: Attachment) => (error: StorageUnavailableError) => {
-  console.error('[attachment] frames: R2 save failed', attachment.id, error.cause);
-  return okAsync(undefined);
-};
+const SAVED: FrameSheetEvent = { kind: 'saved' };
+const RELEASED: FrameSheetEvent = { kind: 'released' };
 
-const saveSheet = (deps: DeliveryDeps, attachment: Attachment, key: string, sheet: Uint8Array): ResultAsync<void, never> =>
-  deps.files
-    .put(key, streamOf([sheet]), sheet.length, 'image/jpeg')
-    .map(() => undefined)
-    .orElse(logSaveFailure(attachment));
-
-const saveMarker = (deps: DeliveryDeps, attachment: Attachment, key: string, reason: string): ResultAsync<void, never> => deps.files.mark(key, { reason }).orElse(logSaveFailure(attachment));
+const saveOutcome = (attachment: Attachment, save: ResultAsync<unknown, StorageUnavailableError>): ResultAsync<FrameSheetEvent, never> =>
+  save
+    .map(() => SAVED)
+    .orElse((error) => {
+      console.error('[attachment] frames: R2 save failed', attachment.id, error.cause);
+      return okAsync<FrameSheetEvent>({ kind: 'saveFailed' });
+    });
 
 /** The claim's TTL frees it if this delete fails. */
-const release = (deps: DeliveryDeps, attachment: Attachment, key: string): ResultAsync<void, never> =>
-  deps.files.delete(key).orElse((error) => {
-    console.error('[attachment] frames: R2 release failed', attachment.id, error.cause);
-    return okAsync(undefined);
-  });
+const release = (deps: DeliveryDeps, attachment: Attachment, key: string): ResultAsync<FrameSheetEvent, never> =>
+  deps.files
+    .delete(key)
+    .map(() => RELEASED)
+    .orElse((error) => {
+      console.error('[attachment] frames: R2 release failed', attachment.id, error.cause);
+      return okAsync(RELEASED);
+    });
 
-/** fx(state): save the sheet or the failure marker (with its reason), then release the claim (specs/video-frames.qnt). */
-const runSheetFx = (deps: DeliveryDeps, attachment: Attachment, keys: FrameKeys, state: FrameSheet, sheet: Uint8Array): ResultAsync<void, never> =>
-  sheetFx(state).reduce<ResultAsync<void, never>>((acc, effect) => {
-    switch (effect.kind) {
-      case 'make':
-        return acc;
-      case 'saveSheet':
-        return acc.andThen(() => saveSheet(deps, attachment, keys.sheet, sheet));
-      case 'saveMarker':
-        return acc.andThen(() => saveMarker(deps, attachment, keys.marker, effect.reason));
-      case 'release':
-        return acc.andThen(() => release(deps, attachment, keys.making));
-      default: {
-        const _exhaustive: never = effect;
-        return _exhaustive;
-      }
+type SavingEffect = Exclude<FrameSheetEffect, { kind: 'make' }>;
+
+const perform = (deps: DeliveryDeps, attachment: Attachment, keys: FrameKeys, effect: SavingEffect, sheet: Uint8Array): ResultAsync<FrameSheetEvent, never> => {
+  switch (effect.kind) {
+    case 'saveSheet':
+      return saveOutcome(attachment, deps.files.put(keys.sheet, streamOf([sheet]), sheet.length, 'image/jpeg'));
+    case 'saveMarker':
+      return saveOutcome(attachment, deps.files.mark(keys.marker, { reason: effect.reason }));
+    case 'release':
+      return release(deps, attachment, keys.making);
+    default: {
+      const _exhaustive: never = effect;
+      return _exhaustive;
     }
-  }, okAsync(undefined));
+  }
+};
+
+/** Saves the sheet or the failure marker, then releases the claim; a failed save keeps it (specs/video-frames.qnt). */
+const runSheetFx = (deps: DeliveryDeps, attachment: Attachment, keys: FrameKeys, state: FrameSheet, sheet: Uint8Array): ResultAsync<void, never> => {
+  const [effect] = sheetFx(state);
+  if (effect === undefined || effect.kind === 'make') return okAsync(undefined);
+  return perform(deps, attachment, keys, effect, sheet).andThen((event) => runSheetFx(deps, attachment, keys, sheetTransition(state, event), sheet));
+};
 
 const warnOversize = (attachment: Attachment, outcome: Outcome, next: FrameSheet): void => {
   if (outcome.kind === 'made' && next.kind === 'failed') console.warn('[attachment] frames: sheet over the cap', attachment.id, outcome.sheet.length);
@@ -177,7 +183,7 @@ const previewFor = (state: FrameSheet): FramePreview => (state.kind === 'making'
  * attempt cap: fx saves the marker and releases the claim). Effects run after the response.
  */
 const startMake = (deps: DeliveryDeps, make: FrameMaker, found: Attached, claim: ClaimResult): FramePreview => {
-  if (claim.kind === 'won' && claim.attempt > 1) console.warn('[attachment] frames: previous make died', found.attachment.id, claim.attempt);
+  if (claim.kind === 'won' && claim.attempt > 1) console.warn('[attachment] frames: previous make left its claim', found.attachment.id, claim.attempt);
   const state = sheetTransition({ kind: 'absent' }, toClaimEvent(claim));
   const effects = sheetFx(state);
   const job = effects.some((effect) => effect.kind === 'make') ? makeJob(deps, make, found, state) : runSheetFx(deps, found.attachment, frameKeys(found.key), state, NO_BYTES);

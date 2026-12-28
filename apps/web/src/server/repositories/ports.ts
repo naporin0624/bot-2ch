@@ -415,7 +415,7 @@ export type EmbeddingMark = { readonly row: EmbeddingRow; readonly next: PostEmb
 
 export interface EmbeddingRepository {
   /** The post when it is still to be embedded. */
-  findPending(post: EmbeddedPost): Storage<EmbeddableRow | undefined>;
+  findPending(post: EmbeddedPost, now: EpochMillis): Storage<EmbeddableRow | undefined>;
   /** Due posts still to be embedded: the fewest failures first, then the newest. */
   listPending(now: EpochMillis, limit: number): Storage<readonly EmbeddableRow[]>;
   /** Due deleted posts whose vectors may still be in the index. */
