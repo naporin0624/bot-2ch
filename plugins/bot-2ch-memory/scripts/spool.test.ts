@@ -10,7 +10,7 @@ import { windowsLikeFS } from './windows-fs.fixture.ts';
 import type { SpoolEvent } from './events.ts';
 import { isValidIdempotencyKey } from './mcp.ts';
 import { err, ok } from './result.ts';
-import { appendEvent, appendMeta, batchIDOf, claim, createFileThreadCache, discard, restore, STALE_FLUSH_MS } from './spool.ts';
+import { appendEvent, appendMeta, asideCount, batchIDOf, claim, createFileThreadCache, discard, REFUSED_RETRY_MS, restore, setAside, STALE_FLUSH_MS } from './spool.ts';
 
 let dataDir = '';
 beforeEach(() => {
@@ -30,6 +30,7 @@ const KEY = 'o/r';
 const PENDING = 'pending-964584196b5c2751-';
 const FLUSHING = 'flushing-964584196b5c2751-';
 const SESSION = 'session-964584196b5c2751-';
+const REFUSED = 'refused-964584196b5c2751-';
 const lines = (events: readonly SpoolEvent[]): string => events.map((event) => `${JSON.stringify(event)}\n`).join('');
 const batch = (batchID: string, events: SpoolEvent[]) => ({ batchID, events, meta: null, bytes: Buffer.byteLength(lines(events)) });
 const rescue = (events: SpoolEvent[], sessionID = 's1') => ({ sessionID, bytes: Buffer.byteLength(lines(events)) });
@@ -57,7 +58,7 @@ describe('appendEvent', () => {
 
   it.runIf(isPOSIX)('creates the thread cache data dir 0700', async () => {
     const nested = join(dataDir, 'cache');
-    await createFileThreadCache(nodeFS, nested).set('o/r', { threadID: 'th_1', part: 1 });
+    await createFileThreadCache(nodeFS, nested, 'memory').set('o/r', { threadID: 'th_1', part: 1 });
     expect(statSync(nested).mode & 0o777).toBe(0o700);
   });
 
@@ -447,6 +448,92 @@ describe('claim', () => {
   });
 });
 
+describe('a claim that meets a file error', () => {
+  it('moves on when another flush finished the batch before it was read', async () => {
+    writeSpool(`${PENDING}a-1.jsonl`, [JSON.stringify(prompt)]);
+    const read: typeof nodeFS.read = async (path) => {
+      rmSync(path);
+      return nodeFS.read(path);
+    };
+    expect(await claim({ ...nodeFS, read }, dataDir, 's1', KEY, at(9))).toEqual(ok(null));
+    expect(spoolFiles()).toEqual([]);
+  });
+
+  const unreadable = (part: string): typeof nodeFS => ({
+    ...nodeFS,
+    read: async (path) => (path.includes(part) ? Promise.reject(Object.assign(new Error('EACCES'), { code: 'EACCES' })) : nodeFS.read(path)),
+  });
+
+  it('takes the next batch instead, whichever source the error is in', async () => {
+    writeSpool(`${PENDING}a-1.jsonl`, [JSON.stringify(prompt)]);
+    writeSpool(`${PENDING}b-2.jsonl`, [JSON.stringify(edit)]);
+    expect(await claim(unreadable('a-1'), dataDir, 's1', KEY, at(9))).toEqual(ok(batch('b-2', [edit])));
+    rmSync(join(dataDir, 'spool', `${FLUSHING}b-2.jsonl`));
+    await appendEvent(nodeFS, dataDir, 's1', KEY, prompt);
+    writeSpool(`${REFUSED}c-3.jsonl`, [JSON.stringify(edit)]);
+    ageFile(`${REFUSED}c-3.jsonl`, 0);
+    const fs = {
+      ...unreadable('a-1'),
+      createExclusive: async (path: string) => (path.includes('session-') ? Promise.reject(Object.assign(new Error('EACCES'), { code: 'EACCES' })) : nodeFS.createExclusive?.(path)),
+    };
+    expect(await claim(fs, dataDir, 's1', KEY, at(REFUSED_RETRY_MS + 1))).toEqual(ok(batch('c-3', [edit])));
+  });
+
+  it('answers the first error once nothing else is left', async () => {
+    writeSpool(`${PENDING}a-1.jsonl`, [JSON.stringify(prompt)]);
+    writeSpool(`${SESSION}s2.jsonl`, [JSON.stringify(edit)]);
+    ageFile(`${SESSION}s2.jsonl`, 0);
+    const rename: typeof nodeFS.rename = async (from, to) => (from.includes(`${SESSION}s2`) ? Promise.reject(Object.assign(new Error('EROFS'), { code: 'EROFS' })) : nodeFS.rename(from, to));
+    expect(await claim({ ...unreadable('a-1'), rename }, dataDir, 's1', KEY, at(STALE_FLUSH_MS + 1))).toEqual(err({ kind: 'io', code: 'EACCES' }));
+  });
+});
+
+describe('a record set aside', () => {
+  const refuse = async (batchID: string, now: number): Promise<void> => {
+    writeSpool(`${PENDING}${batchID}.jsonl`, [JSON.stringify(prompt)]);
+    await claim(nodeFS, dataDir, 's1', KEY, at(now));
+    expect(await setAside(nodeFS, dataDir, batchID, KEY, rescue([prompt]))).toEqual(ok(undefined));
+  };
+
+  it('leaves the queue under its batch ID, and the lines added meanwhile go to the session spool', async () => {
+    writeSpool(`${FLUSHING}a-1.jsonl`, [JSON.stringify(prompt), JSON.stringify(edit)]);
+    expect(await setAside(nodeFS, dataDir, 'a-1', KEY, rescue([prompt]))).toEqual(ok(undefined));
+    expect(readSpool(`${REFUSED}a-1.jsonl`)).toBe(lines([prompt]));
+    expect(readSpool(`${SESSION}s1.jsonl`)).toBe(lines([edit]));
+    expect(spoolFiles()).toEqual([`${REFUSED}a-1.jsonl`, `${SESSION}s1.jsonl`]);
+  });
+
+  it('is claimed again only after REFUSED_RETRY_MS, a day', async () => {
+    await refuse('a-1', 1000);
+    expect(REFUSED_RETRY_MS).toBe(86_400_000);
+    expect(await claim(nodeFS, dataDir, 's1', KEY, at(1000 + REFUSED_RETRY_MS))).toEqual(ok(null));
+    expect(await claim(nodeFS, dataDir, 's1', KEY, at(1001 + REFUSED_RETRY_MS))).toEqual(ok(batch('a-1', [prompt])));
+  });
+
+  it('comes after everything that waits, the one refused first ahead of the others', async () => {
+    await refuse('a-9', 1000);
+    await refuse('b-1', 2000);
+    writeSpool(`${SESSION}s2.jsonl`, [JSON.stringify(edit)]);
+    ageFile(`${SESSION}s2.jsonl`, 0);
+    const now = 2001 + REFUSED_RETRY_MS;
+    const claimed = [await claim(nodeFS, dataDir, 's1', KEY, at(now)), await claim(nodeFS, dataDir, 's1', KEY, at(now)), await claim(nodeFS, dataDir, 's1', KEY, at(now))];
+    expect(claimed).toEqual([ok(batch(`s2-${now}`, [edit])), ok(batch('a-9', [prompt])), ok(batch('b-1', [prompt]))]);
+  });
+
+  it('is counted for its own project', async () => {
+    expect(await asideCount(nodeFS, dataDir, KEY)).toBe(0);
+    await refuse('a-1', 1000);
+    await refuse('b-2', 1000);
+    expect(await asideCount(nodeFS, dataDir, KEY)).toBe(2);
+    expect(await asideCount(nodeFS, dataDir, 'o/other')).toBe(0);
+  });
+
+  it('is not mistaken for a session whose ID starts like the stage', async () => {
+    await appendEvent(nodeFS, dataDir, 'refused-x', KEY, prompt);
+    expect(spoolFiles()).toEqual([`${SESSION}refused-x.jsonl`]);
+  });
+});
+
 // A rename that started on a file another rename already moved still succeeds on Windows (#55).
 describe('claim where a rename is no lock', () => {
   const DIR = '/data';
@@ -513,6 +600,12 @@ describe('the claim lock refused with EPERM', () => {
   it('reads it as busy while the spool is no older than STALE_FLUSH_MS', async () => {
     const { fs } = await refusing('EPERM', 1000);
     expect(await claim(fs, DIR, 's1', KEY, at(1000 + STALE_FLUSH_MS))).toEqual(ok(null));
+  });
+
+  it('reads it as busy when the age of the spool is not known', async () => {
+    const { fs } = await refusing('EPERM', 0);
+    const stat = async (): Promise<never> => Promise.reject(Object.assign(new Error('EPERM'), { code: 'EPERM' }));
+    expect(await claim({ ...fs, stat }, DIR, 's1', KEY, at(STALE_FLUSH_MS + 1))).toEqual(ok(null));
   });
 
   it('reads EBUSY as busy however old the spool is', async () => {
@@ -728,38 +821,64 @@ describe('restore and discard', () => {
 });
 
 describe('createFileThreadCache', () => {
+  const BOARD = 'memory';
+
   it('returns null for an unknown key and when threads.json is missing', async () => {
-    expect(await createFileThreadCache(nodeFS, dataDir).get('o/r')).toBeNull();
+    expect(await createFileThreadCache(nodeFS, dataDir, BOARD).get('o/r')).toBeNull();
   });
 
   it('persists refs in threads.json across instances', async () => {
-    await createFileThreadCache(nodeFS, dataDir).set('o/r', { threadID: 'T1', part: 1 });
-    await createFileThreadCache(nodeFS, dataDir).set('o/s', { threadID: 'T9', part: 2 });
-    const cache = createFileThreadCache(nodeFS, dataDir);
+    await createFileThreadCache(nodeFS, dataDir, BOARD).set('o/r', { threadID: 'T1', part: 1 });
+    await createFileThreadCache(nodeFS, dataDir, BOARD).set('o/s', { threadID: 'T9', part: 2 });
+    const cache = createFileThreadCache(nodeFS, dataDir, BOARD);
     expect(await cache.get('o/r')).toEqual({ threadID: 'T1', part: 1 });
     expect(await cache.get('o/s')).toEqual({ threadID: 'T9', part: 2 });
-    expect(JSON.parse(readFileSync(join(dataDir, 'threads.json'), 'utf8'))).toEqual({ 'o/r': { threadID: 'T1', part: 1 }, 'o/s': { threadID: 'T9', part: 2 } });
+    expect(JSON.parse(readFileSync(join(dataDir, 'threads.json'), 'utf8'))).toEqual({ 'memory#o/r': { threadID: 'T1', part: 1 }, 'memory#o/s': { threadID: 'T9', part: 2 } });
     expect(readdirSync(dataDir)).toEqual(['threads.json']);
   });
 
   it('deletes one key and keeps the others', async () => {
-    const cache = createFileThreadCache(nodeFS, dataDir);
+    const cache = createFileThreadCache(nodeFS, dataDir, BOARD);
     await cache.set('o/r', { threadID: 'T1', part: 1 });
     await cache.set('o/s', { threadID: 'T2', part: 1 });
     await cache.delete('o/r');
     await cache.delete('o/missing');
-    expect(await createFileThreadCache(nodeFS, dataDir).get('o/r')).toBeNull();
-    expect(JSON.parse(readFileSync(join(dataDir, 'threads.json'), 'utf8'))).toEqual({ 'o/s': { threadID: 'T2', part: 1 } });
+    expect(await createFileThreadCache(nodeFS, dataDir, BOARD).get('o/r')).toBeNull();
+    expect(JSON.parse(readFileSync(join(dataDir, 'threads.json'), 'utf8'))).toEqual({ 'memory#o/s': { threadID: 'T2', part: 1 } });
+  });
+
+  it('keeps the thread of each board apart', async () => {
+    const cache = createFileThreadCache(nodeFS, dataDir, BOARD);
+    const other = createFileThreadCache(nodeFS, dataDir, 'other');
+    await cache.set('o/r', { threadID: 'T1', part: 1 });
+    expect(await other.get('o/r')).toBeNull();
+    await other.set('o/r', { threadID: 'T2', part: 1 });
+    await other.delete('o/r');
+    expect([await cache.get('o/r'), await other.get('o/r')]).toEqual([{ threadID: 'T1', part: 1 }, null]);
+  });
+
+  it('does not use an entry that names no board, and leaves it to the version that wrote it', async () => {
+    writeFileSync(join(dataDir, 'threads.json'), JSON.stringify({ 'o/r': { threadID: 'T0', part: 1 } }));
+    const cache = createFileThreadCache(nodeFS, dataDir, BOARD);
+    expect(await cache.get('o/r')).toBeNull();
+    await cache.set('o/r', { threadID: 'T1', part: 1 });
+    expect(JSON.parse(readFileSync(join(dataDir, 'threads.json'), 'utf8'))).toEqual({ 'o/r': { threadID: 'T0', part: 1 }, 'memory#o/r': { threadID: 'T1', part: 1 } });
+  });
+
+  it.runIf(isPOSIX)('is written owner-only, whatever the mode of the data dir', async () => {
+    chmodSync(dataDir, 0o755);
+    await createFileThreadCache(nodeFS, dataDir, BOARD).set('o/r', { threadID: 'T1', part: 1 });
+    expect(statSync(join(dataDir, 'threads.json')).mode & 0o777).toBe(0o600);
   });
 
   it('swallows a failed delete', async () => {
     const file = join(dataDir, 'file');
     writeFileSync(file, '');
-    await expect(createFileThreadCache(nodeFS, file).delete('o/r')).resolves.toBeUndefined();
+    await expect(createFileThreadCache(nodeFS, file, BOARD).delete('o/r')).resolves.toBeUndefined();
   });
 
   it('overwrites the ref of a key', async () => {
-    const cache = createFileThreadCache(nodeFS, dataDir);
+    const cache = createFileThreadCache(nodeFS, dataDir, BOARD);
     await cache.set('o/r', { threadID: 'T1', part: 1 });
     await cache.set('o/r', { threadID: 'T2', part: 2 });
     expect(await cache.get('o/r')).toEqual({ threadID: 'T2', part: 2 });
@@ -767,13 +886,13 @@ describe('createFileThreadCache', () => {
 
   it('creates the data dir when it is missing', async () => {
     const nested = join(dataDir, 'a', 'b');
-    await createFileThreadCache(nodeFS, nested).set('o/r', { threadID: 'T1', part: 1 });
-    expect(await createFileThreadCache(nodeFS, nested).get('o/r')).toEqual({ threadID: 'T1', part: 1 });
+    await createFileThreadCache(nodeFS, nested, BOARD).set('o/r', { threadID: 'T1', part: 1 });
+    expect(await createFileThreadCache(nodeFS, nested, BOARD).get('o/r')).toEqual({ threadID: 'T1', part: 1 });
   });
 
   it('reads an unreadable threads.json as empty and replaces it on set', async () => {
     writeFileSync(join(dataDir, 'threads.json'), '{not json');
-    const cache = createFileThreadCache(nodeFS, dataDir);
+    const cache = createFileThreadCache(nodeFS, dataDir, BOARD);
     expect(await cache.get('o/r')).toBeNull();
     await cache.set('o/r', { threadID: 'T1', part: 1 });
     expect(await cache.get('o/r')).toEqual({ threadID: 'T1', part: 1 });
@@ -786,35 +905,35 @@ describe('createFileThreadCache', () => {
     ['a number', 5],
   ])('reads %s as empty', async (_name, value) => {
     writeFileSync(join(dataDir, 'threads.json'), JSON.stringify(value));
-    expect(await createFileThreadCache(nodeFS, dataDir).get('0')).toBeNull();
+    expect(await createFileThreadCache(nodeFS, dataDir, BOARD).get('0')).toBeNull();
   });
 
   it('ignores malformed entries and inherited keys', async () => {
     writeFileSync(
       join(dataDir, 'threads.json'),
       JSON.stringify({
-        ok: { threadID: 'T1', part: 1 },
-        noID: { part: 1 },
-        badID: { threadID: 1, part: 1 },
-        zero: { threadID: 'T', part: 0 },
-        fraction: { threadID: 'T', part: 1.5 },
-        text: { threadID: 'T', part: '2' },
-        list: ['T', 1],
-        str: 'T1',
-        none: null,
+        'memory#ok': { threadID: 'T1', part: 1 },
+        'memory#noID': { part: 1 },
+        'memory#badID': { threadID: 1, part: 1 },
+        'memory#zero': { threadID: 'T', part: 0 },
+        'memory#fraction': { threadID: 'T', part: 1.5 },
+        'memory#text': { threadID: 'T', part: '2' },
+        'memory#list': ['T', 1],
+        'memory#str': 'T1',
+        'memory#none': null,
       }),
     );
-    const cache = createFileThreadCache(nodeFS, dataDir);
+    const cache = createFileThreadCache(nodeFS, dataDir, BOARD);
     expect(await cache.get('ok')).toEqual({ threadID: 'T1', part: 1 });
     for (const key of ['noID', 'badID', 'zero', 'fraction', 'text', 'list', 'str', 'none', 'constructor', 'toString']) expect(await cache.get(key)).toBeNull();
     await cache.set('new', { threadID: 'T2', part: 2 });
-    expect(JSON.parse(readFileSync(join(dataDir, 'threads.json'), 'utf8'))).toEqual({ ok: { threadID: 'T1', part: 1 }, new: { threadID: 'T2', part: 2 } });
+    expect(JSON.parse(readFileSync(join(dataDir, 'threads.json'), 'utf8'))).toEqual({ 'memory#ok': { threadID: 'T1', part: 1 }, 'memory#new': { threadID: 'T2', part: 2 } });
   });
 
   it('swallows a failed write', async () => {
     const file = join(dataDir, 'file');
     writeFileSync(file, '');
-    const cache = createFileThreadCache(nodeFS, file);
+    const cache = createFileThreadCache(nodeFS, file, BOARD);
     await expect(cache.set('o/r', { threadID: 'T1', part: 1 })).resolves.toBeUndefined();
     expect(await cache.get('o/r')).toBeNull();
   });

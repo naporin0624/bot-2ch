@@ -47,8 +47,8 @@ const memoryCache = (initial: Record<string, ThreadRef> = {}): ThreadCache & { s
 const ALWAYS = (): boolean => true;
 const thread = (title: string, id: string, state = 'open') => ({ id, title, state });
 const KEY = 'o/r';
-// sha256('o/r') and sha256('T1'), first 16 hex digits
-const KEY_HASH = '964584196b5c2751';
+// sha256('b#o/r') and sha256('T1'), first 16 hex digits
+const KEY_HASH = 'ff5db494e515d750';
 const T1_HASH = sha16('T1');
 const listing = (threads: readonly object[]) => ok({ threads, next_cursor: null });
 const created = (threadID: string) => ok({ thread_id: threadID, no: 1, trip: null, duplicate: false });

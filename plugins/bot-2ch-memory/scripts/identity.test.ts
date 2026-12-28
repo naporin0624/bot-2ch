@@ -238,6 +238,38 @@ describe('saveTrip', () => {
   });
 });
 
+describe('an identity.json that cannot be read', () => {
+  const STORED = JSON.stringify({ secret: 'kept-secret', trips: { codex: { trip: 'DDDDDDDDDD', of: 'ffffffffffffffff' } } });
+  const unreadable = (code: string): typeof nodeFS => ({ ...nodeFS, read: async () => Promise.reject(Object.assign(new Error(code), { code })) });
+  const stored = async (): Promise<string> => {
+    const dir = await freshDir();
+    await writeFile(identityPath(dir), STORED);
+    return dir;
+  };
+
+  it.each(['EACCES', 'EIO', 'EBUSY'])('fails the load and keeps the file: %s', async (code) => {
+    const dir = await stored();
+    expect(await loadIdentity(unreadable(code), dir, null, 'claude-code')).toEqual({ ok: false, error: { kind: 'io', code } });
+    expect(await readFile(identityPath(dir), 'utf8')).toBe(STORED);
+  });
+
+  it('fails saving a trip and keeps the file', async () => {
+    const dir = await stored();
+    expect(await saveTrip(unreadable('EACCES'), dir, 'kept-secret', 'claude-code', 'AbCdEfGhIj')).toEqual({ ok: false, error: { kind: 'io', code: 'EACCES' } });
+    expect(await readFile(identityPath(dir), 'utf8')).toBe(STORED);
+  });
+
+  it('does not stop a configured secret, whose trip is then unknown', async () => {
+    const dir = await stored();
+    expect(await loadIdentity(unreadable('EACCES'), dir, 'from-config', 'codex')).toEqual({ ok: true, value: { secret: 'from-config', generated: false, trip: null } });
+  });
+
+  it('is told apart from a missing one, which starts a new identity', async () => {
+    const result = await loadIdentity(unreadable('ENOENT'), await freshDir(), null, 'claude-code');
+    expect(result.ok && result.value.generated).toBe(true);
+  });
+});
+
 describe('MIN_SECRET_CHARS', () => {
   it('is the minimum the board counts', async () => {
     const board = await readFile(new URL('../../../packages/domain/src/trip.ts', import.meta.url), 'utf8');
