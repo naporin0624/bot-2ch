@@ -77,7 +77,7 @@ describe('gateSteps: what the push gate runs for the changed paths', () => {
       expected: ['typecheck', 'lint', 'related-tests', 'deployment-values', 'smoke'],
     },
     ...['apps/web/src/server.ts', 'apps/web/src/router.tsx', 'apps/web/src/config/deployment.ts', 'apps/web/vite.config.ts'].map((path) => ({
-      name: `${path} (only the built Worker loads it)`,
+      name: `${path} (only the smoke runs it as deployed)`,
       changed: [path],
       expected: ['typecheck', 'lint', 'related-tests', 'deployment-values', 'smoke'] as const,
     })),
