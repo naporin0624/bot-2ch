@@ -76,6 +76,12 @@ describe('gateSteps: what the push gate runs for the changed paths', () => {
       changed: ['apps/web/cloudflare.config.ts'],
       expected: ['typecheck', 'lint', 'related-tests', 'deployment-values', 'smoke'],
     },
+    ...['apps/web/src/server.ts', 'apps/web/src/router.tsx', 'apps/web/src/config/deployment.ts', 'apps/web/vite.config.ts'].map((path) => ({
+      name: `${path} (only the built Worker loads it)`,
+      changed: [path],
+      expected: ['typecheck', 'lint', 'related-tests', 'deployment-values', 'smoke'] as const,
+    })),
+    { name: 'a test beside the router', changed: ['apps/web/src/router.test.ts'], expected: ['typecheck', 'lint', 'related-tests', 'deployment-values'] },
     {
       name: 'a lockfile',
       changed: ['pnpm-lock.yaml'],
