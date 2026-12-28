@@ -37,10 +37,10 @@ const anchorOf = (x: number, label: string, [low, high]: readonly [number, numbe
 
 type LabelForm = 'clock' | 'dateAndClock' | 'fullDate';
 
-/** The shortest form that no two ticks of the domain share: from a year up, a month and a day can come back. */
+/** The shortest form that no two ticks of the domain share: from a day up a time can come back, from a year up a month and a day. */
 const formFor = (span: number): LabelForm => {
   if (span >= YEAR) return 'fullDate';
-  return span > DAY ? 'dateAndClock' : 'clock';
+  return span >= DAY ? 'dateAndClock' : 'clock';
 };
 
 const labelOf = (shifted: Date, form: LabelForm): string => {
