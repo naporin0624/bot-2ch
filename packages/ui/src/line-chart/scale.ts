@@ -1,5 +1,8 @@
 import { line } from 'd3-shape';
 import { scaleLinear } from 'd3-scale';
+import { tickLabels } from '../_chart-svg/compact-number';
+import { labelWidth } from '../_chart-svg/label-width';
+import { LABEL_GAP } from '../_chart-svg/plot-layout';
 import { spanFactor } from '../_chart-svg/span-factor';
 import { angledTimeAxis, FLAT_LABEL_BASELINE, ROTATED_LABEL_OFFSET, rotatedMargin, type TimeAxis, type XLabelAngle } from '../_chart-svg/time-axis';
 import { formatZoned } from '../_chart-svg/zone';
@@ -29,34 +32,46 @@ const extent = (values: readonly number[]): readonly [number, number] => (values
 
 const widen = ([low, high]: readonly [number, number]): readonly [number, number] => (low === high ? [low - 1, high + 1] : [low, high]);
 
-const lineLayout = (angle: number, shift: number, depth: number): LineLayout => {
-  if (angle === 0) return { ...LINE_LAYOUT, left: LINE_LAYOUT.left + shift };
+/** The left margin widens only for y labels that would not fit in it. */
+const leftFor = (labels: readonly string[]): number => Math.max(LINE_LAYOUT.left, Math.ceil(Math.max(0, ...labels.map(labelWidth)) + LABEL_GAP));
+
+const lineLayout = (left: number, angle: number, depth: number): LineLayout => {
+  if (angle === 0) return { ...LINE_LAYOUT, left };
   const bottom = rotatedMargin(depth);
-  return { ...LINE_LAYOUT, left: LINE_LAYOUT.left + shift, bottom, height: LINE_LAYOUT.height - LINE_LAYOUT.bottom + bottom };
+  return { ...LINE_LAYOUT, left, bottom, height: LINE_LAYOUT.height - LINE_LAYOUT.bottom + bottom };
 };
 
 type LineInput = { readonly series: readonly LineSeries[]; readonly timeZone: string; readonly xLabelAngle?: XLabelAngle | undefined };
 
+/** The y ticks and their labels, before the plot has a height: the widest label decides the left margin. */
+const valueAxis = (points: readonly LinePoint[]) => {
+  const [low, high] = widen(extent(points.map((point) => point.v)));
+  const factor = spanFactor(low, high);
+  const values = scaleLinear()
+    .domain([low * factor, high * factor])
+    .nice(4);
+  const format = values.tickFormat(4);
+  const ticks = values.ticks(4);
+  const tickValues = ticks.map((tick) => tick / factor);
+  return { factor, values, ticks, labels: tickLabels(tickValues, format) ?? tickValues.map(format) };
+};
+
 export const lineModel = ({ series, timeZone, xLabelAngle = 'auto' }: LineInput): LineModel => {
   const points = series.flatMap((one) => one.points);
+  const { factor, values, ticks, labels } = valueAxis(points);
+  const left = leftFor(labels);
   const angled = angledTimeAxis({
     timeZone,
     domain: points.length === 0 ? undefined : extent(points.map((point) => point.t)),
-    range: [LINE_LAYOUT.left, LINE_LAYOUT.width - LINE_LAYOUT.right],
+    range: [left, LINE_LAYOUT.width - LINE_LAYOUT.right],
     bounds: [0, LINE_LAYOUT.width],
     requested: xLabelAngle,
   });
   const { axis } = angled;
-  const layout = lineLayout(angled.angle, angled.shift, angled.depth);
+  const layout = lineLayout(left + angled.shift, angled.angle, angled.depth);
   const { height, top, bottom } = layout;
-  const [low, high] = widen(extent(points.map((point) => point.v)));
-  const factor = spanFactor(low, high);
-  const scale = scaleLinear()
-    .domain([low * factor, high * factor])
-    .range([height - bottom, top])
-    .nice(4);
+  const scale = values.range([height - bottom, top]);
   const y = (value: number): number => scale(value * factor);
-  const format = scale.tickFormat(4);
   const path = line<{ readonly x: number; readonly y: number }>()
     .x((dot) => dot.x)
     .y((dot) => dot.y);
@@ -65,7 +80,7 @@ export const lineModel = ({ series, timeZone, xLabelAngle = 'auto' }: LineInput)
     xTicks: axis.ticks,
     xLabelAngle: angled.angle,
     xLabelY: height - bottom + (angled.angle === 0 ? FLAT_LABEL_BASELINE : ROTATED_LABEL_OFFSET),
-    yTicks: scale.ticks(4).map((tick) => ({ y: scale(tick), label: format(tick / factor) })),
+    yTicks: ticks.map((tick, index) => ({ y: scale(tick), label: labels[index] ?? '' })),
     lines: series.map((one) => {
       const dots = one.points.map((point) => ({ x: axis.x(point.t), y: y(point.v) }));
       return { path: path(dots) ?? '', dots };

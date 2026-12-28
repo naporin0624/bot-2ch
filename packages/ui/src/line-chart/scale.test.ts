@@ -1,5 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from 'vitest';
+import { labelWidth } from '../_chart-svg/label-width';
+import { LABEL_GAP } from '../_chart-svg/plot-layout';
 import { LINE_LAYOUT, lineModel, lineTable } from './scale';
 
 const T0 = Date.UTC(2026, 11, 20, 0, 0, 0);
@@ -72,7 +74,7 @@ describe('lineModel', () => {
         },
       ],
     });
-    expect(model.yTicks.map((tick) => tick.label)).toEqual(['1e+308', '1.2e+308', '1.4e+308', '1.6e+308']);
+    expect(model.yTicks.map((tick) => tick.label)).toEqual(['1e308', '1.2e308', '1.4e308', '1.6e308']);
   });
 
   it('renders all-equal values without NaN', () => {
@@ -115,6 +117,45 @@ describe('lineModel', () => {
     const model = lineModel({ timeZone: 'Asia/Tokyo', series: [{ name: 'a', points: [] }] });
     expect(model.xTicks).toEqual([]);
     expect(JSON.stringify(model)).not.toMatch(BROKEN);
+  });
+});
+
+describe('lineModel y labels', () => {
+  const between = (low: number, high: number) =>
+    lineModel({
+      timeZone: 'Asia/Tokyo',
+      series: [
+        {
+          name: 'a',
+          points: [
+            { t: T0, v: low },
+            { t: T0 + 6 * HOUR, v: high },
+          ],
+        },
+      ],
+    });
+
+  it('keeps the left margin while the labels fit in it', () => {
+    expect(between(0, 90).layout).toEqual(LINE_LAYOUT);
+  });
+
+  it('widens the left margin for the widest label and starts the plot there', () => {
+    const model = between(0, 120_000);
+    expect(model.yTicks.at(-1)?.label).toBe('120,000');
+    expect(model.layout.left).toBeGreaterThanOrEqual(labelWidth('120,000') + LABEL_GAP);
+    expect(model.lines[0]?.dots[0]?.x).toBeCloseTo(model.layout.left);
+    expect(model.lines[0]?.dots[1]?.x).toBeCloseTo(LINE_LAYOUT.width - LINE_LAYOUT.right);
+  });
+
+  it('leaves a plot beside labels that cannot be shortened (large values close together)', () => {
+    const closeTogether = Array.from({ length: 300 }, (_, exponent) => between(10 ** exponent, 10 ** exponent * (1 + 1e-14)));
+    const apart = Array.from({ length: 300 }, (_, exponent) => between(-(10 ** exponent), 10 ** exponent));
+    expect(Math.max(...[...closeTogether, ...apart].map((model) => model.layout.left))).toBeLessThan(LINE_LAYOUT.width - LINE_LAYOUT.right - 100);
+  });
+
+  it('writes labels too long for a margin in one unit', () => {
+    expect(between(0, 3_000_000_000).yTicks.map((tick) => tick.label)).toEqual(['0', '1B', '2B', '3B']);
+    expect(between(0, 3_000_000_000).layout).toEqual(LINE_LAYOUT);
   });
 });
 

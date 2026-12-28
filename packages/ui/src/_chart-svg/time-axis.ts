@@ -2,6 +2,7 @@ import { scaleUtc } from 'd3-scale';
 import { shiftToZone } from './zone';
 
 const DAY = 86_400_000;
+const YEAR = 365 * DAY;
 const MINUTE = 60_000;
 const TICK_COUNT = 3;
 const MIN_SPAN = 5 * MINUTE;
@@ -34,9 +35,29 @@ const anchorOf = (x: number, label: string, [low, high]: readonly [number, numbe
   return x + half > high ? 'end' : 'middle';
 };
 
-const labelOf = (shifted: Date, withDate: boolean): string => {
+type LabelForm = 'clock' | 'dateAndClock' | 'fullDate';
+
+/** The shortest form that no two ticks of the domain share: from a year up, a month and a day can come back. */
+const formFor = (span: number): LabelForm => {
+  if (span >= YEAR) return 'fullDate';
+  return span > DAY ? 'dateAndClock' : 'clock';
+};
+
+const labelOf = (shifted: Date, form: LabelForm): string => {
   const clock = `${pad(shifted.getUTCHours())}:${pad(shifted.getUTCMinutes())}`;
-  return withDate ? `${pad(shifted.getUTCMonth() + 1)}/${pad(shifted.getUTCDate())} ${clock}` : clock;
+  const date = `${pad(shifted.getUTCMonth() + 1)}/${pad(shifted.getUTCDate())}`;
+  switch (form) {
+    case 'clock':
+      return clock;
+    case 'dateAndClock':
+      return `${date} ${clock}`;
+    case 'fullDate':
+      return `${shifted.getUTCFullYear()}/${date}`;
+    default: {
+      const _exhaustive: never = form;
+      return _exhaustive;
+    }
+  }
 };
 
 /** At least MIN_SPAN wide, so ticks are never closer than a minute and labels stay distinct. */
@@ -51,14 +72,14 @@ export const timeAxis = ({ timeZone, domain, range, bounds }: TimeAxisInput): Ti
   const scale = scaleUtc()
     .domain([shiftToZone(timeZone, start), shiftToZone(timeZone, end)])
     .range([...range]);
-  const withDate = end - start > DAY;
+  const form = formFor(end - start);
   return {
     x: (instant) => scale(shiftToZone(timeZone, instant)),
     ticks:
       domain === undefined
         ? []
         : scale.ticks(TICK_COUNT).map((tick) => {
-            const label = labelOf(tick, withDate);
+            const label = labelOf(tick, form);
             return { at: tick.getTime(), x: scale(tick), label, anchor: anchorOf(scale(tick), label, bounds) };
           }),
   };
