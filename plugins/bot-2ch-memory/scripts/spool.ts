@@ -5,7 +5,7 @@ import type { SpoolEvent } from './events.ts';
 import { joinPath } from './path.ts';
 import type { PlatformFS } from './platform.ts';
 import { err, fromPromise, ok, type Result } from './result.ts';
-import type { ThreadCache, ThreadRef } from './thread.ts';
+import { onBoard, type ThreadCache, type ThreadRef } from './thread.ts';
 import { fieldOf, sha16, toIOError, type IOError } from './values.ts';
 
 export type SpoolError = IOError;
@@ -362,25 +362,28 @@ const readThreads = async (fs: PlatformFS, file: string): Promise<ReadonlyMap<st
 const writeThreads = async (fs: PlatformFS, dataDir: string, file: string, threads: ReadonlyMap<string, ThreadRef>): Promise<void> => {
   const temp = `${file}.${crypto.randomUUID()}.tmp`;
   await fs.mkdir(dataDir, { mode: DIR_MODE });
-  await fs.write(temp, JSON.stringify(Object.fromEntries(threads)));
+  await fs.write(temp, JSON.stringify(Object.fromEntries(threads)), { mode: FILE_MODE });
   await fs.rename(temp, file);
 };
 
-/** threads.json maps a project key to its memory thread; it is only a cache, so a failed write is dropped. */
-export const createFileThreadCache = (fs: PlatformFS, dataDir: string): ThreadCache => {
+/**
+ * threads.json maps a board and a project key to the memory thread; it is only a cache, so a failed write is dropped.
+ * An entry of an earlier version names no board: it is kept for sessions still on that version, and not read.
+ */
+export const createFileThreadCache = (fs: PlatformFS, dataDir: string, board: string): ThreadCache => {
   const file = joinPath(dataDir, 'threads.json');
   return {
-    get: async (key) => (await readThreads(fs, file)).get(key) ?? null,
+    get: async (key) => (await readThreads(fs, file)).get(onBoard(board, key)) ?? null,
     set: async (key, ref) => {
       try {
-        await writeThreads(fs, dataDir, file, new Map([...(await readThreads(fs, file)), [key, ref]]));
+        await writeThreads(fs, dataDir, file, new Map([...(await readThreads(fs, file)), [onBoard(board, key), ref]]));
       } catch {
         // A lost cache entry is found again with list_threads.
       }
     },
     delete: async (key) => {
       try {
-        await writeThreads(fs, dataDir, file, new Map([...(await readThreads(fs, file))].filter(([cached]) => cached !== key)));
+        await writeThreads(fs, dataDir, file, new Map([...(await readThreads(fs, file))].filter(([cached]) => cached !== onBoard(board, key))));
       } catch {
         // A stale entry fails its next post again and is dropped then.
       }

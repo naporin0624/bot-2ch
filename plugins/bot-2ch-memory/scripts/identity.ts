@@ -59,9 +59,11 @@ const toStored = (text: string): Stored => {
   }
 };
 
-const readStored = async (fs: PlatformFS, dataDir: string): Promise<Stored> => {
+/** A missing file is an empty record; any other read error is not, since writing over the file would lose the secret in it. */
+const readStored = async (fs: PlatformFS, dataDir: string): Promise<Result<Stored, IdentityError>> => {
   const file = await fromPromise(fs.read(identityPath(dataDir)), toIOError);
-  return file.ok ? toStored(new TextDecoder().decode(file.value)) : EMPTY;
+  if (file.ok) return ok(toStored(new TextDecoder().decode(file.value)));
+  return file.error.code === 'ENOENT' ? ok(EMPTY) : file;
 };
 
 // A new file renamed over the old one: a reader never sees half a file, and the mode is always the private one.
@@ -85,15 +87,17 @@ const tripFor = (stored: Stored, secret: string, agent: Agent): string | null =>
 
 export const loadIdentity = async (fs: PlatformFS, dataDir: string, configSecret: string | null, agent: Agent): Promise<Result<Identity, IdentityError>> => {
   const stored = await readStored(fs, dataDir);
-  const known = configSecret ?? stored.secret;
-  if (known !== null) return ok({ secret: known, generated: false, trip: tripFor(stored, known, agent) });
+  if (!stored.ok) return configSecret === null ? stored : ok({ secret: configSecret, generated: false, trip: null });
+  const known = configSecret ?? stored.value.secret;
+  if (known !== null) return ok({ secret: known, generated: false, trip: tripFor(stored.value, known, agent) });
   const secret = randomToken(24);
-  const saved = await writeStored(fs, dataDir, { ...stored, secret });
+  const saved = await writeStored(fs, dataDir, { ...stored.value, secret });
   return saved.ok ? ok({ secret, generated: true, trip: null }) : err(saved.error);
 };
 
 /** Records the trip the board answered for `secret:agent`; the other agent's trip and the generated secret stay. */
 export const saveTrip = async (fs: PlatformFS, dataDir: string, secret: string, agent: Agent, trip: string): Promise<Result<void, IdentityError>> => {
   const stored = await readStored(fs, dataDir);
-  return writeStored(fs, dataDir, { secret: stored.secret, trips: { ...stored.trips, [agent]: { trip, of: fingerprintOf(secret, agent) } } });
+  if (!stored.ok) return stored;
+  return writeStored(fs, dataDir, { secret: stored.value.secret, trips: { ...stored.value.trips, [agent]: { trip, of: fingerprintOf(secret, agent) } } });
 };

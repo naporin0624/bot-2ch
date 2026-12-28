@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -241,6 +241,21 @@ describe('the hook end to end against a fake board', () => {
     expect(started.stdout).toContain('wired.ts');
     expect(board.fake.calls.find((call) => call.name === 'get_mentions')?.args).toEqual({ trip: TRIP });
     expect(JSON.parse(readFileSync(join(dirs.data, 'mentions.json'), 'utf8'))).toEqual({ [TRIP]: 'cursor-1' });
+  });
+
+  it('posts to and reads from the thread of the configured board, not one kept for another board', async () => {
+    const onBoardB = () => ({ ...env(), BOT2CH_MEMORY_BOARD: 'board-b' });
+    const kept = { [REPO_KEY]: { threadID: 'T-old', part: 1 }, [`agent-memory#${REPO_KEY}`]: { threadID: 'T-a', part: 1 } };
+    writeFileSync(join(dirs.data, 'threads.json'), JSON.stringify(kept));
+    await runHook(event({ hook_event_name: 'UserPromptSubmit', prompt: '板の確認' }), onBoardB());
+    await runHook(event({ hook_event_name: 'Stop', last_assistant_message: 'ok' }), onBoardB());
+    expect(await waitFor(() => tripSaved() && noFlushInFlight(), Date.now() + SETTLE_MS)).toBe(true);
+    await runHook(event({ hook_event_name: 'SessionStart', source: 'startup' }), onBoardB());
+    const used = board.fake.calls.filter(({ name }) => name === 'create_thread' || name === 'read_thread');
+    expect(used.map(({ name, args }) => [name, args['board'] ?? args['thread_id']])).toEqual([
+      ['create_thread', 'board-b'],
+      ['read_thread', 'th_1'],
+    ]);
   });
 
   it('labels the digest with the model an earlier event of the turn carried', async () => {
