@@ -3,7 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import type { QueryKey } from '@tanstack/react-query';
 import { useEffect, useMemo } from 'react';
 import { ApiError } from '../features/api/client';
-import { appendPosts, markThreadDeleted, replacePost } from '../features/thread/cache';
+import { appendPosts, markThreadDeleted, replacePost, withKnownDeletions } from '../features/thread/cache';
 import type { ThreadPostsData } from '../features/thread/cache';
 import { staleAfterPull, staleAfterReread } from '../features/thread/stale-links';
 import { pageProgress } from '../server/services/realtime/thread-cache';
@@ -89,9 +89,10 @@ export const useThreadStream = ({ threadID, initialLastNo, queryKey, fetchPage, 
         // Unloaded or evicted: fail the pull so lastSeenNo stays put and the backoff pulls the range again.
         const cached = queryClient.getQueryData<ThreadPostsData>(queryKey);
         if (cached === undefined) throw new ThreadCacheMissingError(queryKey);
-        const next = appendPosts(cached, page);
+        const pulled = withKnownDeletions(page, (no) => queryClient.getQueryData<ShownPost>(postKey(threadID, no)));
+        const next = appendPosts(cached, pulled);
         queryClient.setQueryData<ThreadPostsData>(queryKey, next);
-        rereadAll(stream, staleAfterPull(next, page.posts));
+        rereadAll(stream, staleAfterPull(next, pulled.posts));
         return pageProgress(page);
       },
       applyFrame: noFrames,

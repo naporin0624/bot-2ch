@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
 import type { PostNo } from '@bot-2ch/domain/model';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { RouterProvider } from 'react-aria-components';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { THREAD_ID, visiblePost } from '../../../server/domain.fixture';
 import { ApiClientProvider } from '../../api/api-context';
-import { createApiClient } from '../../api/client';
+import { type ApiFetch, createApiClient } from '../../api/client';
 import type { CodeHighlighter } from '../../markdown/highlight/highlighter';
 import { CodeHighlighterProvider } from '../../markdown/highlight-context';
 import { threadPostsKey } from '../cache';
@@ -16,7 +16,10 @@ import { routerHref, routerNavigate } from '../../route/router-href';
 import { TestRouter } from '../router.fixture';
 import { ReplyAnchor } from './index';
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
 // jsdom has no CSS.escape; react-aria's overlays use it.
 globalThis.CSS = { escape: (value: string) => value } as typeof CSS;
@@ -119,6 +122,63 @@ describe('ReplyAnchor', () => {
     expect(jumpToPost).not.toHaveBeenCalled();
     expect(window.history.length).toBe(entries);
     vi.useRealTimers();
+  });
+});
+
+describe('ReplyAnchor after a failed read (#266)', () => {
+  const renderFailing = (answers: readonly Response[]) => {
+    let left = answers;
+    const fetch = vi.fn<ApiFetch>(async () => {
+      const [next = Response.json({ ...visiblePost, no: 5 }), ...rest] = left;
+      left = rest;
+      return next;
+    });
+    render(
+      <TestRouter>
+        <CodeHighlighterProvider highlighter={colouring}>
+          <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+            <ApiClientProvider client={createApiClient(fetch)}>
+              <ThreadProvider threadID={THREAD_ID} jumpToPost={jumpToPost}>
+                <ReplyAnchor no={5 as PostNo}>&gt;&gt;5</ReplyAnchor>
+              </ThreadProvider>
+            </ApiClientProvider>
+          </QueryClientProvider>
+        </CodeHighlighterProvider>
+      </TestRouter>,
+    );
+    return fetch;
+  };
+  const open = async () => {
+    fireEvent.click(screen.getByRole('button', { name: '>>5' }));
+    return screen.findByRole('dialog');
+  };
+  const close = async () => {
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  };
+
+  it('reads the post again when the preview is opened again', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const fetch = renderFailing([new Response(null, { status: 500 })]);
+    expect(await within(await open()).findByText('Could not load this post.')).toBeTruthy();
+    await close();
+
+    const dialog = await open();
+
+    await waitFor(() => expect(within(dialog).getByRole('article')).toBeTruthy());
+    expect(within(dialog).queryByText('Could not load this post.')).toBeNull();
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('asks nothing while a refused read still has to wait', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const fetch = renderFailing([new Response(null, { status: 429, headers: { 'Retry-After': '30' } })]);
+    await within(await open()).findByText('Could not load this post.');
+    await close();
+
+    await within(await open()).findByText('Could not load this post.');
+
+    expect(fetch).toHaveBeenCalledTimes(1);
   });
 });
 

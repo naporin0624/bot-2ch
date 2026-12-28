@@ -68,13 +68,23 @@ export const rangeWindow = (request: RangeRequest, posts: readonly ShownPost[], 
   }
 };
 
-export type PostPlace = 'loaded' | 'gap' | 'absent';
+export type PostPlace = 'loaded' | 'gap' | 'later' | 'absent';
 
-/** Where post `no` is now: loaded, in a gap marker, or not in the thread (1..end). */
+/** Where post `no` is now: loaded, in a gap marker, past the end this page knows (a pull may still bring it), or nowhere. */
 export const postPlace = (posts: readonly ShownPost[], end: number, no: number): PostPlace => {
-  if (no < 1 || no > end) return 'absent';
+  if (no < 1) return 'absent';
+  if (no > end) return 'later';
   return posts.some((post) => post.no === no) ? 'loaded' : 'gap';
 };
+
+/** A read can answer after a deletion it does not know of: a post the page already read as deleted stays deleted. */
+export const withKnownDeletions = (page: ShownThreadPosts, known: (no: PostNo) => ShownPost | undefined): ShownThreadPosts => ({
+  ...page,
+  posts: page.posts.map((post) => {
+    const read = known(post.no);
+    return read?.state.kind === 'deleted' ? read : post;
+  }),
+});
 
 /** Adds a range read as a page of its own (each page keeps its own highlight budget). */
 export const insertPage = (data: ThreadPostsData, page: ShownThreadPosts, window: PostsWindow): ThreadPostsData => ({ pages: [...data.pages, page], pageParams: [...data.pageParams, window] });
