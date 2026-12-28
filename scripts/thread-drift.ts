@@ -81,7 +81,7 @@ const query = <T>(label: string, sql: string, params: readonly unknown[], read: 
     maxBuffer: MAX_ANSWER_BYTES,
   });
   if (status !== 0) return fail(`reading ${label} failed.\n${maskValues(stderr ?? '', process.env)}`);
-  return read(parseJSON(stdout)) ?? fail(`D1 answered ${label} in a form this script cannot read.`);
+  return read(parseJSON(stdout)) ?? fail(`D1 answered ${label} in a form this script cannot read. If somebody posted meanwhile, run it again.`);
 };
 
 const threads = query('the threads', THREADS, [until, JSON.stringify(values.thread), JSON.stringify(values.board), JSON.stringify(values['exclude-board'])], threadsOf);
