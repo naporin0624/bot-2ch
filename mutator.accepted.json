@@ -559,6 +559,10 @@
     "reason": "equivalent: the dropped case label falls to the never-default, which returns its switched value, i.e. the same state the case returned",
     "where": "apps/web/src/server/services/sweep/prefix-walk.ts:134:10 'finished' -> ''"
   },
+  "1i3wx79kyd": {
+    "reason": "equivalent: 'refused' is terminal, and the never default under it returns the same state",
+    "where": "plugins/bot-2ch-memory/scripts/flush-machine.ts:138:10 'refused' -> ''"
+  },
   "1i47fu4hh2n": {
     "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
     "where": "apps/web/src/server/services/post/writer.ts:81:16 { const _exhaustive: never = effect.kind; return _exhaustiv… -> {}"
@@ -758,6 +762,10 @@
   "1nto9804u6u": {
     "reason": "equivalent: URL.hostname ends in a numeric label only for an IPv4 address, and holds a bracket only for a whole IPv6 one",
     "where": "plugins/bot-2ch-memory/scripts/oauth-flow.ts:58:22 /^127\\.[0-9.]+$|^(?:.+\\.)?localhost\\.?$|^\\[::1\\]$/ -> /127\\.[0-9.]+$|^(?:.+\\.)?localhost\\.?$|^\\[::1\\]$/"
+  },
+  "1nw2d8smfuq": {
+    "reason": "equivalent: a placeholder entry has no id or mtime, so it names <stage>-<key>-undefined.jsonl, which does not exist; its rename is ENOENT and the claim moves on",
+    "where": "plugins/bot-2ch-memory/scripts/spool.ts:241:35 [] -> [\"Stryker was here!\"]"
   },
   "1nwrisgd3t6": {
     "reason": "never-default: window comes from MCP hot_threads / REST GET /api/hot args, validated by z.enum (hotWindowSchema) in social-params before it reaches windowTag; unreachable",
@@ -1106,6 +1114,10 @@
   "2290vb11mrh": {
     "reason": "equivalent: without the label an upsert falls to the never-default, which returns the same notice",
     "where": "apps/web/src/server/services/realtime/board-batch.ts:149:10 'upsert' -> ''"
+  },
+  "22idi2tv80a": {
+    "reason": "unreachable: runClaim gives an outcome with every nothingToClaim and postFailed with every recordRefused; the fallback only satisfies the nullable type",
+    "where": "plugins/bot-2ch-memory/scripts/flush.ts:191:66 { kind: 'nothing' } -> {}"
   },
   "22lny6iogi3": {
     "reason": "equivalent: Hono registers a sub-app route path of empty string the same as slash, so the mounted path is unchanged",
@@ -1603,6 +1615,10 @@
     "reason": "equivalent: live is a Set of the branch names git listed (strings), so live.has(null) is always false; the null check only narrows branch to string for the type",
     "where": "plugins/bot-2ch-memory/scripts/checkout.ts:38:111 checkout.branch !== null -> true"
   },
+  "4lqzp3uf4j": {
+    "reason": "equivalent: only an http error has a status and only a tool error has a code, so the comparison beside it is false for every other kind; the check only narrows ToolError for TypeScript",
+    "where": "plugins/bot-2ch-memory/scripts/flush.ts:93:55 error.kind === 'tool' -> true"
+  },
   "4t95r7uvvz": {
     "reason": "never-default: the walk / file-object state, event and effect are built by the sweep drivers (prefix-walk run(), fromListing, fx) and the upload path, never taken raw from public input; unreachable",
     "where": "apps/web/src/server/services/attachment/file-sweep.ts:18:16 { const _exhaustive: never = effect.kind; return _exhaustiv… -> {}"
@@ -1870,6 +1886,10 @@
   "dz84t832f9": {
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
     "where": "packages/domain/src/thread-lifecycle.ts:88:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
+  },
+  "e3ham827zr": {
+    "reason": "equivalent: only an http error has a status and only a tool error has a code, so the comparison beside it is false for every other kind; the check only narrows ToolError for TypeScript",
+    "where": "plugins/bot-2ch-memory/scripts/flush.ts:95:78 error.kind === 'tool' -> true"
   },
   "ebxq2arykk": {
     "reason": "never-default: the effect comes only from fx() of text-erasure.ts, whose union has the one kind; unreachable",
@@ -2195,6 +2215,10 @@
     "reason": "equivalent: a non-string frame (ArrayBuffer / Blob) stringifies to '[object ...]', which JSON.parse rejects, so decodeRoomMessage still returns undefined",
     "where": "apps/web/src/server/services/realtime/wire.ts:65:7 typeof data !== 'string' -> false"
   },
+  "n6wylxkldl": {
+    "reason": "equivalent: only an http error has a status and only a tool error has a code, so the comparison beside it is false for every other kind; the check only narrows ToolError for TypeScript",
+    "where": "plugins/bot-2ch-memory/scripts/flush.ts:93:4 error.kind === 'http' -> true"
+  },
   "nex5zawupc": {
     "reason": "never-default: the switched CallState / CallEvent / CallEffect is built only by portal-call.ts and the mcp.ts performer from typed branches; no input reaches the default",
     "where": "plugins/bot-2ch-memory/scripts/portal-call.ts:125:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
@@ -2346,6 +2370,10 @@
   "sve8nnifzu": {
     "reason": "never-default: sort / direction / order / search sort reach the services only from MCP args and REST queries parsed by the z.enum schemas in packages/domain/src/read-params.ts (or are built internally); unreachable",
     "where": "apps/web/src/server/services/thread/index.ts:161:16 { const _exhaustive: never = sort; return _exhaustive; } -> {}"
+  },
+  "sya0krxukj": {
+    "reason": "unreachable: runClaim gives an outcome with every nothingToClaim and postFailed with every recordRefused; the fallback only satisfies the nullable type",
+    "where": "plugins/bot-2ch-memory/scripts/flush.ts:191:74 'nothing' -> ''"
   },
   "t02z5ns2vy": {
     "reason": "equivalent: the never-default of an exhaustive switch over a closed union (ProbeResult, PushEvent, the upsert outcome) is unreachable; the type checker proves every case is handled",
