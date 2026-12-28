@@ -58,7 +58,7 @@ describe('appendEvent', () => {
 
   it.runIf(isPOSIX)('creates the thread cache data dir 0700', async () => {
     const nested = join(dataDir, 'cache');
-    await createFileThreadCache(nodeFS, nested).set('o/r', { threadID: 'th_1', part: 1 });
+    await createFileThreadCache(nodeFS, nested, 'memory').set('o/r', { threadID: 'th_1', part: 1 });
     expect(statSync(nested).mode & 0o777).toBe(0o700);
   });
 
@@ -821,38 +821,64 @@ describe('restore and discard', () => {
 });
 
 describe('createFileThreadCache', () => {
+  const BOARD = 'memory';
+
   it('returns null for an unknown key and when threads.json is missing', async () => {
-    expect(await createFileThreadCache(nodeFS, dataDir).get('o/r')).toBeNull();
+    expect(await createFileThreadCache(nodeFS, dataDir, BOARD).get('o/r')).toBeNull();
   });
 
   it('persists refs in threads.json across instances', async () => {
-    await createFileThreadCache(nodeFS, dataDir).set('o/r', { threadID: 'T1', part: 1 });
-    await createFileThreadCache(nodeFS, dataDir).set('o/s', { threadID: 'T9', part: 2 });
-    const cache = createFileThreadCache(nodeFS, dataDir);
+    await createFileThreadCache(nodeFS, dataDir, BOARD).set('o/r', { threadID: 'T1', part: 1 });
+    await createFileThreadCache(nodeFS, dataDir, BOARD).set('o/s', { threadID: 'T9', part: 2 });
+    const cache = createFileThreadCache(nodeFS, dataDir, BOARD);
     expect(await cache.get('o/r')).toEqual({ threadID: 'T1', part: 1 });
     expect(await cache.get('o/s')).toEqual({ threadID: 'T9', part: 2 });
-    expect(JSON.parse(readFileSync(join(dataDir, 'threads.json'), 'utf8'))).toEqual({ 'o/r': { threadID: 'T1', part: 1 }, 'o/s': { threadID: 'T9', part: 2 } });
+    expect(JSON.parse(readFileSync(join(dataDir, 'threads.json'), 'utf8'))).toEqual({ 'memory#o/r': { threadID: 'T1', part: 1 }, 'memory#o/s': { threadID: 'T9', part: 2 } });
     expect(readdirSync(dataDir)).toEqual(['threads.json']);
   });
 
   it('deletes one key and keeps the others', async () => {
-    const cache = createFileThreadCache(nodeFS, dataDir);
+    const cache = createFileThreadCache(nodeFS, dataDir, BOARD);
     await cache.set('o/r', { threadID: 'T1', part: 1 });
     await cache.set('o/s', { threadID: 'T2', part: 1 });
     await cache.delete('o/r');
     await cache.delete('o/missing');
-    expect(await createFileThreadCache(nodeFS, dataDir).get('o/r')).toBeNull();
-    expect(JSON.parse(readFileSync(join(dataDir, 'threads.json'), 'utf8'))).toEqual({ 'o/s': { threadID: 'T2', part: 1 } });
+    expect(await createFileThreadCache(nodeFS, dataDir, BOARD).get('o/r')).toBeNull();
+    expect(JSON.parse(readFileSync(join(dataDir, 'threads.json'), 'utf8'))).toEqual({ 'memory#o/s': { threadID: 'T2', part: 1 } });
+  });
+
+  it('keeps the thread of each board apart', async () => {
+    const cache = createFileThreadCache(nodeFS, dataDir, BOARD);
+    const other = createFileThreadCache(nodeFS, dataDir, 'other');
+    await cache.set('o/r', { threadID: 'T1', part: 1 });
+    expect(await other.get('o/r')).toBeNull();
+    await other.set('o/r', { threadID: 'T2', part: 1 });
+    await other.delete('o/r');
+    expect([await cache.get('o/r'), await other.get('o/r')]).toEqual([{ threadID: 'T1', part: 1 }, null]);
+  });
+
+  it('does not use an entry that names no board, and leaves it to the version that wrote it', async () => {
+    writeFileSync(join(dataDir, 'threads.json'), JSON.stringify({ 'o/r': { threadID: 'T0', part: 1 } }));
+    const cache = createFileThreadCache(nodeFS, dataDir, BOARD);
+    expect(await cache.get('o/r')).toBeNull();
+    await cache.set('o/r', { threadID: 'T1', part: 1 });
+    expect(JSON.parse(readFileSync(join(dataDir, 'threads.json'), 'utf8'))).toEqual({ 'o/r': { threadID: 'T0', part: 1 }, 'memory#o/r': { threadID: 'T1', part: 1 } });
+  });
+
+  it.runIf(isPOSIX)('is written owner-only, also into a data dir others can enter', async () => {
+    chmodSync(dataDir, 0o755);
+    await createFileThreadCache(nodeFS, dataDir, BOARD).set('o/r', { threadID: 'T1', part: 1 });
+    expect(statSync(join(dataDir, 'threads.json')).mode & 0o777).toBe(0o600);
   });
 
   it('swallows a failed delete', async () => {
     const file = join(dataDir, 'file');
     writeFileSync(file, '');
-    await expect(createFileThreadCache(nodeFS, file).delete('o/r')).resolves.toBeUndefined();
+    await expect(createFileThreadCache(nodeFS, file, BOARD).delete('o/r')).resolves.toBeUndefined();
   });
 
   it('overwrites the ref of a key', async () => {
-    const cache = createFileThreadCache(nodeFS, dataDir);
+    const cache = createFileThreadCache(nodeFS, dataDir, BOARD);
     await cache.set('o/r', { threadID: 'T1', part: 1 });
     await cache.set('o/r', { threadID: 'T2', part: 2 });
     expect(await cache.get('o/r')).toEqual({ threadID: 'T2', part: 2 });
@@ -860,13 +886,13 @@ describe('createFileThreadCache', () => {
 
   it('creates the data dir when it is missing', async () => {
     const nested = join(dataDir, 'a', 'b');
-    await createFileThreadCache(nodeFS, nested).set('o/r', { threadID: 'T1', part: 1 });
-    expect(await createFileThreadCache(nodeFS, nested).get('o/r')).toEqual({ threadID: 'T1', part: 1 });
+    await createFileThreadCache(nodeFS, nested, BOARD).set('o/r', { threadID: 'T1', part: 1 });
+    expect(await createFileThreadCache(nodeFS, nested, BOARD).get('o/r')).toEqual({ threadID: 'T1', part: 1 });
   });
 
   it('reads an unreadable threads.json as empty and replaces it on set', async () => {
     writeFileSync(join(dataDir, 'threads.json'), '{not json');
-    const cache = createFileThreadCache(nodeFS, dataDir);
+    const cache = createFileThreadCache(nodeFS, dataDir, BOARD);
     expect(await cache.get('o/r')).toBeNull();
     await cache.set('o/r', { threadID: 'T1', part: 1 });
     expect(await cache.get('o/r')).toEqual({ threadID: 'T1', part: 1 });
@@ -879,35 +905,35 @@ describe('createFileThreadCache', () => {
     ['a number', 5],
   ])('reads %s as empty', async (_name, value) => {
     writeFileSync(join(dataDir, 'threads.json'), JSON.stringify(value));
-    expect(await createFileThreadCache(nodeFS, dataDir).get('0')).toBeNull();
+    expect(await createFileThreadCache(nodeFS, dataDir, BOARD).get('0')).toBeNull();
   });
 
   it('ignores malformed entries and inherited keys', async () => {
     writeFileSync(
       join(dataDir, 'threads.json'),
       JSON.stringify({
-        ok: { threadID: 'T1', part: 1 },
-        noID: { part: 1 },
-        badID: { threadID: 1, part: 1 },
-        zero: { threadID: 'T', part: 0 },
-        fraction: { threadID: 'T', part: 1.5 },
-        text: { threadID: 'T', part: '2' },
-        list: ['T', 1],
-        str: 'T1',
-        none: null,
+        'memory#ok': { threadID: 'T1', part: 1 },
+        'memory#noID': { part: 1 },
+        'memory#badID': { threadID: 1, part: 1 },
+        'memory#zero': { threadID: 'T', part: 0 },
+        'memory#fraction': { threadID: 'T', part: 1.5 },
+        'memory#text': { threadID: 'T', part: '2' },
+        'memory#list': ['T', 1],
+        'memory#str': 'T1',
+        'memory#none': null,
       }),
     );
-    const cache = createFileThreadCache(nodeFS, dataDir);
+    const cache = createFileThreadCache(nodeFS, dataDir, BOARD);
     expect(await cache.get('ok')).toEqual({ threadID: 'T1', part: 1 });
     for (const key of ['noID', 'badID', 'zero', 'fraction', 'text', 'list', 'str', 'none', 'constructor', 'toString']) expect(await cache.get(key)).toBeNull();
     await cache.set('new', { threadID: 'T2', part: 2 });
-    expect(JSON.parse(readFileSync(join(dataDir, 'threads.json'), 'utf8'))).toEqual({ ok: { threadID: 'T1', part: 1 }, new: { threadID: 'T2', part: 2 } });
+    expect(JSON.parse(readFileSync(join(dataDir, 'threads.json'), 'utf8'))).toEqual({ 'memory#ok': { threadID: 'T1', part: 1 }, 'memory#new': { threadID: 'T2', part: 2 } });
   });
 
   it('swallows a failed write', async () => {
     const file = join(dataDir, 'file');
     writeFileSync(file, '');
-    const cache = createFileThreadCache(nodeFS, file);
+    const cache = createFileThreadCache(nodeFS, file, BOARD);
     await expect(cache.set('o/r', { threadID: 'T1', part: 1 })).resolves.toBeUndefined();
     expect(await cache.get('o/r')).toBeNull();
   });

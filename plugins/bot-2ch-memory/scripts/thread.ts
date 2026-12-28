@@ -12,6 +12,9 @@ export type ThreadCache = {
   readonly delete: (key: string) => Promise<void>;
 };
 
+/** What stands for a project's thread on one board: a slug holds no `#`. */
+export const onBoard = (board: string, key: string): string => `${board}#${key}`;
+
 /** The board lists more threads than the lookup reads, and none so far has the exact title. */
 export type LookupError = ToolError | { readonly kind: 'listingIncomplete'; readonly message: string };
 
@@ -63,7 +66,8 @@ const highest = (parts: readonly Part[]): Part | undefined => parts.reduce<Part 
 
 // A deleted thread still owns its key (create_thread answers it as a duplicate), so the next one is keyed past it.
 // An archived one is still listed, so the usual key for the next Part is already new.
-const threadKey = (key: string, part: number, deleted: string | null): string => `mem-thread-${sha16(key)}-${part}${deleted === null ? '' : `-${sha16(deleted)}`}`;
+// The same goes for a thread on another board, so the key names the board.
+const threadKey = (board: string, key: string, part: number, deleted: string | null): string => `mem-thread-${sha16(onBoard(board, key))}-${part}${deleted === null ? '' : `-${sha16(deleted)}`}`;
 
 const deletedOf = (past: Past | null, parts: readonly Part[]): string | null => (past?.reason === 'gone' && !parts.some((part) => part.threadID === past.threadID) ? past.threadID : null);
 
@@ -106,7 +110,7 @@ const createThread = async (client: MCPClient, board: string, author: string, ke
     title: titleOf(key, part),
     author,
     body: firstPostBody(key),
-    idempotency_key: threadKey(key, part, deleted),
+    idempotency_key: threadKey(board, key, part, deleted),
   });
   if (!created.ok) return created;
   const threadID = isRecord(created.value) ? created.value['thread_id'] : undefined;

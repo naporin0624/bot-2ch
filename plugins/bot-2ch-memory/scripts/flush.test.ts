@@ -14,7 +14,7 @@ import { failureEvent, isTransient, postFailureEvent, runFlush, type FlushDeps, 
 import type { MCPClient, ToolError } from './mcp.ts';
 import { MAX_NOTES } from './request-notes.ts';
 import { err, ok, type Result } from './result.ts';
-import { appendEvent, appendMeta, claim, REFUSED_RETRY_MS, STALE_FLUSH_MS } from './spool.ts';
+import { appendEvent, appendMeta, claim, createFileThreadCache, REFUSED_RETRY_MS, STALE_FLUSH_MS } from './spool.ts';
 import type { RunError } from './platform.ts';
 import type { Summarizer } from './summarize.ts';
 import type { ThreadCache, ThreadRef } from './thread.ts';
@@ -33,7 +33,8 @@ const SENT_KEY = 'mem-s1-1000';
 const PENDING = 'pending-964584196b5c2751-';
 const FLUSHING = 'flushing-964584196b5c2751-';
 const SESSION = 'session-964584196b5c2751-';
-const KEY_HASH = '964584196b5c2751';
+// sha256('agent-memory#o/r') in hex, first 16 characters
+const KEY_HASH = '9ffc3daa27380353';
 const sha16 = (text: string): string => createHash('sha256').update(text).digest('hex').slice(0, 16);
 const meta: DigestMeta = { sessionID: 's1', agent: 'claude-code', model: 'opus', home: '/home/u' };
 const events: SpoolEvent[] = [
@@ -579,6 +580,25 @@ describe('runFlush', () => {
     ]);
     expect(await cache.get(KEY)).toEqual({ threadID: 'T9', part: 1 });
     expect(spoolFiles()).toEqual([]);
+  });
+
+  // As the board does, create_thread answers a key it knows with the thread made then, whichever board the call names.
+  it('writes to the thread of the configured board after the board was changed, and back to the first one', async () => {
+    const threads = new Map<unknown, { readonly id: string; readonly board: unknown; readonly title: unknown }>();
+    const { calls, client } = fakeClient(({ name, args }) => {
+      if (name === 'list_threads') return ok({ threads: [...threads.values()].filter(({ board }) => board === args['board']).map(({ id, title }) => ({ id, title, state: 'open' })) });
+      if (name !== 'create_thread') return ok({});
+      const made = threads.get(args['idempotency_key']) ?? { id: `T-${String(args['board'])}`, board: args['board'], title: args['title'] };
+      threads.set(args['idempotency_key'], made);
+      return ok({ thread_id: made.id });
+    });
+    const flushTo = async (board: string): Promise<unknown> => {
+      await spool();
+      await runFlush(depsWith(client, createFileThreadCache(nodeFS, dataDir, board), { board }));
+      return calls.at(-1)?.args['thread_id'];
+    };
+    expect([await flushTo('board-a'), await flushTo('board-b'), await flushTo('board-a')]).toEqual(['T-board-a', 'T-board-b', 'T-board-a']);
+    expect(calls.filter(({ name }) => name === 'create_thread')).toHaveLength(2);
   });
 
   it('gets past a deleted thread that its key still names when nothing is cached', async () => {

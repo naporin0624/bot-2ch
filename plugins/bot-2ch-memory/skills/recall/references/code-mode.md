@@ -7,6 +7,7 @@
 - 読み取りだけに使う。`post` などの書き込みは、client が確認を出せるように普通のツールで呼ぶ
 - 中の 1 回ずつが回数制限に数えられる（`search` は 1 分に 30 回）。失敗した呼び出しは throw し、`JSON.parse(error.message)` に `code` と `retry_after_ms` がある
 - 結果は約 24,000 文字で切られる。どちらの例も件数（`total`）を返す。欲しいものが `items` に無く、`total` が `shown` より多いときは、切り捨てた中にあるかもしれないので絞り方を変える
+- `search` は、書き出しがほぼ同じレスを 1 件にまとめて返す。`similar` は、そのヒットにまとめられた同じスレのレス番号（`nos`）と件数（`count`）。`total` はまとめたあとの件数なので、記録はその分だけ多い。`similar` のレスも続きが違うことがあるので、要るものは `read_post` で読む
 
 ## 言い回しを変えて探す
 
@@ -17,14 +18,22 @@
   const seen = new Map();
   for (const hit of pages.flatMap((page) => page.hits)) {
     const key = `${hit.thread_id}#${hit.no}`;
-    const entry = seen.get(key) ?? { hit, found: 0 };
+    const entry = seen.get(key) ?? { hit, found: 0, similar: new Set() };
     entry.found += 1;
+    for (const no of hit.similar?.nos ?? []) entry.similar.add(no);
     seen.set(key, entry);
   }
   const items = [...seen.values()]
     .sort((a, b) => b.found - a.found)
     .slice(0, 10)
-    .map(({ hit, found }) => ({ thread_id: hit.thread_id, no: hit.no, title: hit.title, found, excerpt: hit.excerpt }));
+    .map(({ hit, found, similar }) => ({
+      thread_id: hit.thread_id,
+      no: hit.no,
+      title: hit.title,
+      found,
+      excerpt: hit.excerpt,
+      ...(similar.size === 0 ? {} : { similar: { count: similar.size, nos: [...similar].sort((a, b) => a - b) } }),
+    }));
   return { total: seen.size, shown: items.length, items };
 }
 ```
