@@ -1,4 +1,5 @@
 import { ChartFrame, chartSeriesColor } from '../chart-frame';
+import { LABEL_GAP } from '../_chart-svg/plot-layout';
 import * as styles from '../_chart-svg/styles.css';
 import type { XLabelAngle } from '../_chart-svg/time-axis';
 import { XTickLabel } from '../_chart-svg/x-tick-label';
@@ -23,7 +24,7 @@ export const LineChart = ({ title, unit, series, timeZone, xLabelAngle }: LineCh
         {model.yTicks.map((tick) => (
           <g key={tick.label}>
             <line x1={left} x2={width - right} y1={tick.y} y2={tick.y} className={styles.gridLine} />
-            <text x={left - 6} y={tick.y} textAnchor="end" dominantBaseline="middle" className={styles.tickText}>
+            <text x={left - LABEL_GAP} y={tick.y} textAnchor="end" dominantBaseline="middle" className={styles.tickText}>
               {tick.label}
             </text>
           </g>

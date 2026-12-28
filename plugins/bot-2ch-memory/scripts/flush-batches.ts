@@ -12,9 +12,9 @@ export type BatchDeps = {
   readonly windowMS: number;
 };
 
-const shouldContinue = (outcome: FlushOutcome): boolean => outcome.kind === 'posted' || outcome.kind === 'empty';
+const shouldContinue = (outcome: FlushOutcome): boolean => outcome.kind === 'posted' || outcome.kind === 'empty' || outcome.kind === 'refused';
 
-// A batch that posted or held nothing may have a newer one behind it; a failure waits for the next Stop.
+// A batch that posted, held nothing or was refused may have another behind it; a failure waits for the next Stop.
 const flushFrom = async (deps: BatchDeps, left: number): Promise<void> => {
   if (left === 0 || deps.now() - deps.startedAt >= deps.windowMS) return;
   const outcome = await deps.flush();

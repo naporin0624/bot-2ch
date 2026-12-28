@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { render } from 'vitest-browser-react';
 import { page } from 'vitest/browser';
 import { LineChart } from './index';
+import { textsOutside } from '../_test/svg-overflow';
 import '../_test/styles.css';
 
 const T0 = Date.UTC(2026, 11, 20, 0, 0, 0);
@@ -39,6 +40,32 @@ describe('LineChart', () => {
     expect(svg.innerHTML).not.toMatch(/NaN/);
     const [negative, positive] = [...svg.querySelectorAll('circle')].map((dot) => Number(dot.getAttribute('cy')));
     expect(negative).toBeGreaterThan(positive ?? Infinity);
+  });
+
+  it.each([
+    ['0 to 9,000', 0, 9000],
+    ['0 to 120,000', 0, 120_000],
+    ['−1,000 to 1,000', -1000, 1000],
+    ['0 to 1e20', 0, 1e20],
+    ['−1.7e308 to 1.7e308', -1.7e308, 1.7e308],
+  ])('keeps every label inside the svg for %s', async (_name, low, high) => {
+    await renderChart([
+      { t: T0, v: low },
+      { t: T0 + HOUR, v: high },
+    ]);
+    const svg = page.getByRole('img', { name: '勢い' }).element();
+    expect(textsOutside(svg)).toEqual([]);
+  });
+
+  it('labels a domain of several years with a different date per tick', async () => {
+    await renderChart([
+      { t: Date.UTC(2023, 3, 1), v: 1 },
+      { t: Date.UTC(2026, 11, 1), v: 4 },
+    ]);
+    const svg = page.getByRole('img', { name: '勢い' }).element();
+    const dates = [...svg.querySelectorAll('text')].map((text) => text.textContent ?? '').filter((text) => text.includes('/'));
+    expect(dates).toEqual(['2024/01/01', '2025/01/01', '2026/01/01']);
+    expect(textsOutside(svg)).toEqual([]);
   });
 
   it('renders tick text in the display zone and readable at phone width', async () => {

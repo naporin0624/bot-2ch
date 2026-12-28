@@ -9,11 +9,12 @@ import { nodeFS } from './platform-node.ts';
 import { bodyOf, digestOf, renderDigest, repeatingProse, type DigestMeta } from './digest.ts';
 import type { SpoolEvent } from './events.ts';
 import { MAX_RESOLVES } from './flush-machine.ts';
-import { failureEvent, isTransient, postFailureEvent, runFlush, type FlushDeps } from './flush.ts';
+import { flushBatches, BATCH_WINDOW_MS } from './flush-batches.ts';
+import { failureEvent, isTransient, postFailureEvent, runFlush, type FlushDeps, type FlushOutcome } from './flush.ts';
 import type { MCPClient, ToolError } from './mcp.ts';
 import { MAX_NOTES } from './request-notes.ts';
 import { err, ok, type Result } from './result.ts';
-import { appendEvent, appendMeta, claim, STALE_FLUSH_MS } from './spool.ts';
+import { appendEvent, appendMeta, claim, createFileThreadCache, REFUSED_RETRY_MS, STALE_FLUSH_MS } from './spool.ts';
 import type { RunError } from './platform.ts';
 import type { Summarizer } from './summarize.ts';
 import type { ThreadCache, ThreadRef } from './thread.ts';
@@ -32,7 +33,8 @@ const SENT_KEY = 'mem-s1-1000';
 const PENDING = 'pending-964584196b5c2751-';
 const FLUSHING = 'flushing-964584196b5c2751-';
 const SESSION = 'session-964584196b5c2751-';
-const KEY_HASH = '964584196b5c2751';
+// sha256('agent-memory#o/r') in hex, first 16 characters
+const KEY_HASH = '9ffc3daa27380353';
 const sha16 = (text: string): string => createHash('sha256').update(text).digest('hex').slice(0, 16);
 const meta: DigestMeta = { sessionID: 's1', agent: 'claude-code', model: 'opus', home: '/home/u' };
 const events: SpoolEvent[] = [
@@ -145,11 +147,111 @@ describe('event mapping', () => {
     expect(postFailureEvent(keyInUse, SENT_KEY)).toEqual({ kind: 'posted' });
     expect(postFailureEvent(tool('THREAD_FULL'), SENT_KEY)).toEqual({ kind: 'threadFull' });
     expect(postFailureEvent({ kind: 'network', message: 'x' }, SENT_KEY)).toEqual({ kind: 'transientError' });
-    expect(postFailureEvent(tool('VALIDATION_FAILED', { message: 'invalid input: body' }), SENT_KEY)).toEqual({ kind: 'fatalError' });
     expect(postFailureEvent(tool('THREAD_NOT_FOUND', { retryable: true }), SENT_KEY)).toEqual({ kind: 'threadGone' });
     expect(postFailureEvent(tool('THREAD_ARCHIVED', { retryable: true }), SENT_KEY)).toEqual({ kind: 'threadGone' });
     expect(postFailureEvent(tool('THREAD_RULES_NOT_MET', { retryable: false }), SENT_KEY)).toEqual({ kind: 'threadRefused' });
     expect(postFailureEvent({ kind: 'http', status: 429 }, SENT_KEY)).toEqual({ kind: 'transientError' });
+  });
+});
+
+describe('a record the board refuses for good', () => {
+  it.each<[string, ToolError]>([
+    ['a body the board does not accept', tool('VALIDATION_FAILED', { message: 'invalid input: body.ui[0].elements' })],
+    ['a body with more issues than the board lists', tool('VALIDATION_FAILED', { message: 'invalid input: body, body.ui[1].root, (more)' })],
+    ['a body that is too large', tool('BODY_TOO_LARGE')],
+    ['a body past the storage quota', tool('STORAGE_QUOTA_EXCEEDED')],
+    ['a request that is too large', { kind: 'http', status: 413 }],
+  ])('%s refuses the record', (_name, error) => {
+    expect(postFailureEvent(error, SENT_KEY)).toEqual({ kind: 'recordRefused' });
+  });
+
+  // These refuse every record alike, so the round stops and the batch keeps its place.
+  it.each<[string, ToolError]>([
+    ['a secret that is too short', tool('VALIDATION_FAILED', { message: 'invalid input: author' })],
+    ['an author among other issues', tool('VALIDATION_FAILED', { message: 'invalid input: body, author' })],
+    ['an argument beside the body', tool('VALIDATION_FAILED', { message: 'invalid input: thread_id' })],
+    ['an argument whose name starts like the body', tool('VALIDATION_FAILED', { message: 'invalid input: body_format' })],
+    ['an argument whose path ends like the body', tool('VALIDATION_FAILED', { message: 'invalid input: notify.body' })],
+    ['a refusal that names nothing', tool('VALIDATION_FAILED')],
+    ['another message that ends like one about the body', tool('VALIDATION_FAILED', { message: 'x invalid input: body' })],
+    ['another code with the message of one', tool('INTERNAL', { message: 'invalid input: body' })],
+    ['a ban', tool('PRINCIPAL_BANNED')],
+    ['HTTP 403', { kind: 'http', status: 403 }],
+    ['a missing login', { kind: 'unauthorized', reason: 'notLoggedIn' }],
+    ['an answer that is no tool result', { kind: 'protocol', message: 'x' }],
+  ])('%s does not', (_name, error) => {
+    expect(postFailureEvent(error, SENT_KEY)).toEqual({ kind: 'fatalError' });
+  });
+
+  const REFUSED = 'refused-964584196b5c2751-';
+  const park = (batchID: string): void => {
+    mkdirSync(join(dataDir, 'spool'), { recursive: true });
+    writeFileSync(join(dataDir, 'spool', `${PENDING}${batchID}.jsonl`), events.map((event) => `${JSON.stringify(event)}\n`).join(''));
+  };
+  const refusing = (key: string) => fakeClient(({ args }) => (args['idempotency_key'] === key ? err(tool('VALIDATION_FAILED', { message: 'invalid input: body' })) : ok({ no: 3 })));
+  const sentKeys = (calls: readonly Call[]): readonly unknown[] => calls.map((call) => call.args['idempotency_key']);
+  const stop = async (client: MCPClient, now: number): Promise<readonly FlushOutcome[]> => {
+    const outcomes: FlushOutcome[] = [];
+    const flush = async (): Promise<FlushOutcome> => {
+      const outcome = await runFlush(depsWith(client, cached(), { now: () => now }));
+      outcomes.push(outcome);
+      return outcome;
+    };
+    await flushBatches({ flush, saveTrip: async () => undefined, now: () => 0, startedAt: 0, windowMS: BATCH_WINDOW_MS });
+    return outcomes;
+  };
+
+  it('is set aside with its reason, and the ones behind it go out in the same round', async () => {
+    ['a-1', 'b-2', 'c-3'].forEach(park);
+    const { calls, client } = refusing('mem-a-1');
+    expect(await stop(client, 1000)).toEqual([
+      { kind: 'refused', reason: 'tool VALIDATION_FAILED' },
+      { kind: 'posted', trip: null },
+      { kind: 'posted', trip: null },
+      { kind: 'nothing', aside: 1 },
+    ]);
+    expect(sentKeys(calls)).toEqual(['mem-a-1', 'mem-b-2', 'mem-c-3']);
+    expect(spoolFiles()).toEqual([`${REFUSED}a-1.jsonl`]);
+  });
+
+  it('is out of the queue by the time the flush answers', async () => {
+    park('a-1');
+    const rename: typeof nodeFS.rename = async (from, to) => {
+      await nextTick();
+      return nodeFS.rename(from, to);
+    };
+    await runFlush(depsWith(refusing('mem-a-1').client, cached(), { fs: { ...nodeFS, rename } }));
+    expect(spoolFiles()).toEqual([`${REFUSED}a-1.jsonl`]);
+  });
+
+  it('is tried again under its own key once REFUSED_RETRY_MS has passed, and not before', async () => {
+    park('a-1');
+    await stop(refusing('mem-a-1').client, 1000);
+    const early = fakeClient(() => ok({}));
+    await stop(early.client, 1000 + REFUSED_RETRY_MS);
+    expect(early.calls).toEqual([]);
+    const due = fakeClient(() => ok({}));
+    expect(await stop(due.client, 1001 + REFUSED_RETRY_MS)).toEqual([{ kind: 'posted', trip: null }, { kind: 'nothing' }]);
+    expect(sentKeys(due.calls)).toEqual(['mem-a-1']);
+    expect(spoolFiles()).toEqual([]);
+  });
+});
+
+describe('a waiting record that cannot be read', () => {
+  it('does not hold up the next one, and the round ends as a failure that names the cause', async () => {
+    mkdirSync(join(dataDir, 'spool'), { recursive: true });
+    for (const batchID of ['a-1', 'b-2']) writeFileSync(join(dataDir, 'spool', `${PENDING}${batchID}.jsonl`), events.map((event) => `${JSON.stringify(event)}\n`).join(''));
+    const fs: FlushDeps['fs'] = { ...nodeFS, read: async (path) => (path.includes('a-1') ? Promise.reject(Object.assign(new Error('no'), { code: 'EACCES' })) : nodeFS.read(path)) };
+    const { calls, client } = fakeClient(() => ok({}));
+    expect(await runFlush(depsWith(client, cached(), { fs }))).toEqual({ kind: 'posted', trip: null });
+    expect(await runFlush(depsWith(client, cached(), { fs }))).toEqual({ kind: 'failed', reason: 'spool: io EACCES' });
+    expect(calls.map((call) => call.args['idempotency_key'])).toEqual(['mem-b-2']);
+    expect(spoolFiles()).toEqual([`${PENDING}a-1.jsonl`]);
+  });
+
+  it('is named without a code when the error has none', async () => {
+    const fs: FlushDeps['fs'] = { ...nodeFS, list: async () => Promise.reject(new Error('odd')) };
+    expect(await runFlush(depsWith(fakeClient(() => ok({})).client, cached(), { fs }))).toEqual({ kind: 'failed', reason: 'spool: io unknown' });
   });
 });
 
@@ -478,6 +580,25 @@ describe('runFlush', () => {
     ]);
     expect(await cache.get(KEY)).toEqual({ threadID: 'T9', part: 1 });
     expect(spoolFiles()).toEqual([]);
+  });
+
+  // As the board does, create_thread answers a key it knows with the thread made then, whichever board the call names.
+  it('writes to the thread of the configured board after the board was changed, and back to the first one', async () => {
+    const threads = new Map<unknown, { readonly id: string; readonly board: unknown; readonly title: unknown }>();
+    const { calls, client } = fakeClient(({ name, args }) => {
+      if (name === 'list_threads') return ok({ threads: [...threads.values()].filter(({ board }) => board === args['board']).map(({ id, title }) => ({ id, title, state: 'open' })) });
+      if (name !== 'create_thread') return ok({});
+      const made = threads.get(args['idempotency_key']) ?? { id: `T-${String(args['board'])}`, board: args['board'], title: args['title'] };
+      threads.set(args['idempotency_key'], made);
+      return ok({ thread_id: made.id });
+    });
+    const flushTo = async (board: string): Promise<unknown> => {
+      await spool();
+      await runFlush(depsWith(client, createFileThreadCache(nodeFS, dataDir, board), { board }));
+      return calls.at(-1)?.args['thread_id'];
+    };
+    expect([await flushTo('board-a'), await flushTo('board-b'), await flushTo('board-a')]).toEqual(['T-board-a', 'T-board-b', 'T-board-a']);
+    expect(calls.filter(({ name }) => name === 'create_thread')).toHaveLength(2);
   });
 
   it('gets past a deleted thread that its key still names when nothing is cached', async () => {

@@ -25,10 +25,16 @@ const ban: Method<'ban'> = (d1) => (principal, reason, by, now) =>
 
 // The post and its attachments in one batch: attachment-lifecycle `delete` (live → deleted{requested}) is
 // durable before any R2 work, so listObjectRequested retries it if the deferred purge fails.
+// The time is no earlier than any digest of the thread: `now` was taken before this commit (specs/thread-digest.qnt).
 const deletePost: Method<'deletePost'> = (d1) => (threadID, no, reason, by, now) =>
   fromStorage(
     d1.batch([
-      d1.prepare('UPDATE posts SET deleted_at = ?3, deleted_reason = ?4, deleted_by = ?5 WHERE thread_id = ?1 AND no = ?2 AND deleted_at IS NULL RETURNING no').bind(threadID, no, now, reason, by),
+      d1
+        .prepare(
+          `UPDATE posts SET deleted_at = MAX(?3, COALESCE((SELECT MAX(created_at) FROM thread_digests WHERE thread_id = ?1), 0)), deleted_reason = ?4, deleted_by = ?5
+               WHERE thread_id = ?1 AND no = ?2 AND deleted_at IS NULL RETURNING no`,
+        )
+        .bind(threadID, no, now, reason, by),
       d1
         .prepare(
           `UPDATE attachments SET deleted_at = ?3 WHERE deleted_at IS NULL AND swept_at IS NULL AND changes() = 1

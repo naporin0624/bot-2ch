@@ -79,13 +79,13 @@ const toNewDigest = (deps: ThreadDigestServiceDeps, principal: Principal, { thre
 const attempt = (deps: ThreadDigestServiceDeps, digest: NewDigest): ResultAsync<WrittenDigest | null, WriteDigestError> => {
   const { threadID, author } = digest;
   return requireLive(deps, threadID)
-    .andThen(({ postCount }) => deps.digests.headOf(digest).map((head) => ({ decision: decideDigestWrite(head, { ...digest, postCount }), deleted: capDeleted(head.deleted) })))
+    .andThen(({ postCount }) => deps.digests.headOf(digest).map((head) => ({ decision: decideDigestWrite(head, { ...digest, postCount }), deleted: head.deleted })))
     .andThen(({ decision, deleted }): ResultAsync<WrittenDigest | null, WriteDigestError> => {
       switch (decision.kind) {
         case 'write':
-          return deps.digests.insert(digest, MAX_DIGEST_VERSIONS).map((version) => (version === null ? null : { version, author, duplicate: false, ...deleted }));
+          return deps.digests.insert(digest, MAX_DIGEST_VERSIONS).map((stored) => (stored === null ? null : { version: stored.version, author, duplicate: false, ...capDeleted(stored.deleted) }));
         case 'duplicate':
-          return okAsync({ version: decision.version, author, duplicate: true, ...deleted });
+          return okAsync({ version: decision.version, author, duplicate: true, ...capDeleted(deleted) });
         case 'removed':
           return errAsync(new ValidationError([{ path: 'body', message: `an administrator removed this very digest (version ${decision.version}); do not send it again` }]));
         case 'conflict':

@@ -7,7 +7,19 @@ import { fromPromise, fromThrowable, type Result } from './result.ts';
 import type { Gate } from './runtime.ts';
 import { fieldOf, isRecord, toIOError, type IOError } from './values.ts';
 
-export type LastFlushOutcome = 'posted' | 'empty' | 'failed' | 'not-recorded' | 'not-approved' | 'gate-off' | 'git-failed' | 'insecure-dir' | 'identity-failed' | 'bad-args' | 'unauthorized';
+export type LastFlushOutcome =
+  | 'posted'
+  | 'empty'
+  | 'failed'
+  | 'refused'
+  | 'not-recorded'
+  | 'not-approved'
+  | 'gate-off'
+  | 'git-failed'
+  | 'insecure-dir'
+  | 'identity-failed'
+  | 'bad-args'
+  | 'unauthorized';
 
 /** Who wrote a record: Codex's flush child, or Claude Code's mod. */
 export type LastFlushWriter = 'flush-child' | 'mod';
@@ -59,7 +71,7 @@ export const lastFlushFileOf = (dataDir: string): string => joinPath(dataDir, 'l
 export const reasonOf = (text: string): string => redact(text).replace(/\s+/g, ' ').trim().slice(0, REASON_MAX);
 
 // Only the kind and its status, code or reason: a message or a body could carry the post or a token.
-const errorOf = (error: ToolError | null): string => {
+export const errorOf = (error: ToolError | null): string => {
   if (error === null) return 'unknown';
   switch (error.kind) {
     case 'http':
@@ -98,16 +110,28 @@ const closedGateOf = (gate: Extract<FlushEnd, { readonly kind: 'gateClosed' }>['
   }
 };
 
+const asideNote = (count: number): string => (count === 0 ? '' : `; ${count} refused record(s) set aside, each tried again after a day`);
+
+type Flushed = Extract<FlushEnd, { readonly kind: 'flushed' }>;
+
+const failedOf = (reason: string | undefined, lastError: ToolError | null): Summary =>
+  lastError?.kind === 'unauthorized' ? { outcome: 'unauthorized', reason: errorOf(lastError) } : { outcome: 'failed', reason: reasonOf(`${reason ?? errorOf(lastError)}; ${RETRY}`) };
+
+// A run that did not reach the end of the queue knows only the records it set aside itself.
+const wentWellOf = (outcomes: readonly FlushOutcome[], posted: number): Summary => {
+  const refused = outcomes.filter((outcome) => outcome.kind === 'refused');
+  const last = outcomes.at(-1);
+  const note = asideNote(last?.kind === 'nothing' ? (last.aside ?? 0) : refused.length);
+  const [first] = refused;
+  if (first !== undefined) return { outcome: 'refused', reason: `${first.reason}${note}` };
+  return posted > 0 ? { outcome: 'posted', reason: `${posted} batch(es) posted${note}` } : { outcome: 'empty', reason: `nothing to post${note}` };
+};
+
 // A run that posted and then failed is a failure: its last batch still waits.
-const flushedOf = ({ key, outcomes, lastError }: Extract<FlushEnd, { readonly kind: 'flushed' }>): Summary => {
+const flushedOf = ({ key, outcomes, lastError }: Flushed): Summary => {
   const posted = outcomes.filter((outcome) => outcome.kind === 'posted').length;
   const last = outcomes.at(-1);
-  if (last?.kind === 'failed') {
-    return lastError?.kind === 'unauthorized'
-      ? { outcome: 'unauthorized', reason: errorOf(lastError), key, posted }
-      : { outcome: 'failed', reason: reasonOf(`${last.reason ?? errorOf(lastError)}; ${RETRY}`), key, posted };
-  }
-  return posted > 0 ? { outcome: 'posted', reason: `${posted} batch(es) posted`, key, posted } : { outcome: 'empty', reason: 'nothing to post', key, posted };
+  return { ...(last?.kind === 'failed' ? failedOf(last.reason, lastError) : wentWellOf(outcomes, posted)), key, posted };
 };
 
 const unspooledOf = ({ key, posted, unspooled }: Extract<FlushEnd, { readonly kind: 'unspooled' }>): Summary =>
@@ -140,7 +164,7 @@ export const flushOutcomeOf = (end: FlushEnd): Summary => {
 export const withUnspooled = (end: FlushEnd, unspooled: Unspooled | null): FlushEnd => {
   if (unspooled === null || end.kind !== 'flushed') return end;
   const { outcome, posted = 0 } = flushedOf(end);
-  return outcome === 'posted' || outcome === 'empty' ? { kind: 'unspooled', key: end.key, posted, unspooled } : end;
+  return outcome === 'posted' || outcome === 'empty' || outcome === 'refused' ? { kind: 'unspooled', key: end.key, posted, unspooled } : end;
 };
 
 export const lastFlushOf = (end: FlushEnd, at: Date, sessionID: string | undefined, writer: LastFlushWriter): LastFlush => {

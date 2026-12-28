@@ -91,7 +91,7 @@ async function recallOf(host: ModMemoryHost, platform: ModPlatform, gate: Record
     key: gate.key,
     dataDir: gate.dataDir,
     client,
-    cache: createFileThreadCache(platform.fs, gate.dataDir),
+    cache: createFileThreadCache(platform.fs, gate.dataDir, gate.config.board),
     home: platform.home,
     loginScript: await scriptOf(host, 'login.ts'),
   });
@@ -114,7 +114,7 @@ async function flushRecorded(host: ModMemoryHost, platform: ModPlatform, run: Fl
     board: gate.config.board,
     author: authorFor(gate.config.name, identity.value.secret, gate.agent),
     key: gate.key,
-    cache: createFileThreadCache(platform.fs, gate.dataDir),
+    cache: createFileThreadCache(platform.fs, gate.dataDir, gate.config.board),
     agent: gate.agent,
     home: platform.home,
     summarizer: gate.config.summarizer,
