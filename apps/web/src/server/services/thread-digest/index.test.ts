@@ -27,13 +27,13 @@ const hmac = async (message: string) => new Uint8Array(createHmac('sha256', 'pep
 const TRIP = formatTrip(new Uint8Array(createHmac('sha256', 'pepper').update(SECRET).digest()));
 const INPUT = { threadID: THREAD_ID, author: `bot#${SECRET}`, body: 'done >>2, >>1', coversTo: no(4), replaces: 2 };
 const AUTHOR = { name: 'bot', trip: TRIP };
-const HEAD = { currentVersion: 2, known: null, missing: [], deleted: [no(3)] };
+const HEAD = { currentVersion: 2, known: null, missing: [], deleted: [] };
 const STATUS: DigestStatus = { threadID: THREAD_ID, version: 2, coversTo: no(4), behind: 1, deletedNos: [], deletedOmitted: 0, author: { name: 'x', trip: 'AbCdEfGhIj' as Trip }, createdAt: NOW };
 
 const setup = () => {
   const digests = {
     headOf: vi.fn<ThreadDigestRepository['headOf']>(() => okAsync(HEAD)),
-    insert: vi.fn<ThreadDigestRepository['insert']>(() => okAsync(3)),
+    insert: vi.fn<ThreadDigestRepository['insert']>(() => okAsync({ version: 3, deleted: [no(3)] })),
     statusOf: vi.fn<ThreadDigestRepository['statusOf']>(() => okAsync([STATUS])),
     read: vi.fn<ThreadDigestRepository['read']>(() => okAsync({ ...STATUS, body: 'text' })),
     needing: vi.fn<ThreadDigestRepository['needing']>(() => okAsync([])),
@@ -97,9 +97,9 @@ describe('threadDigest.write', () => {
 
   it('answers a resend with its version, without writing', async () => {
     const { service, digests } = setup();
-    digests.headOf.mockReturnValue(okAsync({ currentVersion: 5, known: { version: 3, removed: false }, missing: [], deleted: [] }));
+    digests.headOf.mockReturnValue(okAsync({ currentVersion: 5, known: { version: 3, removed: false }, missing: [], deleted: [no(3)] }));
 
-    expect(await service.write(BOB, INPUT)).toEqual(ok({ version: 3, author: AUTHOR, duplicate: true, deletedNos: [], deletedOmitted: 0 }));
+    expect(await service.write(BOB, INPUT)).toEqual(ok({ version: 3, author: AUTHOR, duplicate: true, deletedNos: [3], deletedOmitted: 0 }));
     expect(digests.insert).not.toHaveBeenCalled();
   });
 

@@ -20,6 +20,15 @@ const isCode = (path: string): boolean => /\.(?:[cm]?tsx?|[cm]?jsx?|json|ya?ml)$
 
 const SERVER = startsWith('apps/web/src/server/', 'apps/web/src/db/', 'apps/web/test/workers/', 'apps/web/vitest.workers.config.ts');
 
+/** Only the smoke runs these as they are deployed: unit tests see parts of some, and the Workers tests have an entry of their own. */
+const WORKER_ENTRY: ReadonlySet<string> = new Set([
+  'apps/web/cloudflare.config.ts',
+  'apps/web/vite.config.ts',
+  'apps/web/src/config/deployment.ts',
+  'apps/web/src/router.tsx',
+  'apps/web/src/server.ts',
+]);
+
 const RULES: readonly Rule[] = [
   { steps: ['lint', 'deployment-values'], matches: () => true },
   { steps: ['typecheck', 'related-tests'], matches: isCode },
@@ -28,7 +37,7 @@ const RULES: readonly Rule[] = [
   // The mod runs inside Claude Code, which only `claude plugin test` (hooks/mod.test.tsx) stands in for.
   { steps: ['plugin-mod'], matches: (path) => startsWith('plugins/bot-2ch-memory/')(path) || path === 'scripts/plugin-test.ts' },
   { steps: ['workers'], matches: (path) => SERVER(path) || startsWith('packages/domain/', 'apps/web/src/realtime/')(path) },
-  { steps: ['smoke'], matches: (path) => SERVER(path) || path === 'apps/web/cloudflare.config.ts' },
+  { steps: ['smoke'], matches: (path) => SERVER(path) || WORKER_ENTRY.has(path) },
   // The smoke opens every ui kind in a browser.
   { steps: ['smoke'], matches: startsWith('scripts/smoke/', 'packages/ui/src/', 'packages/domain/src/ui-spec/', 'apps/web/src/ui-spec/', 'apps/web/src/features/markdown/') },
   { steps: ['ui-browser'], matches: startsWith('packages/ui/') },

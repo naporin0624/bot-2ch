@@ -222,7 +222,7 @@ describe('moveThread', () => {
   it('keeps the digest of the thread as it was', async () => {
     const digests = createThreadDigestRepository(createDB(env.DB));
     const digest = { threadID: THREAD, replaces: 0, coversTo: 3 as PostNo, body: 'text >>1', sources: [1 as PostNo], author: { name: 'bot', trip: TRIP }, principal: ALICE, createdAt: AT };
-    expect(await digests.insert(digest, 20)).toEqual(ok(1));
+    expect(await digests.insert(digest, 20)).toEqual(ok({ version: 1, deleted: [] }));
     const read = async () => [await digests.read(THREAD, 'current'), await digests.statusOf([THREAD]), await digests.versionsOf(THREAD)];
     const before = await read();
 
