@@ -18,6 +18,9 @@ export type NewDigest = {
   readonly createdAt: EpochMillis;
 };
 
+/** `deleted`: the covered posts that were deleted when the row was written. */
+export type StoredDigest = { readonly version: number; readonly deleted: readonly PostNo[] };
+
 export type DigestRemoval = {
   readonly threadID: ThreadID;
   readonly version: number | 'all';
@@ -30,7 +33,7 @@ export interface ThreadDigestRepository {
   /** What decides a write of this digest. */
   headOf(digest: NewDigest): Storage<DigestHead>;
   /** Stores it as the next version unless what `headOf` said no longer holds (null), then drops the readable versions past `cap`. */
-  insert(digest: NewDigest, cap: number): Storage<number | null>;
+  insert(digest: NewDigest, cap: number): Storage<StoredDigest | null>;
   /** The current digests of the threads that are live and have one. */
   statusOf(threadIDs: readonly ThreadID[]): Storage<readonly DigestStatus[]>;
   /** The live threads of the board with `least` or more posts its digest does not cover, the most first. */

@@ -1035,6 +1035,10 @@
     "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
     "where": "apps/web/src/server/services/thread/window.ts:22:14 { const _exhaustive: never = window; return _exhaustive; } -> {}"
   },
+  "1zpmg8kwxhc": {
+    "reason": "never-default: decideDigestWrite is the only maker of a DigestDecision and the switch handles its five kinds; not reachable from public input",
+    "where": "apps/web/src/server/services/thread-digest/index.ts:95:18 { const _exhaustive: never = decision; return _exhaustive; } -> {}"
+  },
   "1zx8t38avvy": {
     "reason": "never-default: sort comes from MCP hot_threads / REST GET /api/hot args, validated by z.enum (hotSortSchema) in social-params (the /hot and / URL params by hotSortSchema.safeParse) before it reaches here; unreachable",
     "where": "packages/domain/src/hot.ts:53:14 { const _exhaustive: never = sort; return _exhaustive; } -> {}"
@@ -1698,10 +1702,6 @@
   "7ua7vc87lf": {
     "reason": "equivalent: a failed read or parse has no value, which decodes and parses to no entries as well",
     "where": "plugins/bot-2ch-memory/scripts/project-cache.ts:42:10 read.ok -> true"
-  },
-  "86ygakdsio": {
-    "reason": "never-default: decideDigestWrite is the only maker of a DigestDecision and the switch handles its five kinds; not reachable from public input",
-    "where": "apps/web/src/server/services/thread-digest/index.ts:87:18 { const _exhaustive: never = decision; return _exhaustive; } -> {}"
   },
   "87lph8s0as": {
     "reason": "equivalent: an empty catch block also returns undefined",

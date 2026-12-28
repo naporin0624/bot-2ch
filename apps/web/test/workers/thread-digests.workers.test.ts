@@ -6,6 +6,8 @@ import { ok, okAsync } from 'neverthrow';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../../src/server/app';
 import type { NewDigest, ThreadDigestRepository } from '../../src/server/repositories/thread-digest-port';
+import { createDB } from '../../src/server/repositories/d1';
+import { createModerationRepository } from '../../src/server/repositories/moderation';
 import { createThreadDigestRepository } from '../../src/server/repositories/thread-digests';
 import { digestStatusSQL } from '../../src/server/repositories/thread-digests-sql';
 import { makeWriteServices } from '../../src/server/write-services';
@@ -46,7 +48,7 @@ beforeEach(async () => {
 describe('thread digest repository on D1', () => {
   it('reads back what it stored, and knows the request again', async () => {
     expect(await digests.headOf(digest())).toEqual(ok({ currentVersion: 0, known: null, missing: [], deleted: [] }));
-    expect(await digests.insert(digest(), 20)).toEqual(ok(1));
+    expect(await digests.insert(digest(), 20)).toEqual(ok({ version: 1, deleted: [] }));
 
     expect(await digests.statusOf([OTHER_THREAD, THREAD])).toEqual(ok([STATUS]));
     expect(await digests.read(THREAD, 'current')).toEqual(ok({ ...STATUS, body: 'text >>1' }));
@@ -57,14 +59,14 @@ describe('thread digest repository on D1', () => {
   it('lets one of the writes that arrive together win', async () => {
     const outcomes = await Promise.all(['a', 'b', 'c', 'd'].map((text) => digests.insert(digest({ body: `${text} >>1` }), 20)));
 
-    expect(outcomes.map((outcome) => outcome._unsafeUnwrap()).filter((version) => version !== null)).toEqual([1]);
+    expect(outcomes.map((outcome) => outcome._unsafeUnwrap()).filter((stored) => stored !== null)).toEqual([{ version: 1, deleted: [] }]);
     expect((await digests.versionsOf(THREAD))._unsafeUnwrap()).toHaveLength(1);
   });
 
   it('stores a request sent twice at once a single time', async () => {
     const outcomes = await Promise.all([digests.insert(digest(), 20), digests.insert(digest(), 20)]);
 
-    expect(outcomes.map((outcome) => outcome._unsafeUnwrap()).filter((version) => version !== null)).toEqual([1]);
+    expect(outcomes.map((outcome) => outcome._unsafeUnwrap()).filter((stored) => stored !== null)).toEqual([{ version: 1, deleted: [] }]);
   });
 
   it('keeps at most the cap, the newest first', async () => {
@@ -103,6 +105,30 @@ describe('thread digest repository on D1', () => {
     const details = plan.results.map((row) => row.detail).join('\n');
     expect(details).toContain('posts_deleted_idx');
     expect(details).not.toMatch(/SCAN (p|d|t|b)\b/);
+  });
+});
+
+describe('a deletion that took its time before the digest did', () => {
+  const deletion = async (no: number) => createModerationRepository(createDB(env.DB)).deletePost(THREAD, no as PostNo, 'spam', BOB, NOW - 5);
+
+  it('is named by the write when it committed before the digest, even after the service read the thread', async () => {
+    await digests.headOf(digest());
+    await deletion(2);
+
+    expect(await digests.insert(digest(), 20)).toEqual(ok({ version: 1, deleted: [2] }));
+  });
+
+  it('is named by every read when it committed after the digest', async () => {
+    await digests.insert(digest(), 20);
+    await deletion(2);
+
+    expect((await digests.statusOf([THREAD])).map(([row]) => row?.deletedNos)).toEqual(ok([2]));
+  });
+
+  it('keeps its own time in a thread without a digest', async () => {
+    await deletion(2);
+
+    expect(await env.DB.prepare('SELECT deleted_at FROM posts WHERE thread_id = ? AND no = 2').bind(THREAD).first('deleted_at')).toBe(NOW - 5);
   });
 });
 

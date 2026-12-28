@@ -7,7 +7,7 @@ import type { Fragment } from './sql';
 import { toThread } from './rows';
 import type { ThreadRow } from './rows';
 import type { ThreadDigestRepository } from './thread-digest-port';
-import { digestHeadSQL, digestStatusSQL, insertDigestSQL, pruneDigestsSQL, readDigestSQL, removeDigestsSQL, threadsNeedingDigestSQL } from './thread-digests-sql';
+import { deletedPostsSQL, digestHeadSQL, digestStatusSQL, insertDigestSQL, pruneDigestsSQL, readDigestSQL, removeDigestsSQL, threadsNeedingDigestSQL } from './thread-digests-sql';
 
 type VersionRow = { readonly version: number; readonly covers_to_no: PostNo; readonly author_name: string; readonly author_trip: Trip; readonly created_at: number };
 type StatusRow = VersionRow & { readonly thread_id: ThreadID; readonly behind: number; readonly deleted_nos: string };
@@ -38,7 +38,11 @@ export const createThreadDigestRepository = (db: DB): ThreadDigestRepository => 
   return {
     headOf: (digest) => fromStorage(statement(digestHeadSQL(digest)).first<HeadRow>()).map((row) => (row === null ? NO_HEAD : toHead(row))),
     insert: (digest, cap) =>
-      fromStorage(d1.batch<{ readonly version: number }>([statement(insertDigestSQL(digest)), statement(pruneDigestsSQL(digest, cap))])).map(([inserted]) => inserted?.results[0]?.version ?? null),
+      fromStorage(d1.batch<unknown>([statement(insertDigestSQL(digest)), statement(pruneDigestsSQL(digest, cap)), statement(deletedPostsSQL(digest))])).map(([inserted, , read]) => {
+        const [row] = (inserted?.results ?? []) as readonly { readonly version: number }[];
+        const [posts] = (read?.results ?? []) as readonly Pick<HeadRow, 'deleted'>[];
+        return row === undefined ? null : { version: row.version, deleted: toNos(posts?.deleted ?? '[]') };
+      }),
     statusOf: (threadIDs) => fromStorage(statement(digestStatusSQL(threadIDs)).all<StatusRow>()).map(({ results }) => results.map(toStatus)),
     needing: (board, least, limit) => fromStorage(statement(threadsNeedingDigestSQL(board, least, limit)).all<ThreadRow>()).map(({ results }) => results.map(toThread)),
     read: (threadID, version) =>
