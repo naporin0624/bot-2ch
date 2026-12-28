@@ -79,16 +79,20 @@ const isRefusedByRules = (error: ToolError): boolean => error.kind === 'tool' &&
 
 const isThreadGone = (error: ToolError): boolean => error.kind === 'tool' && (error.code === 'THREAD_NOT_FOUND' || error.code === 'THREAD_ARCHIVED');
 
+const INVALID_INPUT = 'invalid input: ';
+
+const isBodyPath = (path: string): boolean => /^(?:body(?:[.[].*)?|\(more\))$/.test(path);
+
 // The message lists the fields the board does not accept. Any other than the body (the author, the thread) fails every record alike.
-const BODY_ONLY = /^invalid input: (?:(?:body(?=[.[,]|$)|\(more\))[^,]*(?:, |$))+$/;
-
-const namesBodyOnly = (error: Extract<ToolError, { readonly kind: 'tool' }>): boolean => BODY_ONLY.test(String(fieldOf(error.body, 'message')));
-
-const isRecordRefused = (error: ToolError): boolean => {
-  if (error.kind === 'http') return error.status === 413;
-  if (error.kind !== 'tool') return false;
-  return error.code === 'BODY_TOO_LARGE' || error.code === 'STORAGE_QUOTA_EXCEEDED' || (error.code === 'VALIDATION_FAILED' && namesBodyOnly(error));
+const namesBodyOnly = (body: unknown): boolean => {
+  const message = String(fieldOf(body, 'message'));
+  return message.startsWith(INVALID_INPUT) && message.slice(INVALID_INPUT.length).split(', ').every(isBodyPath);
 };
+
+const isTooLarge = (error: ToolError): boolean =>
+  (error.kind === 'http' && error.status === 413) || (error.kind === 'tool' && (error.code === 'BODY_TOO_LARGE' || error.code === 'STORAGE_QUOTA_EXCEEDED'));
+
+const isRecordRefused = (error: ToolError): boolean => isTooLarge(error) || (error.kind === 'tool' && error.code === 'VALIDATION_FAILED' && namesBodyOnly(error.body));
 
 /** A key already in use means the batch is on the board; a full, gone or refusing thread sends the batch back to resolving one. */
 export const postFailureEvent = (error: ToolError, sentKey: string): PostEvent => {
@@ -119,15 +123,15 @@ const proseOf = async (digest: Digest, deps: FlushDeps): Promise<string | null> 
 /** A batch is labelled with the session that spooled it; one without a meta line claims no model it cannot know. */
 const digestMetaOf = (batch: ClaimedBatch, deps: FlushDeps): DigestMeta => ({ ...(batch.meta ?? { sessionID: sessionOfBatch(batch.batchID), agent: deps.agent, model: null }), home: deps.home });
 
-const nothingLeft = async ({ fs, dataDir, key }: FlushDeps): Promise<FlushOutcome> => {
+const nothingLeft = async ({ fs, dataDir, key }: FlushDeps): Promise<Step> => {
   const aside = await asideCount(fs, dataDir, key);
-  return { kind: 'nothing', ...(aside === 0 ? {} : { aside }) };
+  return { event: { kind: 'nothingToClaim' }, outcome: { kind: 'nothing', ...(aside === 0 ? {} : { aside }) } };
 };
 
 const runClaim = async (deps: FlushDeps): Promise<Step> => {
   const claimed = await claim(deps.fs, deps.dataDir, deps.sessionID, deps.key, deps.now);
   if (!claimed.ok) return { event: { kind: 'nothingToClaim' }, outcome: { kind: 'failed', reason: `spool: io ${claimed.error.code ?? 'unknown'}` } };
-  if (claimed.value === null) return { event: { kind: 'nothingToClaim' }, outcome: await nothingLeft(deps) };
+  if (claimed.value === null) return nothingLeft(deps);
   const { batchID, events, bytes } = claimed.value;
   const digest = digestOf(events, digestMetaOf(claimed.value, deps));
   if (digest === null) {
@@ -183,6 +187,9 @@ const runWorking = async (deps: FlushDeps, effect: Working, { repeatable }: Carr
   }
 };
 
+/** An effect that sets a record aside or ends without one always carries its outcome. */
+const settled = ({ outcome }: Carry): FlushOutcome => outcome ?? { kind: 'nothing' };
+
 const settle = async (deps: FlushDeps, effect: Terminal, carry: Carry): Promise<FlushOutcome> => {
   switch (effect.kind) {
     case 'discard':
@@ -193,9 +200,9 @@ const settle = async (deps: FlushDeps, effect: Terminal, carry: Carry): Promise<
       return carry.outcome?.kind === 'failed' ? carry.outcome : { kind: 'failed' };
     case 'setAside':
       await setAside(deps.fs, deps.dataDir, effect.batchID, deps.key, { sessionID: deps.sessionID, bytes: carry.bytes });
-      return carry.outcome ?? { kind: 'failed' };
+      return settled(carry);
     case 'none':
-      return carry.outcome ?? { kind: 'nothing' };
+      return settled(carry);
     default: {
       const _exhaustive: never = effect;
       return _exhaustive;

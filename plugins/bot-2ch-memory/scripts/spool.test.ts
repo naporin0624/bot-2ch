@@ -602,6 +602,12 @@ describe('the claim lock refused with EPERM', () => {
     expect(await claim(fs, DIR, 's1', KEY, at(1000 + STALE_FLUSH_MS))).toEqual(ok(null));
   });
 
+  it('reads it as busy when the age of the spool is not known', async () => {
+    const { fs } = await refusing('EPERM', 0);
+    const stat = async (): Promise<never> => Promise.reject(Object.assign(new Error('EPERM'), { code: 'EPERM' }));
+    expect(await claim({ ...fs, stat }, DIR, 's1', KEY, at(STALE_FLUSH_MS + 1))).toEqual(ok(null));
+  });
+
   it('reads EBUSY as busy however old the spool is', async () => {
     const { fs } = await refusing('EBUSY', 0);
     expect(await claim(fs, DIR, 's1', KEY, at(10 * STALE_FLUSH_MS))).toEqual(ok(null));

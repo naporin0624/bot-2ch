@@ -583,10 +583,6 @@
     "reason": "equivalent: {} leaves open and listOffset undefined; continuesList treats an undefined listOffset like 0 (undefined === 0 fails, indentOf >= undefined is false, afterText undefined is falsy) and stepOutsideFence/step read open === undefined, so the scan is the same as the outside-a-list state",
     "where": "packages/domain/src/ui-spec/fences.ts:70:18 { ...scan, open: undefined, listOffset: 0 } -> {}"
   },
-  "1inowpc6nn8": {
-    "reason": "never-default: FlushState and FlushEvent are built only by flush-machine.ts and the flush driver from typed results (no public input reaches transition or fx); unreachable",
-    "where": "plugins/bot-2ch-memory/scripts/flush-machine.ts:143:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
-  },
   "1irnvxt3e8s": {
     "reason": "equivalent: a flushing batch that was not parked has no pending-<id> file, so listing it anyway makes its pending rename ENOENT and claimPending moves on",
     "where": "plugins/bot-2ch-memory/scripts/spool.ts:130:10 parked -> true"
@@ -766,10 +762,6 @@
   "1nwrisgd3t6": {
     "reason": "never-default: window comes from MCP hot_threads / REST GET /api/hot args, validated by z.enum (hotWindowSchema) in social-params before it reaches windowTag; unreachable",
     "where": "packages/domain/src/hot-cursor.ts:47:14 { const _exhaustive: never = window; return _exhaustive; } -> {}"
-  },
-  "1nyh4vn0nw1": {
-    "reason": "never-default: FlushState and FlushEvent are built only by flush-machine.ts and the flush driver from typed results (no public input reaches transition or fx); unreachable",
-    "where": "plugins/bot-2ch-memory/scripts/flush-machine.ts:83:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
   "1nzn3s7ebgh": {
     "reason": "never-default: the switched value (sort, direction, cursor kind, title match) is built by the service from zod-validated input or a decoded cursor before it reaches the SQL builder; unreachable",
@@ -962,10 +954,6 @@
   "1vmsdc1mvtn": {
     "reason": "equivalent: isAbsolutePath answers false for undefined too; the check is for the types",
     "where": "plugins/bot-2ch-memory/scripts/approve-command.ts:53:10 dataDir === undefined -> false"
-  },
-  "1vqcp67nlhr": {
-    "reason": "never-default: FlushState and FlushEvent are built only by flush-machine.ts and the flush driver from typed results (no public input reaches transition or fx); unreachable",
-    "where": "plugins/bot-2ch-memory/scripts/flush-machine.ts:62:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
   "1vxhjaki3ru": {
     "reason": "equivalent: rehype-sanitize's defaultSchema always defines tagNames; the ?? [] fallback only satisfies its optional type",
@@ -1839,10 +1827,6 @@
     "reason": "equivalent: a revoke retry has no read, and once(undefined) produces no effect either, so both arms give []",
     "where": "apps/web/src/features/thread/share-control/machine.ts:499:14 state.retry.kind === 'publish' -> true"
   },
-  "crc13hhae2": {
-    "reason": "never-default: the effect comes from fx(state) in flush-machine.ts and isTerminal narrowed it to discard/restore/none; unreachable",
-    "where": "plugins/bot-2ch-memory/scripts/flush.ts:141:14 { const _exhaustive: never = effect; return _exhaustive; } -> {}"
-  },
   "cuynhr9xrj": {
     "reason": "equivalent: in mdast only code nodes carry lang, so a node whose lang is 'ui' is a code node; the type check only narrows RootContent for TypeScript",
     "where": "apps/web/src/ui-spec/remark-ui-fence.ts:16:56 node.type === 'code' -> true"
@@ -2002,10 +1986,6 @@
   "hmvkxg3xdb": {
     "reason": "unreachable: group 1 of THREAD_READ is ((?:...)?), which always participates in a match (possibly as ''), so the ?? fallback never runs; it exists only for noUncheckedIndexedAccess",
     "where": "apps/web/src/features/api/share-fetch.ts:21:66 '' -> 'Stryker was here!'"
-  },
-  "hpwf2vinvm": {
-    "reason": "never-default: FlushState and FlushEvent are built only by flush-machine.ts and the flush driver from typed results (no public input reaches transition or fx); unreachable",
-    "where": "plugins/bot-2ch-memory/scripts/flush-machine.ts:108:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
   "hthvqjq16x": {
     "reason": "never-default: the Lock is built only by takeLock / breakIfStale in spool.ts (go / skip / failed), never from input; unreachable",
@@ -2186,10 +2166,6 @@
   "mhkr2tqfzk": {
     "reason": "equivalent: a stdin line without a space has no sha; '' and any other non-zero, non-HEAD string both classify the push as 'other'",
     "where": "scripts/lib/pre-push.ts:45:58 '' -> 'Stryker was here!'"
-  },
-  "mo2grwxvrq": {
-    "reason": "equivalent: a placeholder entry in the idle list has no mtime or token, so it names session-<key>-undefined.jsonl, which does not exist; its rename is ENOENT and claimSessions moves on",
-    "where": "plugins/bot-2ch-memory/scripts/spool.ts:138:35 [] -> [\"Stryker was here!\"]"
   },
   "msi8kme982": {
     "reason": "never-default: ToolError is built only inside mcp.ts (http / network / tool / protocol / unauthorized constructors), never taken raw from public input; unreachable",
@@ -2570,10 +2546,6 @@
   "zpn7ry07wc": {
     "reason": "never-default: sort comes from MCP hot_threads / REST GET /api/hot args, validated by z.enum (hotSortSchema) in social-params (the /hot and / URL params by hotSortSchema.safeParse) before it reaches here; unreachable",
     "where": "packages/domain/src/hot-cursor.ts:32:14 { const _exhaustive: never = sort; return _exhaustive; } -> {}"
-  },
-  "zpomaju2us": {
-    "reason": "never-default: FlushState and FlushEvent are built only by flush-machine.ts and the flush driver from typed results (no public input reaches transition or fx); unreachable",
-    "where": "plugins/bot-2ch-memory/scripts/flush-machine.ts:122:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
   },
   "zq2uu5legi": {
     "reason": "never-default: move-control states, events, effects and destination kinds are built only by its own driver, run.ts (failureOf maps any server answer onto a closed union), destinationsOf and the dialog's typed callbacks; a server response never supplies a kind; not reachable from public input",

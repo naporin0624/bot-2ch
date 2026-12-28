@@ -170,8 +170,10 @@ describe('a record the board refuses for good', () => {
     ['an author among other issues', tool('VALIDATION_FAILED', { message: 'invalid input: body, author' })],
     ['an argument beside the body', tool('VALIDATION_FAILED', { message: 'invalid input: thread_id' })],
     ['an argument whose name starts like the body', tool('VALIDATION_FAILED', { message: 'invalid input: body_format' })],
+    ['an argument whose path ends like the body', tool('VALIDATION_FAILED', { message: 'invalid input: notify.body' })],
     ['a refusal that names nothing', tool('VALIDATION_FAILED')],
     ['another message that ends like one about the body', tool('VALIDATION_FAILED', { message: 'x invalid input: body' })],
+    ['another code with the message of one', tool('INTERNAL', { message: 'invalid input: body' })],
     ['a ban', tool('PRINCIPAL_BANNED')],
     ['HTTP 403', { kind: 'http', status: 403 }],
     ['a missing login', { kind: 'unauthorized', reason: 'notLoggedIn' }],
@@ -208,6 +210,16 @@ describe('a record the board refuses for good', () => {
       { kind: 'nothing', aside: 1 },
     ]);
     expect(sentKeys(calls)).toEqual(['mem-a-1', 'mem-b-2', 'mem-c-3']);
+    expect(spoolFiles()).toEqual([`${REFUSED}a-1.jsonl`]);
+  });
+
+  it('is out of the queue by the time the flush answers', async () => {
+    park('a-1');
+    const rename: typeof nodeFS.rename = async (from, to) => {
+      await nextTick();
+      return nodeFS.rename(from, to);
+    };
+    await runFlush(depsWith(refusing('mem-a-1').client, cached(), { fs: { ...nodeFS, rename } }));
     expect(spoolFiles()).toEqual([`${REFUSED}a-1.jsonl`]);
   });
 

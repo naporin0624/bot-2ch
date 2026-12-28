@@ -111,8 +111,8 @@ describe('flushOutcomeOf', () => {
     ],
     [
       'a later run while a refused record is still set aside',
-      flushed([POSTED, { kind: 'nothing', aside: 2 }]),
-      { outcome: 'posted', reason: '1 batch(es) posted; 2 refused record(s) set aside, each tried again after a day', key: 'example.com/o/r', posted: 1 },
+      flushed([POSTED, POSTED, { kind: 'nothing', aside: 2 }]),
+      { outcome: 'posted', reason: '2 batch(es) posted; 2 refused record(s) set aside, each tried again after a day', key: 'example.com/o/r', posted: 2 },
     ],
     [
       'a failure after a refused record',

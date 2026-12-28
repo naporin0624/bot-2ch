@@ -406,6 +406,7 @@ describe('a ui example in quoted text', () => {
     ['closed', '```ui\n{"root":"x"}\n```', '```text\n{"root":"x"}\n```'],
     ['cut off', '```ui\n{"root":"a","elem', '```text\n{"root":"a","elem\n```'],
     ['with tildes, spaces and CRLF', '  ~~~ ui \r\n{}\r\n  ~~~', '  ~~~text\r\n{}\r\n  ~~~'],
+    ['with four tildes', '~~~~ui\n{}\n~~~~', '~~~~text\n{}\n~~~~'],
     ['two of them', '```ui\n{}\n```\n\n````\tui\n{}\n````', '```text\n{}\n```\n\n````text\n{}\n````'],
     ['spelled with a character reference', '```&#117;i\n{}\n```', '```text\n{}\n```'],
     ['shown inside another code block', '````md\n```ui\n{}\n```\n````', '````md\n```text\n{}\n```\n````'],

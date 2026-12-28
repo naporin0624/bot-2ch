@@ -182,7 +182,7 @@ export const digestOf = (events: readonly SpoolEvent[], meta: DigestMeta): Diges
 };
 
 // Backticks with another one after them are inline code, not a fence.
-const FENCE_LINE = /^( {0,3}(?:`{3,}(?!.*`)|~{3,}))(.*)$/gm;
+const FENCE_LINE = /^( {0,3}(?:`{3,}(?!.*`)|~{3,}))(.*)/gm;
 
 /**
  * Any line the board could read as opening a `ui` fence says `text` instead: it refuses a post whose `ui` fence is no
