@@ -112,6 +112,9 @@ export type NewPost = {
 /** A body for R2 did not fit in the storage quota: `usedBytes` is what the principal stores without it. */
 export type OverQuota = { readonly kind: 'overQuota'; readonly usedBytes: number };
 
+/** The principal was banned after the guard let the write in. */
+export type BannedPrincipal = { readonly kind: 'banned' };
+
 /** Why a numbering batch wrote nothing; the driver re-reads and decides again. */
 export type AppendOutcome =
   | { readonly kind: 'appended'; readonly no: PostNo }
@@ -125,7 +128,8 @@ export type AppendOutcome =
   /** A post to correct stopped being correctable (deleted) since the read. */
   | { readonly kind: 'correctionRejected' }
   /** A post to answer is no live question (any more). */
-  | { readonly kind: 'answerRejected' };
+  | { readonly kind: 'answerRejected' }
+  | BannedPrincipal;
 
 export type CreateThreadOutcome =
   | { readonly kind: 'created' }
@@ -133,7 +137,8 @@ export type CreateThreadOutcome =
   | OverQuota
   | { readonly kind: 'keyTaken' }
   | { readonly kind: 'attachmentRejected' }
-  | { readonly kind: 'sourceRejected' };
+  | { readonly kind: 'sourceRejected' }
+  | BannedPrincipal;
 
 export type NewThread = {
   readonly id: ThreadID;

@@ -1,6 +1,7 @@
-import { MAX_LIVE_ANSWERS } from '@bot-2ch/domain/limits';
+import { MAX_ANSWERED_QUESTIONS, MAX_LIVE_ANSWERS } from '@bot-2ch/domain/limits';
 import type { BoardSlug, EpochMillis, ThreadID, Trip } from '@bot-2ch/domain/model';
 import type { PostKey } from '@bot-2ch/domain/question';
+import { MAX_OUTLINE_QUESTIONS } from '@bot-2ch/domain/thread-outline';
 import { allOf, fragment } from './sql';
 import type { Fragment } from './sql';
 
@@ -32,11 +33,14 @@ const liveAnswers = (threadID: string, no: string): string =>
 /** liveQuestionSQL for a question that can take one more answer. */
 export const answerableQuestionSQL = (threadID: string, no: string): string => `${liveQuestionSQL(threadID, no)} AND (SELECT COUNT(*) ${liveAnswers('q.thread_id', 'q.no')}) < ${MAX_LIVE_ANSWERS}`;
 
+/** How many questions a post was linked to; a rejected or dead link counts, because a read of the post looks at it too. */
+const answerOf = (threadID: string, no: string): string => `(SELECT COUNT(*) FROM post_answers a WHERE a.answer_thread_id = ${threadID} AND a.answer_no = ${no})`;
+
 export const linkAnswerSQL = (question: PostKey, answer: PostKey, { trip, principal, now }: AnswerWriter): Fragment =>
   fragment(
     `INSERT INTO post_answers (question_thread_id, question_no, answer_thread_id, answer_no, linked_by_trip, linked_by_principal, linked_at)
   SELECT ?1, ?2, p.thread_id, p.no, ?5, ?6, ?7 FROM (SELECT 1) one ${postOf('?3', '?4')}
-  WHERE ${LIVE} AND (?1, ?2) <> (?3, ?4) AND EXISTS (${answerableQuestionSQL('?1', '?2')})
+  WHERE ${LIVE} AND (?1, ?2) <> (?3, ?4) AND ${answerOf('?3', '?4')} < ${MAX_ANSWERED_QUESTIONS} AND EXISTS (${answerableQuestionSQL('?1', '?2')})
   ON CONFLICT DO NOTHING RETURNING answer_no`,
     question.threadID,
     question.no,
@@ -66,15 +70,15 @@ export const rejectAnswersSQL = (question: PostKey, answers: readonly PostKey[],
 
 export const postFactsSQL = (posts: readonly PostKey[]): Fragment =>
   fragment(
-    `SELECT p.thread_id, p.no, p.author_trip, q.no IS NOT NULL AS question, ${LIVE} AS live, (SELECT COUNT(*) ${liveAnswers('q.thread_id', 'q.no')}) AS answers
+    `SELECT p.thread_id, p.no, p.author_trip, q.no IS NOT NULL AS question, ${LIVE} AS live, (SELECT COUNT(*) ${liveAnswers('q.thread_id', 'q.no')}) AS answers, ${answerOf('p.thread_id', 'p.no')} AS answer_of
   FROM json_each(?1) k ${postOf('k.value ->> 0', 'k.value ->> 1')} LEFT JOIN post_questions q ON q.thread_id = p.thread_id AND q.no = p.no ORDER BY k.key`,
     keysJSON(posts),
   );
 
-/** The live questions of a thread, each with its live answers as JSON `[thread_id, no]`. */
+/** The live questions of a thread; the newest, which an outline shows, with their live answers as JSON `[thread_id, no]`. */
 export const threadQuestionsSQL = (threadID: ThreadID): Fragment =>
   fragment(
-    `SELECT q.no, (SELECT json_group_array(json_array(p.thread_id, p.no)) ${liveAnswers('q.thread_id', 'q.no')}) AS answers
+    `SELECT q.no, CASE WHEN ROW_NUMBER() OVER (ORDER BY q.no DESC) <= ${MAX_OUTLINE_QUESTIONS} THEN (SELECT json_group_array(json_array(p.thread_id, p.no)) ${liveAnswers('q.thread_id', 'q.no')}) ELSE '[]' END AS answers
   FROM post_questions q CROSS JOIN posts asked ON asked.thread_id = q.thread_id AND asked.no = q.no WHERE q.thread_id = ? AND asked.deleted_at IS NULL ORDER BY q.no`,
     threadID,
   );
