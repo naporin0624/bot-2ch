@@ -12,7 +12,7 @@ export type SessionStore = {
 };
 
 // Kept equal to .claude-plugin/plugin.json by portal-session.test.ts.
-const CLIENT_VERSION = '0.5.13';
+const CLIENT_VERSION = '0.5.14';
 const PROTOCOL_VERSION = '2025-06-18';
 const SESSION_FILE = 'portal-session.json';
 const DIR_MODE = 0o700;
