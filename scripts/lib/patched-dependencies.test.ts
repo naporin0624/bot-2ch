@@ -161,11 +161,17 @@ describe('patchedFilesOf', () => {
     ]);
   });
 
+  it('keeps a line that quotes the head of a diff', () => {
+    const quoting = PATCH.replace('+2.5', '+see diff --git a/x b/x');
+    expect(patchedFilesOf(quoting)?.map(({ hunks }) => hunks[0]?.lines[2])).toEqual(['see diff --git a/x b/x']);
+  });
+
   it.each([
     ['a hunk with fewer lines than it says', PATCH.replace('+2.5\n', '')],
     ['a hunk without numbers', PATCH.replace('@@ -8 +9 @@', '@@ later @@')],
     ['a file without a name', PATCH.replace('+++ b/lib/index.js\n', '')],
     ['a file without hunks, such as a binary one', `${PATCH}diff --git a/x.png b/x.png\nBinary files a/x.png and b/x.png differ\n`],
+    ['a file whose hunks are cut off', '--- a/x.js\n+++ b/x.js\n'],
     ['an empty file', ''],
   ])('refuses %s', (_, patch) => {
     expect(patchedFilesOf(patch)).toBeUndefined();
@@ -180,7 +186,7 @@ describe('patchFailure', () => {
 
   it('names the package and the command that repairs it', () => {
     install(PUBLISHED);
-    expect(patchFailure(root)).toBe(`Local patches are not applied:\n- a@1.0.0 is installed without its patch (lib/index.js). Run: ${REPAIR_COMMAND}`);
+    expect(patchFailure(root)).toBe(`Local patches are not applied:\n- a@1.0.0 is installed without its patch (lib/index.js). Run: pnpm install --frozen-lockfile --force`);
   });
 
   it('says what to do about each other problem', () => {
@@ -205,7 +211,7 @@ describe('localPatches: the Vite plugin', () => {
   it('stops a build from an install without a patch, and only a build', () => {
     install(PUBLISHED);
     const plugin = localPatches(root);
-    expect(plugin.apply).toBe('build');
+    expect(plugin).toMatchObject({ name: 'local-patches', apply: 'build' });
     expect(() => plugin.configResolved()).toThrow(REPAIR_COMMAND);
   });
 

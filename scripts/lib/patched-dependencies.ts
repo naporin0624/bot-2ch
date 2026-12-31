@@ -17,19 +17,16 @@ type PatchedFile = { readonly file: string; readonly hunks: readonly Hunk[] };
 
 export const REPAIR_COMMAND = 'pnpm install --frozen-lockfile --force';
 
-const LOCKED = /^ {2}'?(.+)@(\d[^':]*)'?:\n {4}hash: (\S+)\n {4}path: (\S+)$/gm;
+const LOCKED = / {2}'?(.+)@(\d[^':]*)'?:\n {4}hash: (\S+)\n {4}path: (\S+)/g;
 
 /** `patchedDependencies` of pnpm-lock.yaml, which a frozen install holds to pnpm-workspace.yaml. */
-export const lockedPatches = (lockfile: string): readonly PatchEntry[] => {
-  const section = /^patchedDependencies:\n((?: .*\n)+)/m.exec(lockfile)?.[1] ?? '';
-  return [...section.matchAll(LOCKED)].map(([, name = '', version = '', hash = '', path = '']) => ({ name, version, hash, path }));
-};
+export const lockedPatches = (lockfile: string): readonly PatchEntry[] => [...lockfile.matchAll(LOCKED)].map(([, name = '', version = '', hash = '', path = '']) => ({ name, version, hash, path }));
 
 const hunkOf = (text: string): Hunk | undefined => {
   const [head = '', ...body] = text.split('\n');
-  const [, start, count = '1'] = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/.exec(head) ?? [];
+  const range = /@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/.exec(head);
   const lines = body.filter((line) => /^[ +]/.test(line)).map((line) => line.slice(1));
-  return start !== undefined && lines.length === Number(count) ? { start: Number(start), lines } : undefined;
+  return range !== null && lines.length === Number(range[2] ?? 1) ? { start: Number(range[1]), lines } : undefined;
 };
 
 const allOf = <T>(items: readonly (T | undefined)[]): readonly T[] | undefined => {
@@ -39,8 +36,8 @@ const allOf = <T>(items: readonly (T | undefined)[]): readonly T[] | undefined =
 
 const patchedFileOf = (section: string): PatchedFile | undefined => {
   const [head = '', ...hunks] = section.split(/^(?=@@ )/m);
-  const added = /^\+\+\+ b\/(.+)$/m.exec(head)?.[1];
-  const deleted = /^--- a\/(.+)\n\+\+\+ \/dev\/null$/m.exec(head)?.[1];
+  const added = /\+\+\+ b\/(.+)/.exec(head)?.[1];
+  const deleted = /--- a\/(.+)\n\+\+\+ \/dev\/null/.exec(head)?.[1];
   if (deleted !== undefined) return { file: deleted, hunks: [] };
   const read = allOf(hunks.map(hunkOf));
   return added === undefined || read === undefined ? undefined : { file: added, hunks: read };
