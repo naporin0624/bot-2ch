@@ -1,0 +1,228 @@
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { REPAIR_COMMAND, localPatches, lockedPatches, patchFailure, patchProblems, patchedFilesOf } from './patched-dependencies';
+
+const HASH = 'a'.repeat(64);
+const PATCH = `diff --git a/lib/index.js b/lib/index.js
+index 1111111..2222222 100644
+--- a/lib/index.js
++++ b/lib/index.js
+@@ -1,3 +1,4 @@
+ one
+-two
++TWO
++2.5
+ three
+@@ -8 +9 @@ function later() {
+-eight
++EIGHT
+`;
+const PATCHED = 'one\nTWO\n2.5\nthree\nfour\nfive\nsix\nseven\nEIGHT\n';
+const PUBLISHED = 'one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\n';
+
+let root = '';
+
+const write = (path: string, text: string): void => {
+  mkdirSync(dirname(join(root, path)), { recursive: true });
+  writeFileSync(join(root, path), text);
+};
+const lock = (...entries: readonly (readonly [string, string, string?])[]): void =>
+  write(
+    'pnpm-lock.yaml',
+    `lockfileVersion: '9.0'\n\npatchedDependencies:\n${entries.map(([key, path, hash = HASH]) => `  ${key}:\n    hash: ${hash}\n    path: ${path}\n`).join('')}\nimporters:\n  .: {}\n`,
+  );
+const folderOf = (key: string, hash = HASH): string => `node_modules/.pnpm/${key.replace('/', '+')}_patch_hash=${hash}`;
+const install = (text: string, folder = folderOf('a@1.0.0'), name = 'a'): void => write(`${folder}/node_modules/${name}/lib/index.js`, text);
+
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), 'patched-dependencies-'));
+  lock(['a@1.0.0', 'patches/a.patch']);
+  write('patches/a.patch', PATCH);
+});
+
+afterEach(() => {
+  rmSync(root, { recursive: true, force: true });
+});
+
+describe('patchProblems', () => {
+  const unpatched = { kind: 'unpatched', dependency: 'a@1.0.0', file: 'lib/index.js' };
+
+  it('finds nothing when the package holds its patch', () => {
+    install(PATCHED);
+    expect(patchProblems(root)).toEqual([]);
+  });
+
+  it.each([
+    ['as it was published', PUBLISHED],
+    ['with only the first change', PATCHED.replace('EIGHT', 'eight')],
+    ['with only the last change', PATCHED.replace('TWO', 'two')],
+    ['with a line of the patch missing', PATCHED.replace('2.5\n', '')],
+    ['cut before the last change', 'one\nTWO\n2.5\nthree\n'],
+  ])('finds a package %s, in a folder named for its patch', (_, text) => {
+    install(text);
+    expect(patchProblems(root)).toEqual([unpatched]);
+  });
+
+  it('finds a package without the file', () => {
+    write(`${folderOf('a@1.0.0')}/node_modules/a/package.json`, '{}');
+    expect(patchProblems(root)).toEqual([unpatched]);
+  });
+
+  it('looks at every copy of the package, one per set of peers', () => {
+    install(PATCHED);
+    install(PUBLISHED, `${folderOf('a@1.0.0')}_b@2.0.0`);
+    expect(patchProblems(root)).toEqual([unpatched]);
+  });
+
+  it('leaves out what an older install left behind', () => {
+    install(PATCHED);
+    install(PUBLISHED, 'node_modules/.pnpm/a@1.0.0');
+    install(PUBLISHED, folderOf('a@1.0.0', 'b'.repeat(64)));
+    expect(patchProblems(root)).toEqual([]);
+  });
+
+  it.each([
+    ['not installed at all', () => undefined],
+    ['installed only without a patch', () => install(PUBLISHED, 'node_modules/.pnpm/a@1.0.0')],
+  ])('says that a package is missing when it is %s', (_, arrange) => {
+    arrange();
+    expect(patchProblems(root)).toEqual([{ kind: 'missing', dependency: 'a@1.0.0' }]);
+  });
+
+  it('covers a patch as soon as it is there', () => {
+    install(PATCHED);
+    write('patches/later.patch', PATCH);
+    write('patches/README.md', 'notes');
+    expect(patchProblems(root)).toEqual([{ kind: 'unlisted', path: 'patches/later.patch' }]);
+    lock(['a@1.0.0', 'patches/a.patch'], ["'@s/later@2.0.0-rc.1'", 'patches/later.patch']);
+    install(PUBLISHED, folderOf('@s/later@2.0.0-rc.1'), '@s/later');
+    expect(patchProblems(root)).toEqual([{ ...unpatched, dependency: '@s/later@2.0.0-rc.1' }]);
+    install(PATCHED, folderOf('@s/later@2.0.0-rc.1'), '@s/later');
+    expect(patchProblems(root)).toEqual([]);
+  });
+
+  it.each([
+    ['linux', 87],
+    ['win32', 27],
+  ])('knows a folder whose long name pnpm cut on %s', (platform, kept) => {
+    lock(['a-package-with-quite-a-long-name@1.0.0', 'patches/a.patch']);
+    const full = `a-package-with-quite-a-long-name@1.0.0_patch_hash=${HASH}`;
+    install(PUBLISHED, `node_modules/.pnpm/${full.slice(0, kept)}_${'0'.repeat(32)}`, 'a-package-with-quite-a-long-name');
+    expect(patchProblems(root, platform)).toEqual([{ ...unpatched, dependency: 'a-package-with-quite-a-long-name@1.0.0' }]);
+  });
+
+  it('does not take a shorter part of the name on a system that keeps more', () => {
+    install(PATCHED, `node_modules/.pnpm/${folderOf('a@1.0.0').slice('node_modules/.pnpm/'.length, 70)}`);
+    expect(patchProblems(root, 'linux')).toEqual([{ kind: 'missing', dependency: 'a@1.0.0' }]);
+  });
+
+  it.each([
+    ['is not there', () => rmSync(join(root, 'patches'), { recursive: true })],
+    ['is not a patch', () => write('patches/a.patch', 'hello\n')],
+  ])('says so when the patch file %s', (_, arrange) => {
+    install(PATCHED);
+    arrange();
+    expect(patchProblems(root)).toEqual([{ kind: 'unreadable', path: 'patches/a.patch' }]);
+  });
+
+  it('checks a file that the patch deletes, and one that it adds', () => {
+    write(
+      'patches/a.patch',
+      'diff --git a/old.js b/old.js\ndeleted file mode 100644\n--- a/old.js\n+++ /dev/null\n@@ -1 +0,0 @@\n-old\ndiff --git a/new.js b/new.js\nnew file mode 100644\n--- /dev/null\n+++ b/new.js\n@@ -0,0 +1 @@\n+new\n',
+    );
+    const at = (file: string): string => `${folderOf('a@1.0.0')}/node_modules/a/${file}`;
+    write(at('old.js'), 'old\n');
+    expect(patchProblems(root)).toEqual([
+      { ...unpatched, file: 'old.js' },
+      { ...unpatched, file: 'new.js' },
+    ]);
+    rmSync(join(root, at('old.js')));
+    write(at('new.js'), 'new\n');
+    expect(patchProblems(root)).toEqual([]);
+  });
+
+  it('has nothing to check in a repository without patches', () => {
+    write('pnpm-lock.yaml', "lockfileVersion: '9.0'\n");
+    rmSync(join(root, 'patches'), { recursive: true });
+    expect(patchProblems(root)).toEqual([]);
+  });
+});
+
+describe('patchedFilesOf', () => {
+  it('reads the lines after the change, and where they start', () => {
+    expect(patchedFilesOf(PATCH)).toEqual([
+      {
+        file: 'lib/index.js',
+        hunks: [
+          { start: 1, lines: ['one', 'TWO', '2.5', 'three'] },
+          { start: 9, lines: ['EIGHT'] },
+        ],
+      },
+    ]);
+  });
+
+  it.each([
+    ['a hunk with fewer lines than it says', PATCH.replace('+2.5\n', '')],
+    ['a hunk without numbers', PATCH.replace('@@ -8 +9 @@', '@@ later @@')],
+    ['a file without a name', PATCH.replace('+++ b/lib/index.js\n', '')],
+    ['a file without hunks, such as a binary one', `${PATCH}diff --git a/x.png b/x.png\nBinary files a/x.png and b/x.png differ\n`],
+    ['an empty file', ''],
+  ])('refuses %s', (_, patch) => {
+    expect(patchedFilesOf(patch)).toBeUndefined();
+  });
+});
+
+describe('patchFailure', () => {
+  it('is undefined when every patch is applied', () => {
+    install(PATCHED);
+    expect(patchFailure(root)).toBeUndefined();
+  });
+
+  it('names the package and the command that repairs it', () => {
+    install(PUBLISHED);
+    expect(patchFailure(root)).toBe(`Local patches are not applied:\n- a@1.0.0 is installed without its patch (lib/index.js). Run: ${REPAIR_COMMAND}`);
+  });
+
+  it('says what to do about each other problem', () => {
+    lock(['a@1.0.0', 'patches/a.patch'], ['b@1.0.0', 'patches/b.patch']);
+    write('patches/c.patch', PATCH);
+    expect(patchFailure(root)?.split('\n')).toEqual([
+      'Local patches are not applied:',
+      '- patches/c.patch is not in patchedDependencies of pnpm-lock.yaml. Add it to pnpm-workspace.yaml and run pnpm install, or delete it.',
+      `- a@1.0.0 is not installed with its patch. Run: ${REPAIR_COMMAND}`,
+      '- patches/b.patch is missing or not a patch this check can read. Make it again with pnpm patch.',
+    ]);
+  });
+
+  it('passes the folder names of the system it is told', () => {
+    install(PATCHED, `node_modules/.pnpm/${`a@1.0.0_patch_hash=${HASH}`.slice(0, 27)}_${'0'.repeat(32)}`);
+    expect(patchFailure(root, 'win32')).toBeUndefined();
+    expect(patchFailure(root, 'linux')).toContain('is not installed with its patch');
+  });
+});
+
+describe('localPatches: the Vite plugin', () => {
+  it('stops a build from an install without a patch, and only a build', () => {
+    install(PUBLISHED);
+    const plugin = localPatches(root);
+    expect(plugin.apply).toBe('build');
+    expect(() => plugin.configResolved()).toThrow(REPAIR_COMMAND);
+  });
+
+  it('lets a build go on when every patch is applied', () => {
+    install(PATCHED);
+    expect(() => localPatches(root).configResolved()).not.toThrow();
+  });
+});
+
+describe('the patches of this repository', () => {
+  const here = join(import.meta.dirname, '../..');
+
+  it('are all in the lockfile, and all readable', () => {
+    const entries = lockedPatches(readFileSync(join(here, 'pnpm-lock.yaml'), 'utf8'));
+    expect(entries.length).toBeGreaterThan(0);
+    for (const { path } of entries) expect(patchedFilesOf(readFileSync(join(here, path), 'utf8'))).toBeDefined();
+  });
+});
