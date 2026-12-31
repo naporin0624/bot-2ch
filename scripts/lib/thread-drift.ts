@@ -43,15 +43,21 @@ export const threadsOf = (response: unknown): readonly ThreadRow[] | undefined =
       : undefined,
   );
 
-export type PostRow = DriftPost & { readonly threadID: string; readonly seq: number };
+/** `firstSeq`, the seq of the first of their posts, stands for the author. */
+export type AuthorRow = { readonly firstSeq: number; readonly posts: number };
+
+export const authorsOf = (response: unknown): readonly AuthorRow[] | undefined =>
+  readAll(response, ({ first_seq: firstSeq, posts }) => (typeof firstSeq === 'number' && typeof posts === 'number' ? { firstSeq, posts } : undefined));
+
+export type PostRow = DriftPost & { readonly threadID: string };
 
 const numbersOf = (list: string | null): readonly number[] => (list === null ? [] : list.split(',').map(Number));
 
 const isReplyList = (value: unknown): value is string | null => value === null || typeof value === 'string';
 
-const postOf = ({ thread_id: threadID, no, seq, created_at: createdAt, chars, author, reply_to: replyTo }: Fields): PostRow | undefined => {
-  if (typeof threadID !== 'string' || typeof no !== 'number' || typeof seq !== 'number' || typeof createdAt !== 'number') return undefined;
-  return typeof chars === 'number' && typeof author === 'number' && isReplyList(replyTo) ? { threadID, no, seq, createdAt, chars, author, replyTo: numbersOf(replyTo) } : undefined;
+const postOf = ({ thread_id: threadID, no, created_at: createdAt, chars, author, reply_to: replyTo }: Fields): PostRow | undefined => {
+  if (typeof threadID !== 'string' || typeof no !== 'number' || typeof createdAt !== 'number') return undefined;
+  return typeof chars === 'number' && typeof author === 'number' && isReplyList(replyTo) ? { threadID, no, createdAt, chars, author, replyTo: numbersOf(replyTo) } : undefined;
 };
 
 export const postsOf = (response: unknown): readonly PostRow[] | undefined => readAll(response, postOf);

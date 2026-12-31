@@ -19,6 +19,19 @@ describe('timeAxis', () => {
     expect(multi.every((label) => /^\d\d\/\d\d \d\d:\d\d$/.test(label))).toBe(true);
   });
 
+  it('tells both ends of a midnight-to-midnight day apart', () => {
+    const midnight = Date.UTC(2026, 11, 20);
+    const day = timeAxis({ timeZone: 'UTC', domain: [midnight, midnight + 24 * HOUR], range: [0, 600], bounds: [0, 600] }).ticks.map((tick) => tick.label);
+    expect([day[0], day.at(-1)]).toEqual(['12/20 00:00', '12/21 00:00']);
+  });
+
+  it('names the year and drops the clock once the domain spans a year', () => {
+    const over = (from: number, to: number) => timeAxis({ timeZone: 'UTC', domain: [from, to], range: [0, 600], bounds: [0, 600] }).ticks.map((tick) => tick.label);
+    expect(over(Date.UTC(2023, 3, 1), Date.UTC(2026, 11, 1))).toEqual(['2024/01/01', '2025/01/01', '2026/01/01']);
+    expect(over(Date.UTC(2026, 0, 1), Date.UTC(2027, 0, 1))[0]).toBe('2026/01/01');
+    expect(over(Date.UTC(2026, 0, 1), Date.UTC(2026, 11, 31))[0]).toBe('01/01 00:00');
+  });
+
   it('keeps labels distinct for a 30 second domain', () => {
     const short = labels('Asia/Tokyo', 30_000);
     expect(short.length).toBeGreaterThan(0);

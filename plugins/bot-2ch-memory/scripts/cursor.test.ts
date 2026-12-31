@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -38,6 +38,12 @@ describe('readSince', () => {
 });
 
 describe('saveSince', () => {
+  it.runIf(isPOSIX)('writes an owner-only file, whatever the mode of the data dir', async () => {
+    chmodSync(dirs.data, 0o755);
+    await saveSince(nodeFS, dirs.data, 'AbCdEfGhIj', '2026-12-28T00:00:00.000Z');
+    expect(statSync(file()).mode & 0o777).toBe(0o600);
+  });
+
   it('keeps one cursor per trip', async () => {
     expect(await saveSince(nodeFS, dirs.data, 'AbCdEfGhIj', 'c1')).toEqual(ok(undefined));
     expect(await saveSince(nodeFS, dirs.data, 'ZyXwVuTsRq', 'c2')).toEqual(ok(undefined));
