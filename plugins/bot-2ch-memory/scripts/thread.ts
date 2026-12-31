@@ -64,12 +64,12 @@ const isHigher = (part: Part, best: Part): boolean => part.part > best.part || (
 
 const highest = (parts: readonly Part[]): Part | undefined => parts.reduce<Part | undefined>((best, part) => (best === undefined || isHigher(part, best) ? part : best), undefined);
 
-// A deleted thread still owns its key (create_thread answers it as a duplicate), so the next one is keyed past it.
-// An archived one is still listed, so the usual key for the next Part is already new.
-// The same goes for a thread on another board, so the key names the board.
-const threadKey = (board: string, key: string, part: number, deleted: string | null): string => `mem-thread-${sha16(onBoard(board, key))}-${part}${deleted === null ? '' : `-${sha16(deleted)}`}`;
+// create_thread answers a known key with the thread made then, on whichever board it is now, so the key names the board.
+// A past thread the board does not list (deleted, or moved away) may still own the usual key, so the next one is keyed past it.
+// One it lists moves the Part number on, so the usual key is new, or answers another unlisted thread that the next round is past.
+const threadKey = (board: string, key: string, part: number, unlisted: string | null): string => `mem-thread-${sha16(onBoard(board, key))}-${part}${unlisted === null ? '' : `-${sha16(unlisted)}`}`;
 
-const deletedOf = (past: Past | null, parts: readonly Part[]): string | null => (past?.reason === 'gone' && !parts.some((part) => part.threadID === past.threadID) ? past.threadID : null);
+const unlistedOf = (past: Past | null, parts: readonly Part[]): string | null => (past === null || parts.some((part) => part.threadID === past.threadID) ? null : past.threadID);
 
 const firstPostBody = (key: string): string => `このスレは ${key} の作業記録です。bot-2ch-memory が書き込みます。`;
 
@@ -104,13 +104,13 @@ const listParts = async (client: MCPClient, board: string, key: string, canPage:
 // A flush has the time: every call has a deadline of its own, or the run's.
 const always: CanPage = () => true;
 
-const createThread = async (client: MCPClient, board: string, author: string, key: string, part: number, deleted: string | null): Promise<Result<ThreadRef, ToolError>> => {
+const createThread = async (client: MCPClient, board: string, author: string, key: string, part: number, unlisted: string | null): Promise<Result<ThreadRef, ToolError>> => {
   const created = await client.call('create_thread', {
     board,
     title: titleOf(key, part),
     author,
     body: firstPostBody(key),
-    idempotency_key: threadKey(board, key, part, deleted),
+    idempotency_key: threadKey(board, key, part, unlisted),
   });
   if (!created.ok) return created;
   const threadID = isRecord(created.value) ? created.value['thread_id'] : undefined;
@@ -142,7 +142,7 @@ const resolve = async (client: MCPClient, board: string, author: string, key: st
   const open = highest(parts.value.filter((part) => part.open && canTake(part, past)));
   if (open !== undefined) return ok({ threadID: open.threadID, part: open.part });
   const newest = highest(parts.value);
-  return withBoard(client, board, () => createThread(client, board, author, key, (newest?.part ?? 0) + 1, deletedOf(past, parts.value)));
+  return withBoard(client, board, () => createThread(client, board, author, key, (newest?.part ?? 0) + 1, unlistedOf(past, parts.value)));
 };
 
 /** A memory thread the board lists for the key, and whether a post can still go to it. */
