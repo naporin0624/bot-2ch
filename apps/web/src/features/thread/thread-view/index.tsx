@@ -4,7 +4,7 @@ import { type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRe
 import { Button } from 'react-aria-components';
 import { useApiClient } from '../../api/api-context';
 import { type ApiClient, POSTS_PAGE_SIZE, readPosts } from '../../api/client';
-import { threadPostsQueryOptions } from '../../api/queries';
+import { postQueryKey, threadPostsQueryOptions } from '../../api/queries';
 import { MAX_RENDER_CHARS } from '@bot-2ch/domain/markdown-policy';
 import { type Driver, createDriver } from '../../automaton/driver';
 import { countOf, noRange } from '../../format';
@@ -26,6 +26,7 @@ import {
   rangeWindow,
   threadItems,
   threadPostsKey,
+  withKnownDeletions,
 } from '../cache';
 import { type FollowEffect, type FollowEvent, type FollowGap, type FollowState, type JumpAlign, fx, initialFollow, readerInputOf, seenNoOf, transition, unreadCount } from '../follow';
 import * as paging from '../paging';
@@ -70,7 +71,8 @@ const readRange = async (source: RangeSource, request: paging.RangeRequest): Pro
   if (cached === undefined) return;
   const window = rangeWindow(request, flattenPosts(cached), endOf(cached, source.start));
   if (window === undefined) return;
-  const page = await readPosts(source.client, source.threadID, window, MAX_RENDER_CHARS);
+  const read = await readPosts(source.client, source.threadID, window, MAX_RENDER_CHARS);
+  const page = withKnownDeletions(read, (no) => source.queryClient.getQueryData<ShownPost>(postQueryKey(source.threadID, no)));
   source.queryClient.setQueryData<ThreadPostsData>(key, (data) => (data === undefined ? data : insertPage(data, page, window)));
 };
 
@@ -314,7 +316,7 @@ const usePresses = (drivers: Drivers, latest: RefObject<Latest>, posts: readonly
   return { jumpUnread, jumpLatest, readGap, approachGap, jumpToPost, jumpToTop };
 };
 
-/** A link to a post from outside (`#res-N`) moves there once the view is up, reading the post first if needed. */
+/** A link to a post from outside (`#res-N`) moves there once the view is up, reading the post or waiting for its arrival first if needed. */
 const useHashJump = (jumpToPost: (no: number) => void): void => {
   useEffect(() => {
     // USEEFFECT_JUSTIFICATION: reads the location hash (an external value) once after hydration and only dispatches into the follow automaton
