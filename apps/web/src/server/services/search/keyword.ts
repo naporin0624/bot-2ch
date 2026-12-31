@@ -147,7 +147,7 @@ const laterStart = ({ deps, filter, asked }: Read, start: EpochMillis): ResultAs
 const shortQueryStart = (read: Read, text: ExcerptText): ResultAsync<EpochMillis, StorageUnavailableError> => {
   const { deps, filter, page, asked } = read;
   if (page.after?.start !== undefined) return laterStart(read, page.after.start);
-  if (filter.threadID !== undefined) return okAsync(asked);
+  if (filter.threadID !== undefined) return firstStart(deps.search, asked);
   const scanned = scannedFrom(read);
   if (filter.url === undefined) return scanned;
   return scanned.andThen((since) => deps.search.substringStart({ ...text, since, ...newestOf(filter) }, filter, URL_CHECK_POSTS).map((at) => at ?? since));

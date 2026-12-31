@@ -365,12 +365,16 @@ describe('search.search', () => {
     },
   );
 
-  it('reads one thread whole for a short query without dates, up to 30 days back', async () => {
+  it.each([
+    ['up to 30 days back', MONTH_AGO - 1, { since: MONTH_AGO, answer: { searchedFrom: MONTH_AGO } }],
+    ['whole, and says nothing, when no post is older', MONTH_AGO, { since: 0, answer: {} }],
+  ])('reads one thread for a short query without dates %s', async (_name, oldest, { since, answer }) => {
     const { service, search } = setup();
+    search.oldest.mockReturnValue(okAsync(oldest));
 
-    await service.search({ query: '猫', threadID: 'T' as ThreadID, ...relevance });
+    expect(await service.search({ query: '猫', threadID: 'T' as ThreadID, ...relevance })).toEqual(ok({ hits: [], nextCursor: null, ...answer }));
     expect(search.recentStart).not.toHaveBeenCalled();
-    expect(search.substring.mock.lastCall?.[0]).toEqual({ patterns: ['%猫%'], words: ['猫'], since: MONTH_AGO });
+    expect(search.substring.mock.lastCall?.[0]).toEqual({ patterns: ['%猫%'], words: ['猫'], since });
   });
 
   it('says where a short query started when the range holds more posts than it reads, even without a hit', async () => {
