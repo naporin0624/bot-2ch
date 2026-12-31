@@ -3,7 +3,11 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-export type PatchEntry = { readonly name: string; readonly version: string; readonly hash: string; readonly path: string };
+/** `key` is what pnpm takes: a name, a name with a version, or a name with a range. */
+export type PatchEntry = { readonly key: string; readonly hash: string; readonly path: string };
+
+/** A package that is linked now, with the hash of its patch. */
+type LinkedPackage = { readonly id: string; readonly name: string; readonly hash: string };
 
 export type PatchProblem =
   | { readonly kind: 'unlisted'; readonly path: string }
@@ -17,16 +21,26 @@ type PatchedFile = { readonly file: string; readonly hunks: readonly Hunk[] };
 
 export const REPAIR_COMMAND = 'pnpm install --frozen-lockfile --force';
 
-const LOCKED = / {2}'?(.+)@(\d[^':]*)'?:\n {4}hash: (\S+)\n {4}path: (\S+)/g;
+const LOCKED = / {2}'?(.+?)'?:\n {4}hash: (\S+)\n {4}path: (\S+)/g;
+const LINKED = / {2}'?(([^\s(]+)@[^\s(]+)\(patch_hash=(\w+)\)/g;
+
+const textOf = (path: string): string => readFileSync(path, 'utf8').replaceAll('\r\n', '\n');
+const namesIn = (folder: string): readonly string[] => (existsSync(folder) ? readdirSync(folder) : []);
 
 /** `patchedDependencies` of pnpm-lock.yaml, which a frozen install holds to pnpm-workspace.yaml. */
-export const lockedPatches = (lockfile: string): readonly PatchEntry[] => [...lockfile.matchAll(LOCKED)].map(([, name = '', version = '', hash = '', path = '']) => ({ name, version, hash, path }));
+export const lockedPatches = (lockfile: string): readonly PatchEntry[] => [...lockfile.matchAll(LOCKED)].map(([, key = '', hash = '', path = '']) => ({ key, hash, path }));
+
+/** From node_modules/.pnpm/lock.yaml, which says what is linked now: an unused folder can stay for days. */
+const linkedPackages = (root: string): readonly LinkedPackage[] => {
+  const path = join(root, 'node_modules/.pnpm/lock.yaml');
+  return existsSync(path) ? [...textOf(path).matchAll(LINKED)].map(([, id = '', name = '', hash = '']) => ({ id, name, hash })) : [];
+};
 
 const hunkOf = (text: string): Hunk | undefined => {
   const [head = '', ...body] = text.split('\n');
   const range = /@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/.exec(head);
   const lines = body.filter((line) => /^[ +]/.test(line)).map((line) => line.slice(1));
-  return range !== null && lines.length === Number(range[2] ?? 1) ? { start: Number(range[1]), lines } : undefined;
+  return range !== null && lines.length > 0 && lines.length === Number(range[2] ?? 1) ? { start: Number(range[1]), lines } : undefined;
 };
 
 const allOf = <T>(items: readonly (T | undefined)[]): readonly T[] | undefined => {
@@ -49,35 +63,40 @@ export const patchedFilesOf = (patch: string): readonly PatchedFile[] | undefine
 const isPatched = (folder: string, { file, hunks }: PatchedFile): boolean => {
   const path = join(folder, file);
   if (hunks.length === 0 || !existsSync(path)) return hunks.length === 0 && !existsSync(path);
-  const text = readFileSync(path, 'utf8').split('\n');
+  const text = textOf(path).split('\n');
   return hunks.every(({ start, lines }) => lines.every((line, index) => text[start - 1 + index] === line));
 };
 
 /** pnpm cuts a longer folder name (60 characters on Windows, else 120) and ends it with 33 of its own. */
-const folderStart = ({ name, version, hash }: PatchEntry, platform: string): string => `${name.replace('/', '+')}@${version}_patch_hash=${hash}`.slice(0, platform === 'win32' ? 27 : 87);
+const folderStart = ({ id, hash }: LinkedPackage, platform: string): string => `${id.replace('/', '+')}_patch_hash=${hash}`.slice(0, platform === 'win32' ? 27 : 87);
 
-const problemsOf = (root: string, installed: readonly string[], entry: PatchEntry, platform: string): readonly PatchProblem[] => {
-  const dependency = `${entry.name}@${entry.version}`;
-  const patchPath = join(root, entry.path);
-  const files = existsSync(patchPath) ? patchedFilesOf(readFileSync(patchPath, 'utf8')) : undefined;
-  if (files === undefined) return [{ kind: 'unreadable', path: entry.path }];
-  // One folder per set of peers; a folder of an older hash is a leftover that nothing links to.
-  const copies = installed.filter((folder) => folder.startsWith(folderStart(entry, platform)));
-  if (copies.length === 0) return [{ kind: 'missing', dependency }];
-  const wrong = files.filter((file) => copies.some((copy) => !isPatched(join(root, 'node_modules/.pnpm', copy, 'node_modules', entry.name), file)));
-  return wrong.length === 0 ? [] : [{ kind: 'unpatched', dependency, files: wrong.map(({ file }) => file) }];
+/** One folder per set of peers. */
+const copiesOf = (root: string, linked: LinkedPackage, platform: string): readonly string[] => {
+  const store = join(root, 'node_modules/.pnpm');
+  return namesIn(store)
+    .filter((folder) => folder.startsWith(folderStart(linked, platform)))
+    .map((folder) => join(store, folder, 'node_modules', linked.name));
 };
 
-const namesIn = (folder: string): readonly string[] => (existsSync(folder) ? readdirSync(folder) : []);
+const problemsOf = (root: string, { key, hash, path }: PatchEntry, platform: string): readonly PatchProblem[] => {
+  const patchPath = join(root, path);
+  const files = existsSync(patchPath) ? patchedFilesOf(textOf(patchPath)) : undefined;
+  if (files === undefined) return [{ kind: 'unreadable', path }];
+  const copies = linkedPackages(root)
+    .filter((linked) => linked.hash === hash && `${key}@`.startsWith(`${linked.name}@`))
+    .flatMap((linked) => copiesOf(root, linked, platform));
+  if (copies.length === 0) return [{ kind: 'missing', dependency: key }];
+  const wrong = files.filter((file) => copies.some((copy) => !isPatched(copy, file)));
+  return wrong.length === 0 ? [] : [{ kind: 'unpatched', dependency: key, files: wrong.map(({ file }) => file) }];
+};
 
 /** `root` holds pnpm-lock.yaml, patches/ and node_modules. */
 export const patchProblems = (root: string, platform: string = process.platform): readonly PatchProblem[] => {
-  const entries = lockedPatches(readFileSync(join(root, 'pnpm-lock.yaml'), 'utf8'));
-  const installed = namesIn(join(root, 'node_modules/.pnpm'));
+  const entries = lockedPatches(textOf(join(root, 'pnpm-lock.yaml')));
   const unlisted = namesIn(join(root, 'patches'))
     .map((name) => `patches/${name}`)
     .filter((path) => path.endsWith('.patch') && !entries.some((entry) => entry.path === path));
-  return [...unlisted.map((path) => ({ kind: 'unlisted', path }) as const), ...entries.flatMap((entry) => problemsOf(root, installed, entry, platform))];
+  return [...unlisted.map((path) => ({ kind: 'unlisted', path }) as const), ...entries.flatMap((entry) => problemsOf(root, entry, platform))];
 };
 
 const lineOf = (problem: PatchProblem): string => {

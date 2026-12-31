@@ -691,6 +691,10 @@
     "reason": "equivalent: a dropped case label falls into the never-default branch, which returns the same value (the state / phase) that the case returns",
     "where": "packages/domain/src/thread-stream.ts:390:10 'connecting' -> ''"
   },
+  "1mcq4v0dsvp": {
+    "reason": "equivalent: a string has no name or hash, so the filter by name in problemsOf drops it as it drops nothing",
+    "where": "scripts/lib/patched-dependencies.ts:36:131 [] -> [\"Stryker was here!\"]"
+  },
   "1md3nijzbzh": {
     "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
     "where": "apps/web/src/server/services/attachment/url-fetch.ts:100:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
@@ -760,7 +764,7 @@
     "where": "apps/web/src/server/services/attachment/file-object.ts:42:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
   "1nt48lc6ylr": {
-    "reason": "equivalent: the four groups of LOCKED always take part in a match, so the defaults only satisfy noUncheckedIndexedAccess",
+    "reason": "equivalent: the three groups of LOCKED always take part in a match, so the defaults only satisfy noUncheckedIndexedAccess",
     "where": "scripts/lib/patched-dependencies.ts:23:146 '' -> 'Stryker was here!'"
   },
   "1nto9804u6u": {
@@ -1059,10 +1063,6 @@
     "reason": "equivalent on V8: Date.parse in node, workerd and Chromium reads an RFC 3339 date-time in either case (t/z or T/Z), so upper- and lower-casing give the same instant; the upper-casing in parseInstant is for engines whose Date.parse may refuse a lowercase t/z",
     "where": "packages/domain/src/ui-spec/instant.ts:13:74 toUpperCase -> toLowerCase"
   },
-  "20e3ri9nqz2": {
-    "reason": "equivalent: the four groups of LOCKED always take part in a match, so the defaults only satisfy noUncheckedIndexedAccess",
-    "where": "scripts/lib/patched-dependencies.ts:23:157 '' -> 'Stryker was here!'"
-  },
   "20gbgv511qz": {
     "reason": "never-default: AppendOutcome is built only by the post repository (posts.ts), never taken raw from public input; unreachable",
     "where": "apps/web/src/server/services/post/index.ts:78:14 { const _exhaustive: never = outcome; return _exhaustive; } -> {}"
@@ -1132,7 +1132,7 @@
     "where": "apps/web/src/server/services/sweep/prefix-walk.ts:206:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
   },
   "225e0vwedmr": {
-    "reason": "equivalent: the four groups of LOCKED always take part in a match, so the defaults only satisfy noUncheckedIndexedAccess",
+    "reason": "equivalent: the three groups of LOCKED always take part in a match, so the defaults only satisfy noUncheckedIndexedAccess",
     "where": "scripts/lib/patched-dependencies.ts:23:121 '' -> 'Stryker was here!'"
   },
   "2290vb11mrh": {
@@ -1683,6 +1683,10 @@
     "reason": "never-default: the mod flush state, events and effects are built only by createModFlusher, transition and fx in mod-flush.ts, never taken from public input; unreachable",
     "where": "plugins/bot-2ch-memory/scripts/mod-flush.ts:141:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
   },
+  "686786kc6q": {
+    "reason": "equivalent: the three groups of LINKED always take part in a match, so the defaults only satisfy noUncheckedIndexedAccess",
+    "where": "scripts/lib/patched-dependencies.ts:36:88 '' -> 'Stryker was here!'"
+  },
   "68j2omm06n": {
     "reason": "equivalent: git check-ref-format forbids spaces and * in branch names, so a for-each-ref line holds a space or * only as its %(HEAD) prefix; removing the first such character anywhere removes the same one",
     "where": "plugins/bot-2ch-memory/scripts/checkout-git.ts:23:99 /^[* ]/ -> /[* ]/"
@@ -1732,7 +1736,7 @@
     "where": "plugins/bot-2ch-memory/scripts/project-cache.ts:42:10 read.ok -> true"
   },
   "86qf7e9r5b": {
-    "reason": "equivalent: the four groups of LOCKED always take part in a match, so the defaults only satisfy noUncheckedIndexedAccess",
+    "reason": "equivalent: the three groups of LOCKED always take part in a match, so the defaults only satisfy noUncheckedIndexedAccess",
     "where": "scripts/lib/patched-dependencies.ts:23:135 '' -> 'Stryker was here!'"
   },
   "87lph8s0as": {
@@ -1786,6 +1790,10 @@
   "a6474hcdtg": {
     "reason": "equivalent: without the check, calling the undefined writePromised throws inside the try and the catch returns the same false",
     "where": "apps/web/src/features/thread/share.ts:73:7 deps.writePromised === undefined -> false"
+  },
+  "a6jcbi36ds": {
+    "reason": "equivalent: the three groups of LINKED always take part in a match, so the defaults only satisfy noUncheckedIndexedAccess",
+    "where": "scripts/lib/patched-dependencies.ts:36:77 '' -> 'Stryker was here!'"
   },
   "aeumt3gfag": {
     "reason": "equivalent: any sentinel other than webm / matroska is treated the same (not a video)",
@@ -2618,6 +2626,10 @@
   "zw79rr94ye": {
     "reason": "never-default: attachments, post bodies and post states are domain values returned by services (repositories parse D1 rows), not public input",
     "where": "apps/web/src/server/mcp/wire.ts:68:14 { const _exhaustive: never = body; return _exhaustive; } -> {}"
+  },
+  "zw8zm4ijp5": {
+    "reason": "equivalent: the three groups of LINKED always take part in a match, so the defaults only satisfy noUncheckedIndexedAccess",
+    "where": "scripts/lib/patched-dependencies.ts:36:99 '' -> 'Stryker was here!'"
   },
   "zwgq1dbxrw": {
     "reason": "never-default: the thread view's follow / paging states, events and range requests are built only by the view's own drivers and handlers (no public input reaches them); unreachable",
