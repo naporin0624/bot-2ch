@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render } from 'vitest-browser-react';
-import { page } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import { ChartFrame, chartSeriesColor } from './index';
 import { tokenColor } from '../_test/token-color';
 import '../_test/styles.css';
@@ -149,5 +149,31 @@ describe('chartSeriesColor', () => {
     expect(chartSeriesColor(8)).toBe(chartSeriesColor(0));
     expect(chartSeriesColor(11)).toBe('var(--colors-chart-series-4)');
     expect(chartSeriesColor(-1)).toBe('var(--colors-chart-series-8)');
+  });
+
+  it('lets the keyboard reach and scroll a value table wider than the frame, and adds no stop for one that fits', async () => {
+    await page.viewport(375, 667);
+    const wide = { columns: Array.from({ length: 12 }, (_, i) => `長い見出し ${i}`), rows: [Array.from({ length: 12 }, () => '1')] };
+    const { rerender } = await render(
+      <ChartFrame title="勢い" legend={[]} table={wide}>
+        {null}
+      </ChartFrame>,
+    );
+    await page.getByText('値を表で見る', { exact: true }).click();
+    const box = page.getByRole('group', { name: '勢いの値' });
+    await expect.element(box).toBeVisible();
+    await userEvent.tab();
+    expect(document.activeElement).toBe(box.element());
+    expect(getComputedStyle(box.element()).outlineStyle).toBe('solid');
+    await userEvent.keyboard('{ArrowRight}');
+    await expect.poll(() => box.element().scrollLeft).toBeGreaterThan(0);
+
+    await rerender(
+      <ChartFrame title="勢い" legend={[]} table={{ columns: ['a'], rows: [['1']] }}>
+        {null}
+      </ChartFrame>,
+    );
+    await expect.poll(() => page.getByRole('group', { name: '勢いの値' }).elements().length).toBe(0);
+    await page.viewport(1280, 800);
   });
 });

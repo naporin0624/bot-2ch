@@ -42,6 +42,8 @@ export const no = css({
 export const author = css({
   display: 'inline-flex',
   gap: '1',
+  minWidth: '[0]',
+  overflowWrap: 'anywhere',
   color: 'bbs.deleted',
 });
 

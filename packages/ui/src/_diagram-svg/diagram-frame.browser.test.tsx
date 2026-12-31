@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { render } from 'vitest-browser-react';
-import { page } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import { overlappingTexts, textsOutside } from '../_test/svg-overflow';
 import { ArrowMarker } from './arrow-marker';
 import { DiagramFrame } from './diagram-frame';
@@ -46,5 +46,14 @@ describe('DiagramFrame', () => {
   it('dashes a dashed line', async () => {
     const svg = await drawWide();
     expect(getComputedStyle(svg.querySelector('line') ?? svg).strokeDasharray).not.toBe('none');
+  });
+
+  it('scrolls sideways with the arrow keys once focused', async () => {
+    await drawWide();
+    const box = page.getByRole('region', { name: '構成' }).element();
+    await userEvent.tab();
+    expect(document.activeElement).toBe(box);
+    await userEvent.keyboard('{ArrowRight}');
+    await expect.poll(() => box.scrollLeft).toBeGreaterThan(0);
   });
 });

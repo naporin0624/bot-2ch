@@ -1,4 +1,5 @@
 import { useId } from 'react';
+import { scrollSideways } from '../scroll-box';
 import * as styles from './styles.css';
 
 type Align = 'start' | 'end';
@@ -37,11 +38,13 @@ export const DataTable = ({ title, columns, rows }: DataTableProps): React.JSX.E
       <div id={titleID} className={styles.title}>
         {title}
       </div>
+      {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- the arrow keys only scroll the box, which WebKit does not do itself */}
       <section
         aria-labelledby={titleID}
         className={styles.scrollBox}
         // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- the keyboard can scroll the box only while it has focus
         tabIndex={0}
+        onKeyDown={scrollSideways}
       >
         <table aria-labelledby={titleID} className={styles.table}>
           <thead>

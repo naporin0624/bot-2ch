@@ -1,4 +1,3 @@
-import { button } from '@bot-2ch/ui/button';
 import { css } from '#styled/css';
 
 export const root = css({
@@ -44,6 +43,7 @@ export const meta = css({
   color: 'text.muted',
   fontSize: 'xs',
   fontVariantNumeric: 'tabular-nums',
+  overflowWrap: 'anywhere',
 });
 
 export const excerpt = css({
@@ -51,8 +51,6 @@ export const excerpt = css({
   overflowWrap: 'anywhere',
   whiteSpace: 'pre-wrap',
 });
-
-export const more = css(button.raw({ variant: 'link' }), { alignSelf: 'center', touchReach: '3' });
 
 export const empty = css({
   color: 'text.muted',
