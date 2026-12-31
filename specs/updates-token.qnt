@@ -9,8 +9,9 @@
  *   - resolveUpdatesStart (§5.3): the start position, or VALIDATION_FAILED when the board / trip arguments disagree
  *     with the token (a board token called without that board, a global g1_ token called with a board, another trip,
  *     another set of excluded boards; leaving exclude_board out counts as another set)
- *   - since_time t: the seq of the first post by created_at with created_at >= t, minus 1 (maxSeq when none). Clocks
- *     skew, so created_at is any value here, not ordered by seq
+ *   - since_time t: the lowest seq with created_at >= t, looking TIME_MARGIN posts below the first one by created_at,
+ *     minus 1 (maxSeq when none). A post takes its time before its body is saved and its seq after, so created_at is
+ *     any value here, not ordered by seq. `correct` looks below every post; TIME_MARGIN = 0 loses posts (#259)
  *   - updates: the in-scope posts after u, at most UPDATES_PAGE; u' = the last row on a full page, else maxSeq (the
  *     thread-limit cut is updates-paging.qnt's)
  *   - exclude_own (`o` in the token) and summary: updates-paging.qnt
@@ -44,7 +45,9 @@
  *   mise exec -- quint run specs/updates-token.qnt --main=correct --invariant=neverRefusedOtherBoard --max-samples 5000 --max-steps 16    # violated by design (witness)
  *   mise exec -- quint run specs/updates-token.qnt --main=correct --invariant=neverRefusedOtherTrip --max-samples 5000 --max-steps 16     # violated by design (witness)
  *   mise exec -- quint run specs/updates-token.qnt --main=correct --invariant=neverLegacyCall --max-samples 5000 --max-steps 16           # violated by design (witness)
- *   mise exec -- quint run specs/updates-token.qnt --main=correct --invariant=neverSkewedStart --max-samples 5000 --max-steps 16          # violated by design (witness)
+ *   mise exec -- quint run specs/updates-token.qnt --main=correct --invariant=nothingLostAfterTime --max-samples 5000 --max-steps 16      # holds
+ *   mise exec -- quint run specs/updates-token.qnt --main=bugStartAtFirstByTime --invariant=nothingLostAfterTime --max-samples 5000 --max-steps 16 # violated (bug instance)
+ *   mise exec -- quint run specs/updates-token.qnt --main=correct --invariant=neverOlderPost --max-samples 5000 --max-steps 16            # violated by design (witness)
  *   mise exec -- quint run specs/updates-token.qnt --main=correct --invariant=neverStaleSnapshot --max-samples 5000 --max-steps 16        # violated by design (witness)
  *   mise exec -- quint run specs/updates-token.qnt --main=bugLooseExclusion --invariant=updatesExactlyOnce --max-samples 5000 --max-steps 16 # violated (bug instance: posts skipped silently)
  *   mise exec -- quint run specs/updates-token.qnt --main=bugDeafToExcluded --invariant=callsExactlyOnce --max-samples 5000 --max-steps 16 # violated (bug instance)
@@ -66,6 +69,8 @@ module updatesToken {
   const LOOSE_EXCLUSION: bool
   /** true models exclude_board filtering the calls as well. */
   const DEAF_TO_EXCLUDED: bool
+  /** How many posts below the first one by time the start of since_time looks. */
+  const TIME_MARGIN: int
 
   /** `board` and `exclude_board` cannot be given together, so a scope is one of three. */
   type Scope = AllBoards | OnBoard(str) | Except(Set[str])
@@ -108,7 +113,10 @@ module updatesToken {
   var callsCut: bool
   var updatesCutAlone: bool
   var refusals: Set[Reason]
-  var skewed: bool
+  /** since_time started after a post at or after that time. */
+  var lostAfterTime: bool
+  /** since_time brought a post from before that time. */
+  var olderPost: bool
   var stale: bool
 
   // --- the reader automaton: transition() / fx() ---
@@ -138,12 +146,13 @@ module updatesToken {
     match t { | NoTrip => false | ForTrip(x) => ps[s - 1].calls.contains(x) and callsInScope(ps, b, s) }
   pure def max(a: int, b: int): int = if (a > b) a else b
 
-  /** since_time: the first post by created_at (ties: the lower seq) with created_at >= t, minus 1; maxSeq if none. */
+  /** since_time: the lowest seq with created_at >= t from TIME_MARGIN below the first by created_at (ties: the lower seq), minus 1; maxSeq if none. */
   pure def timeStart(ps: List[Post], t: int): int =
     val first = seqs(0, ps.length()).foldl(0, (best, s) =>
       if (ps[s - 1].at < t) best else if (best == 0) s else if (ps[s - 1].at < ps[best - 1].at) s else best
     )
-    if (first == 0) ps.length() else first - 1
+    if (first == 0) ps.length()
+    else seqs(max(0, first - 1 - TIME_MARGIN), first).select(s => ps[s - 1].at >= t).head() - 1
 
   pure def isOnBoard(b: Scope): bool = match b { | AllBoards => false | OnBoard(_) => true | Except(_) => false }
   /** Which argument disagrees with the token's scope. */
@@ -207,14 +216,15 @@ module updatesToken {
     callsCut' = false,
     updatesCutAlone' = false,
     refusals' = Set(),
-    skewed' = false,
+    lostAfterTime' = false,
+    olderPost' = false,
     stale' = false,
   }
 
   action unchangedGhosts = all {
     startU' = startU, scope' = scope, boundTrip' = boundTrip, callsFrom' = callsFrom, legacyBound' = legacyBound,
     threadsSeen' = threadsSeen, callsSeen' = callsSeen, leaked' = leaked,
-    callsCut' = callsCut, updatesCutAlone' = updatesCutAlone, refusals' = refusals, skewed' = skewed, stale' = stale,
+    callsCut' = callsCut, updatesCutAlone' = updatesCutAlone, refusals' = refusals, lostAfterTime' = lostAfterTime, olderPost' = olderPost, stale' = stale,
   }
 
   action write = all {
@@ -260,7 +270,7 @@ module updatesToken {
           refusals' = refusals.union(Set(why)),
           startU' = startU, scope' = scope, boundTrip' = boundTrip, callsFrom' = callsFrom, legacyBound' = legacyBound,
           threadsSeen' = threadsSeen, callsSeen' = callsSeen, leaked' = leaked,
-          callsCut' = callsCut, updatesCutAlone' = updatesCutAlone, skewed' = skewed, stale' = stale,
+          callsCut' = callsCut, updatesCutAlone' = updatesCutAlone, lostAfterTime' = lostAfterTime, olderPost' = olderPost, stale' = stale,
         }
         | Start(p) => all {
           // The batch's snapshot is never older than the token: the reader saw seqs up to max(u, c).
@@ -282,8 +292,13 @@ module updatesToken {
             callsCut' = (callsCut or (p.t != NoTrip and q.c < snapshot)),
             updatesCutAlone' = (updatesCutAlone or (q.u < snapshot and q.c == snapshot and a.calls.length() > 0)),
             refusals' = refusals,
-            skewed' = (skewed or (match tok {
+            lostAfterTime' = (lostAfterTime or (match tok {
               | Fresh(time) => match time { | NoTime => false | At(t) => seqs(0, p.u).select(s => posts[s - 1].at >= t).length() > 0 }
+              | Legacy(_) => false
+              | G1(_) => false
+            })),
+            olderPost' = (olderPost or (match tok {
+              | Fresh(time) => match time { | NoTime => false | At(t) => a.threads.select(s => posts[s - 1].at < t).length() > 0 }
               | Legacy(_) => false
               | G1(_) => false
             })),
@@ -305,7 +320,7 @@ module updatesToken {
       posts' = posts,
       startU' = startU, scope' = scope, boundTrip' = boundTrip, callsFrom' = callsFrom, legacyBound' = legacyBound,
       leaked' = leaked, callsCut' = callsCut, updatesCutAlone' = updatesCutAlone, refusals' = refusals,
-      skewed' = skewed, stale' = stale,
+      lostAfterTime' = lostAfterTime, olderPost' = olderPost, stale' = stale,
     },
   }
 
@@ -334,6 +349,9 @@ module updatesToken {
   /** Starting from u1_X with a trip, no live call above X is lost. */
   val legacyNoGap = held(p => not(legacyBound) or liveCalls(boundTrip, startU, p.c).subseteq(toSet(callsSeen)))
 
+  /** since_time starts after no post written at or after that time. */
+  val nothingLostAfterTime = not(lostAfterTime)
+
   // --- reachability witnesses (violated by design) ---
   val neverCallsCut = not(callsCut)
   /** Review focus 2: the updates were cut, the calls were not. */
@@ -346,39 +364,43 @@ module updatesToken {
   val neverCallFromExcluded = callsSeen.select(s => not(inScope(posts, scope, s))).length() == 0
   val neverRefusedOtherTrip = not(refusals.contains(OtherTrip))
   val neverLegacyCall = not(legacyBound and callsSeen.length() > 0)
-  /** since_time started after a post whose created_at is at or after t (clock skew: "about" that time). */
-  val neverSkewedStart = not(skewed)
+  /** since_time brought a post from before that time, which got its seq after a later one: harmless. */
+  val neverOlderPost = not(olderPost)
   val neverStaleSnapshot = not(stale)
 }
 
 module correct {
-  import updatesToken(CALLS_TO_MAX = false, SHARED_POSITION = false, CALLS_ABOVE_MAX = false, LOOSE_SCOPE = false, LEGACY_C_TO_MAX = false, LOOSE_EXCLUSION = false, DEAF_TO_EXCLUDED = false).*
+  import updatesToken(CALLS_TO_MAX = false, SHARED_POSITION = false, CALLS_ABOVE_MAX = false, LOOSE_SCOPE = false, LEGACY_C_TO_MAX = false, LOOSE_EXCLUSION = false, DEAF_TO_EXCLUDED = false, TIME_MARGIN = 6).*
 }
 
 module bugCallsToMax {
-  import updatesToken(CALLS_TO_MAX = true, SHARED_POSITION = false, CALLS_ABOVE_MAX = false, LOOSE_SCOPE = false, LEGACY_C_TO_MAX = false, LOOSE_EXCLUSION = false, DEAF_TO_EXCLUDED = false).*
+  import updatesToken(CALLS_TO_MAX = true, SHARED_POSITION = false, CALLS_ABOVE_MAX = false, LOOSE_SCOPE = false, LEGACY_C_TO_MAX = false, LOOSE_EXCLUSION = false, DEAF_TO_EXCLUDED = false, TIME_MARGIN = 6).*
 }
 
 module bugSharedPosition {
-  import updatesToken(CALLS_TO_MAX = false, SHARED_POSITION = true, CALLS_ABOVE_MAX = false, LOOSE_SCOPE = false, LEGACY_C_TO_MAX = false, LOOSE_EXCLUSION = false, DEAF_TO_EXCLUDED = false).*
+  import updatesToken(CALLS_TO_MAX = false, SHARED_POSITION = true, CALLS_ABOVE_MAX = false, LOOSE_SCOPE = false, LEGACY_C_TO_MAX = false, LOOSE_EXCLUSION = false, DEAF_TO_EXCLUDED = false, TIME_MARGIN = 6).*
 }
 
 module bugCallsAboveMax {
-  import updatesToken(CALLS_TO_MAX = false, SHARED_POSITION = false, CALLS_ABOVE_MAX = true, LOOSE_SCOPE = false, LEGACY_C_TO_MAX = false, LOOSE_EXCLUSION = false, DEAF_TO_EXCLUDED = false).*
+  import updatesToken(CALLS_TO_MAX = false, SHARED_POSITION = false, CALLS_ABOVE_MAX = true, LOOSE_SCOPE = false, LEGACY_C_TO_MAX = false, LOOSE_EXCLUSION = false, DEAF_TO_EXCLUDED = false, TIME_MARGIN = 6).*
 }
 
 module bugLooseScope {
-  import updatesToken(CALLS_TO_MAX = false, SHARED_POSITION = false, CALLS_ABOVE_MAX = false, LOOSE_SCOPE = true, LEGACY_C_TO_MAX = false, LOOSE_EXCLUSION = false, DEAF_TO_EXCLUDED = false).*
+  import updatesToken(CALLS_TO_MAX = false, SHARED_POSITION = false, CALLS_ABOVE_MAX = false, LOOSE_SCOPE = true, LEGACY_C_TO_MAX = false, LOOSE_EXCLUSION = false, DEAF_TO_EXCLUDED = false, TIME_MARGIN = 6).*
 }
 
 module bugLegacyCToMax {
-  import updatesToken(CALLS_TO_MAX = false, SHARED_POSITION = false, CALLS_ABOVE_MAX = false, LOOSE_SCOPE = false, LEGACY_C_TO_MAX = true, LOOSE_EXCLUSION = false, DEAF_TO_EXCLUDED = false).*
+  import updatesToken(CALLS_TO_MAX = false, SHARED_POSITION = false, CALLS_ABOVE_MAX = false, LOOSE_SCOPE = false, LEGACY_C_TO_MAX = true, LOOSE_EXCLUSION = false, DEAF_TO_EXCLUDED = false, TIME_MARGIN = 6).*
 }
 
 module bugLooseExclusion {
-  import updatesToken(CALLS_TO_MAX = false, SHARED_POSITION = false, CALLS_ABOVE_MAX = false, LOOSE_SCOPE = false, LEGACY_C_TO_MAX = false, LOOSE_EXCLUSION = true, DEAF_TO_EXCLUDED = false).*
+  import updatesToken(CALLS_TO_MAX = false, SHARED_POSITION = false, CALLS_ABOVE_MAX = false, LOOSE_SCOPE = false, LEGACY_C_TO_MAX = false, LOOSE_EXCLUSION = true, DEAF_TO_EXCLUDED = false, TIME_MARGIN = 6).*
 }
 
 module bugDeafToExcluded {
-  import updatesToken(CALLS_TO_MAX = false, SHARED_POSITION = false, CALLS_ABOVE_MAX = false, LOOSE_SCOPE = false, LEGACY_C_TO_MAX = false, LOOSE_EXCLUSION = false, DEAF_TO_EXCLUDED = true).*
+  import updatesToken(CALLS_TO_MAX = false, SHARED_POSITION = false, CALLS_ABOVE_MAX = false, LOOSE_SCOPE = false, LEGACY_C_TO_MAX = false, LOOSE_EXCLUSION = false, DEAF_TO_EXCLUDED = true, TIME_MARGIN = 6).*
+}
+
+module bugStartAtFirstByTime {
+  import updatesToken(CALLS_TO_MAX = false, SHARED_POSITION = false, CALLS_ABOVE_MAX = false, LOOSE_SCOPE = false, LEGACY_C_TO_MAX = false, LOOSE_EXCLUSION = false, DEAF_TO_EXCLUDED = false, TIME_MARGIN = 0).*
 }

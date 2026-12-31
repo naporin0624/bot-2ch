@@ -2,8 +2,7 @@ import { ValidationError } from '@bot-2ch/domain/errors';
 import { queryWordsOf } from '@bot-2ch/domain/query-words';
 import { MAX_QUERY_CHARS } from '@bot-2ch/domain/schemas';
 import type { BoardSlug, EpochMillis } from '@bot-2ch/domain/model';
-import { err, ok, okAsync, Result } from 'neverthrow';
-import type { ResultAsync } from 'neverthrow';
+import { err, ok, okAsync, Result, ResultAsync } from 'neverthrow';
 import type {
   BoardRepository,
   FullTextMatch,
@@ -14,6 +13,7 @@ import type {
   SearchRepository,
   SearchRow,
   SemanticIndex,
+  StoppedAt,
   SubstringMatch,
   TextMatch,
 } from '../../repositories/ports';
@@ -115,11 +115,16 @@ const runFullText = (read: Read, match: FullTextMatch): ResultAsync<Found, Stora
   return first.andThen(({ from, checked }) => deps.search.fullText(match, { ...filter, from }, { ...page, checked }).map((found) => ({ ...found, start: from })));
 };
 
-type RecentStart = Pick<SearchServiceDeps['search'], 'recentStart'>;
+type RecentStart = Pick<SearchServiceDeps['search'], 'recentStart' | 'oldest'>;
+
+/** 0 when no post is older than `asked`: a start that leaves nothing out must not say that it did. */
+const firstStart = (reader: RecentStart, asked: EpochMillis): ResultAsync<EpochMillis, StorageUnavailableError> => reader.oldest().map((oldest) => (oldest !== null && oldest < asked ? asked : 0));
 
 /** Where a short query without dates starts: `start` is the one its cursor carries, which the caller could have changed. */
 export const recentStartOf = (reader: RecentStart, asked: EpochMillis, start: EpochMillis | undefined): ResultAsync<EpochMillis, StorageUnavailableError> =>
-  reader.recentStart(start === undefined ? SHORT_QUERY_SCAN_POSTS : SHORT_QUERY_PAGED_POSTS).map((at) => Math.max(start ?? asked, at ?? 0));
+  ResultAsync.combine([start === undefined ? firstStart(reader, asked) : okAsync(start), reader.recentStart(start === undefined ? SHORT_QUERY_SCAN_POSTS : SHORT_QUERY_PAGED_POSTS)]).map(
+    ([from, at]) => Math.max(from, at ?? 0),
+  );
 
 /** A thread holds at most 1000 posts and a date range has the time index; anything else walks the posts by seq. */
 const walksBySeq = ({ from, to, threadID }: SearchFilter): boolean => from === undefined && to === undefined && threadID === undefined;
@@ -182,20 +187,24 @@ export const toHit = ({ seq: _seq, ceiling: _ceiling, ...hit }: SearchRow): Sear
 /** Just before the first post left, so that the next page starts with it. */
 const beforeLeft = (seq: number, sort: 'new' | 'old'): number => (sort === 'new' ? seq + 1 : seq - 1);
 
-/** Where the walk of a ranking stopped: its later pages keep to it, or a delete would let them walk further than the first. */
+/** A ranking looked at nothing written up to the time of the post it stopped at. */
 const rankedFrom = ({ stopped }: Found, sort: SearchSort): EpochMillis | undefined => (sort === 'relevance' && stopped !== null ? stopped.createdAt + 1 : undefined);
+
+/** The later pages of a ranking keep to where it stopped, or a delete would let them look further than the first. */
+const keptStop = ({ stopped }: Found, sort: SearchSort): { readonly stopped?: StoppedAt } => (sort === 'relevance' && stopped !== null ? { stopped } : {});
 
 /** `rows` holds up to limit + 1 hits: the extra one only says that another page follows. So does a post left unread. */
 const nextCursorOf = (found: Found, limit: number, sort: SearchSort): SearchCursor | null => {
-  const { rows, unchecked, stopped } = found;
-  const start = rankedFrom(found, sort) ?? found.start;
+  const { rows, unchecked, stopped, start } = found;
   const last = rows.length > limit ? rows[limit - 1] : undefined;
-  if (last !== undefined) return encodeSearchCursor(sort, { ...last, start });
+  if (last !== undefined) return encodeSearchCursor(sort, { ...last, start, ...keptStop(found, sort) });
   // A URL left unchecked lies within the walk, before the place where that stopped.
   const left = unchecked ?? stopped;
   if (left === null || sort === 'relevance') return null;
   return encodeSearchCursor(sort, { score: 0, seq: beforeLeft(left.seq, sort), ceiling: 0, start });
 };
+
+const withKeptStop = (found: Found, after: SearchAfter | undefined): Found => (after?.kind === 'score' && after.stopped !== undefined ? { ...found, stopped: after.stopped } : found);
 
 /** A walk also stops at posts its margin reaches outside the range; with only those left, everything was looked at. */
 const withinRange = ({ stopped, ...found }: Found, sort: SearchSort, { from = 0, to = Infinity }: SearchFilter): Found => {
@@ -237,7 +246,7 @@ const searchPageOf = (found: Found, input: SearchInput, asked: EpochMillis): Sea
 
 type KeywordPage = Pick<SearchPageQuery, 'sort' | 'after' | 'limit'>;
 
-/** The keyword hits of a checked query, and the time the caller asked to search from. */
+/** The keyword hits of a checked query, and the time the caller asked to search from: what starts later than that has to say so. */
 export const findKeyword = (
   deps: SearchServiceDeps,
   query: string,
@@ -245,9 +254,9 @@ export const findKeyword = (
   page: KeywordPage,
 ): { readonly asked: EpochMillis; readonly found: ResultAsync<Found, StorageUnavailableError> } => {
   const match = postTextMatchOf(query);
-  const asked = askedFrom(deps, match.kind, filter);
   const window = filter.url === undefined ? RELEVANCE_WINDOW : URL_CHECK_LIMIT;
-  return { asked, found: run({ deps, filter, page: { ...page, window, checked: URL_CHECK_LIMIT }, asked }, match).map((rows) => withinRange(rows, page.sort, filter)) };
+  const read = { deps, filter, page: { ...page, window, checked: URL_CHECK_LIMIT }, asked: askedFrom(deps, match.kind, filter) };
+  return { asked: filter.from ?? 0, found: run(read, match).map((rows) => withinRange(withKeptStop(rows, page.after), page.sort, filter)) };
 };
 
 export type SearchResult = ReturnType<SearchService['search']>;

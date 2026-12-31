@@ -35,6 +35,7 @@ const setup = () => {
     substring: vi.fn<SearchRepository['substring']>(() => okAsync(found([]))),
     scanStart: vi.fn<SearchRepository['scanStart']>(() => okAsync(null)),
     recentStart: vi.fn<SearchRepository['recentStart']>(() => okAsync(null)),
+    oldest: vi.fn<SearchRepository['oldest']>(() => okAsync(0)),
     fullTextStart: vi.fn<SearchRepository['fullTextStart']>(() => okAsync(null)),
     substringStart: vi.fn<SearchRepository['substringStart']>(() => okAsync(null)),
     candidates: vi.fn<SearchRepository['candidates']>(() => okAsync([])),
@@ -280,17 +281,42 @@ describe('search.search', () => {
   const MONTH_AGO = NOW - SHORT_QUERY_WINDOW_MS;
 
   it.each([
-    ['the board is younger than the scan', null, MONTH_AGO, {}],
-    ['30 days hold fewer posts', MONTH_AGO - 1, MONTH_AGO, {}],
-    ['30 days hold more posts', MONTH_AGO + 7, MONTH_AGO + 7, { searchedFrom: MONTH_AGO + 7 }],
-  ])('looks for a short query without dates among the newest posts of 30 days when %s', async (_name, recent, since, said) => {
+    ['the board holds fewer posts', null, MONTH_AGO],
+    ['30 days hold fewer posts', MONTH_AGO - 1, MONTH_AGO],
+    ['30 days hold more posts', MONTH_AGO + 7, MONTH_AGO + 7],
+  ])('looks for a short query without dates among the newest posts of 30 days, and says from when, if %s', async (_name, recent, since) => {
     const { service, search } = setup();
     search.recentStart.mockReturnValue(okAsync(recent));
 
-    expect(await service.search({ query: '猫', ...relevance })).toEqual(ok({ hits: [], nextCursor: null, ...said }));
+    expect(await service.search({ query: '猫', ...relevance })).toEqual(ok({ hits: [], nextCursor: null, searchedFrom: since }));
     expect(search.recentStart).toHaveBeenCalledExactlyOnceWith(SHORT_QUERY_SCAN_POSTS);
     expect(search.scanStart).not.toHaveBeenCalled();
     expect(search.substring.mock.lastCall?.[0]).toEqual({ patterns: ['%猫%'], words: ['猫'], since, newest: SHORT_QUERY_SCAN_LIMIT });
+  });
+
+  it.each([
+    ['a board without a post', null],
+    ['a board of exactly 30 days', MONTH_AGO],
+    ['a younger board', MONTH_AGO + 1],
+  ])('looks at every post of %s for a short query, and says nothing', async (_name, oldest) => {
+    const { service, search } = setup();
+    search.oldest.mockReturnValue(okAsync(oldest));
+    search.substring.mockReturnValue(okAsync(found([row(4), row(3)])));
+    const input = { query: '猫', sort: 'new', limit: 1 } as const;
+
+    const first = (await service.search(input))._unsafeUnwrap();
+    const second = (await service.search({ ...input, cursor: first.nextCursor ?? undefined }))._unsafeUnwrap();
+
+    expect([first.searchedFrom, second.searchedFrom]).toEqual([undefined, undefined]);
+    expect(search.substring.mock.calls.map(([match]) => match.since)).toEqual([0, 0]);
+  });
+
+  it('says from when a young board was searched when it holds more posts than a call reads', async () => {
+    const { service, search } = setup();
+    search.oldest.mockReturnValue(okAsync(MONTH_AGO + 1));
+    search.recentStart.mockReturnValue(okAsync(MONTH_AGO + 7));
+
+    expect((await service.search({ query: '猫', ...relevance }))._unsafeUnwrap().searchedFrom).toBe(MONTH_AGO + 7);
   });
 
   it('keeps the start of the first page of a short query without dates, until a page would read too many posts', async () => {
@@ -387,7 +413,7 @@ describe('search.search', () => {
     expect(search.scanStart.mock.calls.map(([, posts]) => posts)).toEqual([SHORT_QUERY_SCAN_POSTS, SHORT_QUERY_PAGED_POSTS]);
   });
 
-  it('keeps a whole range whole on the next page, and the 30 days of a search without dates where they were', async () => {
+  it('keeps a whole range whole on the next page, and the 30 days of a search without dates where they were, and says so of the latter alone', async () => {
     const { service, search } = setup();
     search.substring.mockReturnValue(okAsync(found([row(4), row(3)])));
     const dated = { query: '猫', from: LONG_AGO, sort: 'new', limit: 1 } as const;
@@ -397,7 +423,7 @@ describe('search.search', () => {
 
     const start = NOW - SHORT_QUERY_WINDOW_MS - 60_000;
     const cursor = encodeSearchCursor('new', { score: 0, seq: 5, ceiling: 0, start });
-    expect((await service.search({ query: '猫', sort: 'new', cursor }))._unsafeUnwrap()).not.toHaveProperty('searchedFrom');
+    expect((await service.search({ query: '猫', sort: 'new', cursor }))._unsafeUnwrap().searchedFrom).toBe(start);
     expect(search.substring.mock.lastCall?.[0]).toMatchObject({ since: start });
   });
 
@@ -471,7 +497,7 @@ describe('search.search', () => {
 
       expect(search.fullText.mock.lastCall?.[2]).toMatchObject({ walked: RANKED_POSTS });
       expect(RANKED_POSTS).toBe(5000);
-      expect(page).toMatchObject({ nextCursor: encodeSearchCursor('relevance', { score: 5, seq: 12, ceiling: row(12, 5).ceiling, start: 91 }), searchedFrom: 91 });
+      expect(page).toMatchObject({ nextCursor: encodeSearchCursor('relevance', { score: 5, seq: 12, ceiling: row(12, 5).ceiling, stopped: { seq: 9, createdAt: 90 } }), searchedFrom: 91 });
       expect(page).not.toHaveProperty('searchedTo');
     });
 
@@ -486,6 +512,15 @@ describe('search.search', () => {
 
       expect(search.fullText.mock.lastCall?.[1]).toEqual({ from: expected });
       expect(page).toEqual(ok({ hits: [], nextCursor: null, ...(from === undefined ? { searchedFrom: 91 } : {}) }));
+    });
+
+    it('says on a later page from when the first one looked', async () => {
+      const { service, search } = setup();
+      const cursor = encodeSearchCursor('relevance', { score: 5, seq: 9, ceiling: 12, stopped: { seq: 9, createdAt: 90 } });
+
+      expect(await service.search({ query: 'abc', ...relevance, cursor })).toEqual(ok({ hits: [], nextCursor: null, searchedFrom: 91 }));
+      expect(search.fullText.mock.lastCall?.[1]).toEqual({});
+      expect(search.fullText.mock.lastCall?.[2].after).toMatchObject({ stopped: { seq: 9, createdAt: 90 } });
     });
 
     it('ends a ranking that has no more hits, and says from when it looked', async () => {
@@ -594,7 +629,7 @@ describe('search.search', () => {
     it('bounds a short query without dates within its 30 days', async () => {
       const { service, search } = setup();
 
-      expect(await service.search({ query: '猫', url, ...relevance })).toEqual(ok({ hits: [], nextCursor: null }));
+      expect(await service.search({ query: '猫', url, ...relevance })).toEqual(ok({ hits: [], nextCursor: null, searchedFrom: MONTH_AGO }));
       expect(search.scanStart).not.toHaveBeenCalled();
       expect(search.substringStart.mock.lastCall?.[0]).toEqual({ patterns: ['%猫%'], words: ['猫'], since: MONTH_AGO, newest: SHORT_QUERY_SCAN_LIMIT });
     });
