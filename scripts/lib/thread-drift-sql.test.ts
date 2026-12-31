@@ -1,8 +1,8 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { migratedSQLite, seedBoard, seedPost, seedThread } from '../../apps/web/src/server/repositories/sqlite.fixture';
-import { countOf, postsOf, sampleLinesOf, threadsOf } from './thread-drift';
-import { POST_COUNT, POSTS, SAMPLED, THREADS } from './thread-drift-sql';
+import { authorsOf, countOf, postsOf, sampleLinesOf, threadsOf } from './thread-drift';
+import { AUTHORS, POST_COUNT, POSTS, SAMPLED, THREADS } from './thread-drift-sql';
 
 const OLD = '01KD0000000000000000000001';
 const NEW = '01KD0000000000000000000002';
@@ -19,6 +19,16 @@ const list = (...values: readonly unknown[]): string => JSON.stringify(values);
 const reply = (thread: string, from: number, to: number): void => {
   db.prepare('INSERT INTO post_replies (thread_id, from_no, to_no) VALUES (?, ?, ?)').run(thread, from, to);
 };
+
+const branch = (thread: string, source: string): void => {
+  db.prepare('INSERT INTO thread_branches (thread_id, source_thread_id, source_no) VALUES (?, ?, 1)').run(thread, source);
+};
+
+type Page = { readonly ids: readonly string[]; readonly after?: readonly [string, number]; readonly size?: number };
+
+const firstPosts = (ids: readonly string[]): readonly number[] => authorsOf(answer(AUTHORS, UNTIL, list(...ids)))?.map(({ firstSeq }) => firstSeq) ?? [];
+const pageParams = ({ ids, after: [thread, no] = ['', 0], size = 10 }: Page): readonly unknown[] => [UNTIL, list(...ids), thread, no, size, list(...firstPosts(ids))];
+const postPage = (page: Page) => postsOf(answer(POSTS, ...pageParams(page)));
 
 beforeEach(() => {
   db = migratedSQLite();
@@ -72,6 +82,15 @@ describe('THREADS', () => {
     expect(threads()?.map((thread) => thread.isFromAnother)).toEqual([false, false, false]);
   });
 
+  it('knows a thread made with branch_from, whatever its post 1 says and wherever it is', () => {
+    seedPost(db, { thread: OLD, no: 1, seq: 1, text: 'x' });
+    seedPost(db, { thread: NEW, no: 1, seq: 2, text: 'side topic' });
+    seedPost(db, { thread: OTHER, no: 1, seq: 3, text: 'the start', body: null });
+    branch(NEW, OLD);
+    branch(OTHER, OLD);
+    expect([OLD, NEW, OTHER].map(isFromAnother)).toEqual([false, true, true]);
+  });
+
   it('does not know it for a post 1 in R2 whose start names no thread', () => {
     seedPost(db, { thread: NEW, no: 1, seq: 1, text: 'the start', body: null });
     expect([isFromAnother(NEW), isFromAnother(OTHER)]).toEqual([undefined, false]);
@@ -93,7 +112,8 @@ describe('THREADS', () => {
 
 describe.each([
   ['POST_COUNT', () => countOf(answer(POST_COUNT, UNTIL, list(OLD, NEW)))],
-  ['POSTS', () => postsOf(answer(POSTS, UNTIL, list(OLD, NEW), 0, 10))?.length],
+  ['AUTHORS', () => authorsOf(answer(AUTHORS, UNTIL, list(OLD, NEW)))?.reduce((sum, { posts }) => sum + posts, 0)],
+  ['POSTS', () => postPage({ ids: [OLD, NEW] })?.length],
 ])('%s', (_, count) => {
   it('takes the live posts of the threads, before the end', () => {
     seedPost(db, { thread: OLD, no: 1, seq: 1, text: 'x', createdAt: UNTIL - 1 });
@@ -113,24 +133,54 @@ describe('POSTS', () => {
     seedPost(db, { thread: NEW, no: 3, seq: 4, text: 'x', createdAt: 103 });
     reply(OLD, 3, 1);
     reply(OLD, 3, 2);
-    expect(postsOf(answer(POSTS, UNTIL, list(OLD, NEW), 0, 10))).toEqual([
-      { threadID: OLD, no: 1, seq: 1, createdAt: 100, chars: 4, author: 1, replyTo: [] },
-      { threadID: OLD, no: 2, seq: 2, createdAt: 101, chars: 1, author: 1, replyTo: [] },
-      { threadID: OLD, no: 3, seq: 3, createdAt: 102, chars: 2, author: 1, replyTo: [1, 2] },
-      { threadID: NEW, no: 3, seq: 4, createdAt: 103, chars: 1, author: 1, replyTo: [] },
+    expect(postPage({ ids: [NEW, OLD] })).toEqual([
+      { threadID: OLD, no: 1, createdAt: 100, chars: 4, author: 1, replyTo: [] },
+      { threadID: OLD, no: 2, createdAt: 101, chars: 1, author: 1, replyTo: [] },
+      { threadID: OLD, no: 3, createdAt: 102, chars: 2, author: 1, replyTo: [1, 2] },
+      { threadID: NEW, no: 3, createdAt: 103, chars: 1, author: 1, replyTo: [] },
     ]);
   });
 
-  it('tells authors by trip, or by name without one, the same on every page', () => {
+  it('tells authors by trip, or by name without one, each by the first of their posts', () => {
     const authors = [{ name: 'a', trip: 'T' }, { name: 'b', trip: 'T' }, { name: 'a' }, { name: 'a' }, { name: 'T' }];
-    authors.forEach((author, index) => seedPost(db, { thread: OLD, no: index + 1, seq: index + 1, text: 'x', ...author }));
-    const page = (after: number, size: number) => postsOf(answer(POSTS, UNTIL, list(OLD), after, size))?.map(({ seq, author }) => [seq, author]);
-    const all = page(0, 10) ?? [];
-    const ranks = all.map(([, author]) => author);
-    expect([ranks[0] === ranks[1], ranks[2] === ranks[3], new Set(ranks).size]).toEqual([true, true, 3]);
-    expect(page(0, 2)).toEqual(all.slice(0, 2));
-    expect(page(2, 2)).toEqual(all.slice(2, 4));
-    expect(page(4, 2)).toEqual(all.slice(4));
+    authors.forEach((author, index) => seedPost(db, { thread: OLD, no: index + 1, seq: index + 11, text: 'x', ...author }));
+    expect(postPage({ ids: [OLD] })?.map(({ author }) => author)).toEqual([11, 11, 13, 13, 15]);
+  });
+
+  it('goes on after the post it is given, over the threads in order, with the same authors', () => {
+    const posts = [
+      { thread: NEW, no: 1, seq: 1, name: 'a' },
+      { thread: OLD, no: 1, seq: 2, name: 'b' },
+      { thread: OLD, no: 2, seq: 3, name: 'a' },
+      { thread: NEW, no: 2, seq: 4, name: 'b' },
+      { thread: OTHER, no: 1, seq: 5, name: 'a' },
+    ];
+    for (const post of posts) seedPost(db, { ...post, text: 'x' });
+    const ids = [OLD, NEW, OTHER];
+    const all = postPage({ ids }) ?? [];
+    expect(all.map(({ threadID, no, author }) => [threadID, no, author])).toEqual([
+      [OLD, 1, 2],
+      [OLD, 2, 1],
+      [NEW, 1, 1],
+      [NEW, 2, 2],
+      [OTHER, 1, 1],
+    ]);
+    expect(postPage({ ids, size: 3 })).toEqual(all.slice(0, 3));
+    expect(postPage({ ids, after: [NEW, 1], size: 1 })).toEqual(all.slice(3, 4));
+    expect(postPage({ ids, after: [NEW, 2] })).toEqual(all.slice(4));
+    expect(postPage({ ids, after: [OTHER, 1] })).toEqual([]);
+  });
+
+  it('refuses a page with an author the list does not have, rather than counting it as nobody', () => {
+    seedPost(db, { thread: OLD, no: 1, seq: 1, text: 'x' });
+    expect(postsOf(answer(POSTS, UNTIL, list(OLD), '', 0, 10, list()))).toBeUndefined();
+  });
+
+  it('seeks to the post it goes on from, and sorts nothing', () => {
+    const plan = db.prepare(`EXPLAIN QUERY PLAN ${POSTS}`).all(...pageParams({ ids: [OLD] }).map(String));
+    const steps = plan.map(({ detail }) => String(detail));
+    expect(steps.find((step) => step.startsWith('SEARCH p '))).toContain('(thread_id=? AND no>?)');
+    expect(steps.filter((step) => step.includes('TEMP B-TREE') || step.startsWith('SCAN p'))).toEqual([]);
   });
 });
 

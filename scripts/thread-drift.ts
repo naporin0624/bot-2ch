@@ -8,8 +8,8 @@ import { maskValues } from './lib/d1-usage';
 import { newFileOutside } from './lib/new-file-outside';
 import { timeOf } from './lib/rfc-3339';
 import { seededSample } from './lib/seeded-sample';
-import { type PostRow, countOf, driftLines, headerLine, measureThreads, postsOf, sampleLinesOf, threadsOf } from './lib/thread-drift';
-import { POST_COUNT, POSTS, SAMPLED, THREADS } from './lib/thread-drift-sql';
+import { type PostRow, authorsOf, countOf, driftLines, headerLine, measureThreads, postsOf, sampleLinesOf, threadsOf } from './lib/thread-drift';
+import { AUTHORS, POST_COUNT, POSTS, SAMPLED, THREADS } from './lib/thread-drift-sql';
 
 const PAGE = 4000;
 const MAX_ANSWER_BYTES = 256 * 1024 * 1024;
@@ -81,24 +81,26 @@ const query = <T>(label: string, sql: string, params: readonly unknown[], read: 
     maxBuffer: MAX_ANSWER_BYTES,
   });
   if (status !== 0) return fail(`reading ${label} failed.\n${maskValues(stderr ?? '', process.env)}`);
-  return read(parseJSON(stdout)) ?? fail(`D1 answered ${label} in a form this script cannot read.`);
+  return read(parseJSON(stdout)) ?? fail(`D1 answered ${label} in a form this script cannot read. If somebody posted meanwhile, run it again.`);
 };
 
 const threads = query('the threads', THREADS, [until, JSON.stringify(values.thread), JSON.stringify(values.board), JSON.stringify(values['exclude-board'])], threadsOf);
 if (threads.length === 0) fail('no thread matches.');
 const threadIDs = JSON.stringify(threads.map(({ id }) => id));
 
-const postsAfter = (seq: number): readonly PostRow[] => {
-  const page = query('the posts', POSTS, [until, threadIDs, seq, PAGE], postsOf);
+const authors = query('the authors', AUTHORS, [until, threadIDs], authorsOf);
+const authorSeqs = JSON.stringify(authors.map(({ firstSeq }) => firstSeq));
+const expected = authors.reduce((sum, { posts: written }) => sum + written, 0);
+
+const postsAfter = (threadID: string, no: number): readonly PostRow[] => {
+  const page = query('the posts', POSTS, [until, threadIDs, threadID, no, PAGE, authorSeqs], postsOf);
   const last = page.at(-1);
-  return last === undefined || page.length < PAGE ? page : [...page, ...postsAfter(last.seq)];
+  return last === undefined || page.length < PAGE ? page : [...page, ...postsAfter(last.threadID, last.no)];
 };
 
-const countPosts = (): number => query('the number of posts', POST_COUNT, [until, threadIDs], countOf);
-const expected = countPosts();
-const posts = postsAfter(0);
-// A post deleted between two pages would also shift the ranks of the authors.
-if (posts.length !== expected || countPosts() !== expected) fail(`read ${posts.length} posts of ${expected}. Run it again.`);
+const posts = postsAfter('', 0);
+// A post deleted between two pages would leave the numbers of one moment beside those of another.
+if (posts.length !== expected || query('the number of posts', POST_COUNT, [until, threadIDs], countOf) !== expected) fail(`read ${posts.length} posts of ${expected}. Run it again.`);
 
 const first = threads.reduce((earliest, { createdAt }) => Math.min(earliest, createdAt), until);
 const window = { since: Math.max(since, first), until };
