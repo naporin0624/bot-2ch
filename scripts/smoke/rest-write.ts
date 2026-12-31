@@ -13,10 +13,11 @@ export const sendPaced = async (send: () => Promise<Response>, wait: (ms: number
   return send();
 };
 
-const errorCodeIn = (body: string): string | undefined => {
+/** The JSON body; undefined when it is something else, such as the HTML error page of the edge. */
+export const jsonOf = async (answer: Response): Promise<unknown> => {
+  const body = await answer.text();
   try {
-    const code = (JSON.parse(body) as { readonly error?: unknown } | null)?.error;
-    return typeof code === 'string' ? code : undefined;
+    return JSON.parse(body);
   } catch {
     return undefined;
   }
@@ -24,6 +25,6 @@ const errorCodeIn = (body: string): string | undefined => {
 
 /** What a write was answered, for a message: the status and the error code. Call it before the body is read. */
 export const refusalOf = async (answer: Response): Promise<string> => {
-  const code = errorCodeIn(await answer.clone().text());
-  return code === undefined ? String(answer.status) : `${answer.status} ${code}`;
+  const code = ((await jsonOf(answer.clone())) as { readonly error?: unknown } | null | undefined)?.error;
+  return typeof code === 'string' ? `${answer.status} ${code}` : String(answer.status);
 };

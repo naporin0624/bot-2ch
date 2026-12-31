@@ -5,7 +5,7 @@ import { deflateSync } from 'node:zlib';
 import { readPushMode } from '../lib/push-mode';
 import { smokeAccessHeaders } from '../lib/smoke-access';
 import { checkMaskedInBrowsers } from './masked-in-browser';
-import { refusalOf, sendPaced } from './rest-write';
+import { jsonOf, refusalOf, sendPaced } from './rest-write';
 import { checkUIKindsInBrowser } from './ui-kinds-in-browser';
 
 const BASE = process.argv[2] ?? 'http://127.0.0.1:8787';
@@ -468,8 +468,8 @@ const shareRequest = (threadID: string, method: 'POST' | 'DELETE', body: { reado
 const publish = async (threadID: string): Promise<string> => {
   const answer = await shareRequest(threadID, 'POST');
   const got = await refusalOf(answer);
-  const url = answer.ok ? ((await answer.json()) as { share?: { url?: string } }).share?.url : undefined;
-  if (url === undefined) throw new SmokeError(`POST /api/threads/${threadID}/share answered no link (got ${got})`);
+  const url = ((await jsonOf(answer)) as { share?: { url?: string } } | undefined)?.share?.url;
+  if (!answer.ok || url === undefined) throw new SmokeError(`POST /api/threads/${threadID}/share answered no link (got ${got})`);
   return url;
 };
 
@@ -618,9 +618,9 @@ const checkTopicRefused = async (threadID: string, ask: string): Promise<void> =
   check(tool.isError && tool.payload['code'] === 'FORBIDDEN', 'set_topic refuses who is not an admin');
   const rest = await topicRequest(threadID, ask);
   const got = await refusalOf(rest);
-  const answer = (await rest.json()) as { error?: string; topic?: { id?: number } };
-  if (answer.topic?.id !== undefined) await endSmokeTopic(answer.topic.id);
-  check(rest.status === 403 && answer.error === 'FORBIDDEN', `POST /api/threads/:id/topic refuses who is not an admin (got ${got})`);
+  const answer = (await jsonOf(rest)) as { error?: string; topic?: { id?: number } } | undefined;
+  if (answer?.topic?.id !== undefined) await endSmokeTopic(answer.topic.id);
+  check(rest.status === 403 && answer?.error === 'FORBIDDEN', `POST /api/threads/:id/topic refuses who is not an admin (got ${got})`);
 };
 
 type SmokeTopic = { readonly slug: string; readonly threadID: string; readonly ask: string; readonly topicID: number; readonly trip: string };
@@ -630,7 +630,10 @@ const checkActiveTopic = async ({ slug, threadID, ask, topicID, trip }: SmokeTop
   check((await topicIn('get_updates', updates, topicID))?.joined === false, 'get_updates lists the topic, not joined yet');
   const again = await topicRequest(threadID, ask);
   const got = await refusalOf(again);
-  check(again.status === 200 && ((await again.json()) as { topic?: { id?: number } }).topic?.id === topicID, `POST /api/threads/:id/topic with the same ask answers the same topic (got ${got})`);
+  check(
+    again.status === 200 && ((await jsonOf(again)) as { topic?: { id?: number } } | undefined)?.topic?.id === topicID,
+    `POST /api/threads/:id/topic with the same ask answers the same topic (got ${got})`,
+  );
   await callTool('post', { thread_id: threadID, author: SMOKE_AUTHOR, body: '議題への一言' });
   check((await topicIn('get_updates', updates, topicID))?.joined === true, 'get_updates says joined after a post with that trip');
   check((await topicIn('hot_threads', { board: slug }, topicID)) !== undefined, 'hot_threads lists the topic');

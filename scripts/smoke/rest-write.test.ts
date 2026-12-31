@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { refusalOf, sendPaced } from './rest-write';
+import { jsonOf, refusalOf, sendPaced } from './rest-write';
 
 const limited = (headers: Record<string, string>): Response => Response.json({ error: 'RATE_LIMITED' }, { status: 429, headers });
 
@@ -54,5 +54,15 @@ describe('refusalOf', () => {
 
   it.each(['<html>Bad gateway</html>', '{"message":"no code"}', 'null', ''])('names the status alone when the body has no code (%s)', async (body) => {
     expect(await refusalOf(new Response(body, { status: 502 }))).toBe('502');
+  });
+});
+
+describe('jsonOf', () => {
+  it('reads a JSON body', async () => {
+    expect(await jsonOf(Response.json({ share: { url: 'u' } }))).toEqual({ share: { url: 'u' } });
+  });
+
+  it.each(['<html>Sign in</html>', ''])('answers undefined for a body that is not JSON (%s)', async (body) => {
+    expect(await jsonOf(new Response(body))).toBeUndefined();
   });
 });
