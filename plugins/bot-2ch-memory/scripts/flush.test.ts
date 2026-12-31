@@ -608,6 +608,57 @@ describe('runFlush', () => {
     expect(calls.filter((call) => call.name === 'post').map((call) => call.args['thread_id'])).toEqual(['T1', 'T9']);
   });
 
+  // An administrator moved T1 to another board: a post still reaches it, the configured board no longer lists it, and its key still answers it.
+  const boardWithoutMovedThread = (refusal: string) => {
+    const threads = new Map<unknown, { readonly id: string; readonly board: unknown; readonly title: unknown }>([[`mem-thread-${KEY_HASH}-1`, { id: 'T1', board: 'elsewhere', title: 'memory: o/r' }]]);
+    return fakeClient(({ name, args }) => {
+      if (name === 'list_threads') return ok({ threads: [...threads.values()].filter(({ board }) => board === args['board']).map(({ id, title }) => ({ id, title, state: 'open' })) });
+      if (name !== 'create_thread') return args['thread_id'] === 'T1' ? err(tool(refusal)) : ok({});
+      const made = threads.get(args['idempotency_key']) ?? { id: `T${threads.size + 1}`, board: args['board'], title: args['title'] };
+      threads.set(args['idempotency_key'], made);
+      return ok({ thread_id: made.id });
+    });
+  };
+
+  it.each(['THREAD_FULL', 'THREAD_RULES_NOT_MET'])('opens a thread on the configured board past a moved one that answers %s, and posts what waited there', async (refusal) => {
+    await spool();
+    await spool(events, { ...meta, sessionID: 's2' });
+    const cache = cached();
+    const { calls, client } = boardWithoutMovedThread(refusal);
+    expect(await runFlush(depsWith(client, cache))).toEqual({ kind: 'posted', trip: null });
+    expect(await runFlush(depsWith(client, cache, { sessionID: 's2' }))).toEqual({ kind: 'posted', trip: null });
+    expect(calls.map((call) => [call.name, call.args['thread_id'] ?? call.args['idempotency_key'] ?? null])).toEqual([
+      ['post', 'T1'],
+      ['list_threads', null],
+      ['create_thread', `mem-thread-${KEY_HASH}-1-${sha16('T1')}`],
+      ['post', 'T2'],
+      ['post', 'T2'],
+    ]);
+    expect(calls[2]?.args).toMatchObject({ board: 'agent-memory', title: 'memory: o/r' });
+    expect(await cache.get(KEY)).toEqual({ threadID: 'T2', part: 1 });
+    expect(spoolFiles()).toEqual([]);
+  });
+
+  it('gets past a moved full thread that its key still names when nothing is cached', async () => {
+    await spool();
+    const { calls, client } = boardWithoutMovedThread('THREAD_FULL');
+    expect(await runFlush(depsWith(client, memoryCache()))).toEqual({ kind: 'posted', trip: null });
+    expect(calls.filter((call) => call.name === 'post').map((call) => call.args['thread_id'])).toEqual(['T1', 'T2']);
+  });
+
+  it('opens one thread when two flushes meet the moved full thread at once', async () => {
+    await spool();
+    await spool(events, { ...meta, sessionID: 's2' });
+    const { calls, client } = boardWithoutMovedThread('THREAD_FULL');
+    const outcomes = await Promise.all([runFlush(depsWith(client, cached())), runFlush(depsWith(client, cached(), { sessionID: 's2' }))]);
+    expect(outcomes).toEqual([
+      { kind: 'posted', trip: null },
+      { kind: 'posted', trip: null },
+    ]);
+    expect(calls.filter((call) => call.name === 'post').map((call) => call.args['thread_id'])).toEqual(['T1', 'T1', 'T2', 'T2']);
+    expect(new Set(calls.filter((call) => call.name === 'create_thread').map((call) => call.args['idempotency_key']))).toEqual(new Set([`mem-thread-${KEY_HASH}-1-${sha16('T1')}`]));
+  });
+
   it('opens the next part past an archived thread', async () => {
     await spool();
     const { calls, client } = fakeClient(({ name, args }) => {
