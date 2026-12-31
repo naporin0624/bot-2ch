@@ -66,7 +66,7 @@ const highest = (parts: readonly Part[]): Part | undefined => parts.reduce<Part 
 
 // create_thread answers a known key with the thread made then, on whichever board it is now, so the key names the board.
 // A past thread the board does not list (deleted, or moved away) may still own the usual key, so the next one is keyed past it.
-// One it lists moves the Part number on, so the usual key is already new.
+// One it lists moves the Part number on, so the usual key is new, or answers another unlisted thread that the next round is past.
 const threadKey = (board: string, key: string, part: number, unlisted: string | null): string => `mem-thread-${sha16(onBoard(board, key))}-${part}${unlisted === null ? '' : `-${sha16(unlisted)}`}`;
 
 const unlistedOf = (past: Past | null, parts: readonly Part[]): string | null => (past === null || parts.some((part) => part.threadID === past.threadID) ? null : past.threadID);

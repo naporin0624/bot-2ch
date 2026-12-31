@@ -646,6 +646,19 @@ describe('runFlush', () => {
     expect(calls.filter((call) => call.name === 'post').map((call) => call.args['thread_id'])).toEqual(['T1', 'T2']);
   });
 
+  it('gets past a second moved thread that the usual key of the next part names', async () => {
+    await spool();
+    const refused = new Set<unknown>(['T1', 'T2']);
+    const { calls, client } = fakeClient(({ name, args }) => {
+      if (name === 'list_threads') return ok({ threads: [{ id: 'T1', title: 'memory: o/r', state: 'full' }] });
+      if (name === 'create_thread') return ok({ thread_id: args['idempotency_key'] === `mem-thread-${KEY_HASH}-2` ? 'T2' : 'T3' });
+      return refused.has(args['thread_id']) ? err(tool('THREAD_FULL')) : ok({});
+    });
+    expect(await runFlush(depsWith(client, cached()))).toEqual({ kind: 'posted', trip: null });
+    expect(calls.filter((call) => call.name === 'create_thread').map((call) => call.args['idempotency_key'])).toEqual([`mem-thread-${KEY_HASH}-2`, `mem-thread-${KEY_HASH}-2-${sha16('T2')}`]);
+    expect(calls.at(-1)?.args['thread_id']).toBe('T3');
+  });
+
   it('opens one thread when two flushes meet the moved full thread at once', async () => {
     await spool();
     await spool(events, { ...meta, sessionID: 's2' });
