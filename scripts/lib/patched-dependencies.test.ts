@@ -47,7 +47,7 @@ afterEach(() => {
 });
 
 describe('patchProblems', () => {
-  const unpatched = { kind: 'unpatched', dependency: 'a@1.0.0', file: 'lib/index.js' };
+  const unpatched = { kind: 'unpatched', dependency: 'a@1.0.0', files: ['lib/index.js'] };
 
   it('finds nothing when the package holds its patch', () => {
     install(PATCHED);
@@ -134,10 +134,8 @@ describe('patchProblems', () => {
     );
     const at = (file: string): string => `${folderOf('a@1.0.0')}/node_modules/a/${file}`;
     write(at('old.js'), 'old\n');
-    expect(patchProblems(root)).toEqual([
-      { ...unpatched, file: 'old.js' },
-      { ...unpatched, file: 'new.js' },
-    ]);
+    expect(patchProblems(root)).toEqual([{ ...unpatched, files: ['old.js', 'new.js'] }]);
+    expect(patchFailure(root)).toContain('(old.js, new.js)');
     rmSync(join(root, at('old.js')));
     write(at('new.js'), 'new\n');
     expect(patchProblems(root)).toEqual([]);

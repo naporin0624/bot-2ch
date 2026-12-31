@@ -9,7 +9,7 @@ export type PatchProblem =
   | { readonly kind: 'unlisted'; readonly path: string }
   | { readonly kind: 'unreadable'; readonly path: string }
   | { readonly kind: 'missing'; readonly dependency: string }
-  | { readonly kind: 'unpatched'; readonly dependency: string; readonly file: string };
+  | { readonly kind: 'unpatched'; readonly dependency: string; readonly files: readonly string[] };
 
 type Hunk = { readonly start: number; readonly lines: readonly string[] };
 /** What a patched package holds of one file; no hunks means that the patch deletes it. */
@@ -68,7 +68,7 @@ const problemsOf = (root: string, installed: readonly string[], entry: PatchEntr
   const copies = installed.filter((folder) => folder.startsWith(folderStart(entry, platform)));
   if (copies.length === 0) return [{ kind: 'missing', dependency }];
   const wrong = files.filter((file) => copies.some((copy) => !isPatched(join(root, 'node_modules/.pnpm', copy, 'node_modules', entry.name), file)));
-  return wrong.map(({ file }) => ({ kind: 'unpatched', dependency, file }));
+  return wrong.length === 0 ? [] : [{ kind: 'unpatched', dependency, files: wrong.map(({ file }) => file) }];
 };
 
 const namesIn = (folder: string): readonly string[] => (existsSync(folder) ? readdirSync(folder) : []);
@@ -92,7 +92,7 @@ const lineOf = (problem: PatchProblem): string => {
     case 'missing':
       return `${problem.dependency} is not installed with its patch. Run: ${REPAIR_COMMAND}`;
     case 'unpatched':
-      return `${problem.dependency} is installed without its patch (${problem.file}). Run: ${REPAIR_COMMAND}`;
+      return `${problem.dependency} is installed without its patch (${problem.files.join(', ')}). Run: ${REPAIR_COMMAND}`;
     default: {
       const _exhaustive: never = problem;
       return _exhaustive;
