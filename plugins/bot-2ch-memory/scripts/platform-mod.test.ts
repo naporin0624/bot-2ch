@@ -135,7 +135,7 @@ describe('createModPlatform fs', () => {
   it('prefers the code an error carries over an errno its message names, and leaves an error without either as it was', async () => {
     const { host } = fakeHost();
     const bareError = new Error('nope');
-    const both: ModHost = { ...host, fs: { ...host.fs, rename: async () => Promise.reject(Object.assign(new Error('failed: ENOENT'), { code: 'EXDEV' })) } };
+    const both: ModHost = { ...host, fs: { ...host.fs, rename: async () => Promise.reject(Object.assign(new Error('$.fs.rename(/a) failed: ENOENT'), { code: 'EXDEV' })) } };
     const bare: ModHost = { ...host, fs: { ...host.fs, rename: async () => Promise.reject(bareError) } };
     const text: ModHost = { ...host, fs: { ...host.fs, rename: async () => Promise.reject('$.fs.rename(/a) failed: ENOENT') } };
     expect(await codeOf((await createModPlatform(both)).fs.rename('/a', '/b'))).toBe('EXDEV');
