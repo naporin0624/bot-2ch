@@ -135,12 +135,51 @@ describe('createModPlatform fs', () => {
   it('prefers the code an error carries over an errno its message names, and leaves an error without either as it was', async () => {
     const { host } = fakeHost();
     const bareError = new Error('nope');
-    const both: ModHost = { ...host, fs: { ...host.fs, rename: async () => Promise.reject(Object.assign(new Error('failed: ENOENT'), { code: 'EXDEV' })) } };
+    const both: ModHost = { ...host, fs: { ...host.fs, rename: async () => Promise.reject(Object.assign(new Error('$.fs.rename(/a) failed: ENOENT'), { code: 'EXDEV' })) } };
     const bare: ModHost = { ...host, fs: { ...host.fs, rename: async () => Promise.reject(bareError) } };
     const text: ModHost = { ...host, fs: { ...host.fs, rename: async () => Promise.reject('$.fs.rename(/a) failed: ENOENT') } };
     expect(await codeOf((await createModPlatform(both)).fs.rename('/a', '/b'))).toBe('EXDEV');
     await expect((await createModPlatform(bare)).fs.rename('/a', '/b')).rejects.toBe(bareError);
     expect(await codeOf((await createModPlatform(text)).fs.rename('/a', '/b'))).toBe('ENOENT');
+  });
+
+  it.each(['/srv/EVE/identity.json', '/srv/EVE/EACCES/EPERM/identity.json', '/srv/x failed: EPERM/identity.json', '/srv/EVE'])(
+    'reads the errno after the path, whatever words the path holds: %s',
+    async (path) => {
+      const { host } = fakeHost();
+      const { fs } = await createModPlatform(host);
+      expect(await codeOf(fs.read(path))).toBe('ENOENT');
+      expect(await codeOf(fs.stat(path))).toBe('ENOENT');
+    },
+  );
+
+  it.each([
+    '$.fs.rename: /srv/EVE/a refused: it moves a file, not a link or a directory',
+    '$.fs.rename: /srv/x failed: EPERM/a refused: it moves a file, not a link or a directory',
+    '$.fs.rename(/srv/EVE/a) failed: no errno code',
+    '$.fs.rename refused: /srv/EVE',
+  ])('leaves a refusal that names no errno as it was: %s', async (message) => {
+    const { host } = fakeHost();
+    const refusal = new Error(message);
+    const refusing: ModHost = { ...host, fs: { ...host.fs, rename: async () => Promise.reject(refusal) } };
+    await expect((await createModPlatform(refusing)).fs.rename('/a', '/b')).rejects.toBe(refusal);
+  });
+
+  it('reads a big file in ranges when its path holds a word like an errno', async () => {
+    const big = `${'x'.repeat(MAX_READ_BYTES)}tail`;
+    const { host } = fakeHost({ '/srv/EVE/big': big });
+    const limited: ModHost = {
+      ...host,
+      fs: {
+        ...host.fs,
+        read: async (path, { offset, length = 0 }) =>
+          offset === undefined
+            ? Promise.reject(new Error(`bot-2ch-memory: $.fs.read: ${path} refused: the file is over the ${MAX_READ_BYTES}-byte limit`))
+            : { base64: toBase64(big.slice(offset, offset + length)) },
+      },
+    };
+    const { fs } = await createModPlatform(limited);
+    expect(decode(await fs.read('/srv/EVE/big'))).toBe(big);
   });
 
   it('keeps the errno of a refused read of a small file, without asking its size', async () => {

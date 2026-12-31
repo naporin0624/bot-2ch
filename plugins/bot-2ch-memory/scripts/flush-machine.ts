@@ -1,5 +1,5 @@
 export const MAX_ATTEMPTS = 3;
-/** A deleted thread found again under the same key takes one more resolution per deletion, so this leaves room for a few. */
+/** A deleted or moved thread found again under the same key takes one more resolution each, so this leaves room for a few. */
 export const MAX_RESOLVES = 5;
 
 /** The thread the last post met, and why the batch has to look for another one. */
