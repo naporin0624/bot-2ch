@@ -124,7 +124,8 @@ export const MOD_ENV_NAMES = [
 
 type ModEnv = Readonly<Record<(typeof MOD_ENV_NAMES)[number], string | undefined>>;
 
-const ERRNO = /\b(E[A-Z]{2,})\b/;
+/** The host ends a failure with its errno, after the path: `$.fs.read(/d/a) failed: ENOENT`. The path may hold any word. */
+const ERRNO = / failed: (E[A-Z]{2,})$/;
 
 const coded = (message: string, code: string): Error => Object.assign(new Error(message), { code });
 
