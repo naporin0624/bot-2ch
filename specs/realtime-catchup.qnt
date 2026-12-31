@@ -25,7 +25,8 @@
  *
  * quiescent = pull idle, the tab visible, and two ticks on a visible page since the last commit (the fairness
  * assumption: the 45 s timer eventually fires). One is not enough: a tick that a signal put off only starts the
- * timer again. The one after it always pulls, so a post whose signal was lost shows within 90 s.
+ * timer again. The one after it always pulls, so the pull for a post whose signal was lost starts within 90 s (it
+ * may still lag or fail, and is then tried again).
  *
  * Commands (from the repo root, MISE_EXEC_AUTO_INSTALL=0):
  *   mise exec -- quint typecheck specs/realtime-catchup.qnt
