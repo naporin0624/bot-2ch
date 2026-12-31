@@ -69,6 +69,7 @@
  *   mise exec -- quint run specs/thread-follow.qnt --main=bugSeesEndDropsWait --invariant=jumpWaitKept --max-samples 10000 --max-steps 30         # violated (bug instance)
  *   mise exec -- quint run specs/thread-follow.qnt --main=bugGlideJump --invariant=jumpNotInterrupted --max-samples 10000 --max-steps 30           # violated (bug instance)
  *   mise exec -- quint run specs/thread-follow.qnt --main=bugIgnoreLater --invariant=arrivalReached --max-samples 10000 --max-steps 30          # violated (bug instance)
+ *   mise exec -- quint run specs/thread-follow.qnt --main=bugIgnoreUserInput --invariant=arrivalOnlyWhenWanted --max-samples 10000 --max-steps 30 # violated (bug instance)
  *   mise exec -- quint run specs/thread-follow.qnt --main=correct --invariant=neverReadingUnread --max-samples 10000 --max-steps 30                # violated by design (witness)
  *   mise exec -- quint run specs/thread-follow.qnt --main=correct --invariant=neverHeld --max-samples 10000 --max-steps 30                         # violated by design (witness)
  *   mise exec -- quint run specs/thread-follow.qnt --main=correct --invariant=neverFollowed --max-samples 10000 --max-steps 30                     # violated by design (witness)
@@ -211,6 +212,8 @@ module threadFollow {
   /** Ghosts: the reader jumped to a post still to arrive and has not acted since; it arrived and the view did not move to it. */
   var wanted: bool
   var arrivalMissed: bool
+  /** Ghost: the post arrived after the reader had acted, and the view moved to it all the same. */
+  var arrivalUnasked: bool
   /** Ghost (witness): a jump moved to its post when it arrived. */
   var jumpedToArrival: bool
 
@@ -333,7 +336,7 @@ module threadFollow {
     jumpedIntoGap' = jumpedIntoGap, jumpedToGapPost' = jumpedToGapPost, waitLost' = waitLost, glideHeld' = glideHeld,
   }
   action keepTarget = all { targetLoaded' = targetLoaded, postPending' = postPending, targetAhead' = targetAhead }
-  action keepArrival = all { arrivalMissed' = arrivalMissed, jumpedToArrival' = jumpedToArrival }
+  action keepArrival = all { arrivalMissed' = arrivalMissed, arrivalUnasked' = arrivalUnasked, jumpedToArrival' = jumpedToArrival }
   action keepEnv = all { tailPending' = tailPending, gapPages' = gapPages, gapPending' = gapPending, keepTarget }
 
   action initRest = all {
@@ -342,7 +345,7 @@ module threadFollow {
     focusUnasked' = false, focusWithButton' = false,
     held' = false, followed' = false, jumpedUnread' = false, latestAfterTail' = false, focusedGap' = false,
     jumpedIntoGap' = false, jumpedToGapPost' = false, waitLost' = false, glideUp' = false, glideHeld' = false, postPending' = false,
-    wanted' = false, arrivalMissed' = false, jumpedToArrival' = false,
+    wanted' = false, arrivalMissed' = false, arrivalUnasked' = false, jumpedToArrival' = false,
   }
 
   /** The page opens at >>1: the newest post is loaded only when the thread fits the head page. */
@@ -643,6 +646,7 @@ module threadFollow {
       targetLoaded' = true, targetAhead' = false, postPending' = postPending,
       wanted' = false,
       arrivalMissed' = (arrivalMissed or (wanted and not(moves))),
+      arrivalUnasked' = (arrivalUnasked or (moves and not(wanted))),
       jumpedToArrival' = (jumpedToArrival or (wanted and moves)),
       tailPending' = tailPending, gapPages' = gapPages, gapPending' = gapPending,
     },
@@ -728,11 +732,13 @@ module threadFollow {
   }
   /** A link to a post still to arrive lands on it when it arrives, unless the reader acted in between. */
   val arrivalReached = not(arrivalMissed)
+  /** The arrival never moves a reader who acted after following the link. */
+  val arrivalOnlyWhenWanted = not(arrivalUnasked)
   /** Focus moves only after the reader pressed a control, never because posts arrived. */
   val focusOnlyWhenAsked = not(focusUnasked)
   /** Focus leaves a gap button only when the button is gone (the gap closed). */
   val focusOnlyWhenButtonGone = not(focusWithButton)
-  val safety = noShift and followsAtEnd and followNotLost and landsAtEnd and autoReadsOnlyFromReader and staysAbove and unreadCountsArrivals and jumpLandsAfterTail and jumpNotCancelledByPress and followingHasNewest and holdRunsOnce and focusRunsOnce and latestRunsOnce and focusOnlyWhenAsked and focusOnlyWhenButtonGone and autoRunsOnce and postRunsOnce and jumpLandsOnPost and waitHasRead and jumpWaitKept and jumpNotInterrupted and arrivalReached
+  val safety = noShift and followsAtEnd and followNotLost and landsAtEnd and autoReadsOnlyFromReader and staysAbove and unreadCountsArrivals and jumpLandsAfterTail and jumpNotCancelledByPress and followingHasNewest and holdRunsOnce and focusRunsOnce and latestRunsOnce and focusOnlyWhenAsked and focusOnlyWhenButtonGone and autoRunsOnce and postRunsOnce and jumpLandsOnPost and waitHasRead and jumpWaitKept and jumpNotInterrupted and arrivalReached and arrivalOnlyWhenWanted
 
   // --- reachability witnesses (violated by design) ---
   val neverReadingUnread = not(isReading(follow) and unread(follow, lastNo) > 0)

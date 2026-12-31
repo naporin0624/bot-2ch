@@ -2003,6 +2003,10 @@
     "reason": "equivalent: an empty catch block also makes parseJSON return undefined",
     "where": "apps/web/src/server/services/realtime/wire.ts:58:11 { return undefined; } -> {}"
   },
+  "h7ikpoqwli": {
+    "reason": "equivalent: query-core cancels and reverts inside cancelQueries itself (Query.cancel -> onCancel -> setState, all synchronous), so the write after it wins with or without the await; the await follows the documented use",
+    "where": "apps/web/src/realtime/use-thread-stream.ts:106:9 await queryClient.cancelQueries({ queryKey: postKey(threadI… -> queryClient.cancelQueries({ queryKey: postKey(threadID, pos…"
+  },
   "heirljx2ob": {
     "reason": "equivalent: fetchRecall returns nextSince === since when there is no trip (get_mentions is skipped), no next_since or an unauthorized call, so next !== since alone decides the cursor; the null checks only narrow the types",
     "where": "plugins/bot-2ch-memory/scripts/session-start.ts:30:114 trip !== null && next !== null -> (trip !== null || next !== null)"

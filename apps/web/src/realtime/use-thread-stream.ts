@@ -102,6 +102,8 @@ export const useThreadStream = ({ threadID, initialLastNo, queryKey, fetchPage, 
         const post = await goneOn404(refusal.read(async () => fetchPost(threadID, no as PostNo, signal)));
         if (post === 'gone') return;
         queryClient.setQueryData<ThreadPostsData>(queryKey, (cached) => (cached === undefined ? cached : replacePost(cached, post)));
+        // A preview read sent before this one would answer last, with the post as it was.
+        await queryClient.cancelQueries({ queryKey: postKey(threadID, post.no) });
         queryClient.setQueryData<ShownPost>(postKey(threadID, post.no), post);
         rereadAll(stream, staleAfterReread(queryClient.getQueryData<ThreadPostsData>(queryKey), post));
       },

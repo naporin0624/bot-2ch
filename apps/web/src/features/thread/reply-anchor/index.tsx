@@ -83,10 +83,15 @@ export const ReplyAnchor = ({ no, children }: { readonly no: PostNo; readonly ch
   const threadID = useThreadID();
   const queryClient = useQueryClient();
   const [isOpen, setOpen] = useState(false);
-  // A failed read stays in the cache and would show its error again: drop it, unless a refusal still asks to wait.
+  // A read that failed with nothing to show stays in the cache and would show its error again: drop it, unless a refusal still asks to wait.
   const handleOpenChange = useCallback(
     (open: boolean) => {
-      if (open) queryClient.removeQueries({ queryKey: postQueryKey(threadID, no), exact: true, predicate: (query) => query.state.status === 'error' && refetchUnlessWaiting(query) });
+      if (open)
+        queryClient.removeQueries({
+          queryKey: postQueryKey(threadID, no),
+          exact: true,
+          predicate: (query) => query.state.status === 'error' && query.state.data === undefined && refetchUnlessWaiting(query),
+        });
       setOpen(open);
     },
     [queryClient, threadID, no],

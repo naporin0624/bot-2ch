@@ -126,7 +126,8 @@ describe('ReplyAnchor', () => {
 });
 
 describe('ReplyAnchor after a failed read (#266)', () => {
-  const renderFailing = (answers: readonly Response[]) => {
+  const failingOnce = () => new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const renderFailing = (answers: readonly Response[], client = failingOnce()) => {
     let left = answers;
     const fetch = vi.fn<ApiFetch>(async () => {
       const [next = Response.json({ ...visiblePost, no: 5 }), ...rest] = left;
@@ -136,7 +137,7 @@ describe('ReplyAnchor after a failed read (#266)', () => {
     render(
       <TestRouter>
         <CodeHighlighterProvider highlighter={colouring}>
-          <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+          <QueryClientProvider client={client}>
             <ApiClientProvider client={createApiClient(fetch)}>
               <ThreadProvider threadID={THREAD_ID} jumpToPost={jumpToPost}>
                 <ReplyAnchor no={5 as PostNo}>&gt;&gt;5</ReplyAnchor>
@@ -168,6 +169,22 @@ describe('ReplyAnchor after a failed read (#266)', () => {
     await waitFor(() => expect(within(dialog).getByRole('article')).toBeTruthy());
     expect(within(dialog).queryByText('Could not load this post.')).toBeNull();
     expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps showing a post it has when only the read after it failed', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const client = failingOnce();
+    const fetch = renderFailing([Response.json({ ...visiblePost, no: 5 }), new Response(null, { status: 500 })], client);
+    const first = await open();
+    await waitFor(() => expect(within(first).getByRole('article')).toBeTruthy());
+    await close();
+    await act(async () => client.refetchQueries());
+    expect(fetch).toHaveBeenCalledTimes(2);
+
+    const dialog = await open();
+
+    expect(within(dialog).getByRole('article')).toBeTruthy();
+    expect(within(dialog).queryByText('Could not load this post.')).toBeNull();
   });
 
   it('asks nothing while a refused read still has to wait', async () => {
