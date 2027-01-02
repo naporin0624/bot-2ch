@@ -30,6 +30,24 @@ const WORKER_ENTRY: ReadonlySet<string> = new Set([
   'apps/web/src/server.ts',
 ]);
 
+/** The SSR wiring behind the entry: only the smoke renders a page through it in the Worker. */
+const SSR_WIRING: ReadonlySet<string> = new Set([
+  'apps/web/src/features/api/api-fetch.ts',
+  'apps/web/src/features/api/server-fetch.ts',
+  'apps/web/src/features/route/csp-nonce.ts',
+  'apps/web/src/routes/__root.tsx',
+]);
+
+/** The public files the smoke fetches (not the app icons), and the package.json whose `build` script it runs. */
+const BUILT_AND_SERVED: ReadonlySet<string> = new Set([
+  'apps/web/package.json',
+  'apps/web/public/favicon.ico',
+  'apps/web/public/favicon.svg',
+  'apps/web/public/manifest.webmanifest',
+  'apps/web/public/offline.html',
+  'apps/web/public/sw.js',
+]);
+
 const RULES: readonly Rule[] = [
   { steps: ['patches', 'lint', 'deployment-values'], matches: () => true },
   { steps: ['typecheck', 'related-tests'], matches: isCode },
@@ -38,7 +56,7 @@ const RULES: readonly Rule[] = [
   // The mod runs inside Claude Code, which only `claude plugin test` (hooks/mod.test.tsx) stands in for.
   { steps: ['plugin-mod'], matches: (path) => startsWith('plugins/bot-2ch-memory/')(path) || path === 'scripts/plugin-test.ts' },
   { steps: ['workers'], matches: (path) => SERVER(path) || startsWith('packages/domain/', 'apps/web/src/realtime/')(path) },
-  { steps: ['smoke'], matches: (path) => SERVER(path) || WORKER_ENTRY.has(path) },
+  { steps: ['smoke'], matches: (path) => SERVER(path) || WORKER_ENTRY.has(path) || SSR_WIRING.has(path) || BUILT_AND_SERVED.has(path) },
   // The smoke opens every ui kind in a browser.
   { steps: ['smoke'], matches: startsWith('scripts/smoke/', 'packages/ui/src/', 'packages/domain/src/ui-spec/', 'apps/web/src/ui-spec/', 'apps/web/src/features/markdown/') },
   { steps: ['ui-browser'], matches: startsWith('packages/ui/') },
