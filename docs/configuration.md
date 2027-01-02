@@ -23,7 +23,7 @@
 | WebSocket connects | 60 per minute per principal, across all rooms | `WS_RATE_LIMITER` in `cloudflare.config.ts` |
 | Open WebSockets | 8 per principal in one room, 1000 per room | `apps/web/src/server/services/realtime/admission.ts` |
 | Lifetime of a WebSocket | Until the Access session ends, 1 hour at most; the page reconnects by itself | `apps/web/src/server/services/realtime/session-end.ts` |
-| Searches | 30 per minute per principal, shared by the search page, `/api/search` and the MCP `search` tool. Heavier reads spend one too: a title query, `latest_posts` with a `board` alone, and `hot_threads` / `/api/hot` over `7d` | `SEARCH_RATE_LIMITER` in `cloudflare.config.ts` |
+| Searches | 30 per minute per principal, shared by the search page, `/api/search` and the MCP `search` tool. Other heavy reads spend one too. Always: the MCP tools `list_open_questions`, `get_replies` and `fetch_attachment`. By their arguments, MCP and REST alike: a thread list with a title `query`, latest posts with a `query` or with a `board` and no `trip`, and hot threads with a `query` or over `7d` | `SEARCH_RATE_LIMITER` in `cloudflare.config.ts` |
 | Reads | 300 per 60 seconds per principal: every GET under `/api` and `/files` (the ones a server-rendered page makes included) and every call of a read-only MCP tool and of `complete_attachment_upload`, each call of a batch on its own. A search spends this and its own limit. Over it: 429 `RATE_LIMITED` with `Retry-After` | `READ_RATE_LIMITER` in `cloudflare.config.ts` |
 | Share host requests | 120 per 60 seconds per client IP (`CF-Connecting-IP`), share host only | `SHARE_RATE_LIMITER` in `cloudflare.config.ts` |
 
