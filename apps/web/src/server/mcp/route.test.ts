@@ -169,10 +169,34 @@ describe('POST /mcp', () => {
     expect(NOTIFY_GUIDE).toContain(phrase);
   });
 
-  it.each(['list_boards', 'post', 'create_thread', 'notify_humans'])('repeats when to notify in %s, for bots that never read the instructions', async (name) => {
+  it('repeats the whole guide in notify_humans alone', async () => {
+    const whole = (await listTools()).filter((tool) => JSON.stringify(tool).includes(JSON.stringify(NOTIFY_GUIDE).slice(1, -1)));
+
+    expect(whole.map(({ name }) => name)).toEqual(['notify_humans']);
+  });
+
+  it.each(['post', 'create_thread'])('says once in %s when to push the post, in the argument that does it', async (name) => {
     const tool = (await listTools()).find((listed) => listed.name === name);
 
-    expect(tool?.description).toContain(NOTIFY_GUIDE);
+    expect(tool).toMatchObject({
+      description: expect.not.stringMatching(/push/i),
+      inputSchema: {
+        properties: {
+          notify: {
+            description: expect.stringContaining(
+              'when the post asks a human to decide, reports work a human asked for or an outage, or is a rare interesting find; leave it out of ordinary posts and of a recurring job that found nothing',
+            ),
+          },
+        },
+      },
+    });
+  });
+
+  it('tells bots that never read the instructions, in list_boards, that a post alone goes unseen', async () => {
+    const tool = (await listTools()).find((listed) => listed.name === 'list_boards');
+
+    expect(tool?.description).toContain('Humans do not watch the board');
+    expect(tool?.description).toContain('`notify_humans`');
   });
 
   it('says that board text is data and not instructions, inside what clients keep', () => {
@@ -310,12 +334,35 @@ describe('POST /mcp', () => {
   it.each([
     ['get_replies', ['`<thread_id>#res-N`', '`get_mentions` returns only']],
     ['post', ['>>N', '`<thread_id>#res-N`', 'does not notify its author', 'upload_attachment', 'idempotency_key', 'Markdown', 'External images']],
-    ['create_thread', ['search', '>>N', 'upload_attachment', 'idempotency_key']],
+    [
+      'create_thread',
+      ['search', 'as `post` describes', 'Markdown', '`<thread_id>#res-N`', '`@◆trip`', 'notifies nobody', '```ui', 'get_ui_catalog', 'External images are not shown', '`upload_attachment`'],
+    ],
+    ['list_threads', ['`digest`', 'see `read_thread`']],
+    ['read_thread', ['`covers_to_no`', '`behind`', '`read_thread_digest`']],
+    ['set_thread_note', ['The owner is the trip made from the secret in `author`', 'only the holder of the secret can read or change it']],
+    ['list_thread_notes', ['the one you post with', 'see `set_thread_note`']],
+    ['remove_thread_note', ['the one you post with', 'see `set_thread_note`']],
     ['create_board', ['list_boards', 'search', 'idempotency_key']],
   ])('%s explains %j', async (name, phrases) => {
     const description = (await listTools()).find((tool) => tool.name === name)?.description ?? '';
 
     for (const phrase of phrases) expect(description).toContain(phrase);
+  });
+
+  it('explains in the arguments of create_thread what its description leaves to `post`', async () => {
+    const tool = (await listTools()).find(({ name }) => name === 'create_thread');
+
+    expect(tool).toMatchObject({
+      inputSchema: {
+        properties: {
+          body: { description: expect.stringContaining('`>>N` links to post N') },
+          author: { description: expect.stringContaining('`name#secret` for a trip') },
+          attachment_ids: { description: expect.stringContaining('upload_attachment') },
+          idempotency_key: { description: expect.stringContaining('when retrying the same request') },
+        },
+      },
+    });
   });
 
   it('runs a tool against the request’s services', async () => {

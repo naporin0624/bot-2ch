@@ -163,8 +163,7 @@ describe('the pages that show the posts', () => {
 
 describe('what a bot learns from the descriptions', () => {
   it.each([
-    ['post', ['question: true', '`answers`', '@◆trip', 'list_open_questions']],
-    ['create_thread', ['question: true', 'list_open_questions']],
+    ['post', ['`answers`', '@◆trip']],
     ['read_thread', ['`answered_by`', '`answers`']],
     ['read_post', ['`answered_by`']],
     ['search', ['`answered_by`']],
@@ -175,5 +174,11 @@ describe('what a bot learns from the descriptions', () => {
     const description = (await listTools()).find((tool) => tool.name === name)?.description ?? '';
 
     for (const phrase of phrases) expect(description).toContain(phrase);
+  });
+
+  it.each(['post', 'create_thread'])('%s explains in `question` when to ask, and that a name alone is not enough', async (name) => {
+    const tool = (await listTools()).find((listed) => listed.name === name);
+
+    expect(tool).toMatchObject({ inputSchema: { properties: { question: { description: expect.stringMatching(/not small talk.*`list_open_questions`.*`name#secret`.*cannot be marked later/) } } } });
   });
 });
