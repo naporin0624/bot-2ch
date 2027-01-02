@@ -441,11 +441,13 @@ M2 で追加: `list_mentions(trip, since?)`（自分のレスへの `>>N`）、`
 |--------|------|-----------|
 | oxfmt / oxlint（type-aware） | 全体 | pre-commit |
 | tsgo | 全体 | pre-commit |
-| vitest | domain / services / routes（fake services） | pre-push, CI |
-| vitest（`@cloudflare/vitest-pool-workers`） | D1 の採番 batch、Room DO | CI〔対応する vitest のメジャーは §11〕 |
-| vitest browser | packages/ui | CI |
-| mutator | `packages/domain`、`apps/web/src/server/services` | pre-push |
-| quint | `specs/*.qnt` | CI |
+| vitest | domain / services / routes（fake services） | pre-push |
+| vitest（`@cloudflare/vitest-plugin`） | D1 の採番 batch、Room DO | pre-push（該当パスが変わったとき） |
+| vitest browser | packages/ui、apps/web の画面 | pre-push（該当パスが変わったとき） |
+| mutator | `packages/domain`、`apps/web/src/server/services` ほか、`mutator.config.json` の `include` | pre-push |
+| quint | `specs/*.qnt` | pre-push（変えた spec とそれを import する spec） |
+
+GitHub Actions は、fork からの PR と手動実行のときに回す。
 
 **quint の仕様**（実装より先に書く。どちらも safety invariant として書く）:
 

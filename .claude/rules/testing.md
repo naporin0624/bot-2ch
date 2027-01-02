@@ -12,7 +12,7 @@ paths:
 | 層 | 対象 | 走る場所 | タイミング |
 | --- | --- | --- | --- |
 | 1 | `packages/domain`、`apps/web/src/server/services`、Hono routes / MCP tools | vitest（node） | push gate（変更に関係するテスト） |
-| 2 | D1 リポジトリ、Durable Objects | vitest + `@cloudflare/vitest-pool-workers` | push gate（server・db・realtime・domain が変わったとき） |
+| 2 | D1 リポジトリ、Durable Objects | vitest + `@cloudflare/vitest-plugin` | push gate（server・db・realtime・domain が変わったとき） |
 | 3 | `packages/ui` / `apps/web` の component | vitest browser mode（Playwright） | push gate（ui・features・routes が変わったとき） |
 
 GitHub Actions は fork からの PR と手動実行（workflow_dispatch）でだけ動く。
@@ -73,12 +73,12 @@ MCP ツールも同じ `services` を呼ぶので、同じ fake で入力検証�
 
 ## 2. D1 repositories / Durable Objects（Workers runtime）
 
-D1 と DO は `@cloudflare/vitest-pool-workers` で、本物の workerd の中で測る。in-memory SQLite（better-sqlite3）で代用しない。D1 の SQL 方言、`batch`、DO の hibernation は workerd でしか再現しない。
+D1 と DO は `@cloudflare/vitest-plugin` で、本物の workerd の中で測る。in-memory SQLite（better-sqlite3）で代用しない。D1 の SQL 方言、`batch`、DO の hibernation は workerd でしか再現しない。
 
 - D1 の binding はテストごとに空の DB として渡される。各テスト（または `beforeEach`）で migrations（`drizzle-migration.md`）を当ててから repository を組み立てる
 - repository は D1 binding（drizzle の client）を引数で受ける形にし、テストから注入する
 - `ThreadRoom` DO はテストから stub を取り、WebSocket の accept と broadcast を確かめる
-- vitest のメジャーと pool の対応は設計書 §11 で確認中。設定ファイル名・API 名は `apps/web` の vitest 設定と pool の README を読んでから書く
+- 設定は `apps/web/vitest.workers.config.ts`、テストは `apps/web/test/workers/**/*.workers.test.ts`。API 名は plugin の README を読んでから書く
 
 ## 3. packages/ui（Vitest browser mode）
 

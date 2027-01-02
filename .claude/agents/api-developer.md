@@ -110,8 +110,8 @@ Turn the Result into a response once, at the route / MCP-tool boundary. For comp
 
 - `packages/domain` and services' pure parts: plain vitest
 - Routes and MCP tools: pass fake `Services` to `createApp(makeServices)` -- no D1 needed
-- D1 repositories and DOs: `@cloudflare/vitest-pool-workers` (CI)
-- Mutation testing (`pnpm mutate`, `@mizchi/mutator`) targets `packages/domain` and `apps/web/src/server/services` -- write tests that kill mutants there
+- D1 repositories and DOs: `@cloudflare/vitest-plugin` (`pnpm test:workers`, run by the push gate)
+- Mutation testing (`pnpm mutate`, `@mizchi/mutator`) targets `packages/domain`, `apps/web/src/server/services` and the rest of the `include` list in `mutator.config.json` -- write tests that kill mutants there
 
 ## Key Directories
 

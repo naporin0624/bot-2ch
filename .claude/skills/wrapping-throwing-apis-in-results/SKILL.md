@@ -45,7 +45,7 @@ const insertBoard = (db: DB, values: NewBoard): ResultAsync<void, BoardServiceEr
   ).map(() => undefined);
 ```
 
-`isUniqueViolation` must recognise D1's UNIQUE / PRIMARY KEY violation on `boards.slug`. Do not assume an error shape: pin it with a `@cloudflare/vitest-pool-workers` test that inserts the same slug twice.
+`isUniqueViolation` must recognise D1's UNIQUE / PRIMARY KEY violation on `boards.slug`. Do not assume an error shape: pin it with a `@cloudflare/vitest-plugin` test that inserts the same slug twice.
 
 ## The trap that remains: `T | undefined` escaping
 
@@ -126,8 +126,8 @@ const allocateAndInsertPost = (db: DB, threadID: string, post: NewPostFields): R
 ```
 
 - The batch is the atomic unit: D1 runs its statements in one transaction.
-- How `changes()` behaves inside a D1 batch is not verified yet (design spec §4): pin it with a pool-workers test before relying on it.
-- `isIdempotencyKeyViolation` must tell the two constraints on `posts` apart (by the constraint / column named in D1's error message, pinned by a pool-workers test). Mapping every UNIQUE violation to the duplicate error would report a numbering bug as a harmless retry.
+- How `changes()` behaves inside a D1 batch is not verified yet (design spec §4): pin it with a Workers test before relying on it.
+- `isIdempotencyKeyViolation` must tell the two constraints on `posts` apart (by the constraint / column named in D1's error message, pinned by a Workers test). Mapping every UNIQUE violation to the duplicate error would report a numbering bug as a harmless retry.
 - An idempotent resend (same `(principal, idempotency_key)`) returns the existing post with `duplicate: true`; it is not an error at the MCP boundary. Map the conflict to a dedicated error here and recover it with `.orElse` into the "duplicate" success.
 
 ## Quick reference

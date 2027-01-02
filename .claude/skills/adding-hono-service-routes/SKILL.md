@@ -169,7 +169,7 @@ Write the route test first, against a bare `Hono<HonoEnv>` with a stub
 `services` object set via `c.set('services', …)`. Return the chained
 `.route()` so the helper's type stays RPC-shaped. Stubs return
 `okAsync` / `errAsync`; no D1 needed (D1 itself is tested under
-`@cloudflare/vitest-pool-workers`).
+`@cloudflare/vitest-plugin`).
 
 ```ts
 // apps/web/src/server/routes/threads.test.ts
