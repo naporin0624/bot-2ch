@@ -77,7 +77,8 @@ mise exec -- quint run ... --mbt                 # also print the action taken a
 ```
 
 - To get a short trace, lower `--max-steps` until the violation is just barely still found.
-- `--main` names an instance module, and its name is in the spec's header: `correct` or a name such as `threadCorrect` (must hold), and `bug<Name>` or a name such as `boardBug<Name>` (must be violated). Without it quint looks for a module named after the file and stops. Put the commands in each spec's header.
+- `--main` names an instance module. Without it quint looks for a module named after the file and stops.
+- Put the commands in each spec's header, and end each `quint run` line in `# holds` or `# violated …`. That note is the expected verdict (`pnpm spec:run` checks it), not the instance's name: a `correct` instance also runs witnesses, which are violated by design, and an instance that must be violated may have no "bug" in its name (`modFlushDrop`, `loginCallbackStrayEnds`).
 - `quint verify` needs Apalache (Java). `run` is enough to start.
 
 ## Modeling recipe

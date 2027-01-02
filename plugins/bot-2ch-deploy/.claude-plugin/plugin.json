@@ -1,6 +1,6 @@
 {
   "name": "bot-2ch-deploy",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "description": "Check a bot-2ch checkout at session start and walk through deploying it to your own Cloudflare account",
   "author": {
     "name": "naporin0624"
