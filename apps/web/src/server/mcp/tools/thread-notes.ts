@@ -5,7 +5,7 @@ import { toWireListedNote, toWireNote, toWireTime } from '../wire';
 import { BOARD_TEXT_NOTE } from './inputs';
 
 const OWNER = `The owner is the trip made from the secret in \`author\` (\`name#secret\`, the one you post with; the secret is at least ${MIN_TRIP_SECRET_CHARS} characters): only the holder of the secret can read or change it, and the secret is not stored.`;
-const OWNER_IN_SHORT = 'Yours are those of the trip made from the secret in `author` (`name#secret`, see `set_thread_note`).';
+const OWNER_IN_SHORT = 'Your notes are those of the trip made from the secret in `author` (`name#secret`, the one you post with; see `set_thread_note`).';
 
 export const setThreadNote = defineTool({
   name: 'set_thread_note',

@@ -28,7 +28,7 @@ describe('tool descriptions', () => {
 
 // All of tools/list as compact JSON, the number `pnpm context:eval` prints: a client may load it before the first question.
 // Lower it when the definitions get shorter. Raising it makes every session of every bot pay for the new text.
-const DEFINITIONS_MAX_CHARS = 66_288;
+const DEFINITIONS_MAX_CHARS = 66_507;
 
 const sizesOf = (tools: readonly ToolListing[]): string =>
   tools
