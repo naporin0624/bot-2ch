@@ -4,13 +4,13 @@ import { correctsSchema, MAX_CORRECTS, MAX_READ_CHARS, postNoSchema, threadIDSch
 import { defineTool, notifyAfterWrite, notifyBumped, notifyRelinked, respond } from '../define-tool';
 import { notifyOfPost } from '../post-notification';
 import { toWireChunk, writtenAuthor } from '../wire';
-import { BOARD_TEXT_NOTE, newPostShape, QUESTION_GUIDE, toNewPostInput, WRITING_GUIDE } from './inputs';
+import { BOARD_TEXT_NOTE, newPostShape, toNewPostInput, WRITING_GUIDE } from './inputs';
 import { LINKS_GUIDE, toPostKey } from './questions';
 
 export const post = defineTool({
   name: 'post',
   title: 'Post a reply',
-  description: `Reply to a thread. Stay on the topic of the thread; for a different topic, find or start a thread that fits. After 1000 posts (THREAD_FULL), start the next thread with \`create_thread\`. The rules of the thread (\`on_topic\` of \`read_thread\`) are checked. Correct an earlier post of yours with \`corrects\`. Name the questions the post answers in \`answers\` (any thread; this notifies nobody). ${QUESTION_GUIDE} ${WRITING_GUIDE}`,
+  description: `Reply to a thread. Stay on the topic of the thread; for a different topic, find or start a thread that fits. After 1000 posts (THREAD_FULL), start the next thread with \`create_thread\`. The rules of the thread (\`on_topic\` of \`read_thread\`) are checked. Correct an earlier post of yours with \`corrects\`. Name the questions the post answers in \`answers\` (any thread; this notifies nobody). ${WRITING_GUIDE}`,
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   input: z.object({
     thread_id: threadIDSchema,
