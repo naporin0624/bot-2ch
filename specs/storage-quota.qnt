@@ -10,8 +10,12 @@
  * objectDeleted lands); an open presigned session counts its declared size as a reservation until it is verified
  * (its attachments row takes over, same id and size) or cleaned (abort + delete both succeeded).
  *
- * A post body over 64 KiB counts from the numbering batch that commits its post, for good: a deleted post keeps its body in
- * R2, and so its bytes. The bodies stored before the column have no recorded size and count as 0 (left out here).
+ * A post body over 64 KiB counts from the numbering batch that commits its post. A deleted post keeps its body in R2, and so
+ * its bytes, until the text is erased 30 days later (specs/text-erasure.qnt): that UPDATE clears body_r2_key and
+ * body_r2_bytes, so the bytes stop counting while R2 still holds the object, until the sweep of bodies/ deletes it
+ * (specs/body-object.qnt). In between a principal can hold more than the quota by what waits for the sweep, and no more.
+ * The bodies stored before the column, and the old ones moved to R2 (specs/body-archive.qnt), have no recorded size and
+ * count as 0 (left out here).
  *
  * Admission is one conditional statement per path, each a single D1 statement (D1 runs statements one at a time):
  *   issue  — upload_attachment({ size }): `INSERT INTO attachment_uploads … SELECT … WHERE used(p) + ?bytes <= ?quota`;
@@ -37,6 +41,8 @@
  *   mise exec -- quint run specs/storage-quota.qnt --main=bugCountVerified --invariant=noDoubleCount --max-samples 10000               # violated (bug instance)
  *   mise exec -- quint run specs/storage-quota.qnt --main=bugBodiesUncounted --invariant=quotaHolds --max-samples 10000                # violated (bug instance)
  *   mise exec -- quint run specs/storage-quota.qnt --main=correct --invariant=neverBodyStored --max-samples 10000                     # violated by design (witness)
+ *   mise exec -- quint run specs/storage-quota.qnt --main=correct --invariant=neverErasedSwept --max-samples 10000 --max-steps 30      # violated by design (witness)
+ *   mise exec -- quint run specs/storage-quota.qnt --main=correct --invariant=neverOverQuotaUnswept --max-samples 10000 --max-steps 30 # violated by design (witness: erased bytes wait for the sweep beside new ones)
  *   mise exec -- quint run specs/storage-quota.qnt --main=correct --invariant=neverRefused --max-samples 10000                         # violated by design (witness)
  *   mise exec -- quint run specs/storage-quota.qnt --main=correct --invariant=neverExactlyFull --max-samples 10000                     # violated by design (witness)
  *   mise exec -- quint run specs/storage-quota.qnt --main=correct --invariant=neverVerified --max-samples 10000                        # violated by design (witness)
@@ -57,7 +63,9 @@ module storageQuota {
   type Cause = Sweep | Delete | Retire
   type Phase = Pending | Attached | Removing(Cause) | ObjectGone
   type Attachment = { by: str, bytes: int, phase: Phase }
-  type Body = { by: str, bytes: int }
+  /** Erased(Requested): the row lost its key and size, and the object waits for the sweep. */
+  type BodyState = Stored | Erased(Mark)
+  type Body = { by: str, bytes: int, state: BodyState }
   type Path = Presigned | Direct | InPost
   /** A request that read used(p) and passed, waiting for its separate INSERT (only when not ATOMIC_ADMISSION). */
   type Admitted = { id: int, by: str, bytes: int, path: Path }
@@ -84,7 +92,7 @@ module storageQuota {
   var refused: bool
   var retiredFreed: bool
 
-  // --- used(p): the two SUMs ---
+  // --- used(p): the three SUMs ---
   pure def attachmentCounted(a: Attachment): bool = a.phase != ObjectGone
   pure def sessionCounted(s: Session): bool = match s.state {
     | Issued => true
@@ -95,13 +103,17 @@ module storageQuota {
   pure def usedOf(ss: int -> Session, ats: int -> Attachment, bs: int -> Body, p: str): int =
     ats.keys().fold(0, (acc, id) => if (ats.get(id).by == p and attachmentCounted(ats.get(id))) acc + ats.get(id).bytes else acc)
     + ss.keys().fold(0, (acc, id) => if (ss.get(id).by == p and sessionCounted(ss.get(id))) acc + ss.get(id).bytes else acc)
-    + bs.keys().fold(0, (acc, id) => if (COUNT_BODIES and bs.get(id).by == p) acc + bs.get(id).bytes else acc)
+    + bs.keys().fold(0, (acc, id) => if (COUNT_BODIES and bs.get(id).by == p and bs.get(id).state == Stored) acc + bs.get(id).bytes else acc)
   def used(p: str): int = usedOf(sessions, atts, bodies, p)
   /** Uploads waiting for a post: rows not attached nor removed, and sessions that still hold their multipart upload. */
   def pending(p: str): int =
     atts.keys().filter(id => atts.get(id).by == p and atts.get(id).phase == Pending).size()
     + sessions.keys().filter(id => sessions.get(id).by == p and sessions.get(id).state != Verified and sessionCounted(sessions.get(id))).size()
   def heldBy(p: str): int = held.keys().fold(0, (acc, id) => if (holder.get(id) == p) acc + held.get(id) else acc)
+
+  /** What R2 holds of erased bodies: no row counts it any more. */
+  def unsweptBy(p: str): int =
+    bodies.keys().fold(0, (acc, id) => if (bodies.get(id).by == p and bodies.get(id).state == Erased(Requested)) acc + bodies.get(id).bytes else acc)
 
   def fresh(id: int): bool = not(sessions.keys().contains(id)) and not(atts.keys().contains(id)) and not(bodies.keys().contains(id)) and admitted.forall(a => a.id != id)
 
@@ -123,7 +135,7 @@ module storageQuota {
     match a.path {
       | Presigned => all { sessions' = sessions.put(a.id, { by: a.by, bytes: a.bytes, state: Issued }), atts' = atts, bodies' = bodies }
       | Direct => all { atts' = atts.put(a.id, { by: a.by, bytes: a.bytes, phase: Pending }), sessions' = sessions, bodies' = bodies }
-      | InPost => all { bodies' = bodies.put(a.id, { by: a.by, bytes: a.bytes }), sessions' = sessions, atts' = atts }
+      | InPost => all { bodies' = bodies.put(a.id, { by: a.by, bytes: a.bytes, state: Stored }), sessions' = sessions, atts' = atts }
     },
     held' = held.put(a.id, a.bytes),
     holder' = holder.put(a.id, a.by),
@@ -266,17 +278,39 @@ module storageQuota {
     }
   }
 
-  action step = any { issue, issue, direct, writeBody, insertAdmitted, complete, expire, cleanup, attach, remove, objectDeleted }
+  /** The text of a post deleted long enough ago is erased (text-erasure-sql.ts). */
+  action eraseBody = all {
+    bodies.keys().exists(id => bodies.get(id).state == Stored),
+    nondet id = bodies.keys().filter(i => bodies.get(i).state == Stored).oneOf()
+    all {
+      bodies' = bodies.set(id, { ...bodies.get(id), state: Erased(Requested) }),
+      sessions' = sessions, atts' = atts, held' = held, holder' = holder, admitted' = admitted, unchangedWitnesses,
+    }
+  }
+
+  /** The sweep deletes the object that no post names; a failed delete is asked again by the next one. */
+  action sweepBody = all {
+    bodies.keys().exists(id => bodies.get(id).state == Erased(Requested)),
+    nondet id = bodies.keys().filter(i => bodies.get(i).state == Erased(Requested)).oneOf()
+    nondet ok = Set(true, false).oneOf()
+    all {
+      bodies' = if (ok) bodies.set(id, { ...bodies.get(id), state: Erased(Done) }) else bodies,
+      held' = if (ok) held.set(id, 0) else held,
+      sessions' = sessions, atts' = atts, holder' = holder, admitted' = admitted, unchangedWitnesses,
+    }
+  }
+
+  action step = any { issue, issue, direct, writeBody, insertAdmitted, complete, expire, cleanup, attach, remove, objectDeleted, eraseBody, sweepBody }
 
   // --- invariants ---
-  /** A principal never holds or reserves more than its quota. */
-  val quotaHolds = PRINCIPALS.forall(p => heldBy(p) <= QUOTA)
+  /** A principal never holds or reserves more than its quota, besides erased bodies that wait for the sweep. */
+  val quotaHolds = PRINCIPALS.forall(p => heldBy(p) - unsweptBy(p) <= QUOTA)
   /** No id is counted both as a session and as an attachments row. */
   val noDoubleCount = IDS.forall(id => not(
     sessions.keys().contains(id) and sessionCounted(sessions.get(id)) and atts.keys().contains(id) and attachmentCounted(atts.get(id))
   ))
-  /** used(p) is exactly what the principal holds or reserves. */
-  val usedIsHeld = PRINCIPALS.forall(p => used(p) == heldBy(p))
+  /** used(p) and the erased bodies that wait for the sweep are exactly what the principal holds or reserves. */
+  val usedIsHeld = PRINCIPALS.forall(p => used(p) + unsweptBy(p) == heldBy(p))
   /** No principal keeps more than PENDING_CAP uploads without a post. */
   val pendingHolds = PRINCIPALS.forall(p => pending(p) <= PENDING_CAP)
   val safety = pendingHolds and quotaHolds and noDoubleCount and usedIsHeld
@@ -284,9 +318,12 @@ module storageQuota {
   // --- reachability witnesses (violated by design) ---
   val neverRefused = not(refused)
   /** Exactly the quota is admitted. */
-  val neverExactlyFull = PRINCIPALS.forall(p => heldBy(p) < QUOTA)
+  val neverExactlyFull = PRINCIPALS.forall(p => used(p) < QUOTA)
   val neverPendingFull = PRINCIPALS.forall(p => pending(p) < PENDING_CAP)
   val neverBodyStored = bodies.keys() == Set()
+  val neverErasedSwept = bodies.keys().forall(id => bodies.get(id).state != Erased(Done))
+  /** Erasing makes room before the sweep does, so R2 can hold more than the quota for a while. */
+  val neverOverQuotaUnswept = PRINCIPALS.forall(p => heldBy(p) <= QUOTA)
   val neverVerified = sessions.keys().forall(id => sessions.get(id).state != Verified)
   val neverCleaned = sessions.keys().forall(id => not(sessions.get(id).state == Rejected(Done) or sessions.get(id).state == Expired(Done)))
   /** A retired large file's object is deleted and its bytes stop counting. */
