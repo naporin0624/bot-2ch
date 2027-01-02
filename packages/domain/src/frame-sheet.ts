@@ -5,7 +5,7 @@
 /** Same as fetch_attachment's inline image cap: a bigger sheet is not shown, so it is recorded as failed. */
 export const FRAME_SHEET_MAX_BYTES = 3 * 1024 * 1024;
 
-/** A claim older than this belongs to a make that died or could not save; ctx.waitUntil gives a make at most 30 s after the response. */
+/** A claim older than this belongs to a make that died, stopped before Media or could not save; ctx.waitUntil gives a make at most 30 s after the response. */
 export const FRAME_CLAIM_TTL_MS = 60_000;
 
 /** Makes (takeovers of left claims included) before a 'died' marker stops them. */

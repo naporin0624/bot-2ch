@@ -1,7 +1,5 @@
 # Git Workflow
 
-The repo has no remote and no commits yet. The "pull main first" rules below apply once `origin` exists.
-
 For commits, use the `smart-commit` skill when a diff spans several concerns.
 
 ## Always Pull Main Before Branching

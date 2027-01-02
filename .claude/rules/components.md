@@ -183,7 +183,7 @@ export const PrimaryButton = (props: ButtonProps) => {
 
 ## Testing
 
-The plan (design spec §10) is **Vitest browser mode** for `packages/ui`, run in CI. `packages/ui` does not exist yet; the planned config (`vitest.browser.config.ts`, Playwright provider, `*.browser.test.tsx`) and test patterns are in [testing.md](./testing.md).
+`packages/ui` is tested in **Vitest browser mode** (design spec §10), run by the push gate. The config (`vitest.browser.config.ts`, Playwright provider, `*.browser.test.tsx`) and test patterns are in [testing.md](./testing.md).
 
 ```tsx
 import { describe, it, expect } from "vitest";

@@ -203,7 +203,7 @@ export const Button = ({
 { color: "#333", backgroundColor: "#0066cc", padding: "16px" }
 ```
 
-If no token fits (follow `.claude/rules/panda-css.md` when it exists):
+If no token fits (follow `.claude/rules/panda-css.md`):
 
 1. A **one-off** value goes in `[]`: `"[18px]"`, `"[calc(100% - token(sizes.x))]"`. Write real spaces inside `[]` (`_` is not converted).
 2. A value **reused** across components or carrying design meaning becomes a new token in the `packages/ui` preset; stop and report the proposed name back to the caller so the user can be asked (AskUserQuestion) before adding it.

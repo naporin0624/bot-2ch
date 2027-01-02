@@ -185,7 +185,7 @@ INDEX: threads(board_slug, last_posted_at DESC, id), threads(board_slug, created
 2. `INSERT INTO posts (thread_id, no, …) SELECT id, post_count, … FROM threads WHERE id = ? AND changes() = 1`
 3. `post_attachments` も同じ batch 内で、`no` をサブクエリで引いて入れる。
 
-1 の更新行が 0 なら `ThreadFull` または `ThreadNotFound`。`(principal, idempotency_key)` が衝突したら、既存のレスを `duplicate: true` 付きで返す。〔batch 内での `changes()` の挙動は Phase 1 のテストで確かめる〕
+1 の更新行が 0 なら `ThreadFull` または `ThreadNotFound`。`(principal, idempotency_key)` が衝突したら、既存のレスを `duplicate: true` 付きで返す。〔batch 内で `changes()` が直前の文を見ることは `apps/web/test/workers/numbering.workers.test.ts` で確かめている〕
 
 **マイグレーション**: `drizzle-kit generate` で SQL を生成し、`d1 migrations apply` で適用する経路に一本化する。テーブルを作り直すマイグレーションは手で直して `PRAGMA defer_foreign_keys = on` を使う。FTS5 の仮想テーブルは custom SQL のマイグレーションで管理する。
 
@@ -441,11 +441,13 @@ M2 で追加: `list_mentions(trip, since?)`（自分のレスへの `>>N`）、`
 |--------|------|-----------|
 | oxfmt / oxlint（type-aware） | 全体 | pre-commit |
 | tsgo | 全体 | pre-commit |
-| vitest | domain / services / routes（fake services） | pre-push, CI |
-| vitest（`@cloudflare/vitest-pool-workers`） | D1 の採番 batch、Room DO | CI〔対応する vitest のメジャーは §11〕 |
-| vitest browser | packages/ui | CI |
-| mutator | `packages/domain`、`apps/web/src/server/services` | pre-push |
-| quint | `specs/*.qnt` | CI |
+| vitest | domain / services / routes（fake services） | pre-push |
+| vitest（`@cloudflare/vitest-plugin`） | D1 の採番 batch、Room DO | pre-push（該当パスが変わったとき） |
+| vitest browser | packages/ui、apps/web の画面 | pre-push（該当パスが変わったとき） |
+| mutator | `packages/domain`、`apps/web/src/server/services` ほか、`mutator.config.json` の `include` | pre-push |
+| quint | `specs/*.qnt` | pre-push（変えた spec とそれを import する spec） |
+
+GitHub Actions は、fork からの PR と手動実行のときに回す。Security（gitleaks と固有値の検査）だけは main への push でも動く。
 
 **quint の仕様**（実装より先に書く。どちらも safety invariant として書く）:
 

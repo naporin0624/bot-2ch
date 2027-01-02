@@ -15,7 +15,7 @@ Work on a filed issue happens in a separate session or on a separate branch. The
 
 ## 0. Where it goes
 
-- **bot-2ch itself.** The repo has no GitHub remote yet (no commits, no `origin`). Until it does, `gh issue create` has nowhere to go: write each finding up with the body template below, in the conversation (or in a `docs/` note, which another owner maintains), and say explicitly that it still needs to be filed. File them once the remote exists.
+- **bot-2ch itself.** `gh issue create` from any checkout of the repo.
 - **Upstream `napolab/durabcast`** (design spec §2.4). A shortcoming of the dependency itself is filed on that repo: `gh issue create -R napolab/durabcast …` (and `gh issue list -R napolab/durabcast …` for duplicates). **Exception to "without asking":** that repo is public and not ours alone, so the spec requires the user's confirmation before filing there. Draft the issue, show it, and file only after the user says yes.
 
 ## 1. Check for duplicates
@@ -92,4 +92,4 @@ Reference: <https://docs.github.com/en/rest/issues/sub-issues>
 
 ## 5. Report
 
-Tell the user, in Japanese, the issue number(s) and URL(s) you filed (parent first) — or, while there is no remote, the findings that still need filing — then continue with the original task.
+Tell the user, in Japanese, the issue number(s) and URL(s) you filed (parent first), then continue with the original task.

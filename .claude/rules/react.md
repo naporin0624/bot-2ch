@@ -49,7 +49,7 @@ Effects do not run during SSR. WebSocket / `window` / `document` へのアクセ
 
 ### Subscribe to Signals, Don't Watch Derived State
 
-ThreadRoom DO から来る `{ type: 'posted', threadID, lastNo }` のような合図で **命令的な動作**（差分 fetch して末尾に追記、末尾にいれば追従スクロール）をするときは、合図の source を `USEEFFECT_JUSTIFICATION` 付きの effect で直接購読し、cleanup で unsubscribe を返す。合図を counter の state に入れて、別の `useEffect` でその state を見張らない。それは禁止している「state を見張る useEffect」で、一度きりの動作を派生 state として扱い、`0` のような番兵値を漏らし、関係ない再描画でも走る。
+Room DO から来る `{ type: 'posted', threadID, lastNo }` のような合図で **命令的な動作**（差分 fetch して末尾に追記、末尾にいれば追従スクロール）をするときは、合図の source を `USEEFFECT_JUSTIFICATION` 付きの effect で直接購読し、cleanup で unsubscribe を返す。合図を counter の state に入れて、別の `useEffect` でその state を見張らない。それは禁止している「state を見張る useEffect」で、一度きりの動作を派生 state として扱い、`0` のような番兵値を漏らし、関係ない再描画でも走る。
 
 ```typescript
 // ❌ Forbidden — signal bounced through a counter state, watched by useEffect
@@ -67,7 +67,7 @@ useEffect(() => {
 const stream = useThreadStream(threadID); // driver: state = transition(state, event); run fx(state)
 
 useEffect(() => {
-  // USEEFFECT_JUSTIFICATION: subscribe to the ThreadRoom "posted" signal. The callback only dispatches; no promise here.
+  // USEEFFECT_JUSTIFICATION: subscribe to the Room DO "posted" signal. The callback only dispatches; no promise here.
   return subscribeThread(threadID, (signal) => {
     stream.dispatch({ kind: 'signaled', lastNo: signal.lastNo });
   });
