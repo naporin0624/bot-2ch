@@ -1,4 +1,5 @@
 import { RealtimeUnavailableError, StorageUnavailableError } from '@bot-2ch/domain/errors';
+import type { PostNo, ThreadID } from '@bot-2ch/domain/model';
 import { err, errAsync, ok, okAsync } from 'neverthrow';
 import { describe, expect, it, vi } from 'vitest';
 import type { AttachmentRecord, FileStore } from '../../repositories/ports';
@@ -17,6 +18,7 @@ const setup = () => {
 };
 
 const attached: AttachmentRecord = { ...pendingAttachment(), lifecycle: { kind: 'attached', attachedAt: 1, retainUntil: null } };
+const SOURCE_ID = '01JFZ8Y3X5K7M9N0P1Q2R3S4S1' as ThreadID;
 const outage = new StorageUnavailableError();
 
 describe('sequence', () => {
@@ -124,6 +126,23 @@ describe('runThreadFx', () => {
     expect(deps.attachments.ofThread).toHaveBeenCalledWith(THREAD_ID);
     expect(deps.attachments.save.mock.calls[0]?.[1]).toEqual({ kind: 'deleted', deletedAt: 5, object: 'requested' });
     expect(deps.moderation.markPurged).toHaveBeenCalledWith(THREAD_ID, NOW);
+  });
+
+  it('has the open pages of the thread it left read the post again, whose link to it is gone', async () => {
+    const deps = setup();
+    const branch = threadRecord({ state: { kind: 'deleted', deletedAt: 5 }, branchedFrom: { threadID: SOURCE_ID, no: 3 as PostNo, board: SLUG, title: 'source' } });
+
+    await runThreadFx(deps, branch, lifecycleOf(branch), NOW);
+
+    expect(deps.realtime.notify.mock.calls).toEqual([[{ kind: 'threadDeleted', board: SLUG, threadID: THREAD_ID }], [{ kind: 'postRelinked', threadID: SOURCE_ID, no: 3 }]]);
+  });
+
+  it('signals nothing more for a thread that left no other', async () => {
+    const deps = setup();
+
+    await runThreadFx(deps, deleted, lifecycleOf(deleted), NOW);
+
+    expect(deps.realtime.notify).toHaveBeenCalledOnce();
   });
 
   it('goes on when the signal fails', async () => {

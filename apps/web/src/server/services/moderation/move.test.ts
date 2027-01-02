@@ -1,5 +1,5 @@
 import { BoardNotFoundError, ForbiddenError, RealtimeUnavailableError, StorageUnavailableError, ThreadAlreadyOnBoardError, ThreadMovedError, ThreadNotFoundError } from '@bot-2ch/domain/errors';
-import type { BoardSlug, Principal } from '@bot-2ch/domain/model';
+import type { BoardSlug, PostNo, Principal, ThreadID } from '@bot-2ch/domain/model';
 import { err, errAsync, ok, okAsync, ResultAsync } from 'neverthrow';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { RealtimeService } from '../types';
@@ -8,6 +8,7 @@ import { moveThread } from './move';
 import { createAdminGuard } from './write-guard';
 
 const ROOT = 'root' as Principal;
+const SOURCE_ID = '01JFZ8Y3X5K7M9N0P1Q2R3S4S1' as ThreadID;
 const DEV = 'dev' as BoardSlug;
 const TECH = 'tech' as BoardSlug;
 const INPUT = { threadID: THREAD_ID, board: DEV, reason: 'wrong board' };
@@ -58,6 +59,17 @@ describe('moveThread', () => {
     expect(deps.moderation.moveThread).toHaveBeenCalledExactlyOnceWith({ threadID: THREAD_ID, from: SLUG, to: DEV, reason: 'wrong board' }, ROOT, NOW);
     expect(deps.threads.require.mock.calls).toEqual([[THREAD_ID], [THREAD_ID]]);
     expect(deps.realtime.notify).toHaveBeenCalledExactlyOnceWith({ kind: 'threadMoved', from: SLUG, move: 7, thread: threadRecord({ board: DEV, postCount: 4 }).thread });
+  });
+
+  it('has the open pages of the thread it left read the post again, whose link leads to the old board', async () => {
+    const { move, deps, settle } = setup();
+    const branch = threadRecord({ board: DEV, branchedFrom: { threadID: SOURCE_ID, no: 3 as PostNo, board: SLUG, title: 'source' } });
+    deps.threads.require.mockReturnValueOnce(okAsync(threadRecord())).mockReturnValueOnce(okAsync(branch));
+
+    await move();
+    await settle();
+
+    expect(deps.realtime.notify.mock.calls).toEqual([[{ kind: 'threadMoved', from: SLUG, move: 7, thread: branch.thread }], [{ kind: 'postRelinked', threadID: SOURCE_ID, no: 3 }]]);
   });
 
   it('answers from and to', async () => {
