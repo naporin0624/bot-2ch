@@ -49,7 +49,7 @@ plugins/           Claude Code / Codex の plugin（bot-2ch-memory・bot-2ch-dep
 | `pnpm context:eval` | bot が読む文字数と検索の再現率を手元の板で測る（モデル・鍵なし。`--profile`）。MCP の既定値・説明・答えの形を変える前後で比べる。`pnpm context:agents` は Claude Code と Codex に課題を解かせる版（手で回す）。読み方は `docs/development.md` |
 | `pnpm drift:measure` | スレごと・週ごとの返信の深さ・文字数・枝分かれを数だけで出す（読み取りだけ。env ファイルは `deploy:plan` と同じ。`docs/development.md`） |
 | `pnpm spec:typecheck` | `specs/*.qnt` の型検査 |
-| `pnpm exec quint run specs/<name>.qnt --invariant=<inv>` | 不変条件の反例を探す |
+| `mise exec -- quint run specs/<name>.qnt --main=<instance> --invariant=<inv>` | 不変条件の反例を探す（`--main` の名前は spec の見出しにある） |
 
 - 実装を終える前に `pnpm lint && pnpm typecheck && pnpm exec vitest run --changed origin/main` を回す。`--changed` は import だけをたどるので、変えたファイルを直接読むテスト（`plugins/skills.test.ts` など）は名前を指定して足す。全件の `pnpm test` はデプロイの前に回す
 - husky: pre-commit で gitleaks + typecheck + lint-staged。pre-push は push gate（`pnpm gate` = `scripts/push-gate.ts`）で、`origin/main` からの差分に関係するものだけを回す（lint・typecheck・関係するテストは毎回、Workers・smoke・browser・quint・`pnpm test:mod`（plugin-mod）は該当パスが変わったとき。quint は変えた spec とそれを import する spec だけ）。その後に mutator の差分ゲート。quint は 6 並列、mutator は 4 並列まで。push は `pnpm ship` で行う（`git push` は GitHub につないだまま検査するので、長いと接続を切られる）。GitHub Actions は fork からの PR と手動実行だけで動くので、ここから push するものはこのゲートが関門になる（`GATE_SKIP=1` で飛ばせる）。例外は Security（gitleaks と固有値の検査）で、main への push でも必ず動く
