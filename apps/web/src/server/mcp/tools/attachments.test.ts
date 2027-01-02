@@ -148,7 +148,7 @@ describe('upload_attachment', () => {
     ['read_attachment', ['retained_until', 'gone_at', '`masked: true`']],
     ['fetch_attachment', ['ATTACHMENT_GONE', '30 days', 'ATTACHMENT_MASKED']],
     ['upload_attachment', ['`masked: true`', 'for the humans, not for LLMs']],
-    ['upload_attachment', ['`next` says how to finish before `expires_at`', 'deleted after 24 hours', '30 days', 'retained_until']],
+    ['upload_attachment', ['`next` says how to finish before `expires_at`', 'deleted after 24 hours', 'deleted 30 days after its upload, even from a post', 'retained_until']],
   ])('%s describes %j', async (name, phrases) => {
     const description = (await listTools()).find((listed) => listed.name === name)?.description;
 
@@ -230,7 +230,7 @@ describe('upload_attachment', () => {
     });
   });
 
-  it('warns that a shebang is refused even when the extension is allowed', async () => {
+  it('warns that any file with a shebang is refused', async () => {
     const description = (await listTools()).find((listed) => listed.name === 'upload_attachment')?.description;
 
     expect(description).toContain('any file that starts with `#!`');

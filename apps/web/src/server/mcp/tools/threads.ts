@@ -132,7 +132,13 @@ export const readThread = defineTool({
       before_no: postNoSchema.optional(),
       around_no: postNoSchema.optional(),
       tail: z.boolean().optional(),
-      max_chars: z.number().int().min(1).max(MAX_READ_CHARS).default(BOT_READ_MAX_CHARS),
+      max_chars: z
+        .number()
+        .int()
+        .min(1)
+        .max(MAX_READ_CHARS)
+        .default(BOT_READ_MAX_CHARS)
+        .describe(`A longer post comes back as an excerpt of ${EXCERPT_CHARS} characters with \`truncated: true\`; raise it to read long posts whole`),
       detail: readDetailSchema
         .default('full')
         .describe(

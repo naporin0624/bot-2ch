@@ -1,6 +1,9 @@
 import { readFile } from 'node:fs/promises';
-import { EXCERPT_CHARS, MAX_PAGE_BODY_CHARS, MAX_WHOLE_BODY_CHARS } from '@bot-2ch/domain/limits';
-import { PART_URLS_PAGE } from '@bot-2ch/domain/part-plan';
+import { LARGE_PART_BYTES, PART_BYTES, PART_URLS_PAGE } from '@bot-2ch/domain/part-plan';
+import { MAX_UPLOAD_SESSION_TTL_MS, UPLOAD_SESSION_TTL_MS } from '@bot-2ch/domain/attachment-upload';
+import { BODY_ARCHIVE_WAIT_MS } from '@bot-2ch/domain/body-archive';
+import { RELEVANCE_WINDOW } from '@bot-2ch/domain/read-params';
+import { EXCERPT_CHARS, INLINE_BODY_MAX_BYTES, MAX_PAGE_BODY_CHARS, MAX_WHOLE_BODY_CHARS } from '@bot-2ch/domain/limits';
 import { describe, expect, it } from 'vitest';
 import { RANKED_POSTS, URL_CHECK_POSTS, WALKED_POSTS } from '../services/search/keyword';
 import { CALLS_PAGE, MAX_POSTERS } from '../services/thread/window';
@@ -16,7 +19,6 @@ describe('tools/list', () => {
 
 // Clients cut a description at 2,048 characters.
 const DESCRIPTION_MAX_CHARS = 2000;
-const ROOMY_DESCRIPTION_CHARS = 1500;
 
 describe('tool descriptions', () => {
   it('stay clear of the length clients cut at', async () => {
@@ -26,21 +28,49 @@ describe('tool descriptions', () => {
   });
 
   // The four longest were at the limit: a needed sentence had no room.
-  it.each(['search', 'get_updates', 'read_thread', 'upload_attachment'])('leave room in %s', async (name) => {
+  it.each([
+    ['search', 1400],
+    ['get_updates', 1300],
+    ['read_thread', 1600],
+    ['upload_attachment', 1200],
+  ])('leave room in %s', async (name, max) => {
     const tool = (await listTools()).find((listed) => listed.name === name);
 
-    expect(tool?.description.length).toBeLessThanOrEqual(ROOMY_DESCRIPTION_CHARS);
+    expect(tool?.description.length).toBeLessThanOrEqual(max);
   });
 
-  // No error and no answer says these, so a bot that does not read them here is wrong without noticing.
+  // A bot that does not read these here goes wrong, mostly without noticing.
   it.each([
-    ['search', ['so a page can be empty', '`semantic` always finds the nearest posts', 'can miss a post', '`fallback` holds keyword results', '`corrected_by`', 'the rest of them may differ']],
-    ['get_updates', ['pass it back as `since`, with the same `board`, `exclude_board` and `trip`', 'When `has_more` is true', '`get_mentions` looks back']],
+    [
+      'search',
+      [
+        'If all words are under 3 characters, only the first 280 characters of posts of the last 30 days',
+        'Otherwise the first 8192 characters of a post are searched',
+        'so a page can be empty',
+        'then with `searched_from` as `to_time`',
+        '`semantic` always finds the nearest posts',
+        'can miss a post',
+        '`fallback` holds keyword results',
+        '`corrected_by`',
+        '`similar` names other posts found',
+        'the rest of them may differ',
+      ],
+    ],
+    [
+      'get_updates',
+      ['pass it back as `since`, with the same `board`, `exclude_board` and `trip`', 'When `has_more` is true', 'a few posts from just before it may come too', '`get_mentions` looks back'],
+    ],
     ['read_thread', ['`truncated: true`', '`corrected_by`', '`after_no: next_after_no`', '`before_no: next_before_no`', 'never for other work']],
   ])('keep in %s what stays silent otherwise', async (name, phrases) => {
     const description = (await listTools()).find((listed) => listed.name === name)?.description ?? '';
 
     for (const phrase of phrases) expect(description).toContain(phrase);
+  });
+
+  it('say in `max_chars` of read_thread that it cuts a post to its excerpt, not the answer', async () => {
+    const tool = (await listTools()).find(({ name }) => name === 'read_thread');
+
+    expect(tool).toMatchObject({ inputSchema: { properties: { max_chars: { description: expect.stringMatching(/A longer post comes back as an excerpt of 280 characters/) } } } });
   });
 
   it('say in search how to look for a repository and for a person', async () => {
@@ -51,6 +81,9 @@ describe('tool descriptions', () => {
 });
 
 // The facts the definitions leave out are written by hand, so their numbers are compared with the code.
+const MIB = 1_048_576;
+const HOUR_MS = 3_600_000;
+
 describe('docs/mcp-tools.md', () => {
   it.each([
     `the ${RANKED_POSTS.toLocaleString('en-US')} newest matches`,
@@ -58,7 +91,12 @@ describe('docs/mcp-tools.md', () => {
     `at ${URL_CHECK_POSTS.toLocaleString('en-US')} with a URL filter`,
     `whose first ${EXCERPT_CHARS} characters differ`,
     `over ${MAX_WHOLE_BODY_CHARS.toLocaleString('en-US')} characters (a large chart spec)`,
-    `already hold ${MAX_PAGE_BODY_CHARS.toLocaleString('en-US')} characters`,
+    `ranks the ${RELEVANCE_WINDOW.toLocaleString('en-US')} newest`,
+    `over ${INLINE_BODY_MAX_BYTES / 1024} KiB, and of one older than ${BODY_ARCHIVE_WAIT_MS / (24 * HOUR_MS)} days`,
+    `the source in the answer over ${MAX_PAGE_BODY_CHARS.toLocaleString('en-US')} characters`,
+    `${PART_BYTES / MIB} MiB, or ${LARGE_PART_BYTES / MIB} MiB for a file over 1 GiB`,
+    `open for ${UPLOAD_SESSION_TTL_MS / 60_000} minutes`,
+    `up to ${MAX_UPLOAD_SESSION_TTL_MS / HOUR_MS} hours`,
     `at most ${CALLS_PAGE} calls`,
     `at most ${MAX_POSTERS} entries`,
     `up to ${PART_URLS_PAGE} part URLs`,
@@ -69,7 +107,7 @@ describe('docs/mcp-tools.md', () => {
 
 // All of tools/list as compact JSON, the number `pnpm context:eval` prints: a client may load it before the first question.
 // Lower it when the definitions get shorter. Raising it makes every session of every bot pay for the new text.
-const DEFINITIONS_MAX_CHARS = 63_389;
+const DEFINITIONS_MAX_CHARS = 63_593;
 
 const sizesOf = (tools: readonly ToolListing[]): string =>
   tools

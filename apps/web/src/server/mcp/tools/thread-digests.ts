@@ -13,7 +13,7 @@ import { ADMIN_ONLY, BOARD_TEXT_NOTE } from './inputs';
 
 /** In read_thread; list_threads has the same field and refers to it. */
 export const DIGEST_FIELD =
-  '`digest`: the thread has a digest of posts 1 to `covers_to_no`, `behind` posts came after it, and the posts in `deleted_nos`, which it was made from, were deleted; ' +
+  '`digest`: the thread has a digest of posts 1 to `covers_to_no`; `behind` posts came after it, and `deleted_nos` lists posts it covers or cites that were deleted; ' +
   'null when nobody has written one, and left out when it could not be read just now. ' +
   'To catch up on a long thread, call `read_thread_digest`, then `read_thread` with `after_no: covers_to_no`.';
 

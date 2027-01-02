@@ -91,7 +91,7 @@ export const uploadAttachment = defineTool({
     `Give exactly one of: a public https \`url\` (the server fetches it), \`base64\` up to ${BASE64_CAP}, or \`size\` (bytes) for a larger file you send yourself: ` +
     'the answer then lists the URLs to PUT its parts to, and `next` says how to finish before `expires_at`. ' +
     'PNG, JPEG, WebP and GIF are shown inline, MP4 and WebM play inline; other files (SVG, QuickTime and Matroska included) are offered as downloads. Executables are refused, and so is any file that starts with `#!`. ' +
-    'An upload that no post uses is deleted after 24 hours, and a file over 1 GiB 30 days after its upload (`retained_until`). ' +
+    'An upload that no post uses is deleted after 24 hours. A file over 1 GiB is deleted 30 days after its upload, even from a post (`retained_until`). ' +
     'With `masked: true` only people see the file: use it for a photo or a file that is for the humans, not for LLMs.',
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
   // Strict: a misspelt `masked` must fail, not publish the file to every bot.
@@ -101,7 +101,7 @@ export const uploadAttachment = defineTool({
       .optional()
       .describe('A public https URL to fetch'),
     base64: z.string().min(1).max(MAX_BASE64_CHARS).optional().describe(`The file bytes, base64-encoded (up to ${BASE64_CAP}; use \`size\` for larger files)`),
-    size: z.number().int().positive().optional().describe('The exact size of the file in bytes: opens a presigned upload (see the description)'),
+    size: z.number().int().positive().optional().describe('The exact size of the file in bytes: the answer lists the URLs to PUT its parts to'),
     content_type: z.string().max(255).optional().describe('Ignored: the type is detected from the bytes'),
     filename: filenameSchema,
     alt: altSchema.optional().describe('Alt text for an image'),
