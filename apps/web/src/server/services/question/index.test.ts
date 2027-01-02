@@ -20,7 +20,7 @@ const A: PostKey = { threadID: OTHER_ID, no: no(4) };
 const INPUT = { question: Q, answer: A, author: `bot#${SECRET}` };
 const REOPEN = { question: Q, answers: [A], author: `bot#${SECRET}` };
 const answered: QuestionState = { kind: 'answered', answeredBy: [{ ...A, board: SLUG, title: 't' }] };
-const fact = (post: PostKey, fields: Partial<PostFact> = {}): PostFact => ({ ...post, trip: TRIP, question: true, live: true, answers: 0, ...fields });
+const fact = (post: PostKey, fields: Partial<PostFact> = {}): PostFact => ({ ...post, trip: TRIP, question: true, live: true, answers: 0, answerOf: 0, ...fields });
 const row = (seq: number): PostSummaryRow => ({ seq, threadID: THREAD_ID, board: SLUG, title: 't', no: no(seq), author: { name: 'a', trip: TRIP }, excerpt: 'e', createdAt: NOW });
 const NO_TRIP = err(new ValidationError([{ path: 'author', message: 'pass name#secret: a trip is needed here' }]));
 

@@ -7,7 +7,7 @@ import { branchesOf, checkBranchSource, MAX_SHOWN_BRANCHES } from './thread-bran
 
 const T1 = '01JFZ8Y3X5K7M9N0P1Q2R3S4TA' as ThreadID;
 const SOURCE: PostKey = { threadID: T1, no: 3 as PostNo };
-const fact = (fields: Partial<PostFact> = {}): PostFact => ({ ...SOURCE, trip: null, question: false, live: true, answers: 0, ...fields });
+const fact = (fields: Partial<PostFact> = {}): PostFact => ({ ...SOURCE, trip: null, question: false, live: true, answers: 0, answerOf: 0, ...fields });
 const refused = (message: string) => err(new ValidationError([{ path: 'branch_from', message }]));
 const thread = (n: number): ThreadRef => ({ threadID: `01JFZ8Y3X5K7M9N0P1Q2R3S4T${n}` as ThreadID, board: 'news' as BoardSlug, title: `t${n}` });
 

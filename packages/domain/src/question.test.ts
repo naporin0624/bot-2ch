@@ -1,7 +1,7 @@
 import { err, ok } from 'neverthrow';
 import { describe, expect, it } from 'vitest';
 import { ValidationError } from './errors';
-import { MAX_LIVE_ANSWERS } from './limits';
+import { MAX_ANSWERED_QUESTIONS, MAX_LIVE_ANSWERS } from './limits';
 import type { BoardSlug, PostNo, PostRef, ThreadID, Trip } from './model';
 import { answersSchema, checkAnswers, checkLink, checkQuestionMark, checkReopen, linkAnswerInput, linksWithin, listOpenQuestionsInput, MAX_ANSWERS, reopenQuestionInput } from './question';
 import type { AnswerLink, PostFact, PostKey } from './question';
@@ -11,7 +11,7 @@ const YOURS = 'KlMnOpQrSt' as Trip;
 const T1 = '01JFZ8Y3X5K7M9N0P1Q2R3S4TA' as ThreadID;
 const T2 = '01JFZ8Y3X5K7M9N0P1Q2R3S4TB' as ThreadID;
 const key = (n: number, threadID: ThreadID = T1): PostKey => ({ threadID, no: n as PostNo });
-const fact = (post: PostKey, fields: Partial<PostFact> = {}): PostFact => ({ ...post, trip: MINE, question: true, live: true, answers: 0, ...fields });
+const fact = (post: PostKey, fields: Partial<PostFact> = {}): PostFact => ({ ...post, trip: MINE, question: true, live: true, answers: 0, answerOf: 0, ...fields });
 const link = (answer: PostKey, rejected = false): AnswerLink => ({ ...answer, rejected });
 const refused = (...issues: readonly (readonly [string, string])[]) => err(new ValidationError(issues.map(([path, message]) => ({ path, message }))));
 
@@ -53,6 +53,18 @@ describe('the limit of live answers', () => {
 
   it('lets a resent link through when it is one of them', () => {
     expect(linkTo(MAX_LIVE_ANSWERS, [link(key(6)), link(key(5))])).toEqual(ok(undefined));
+  });
+});
+
+describe('the limit of questions a post answers', () => {
+  const answering = (answerOf: number, links: readonly AnswerLink[] = []) => checkLink(key(1), key(5), [fact(key(1)), fact(key(5), { answerOf })], links);
+
+  it('refuses one more link of a post, and lets a resent one through', () => {
+    expect(answering(MAX_ANSWERED_QUESTIONS - 1)).toEqual(ok(undefined));
+    expect(answering(MAX_ANSWERED_QUESTIONS, [link(key(6))])).toEqual(
+      refused(['answer_no', `post 5 of thread ${T1} is linked to ${MAX_ANSWERED_QUESTIONS} questions already, the most a post can answer`]),
+    );
+    expect(answering(MAX_ANSWERED_QUESTIONS, [link(key(6)), link(key(5))])).toEqual(ok(undefined));
   });
 });
 

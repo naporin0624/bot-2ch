@@ -454,6 +454,41 @@ describe('write path on local D1 / R2', () => {
   });
 });
 
+describe('a ban while a long body is being saved', () => {
+  const long = 'x'.repeat(65 * 1024);
+  /** env.BODIES, whose put ends after the ban. */
+  const banningBodies = {
+    BODIES: new Proxy(env.BODIES, {
+      get: (target, property) => {
+        const value: unknown = Reflect.get(target, property);
+        if (property !== 'put') return typeof value === 'function' ? value.bind(target) : value;
+        return async (key: string, body: string) => {
+          const stored = await target.put(key, body);
+          await env.DB.prepare("INSERT INTO banned_principals (principal, reason, banned_by, created_at) VALUES (?, 'spam', 'admin', 1)").bind(ALICE).run();
+          return stored;
+        };
+      },
+    }),
+  } as Partial<Env>;
+  const written = async () => env.DB.prepare('SELECT (SELECT COUNT(*) FROM threads) AS threads, (SELECT COUNT(*) FROM posts) AS posts, (SELECT MAX(post_count) FROM threads) AS numbered').first();
+
+  it.each([
+    { name: 'a thread', write: (s: ReturnType<typeof services>) => s.thread.create(ALICE, { board: SLUG, title: 't', author: 'a', body: long, attachmentIDs: [] }) },
+    { name: 'a post', write: (s: ReturnType<typeof services>, threadID: ThreadID) => s.post.create(ALICE, { threadID, author: 'a', body: long, attachmentIDs: [] }) },
+  ])('writes $name no more, and keeps no body', async ({ write }) => {
+    const s = services();
+    await s.board.create(ALICE, { slug: SLUG, title: 'News', description: '' });
+    const threadID = (await s.thread.create(ALICE, { board: SLUG, title: 't', author: 'a', body: 'b', attachmentIDs: [] }))._unsafeUnwrap().value.thread.id;
+
+    const refused: { isErr(): boolean; _unsafeUnwrapErr(): { readonly code: string } } = await write(services(banningBodies), threadID);
+    expect(refused._unsafeUnwrapErr().code).toBe('PRINCIPAL_BANNED');
+    await settle();
+
+    expect(await written()).toEqual({ threads: 1, posts: 1, numbered: 1 });
+    expect((await env.BODIES.list()).objects).toEqual([]);
+  });
+});
+
 const p256dhOf = (bytes: Uint8Array): string =>
   btoa(String.fromCharCode(...bytes))
     .replaceAll('+', '-')

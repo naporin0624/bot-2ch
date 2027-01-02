@@ -603,6 +603,10 @@
     "reason": "equivalent: compareThreads returns 0 only for the same id, and a thread already in the page is replaced before belongs() runs",
     "where": "apps/web/src/server/services/realtime/board-cache.ts:32:44 compareThreads(sort)(item, last) < 0 -> compareThreads(sort)(item, last) <= 0"
   },
+  "1ja09rq3ehe": {
+    "reason": "never-default: AppendOutcome is built only by the post repository (posts.ts), never taken raw from public input; unreachable",
+    "where": "apps/web/src/server/services/post/index.ts:86:14 { const _exhaustive: never = outcome; return _exhaustive; } -> {}"
+  },
   "1ju0ne1k0zh": {
     "reason": "equivalent: at the end of the range nothing is left to blank, and the extra round neither yields nor moves on",
     "where": "packages/domain/src/public-video/sample-runs.ts:58:13 at < end -> at <= end"
@@ -1063,10 +1067,6 @@
     "reason": "equivalent on V8: Date.parse in node, workerd and Chromium reads an RFC 3339 date-time in either case (t/z or T/Z), so upper- and lower-casing give the same instant; the upper-casing in parseInstant is for engines whose Date.parse may refuse a lowercase t/z",
     "where": "packages/domain/src/ui-spec/instant.ts:13:74 toUpperCase -> toLowerCase"
   },
-  "20gbgv511qz": {
-    "reason": "never-default: AppendOutcome is built only by the post repository (posts.ts), never taken raw from public input; unreachable",
-    "where": "apps/web/src/server/services/post/index.ts:78:14 { const _exhaustive: never = outcome; return _exhaustive; } -> {}"
-  },
   "20jdqqvx1n9": {
     "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
     "where": "packages/domain/src/room.ts:80:10 'broadcasting' -> ''"
@@ -1182,6 +1182,10 @@
   "23p44phcbtz": {
     "reason": "never-default: move-control states, events, effects and destination kinds are built only by its own driver, run.ts (failureOf maps any server answer onto a closed union), destinationsOf and the dialog's typed callbacks; a server response never supplies a kind; not reachable from public input",
     "where": "apps/web/src/features/moderation/move-control/machine.ts:167:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
+  },
+  "241hxcv98if": {
+    "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
+    "where": "apps/web/src/server/services/thread/index.ts:96:14 { const _exhaustive: never = outcome; return _exhaustive; } -> {}"
   },
   "245tm1k0rxm": {
     "reason": "capture group 4 ([^#]*) always participates in a match, so rest is never undefined; the ?? '' only satisfies noUncheckedIndexedAccess",
@@ -2166,10 +2170,6 @@
   "lhw0hrttmk": {
     "reason": "unreachable: the SemanticIndex adapter fails unless the model answers exactly one vector per text (semantic-index.test.ts), so there is always a vector for each chunk and for the query",
     "where": "apps/web/src/server/services/embedding/index.ts:64:14 found === undefined -> false"
-  },
-  "lj67zvefh2": {
-    "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
-    "where": "apps/web/src/server/services/thread/index.ts:94:14 { const _exhaustive: never = outcome; return _exhaustive; } -> {}"
   },
   "ljb5zyr04f": {
     "reason": "equivalent: with next undefined the loop condition undefined < size is false, and the function returns the same false behind the loop",
