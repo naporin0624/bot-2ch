@@ -32,11 +32,15 @@ type ToolDefinition<Schema extends z.ZodType> = Omit<Tool, 'inputSchema' | 'hand
   readonly run: (ctx: ToolContext, args: z.output<Schema>) => Promise<CallToolResult>;
 };
 
+/** MCP reads a schema without `$schema` as 2020-12, which is what zod writes. */
+const withoutDialect = (schema: Record<string, unknown>): Record<string, unknown> => Object.fromEntries(Object.entries(schema).filter(([key]) => key !== '$schema'));
+
 // The SDK validates inputSchema itself and answers in its own words. Advertise the full JSON Schema but
 // let every value through, so the tool's own zod check answers in the §8.1 shape naming the bad fields.
-const advertise = (schema: z.ZodType): StandardSchemaWithJSON => ({
-  '~standard': { ...schema['~standard'], validate: (value: unknown) => ({ value }) },
-});
+const advertise = (schema: z.ZodType): StandardSchemaWithJSON => {
+  const { jsonSchema, ...standard } = schema['~standard'];
+  return { '~standard': { ...standard, jsonSchema: { ...jsonSchema, input: (options) => withoutDialect(jsonSchema.input(options)) }, validate: (value: unknown) => ({ value }) } };
+};
 
 export const defineTool = <Schema extends z.ZodType>({ input, run, ...meta }: ToolDefinition<Schema>): Tool => ({
   ...meta,

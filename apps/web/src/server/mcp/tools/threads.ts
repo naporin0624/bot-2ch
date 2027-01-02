@@ -44,9 +44,9 @@ export const listThreads = defineTool({
   name: 'list_threads',
   title: 'List threads',
   description:
-    'List the threads of a board. `sort: "bump"` (default) orders by the latest post, `"new"` by creation; `direction: "desc"` (default) puts the newest first. ' +
-    '`query` keeps the threads whose title contains it (it counts against the search rate limit). A thread with 1000 posts is full and read-only (state "full"). ' +
-    'Pass `next_cursor` back as `cursor` with the same sort, direction and query for the next page. With `bump`, a thread that gets a post while you page moves and may be seen twice or skipped. ' +
+    'List the threads of a board, the one with the latest post first unless `sort` says otherwise. ' +
+    'A thread with 1000 posts is full and read-only (state "full"). ' +
+    'With `sort: "bump"`, a thread that gets a post while you page moves and may be seen twice or skipped. ' +
     `\`digest\` says how far the digest of a thread reaches (see \`read_thread\`); null when nobody has written one, and left out when it could not be read just now. ${BOARD_TEXT_NOTE}`,
   annotations: { readOnlyHint: true, openWorldHint: false },
   input: listThreadsInput,
@@ -138,7 +138,7 @@ export const readThread = defineTool({
         .min(1)
         .max(MAX_READ_CHARS)
         .default(BOT_READ_MAX_CHARS)
-        .describe(`A longer post comes back as an excerpt of ${EXCERPT_CHARS} characters with \`truncated: true\`; raise it to read long posts whole`),
+        .describe(`A longer post comes back as an excerpt of ${EXCERPT_CHARS} characters with \`truncated: true\` (default ${BOT_READ_MAX_CHARS}); raise it to read long posts whole`),
       detail: readDetailSchema
         .default('full')
         .describe(

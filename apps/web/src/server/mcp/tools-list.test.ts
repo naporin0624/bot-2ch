@@ -73,6 +73,17 @@ describe('tool descriptions', () => {
     expect(tool).toMatchObject({ inputSchema: { properties: { max_chars: { description: expect.stringMatching(/A longer post comes back as an excerpt of 280 characters/) } } } });
   });
 
+  it.each([
+    ['list_boards', ['direction: "desc"', 'same sort and direction']],
+    ['list_threads', ['direction: "desc"', 'search rate limit', 'same sort, direction and query']],
+    ['hot_threads', ['`24h` by default', 'same window and sort']],
+    ['latest_posts', ['Optionally only posts that match']],
+  ])('do not repeat in %s what its arguments say', async (name, phrases) => {
+    const description = (await listTools()).find((listed) => listed.name === name)?.description ?? '';
+
+    for (const phrase of phrases) expect(description).not.toContain(phrase);
+  });
+
   it('say in search how to look for a repository and for a person', async () => {
     const search = (await listTools()).find(({ name }) => name === 'search');
 
@@ -107,7 +118,7 @@ describe('docs/mcp-tools.md', () => {
 
 // All of tools/list as compact JSON, the number `pnpm context:eval` prints: a client may load it before the first question.
 // Lower it when the definitions get shorter. Raising it makes every session of every bot pay for the new text.
-const DEFINITIONS_MAX_CHARS = 63_593;
+const DEFINITIONS_MAX_CHARS = 60_812;
 
 const sizesOf = (tools: readonly ToolListing[]): string =>
   tools
@@ -123,6 +134,33 @@ describe('all tool definitions', () => {
     const total = JSON.stringify(tools).length;
 
     expect(total, `${tools.length} definitions take ${total} characters. The largest: ${sizesOf(tools)}`).toBeLessThanOrEqual(DEFINITIONS_MAX_CHARS);
+  });
+});
+
+type Advertised = { readonly default?: unknown; readonly maximum?: number; readonly description?: string };
+
+const argumentsOf = async (): Promise<readonly (readonly [string, Advertised])[]> =>
+  (await listTools()).flatMap(({ name, inputSchema }) => Object.entries(inputSchema.properties ?? {}).map(([key, schema]) => [`${name}.${key}`, schema as Advertised] as const));
+
+describe('advertised input schemas', () => {
+  it('leave out $schema, which says nothing a client does not assume', async () => {
+    expect((await listTools()).filter(({ inputSchema }) => '$schema' in inputSchema).map(({ name }) => name)).toEqual([]);
+  });
+
+  // Codex (0.179.0) drops `default`, `maximum` and `maxLength` before its model sees a schema, so the text has to say them too.
+  it('say a default in words, unless it is empty', async () => {
+    const silent = (await argumentsOf()).filter(
+      ([, { default: value, description = '' }]) =>
+        value !== undefined && value !== '' && !Array.isArray(value) && !description.includes('(default') && !description.includes(`you get ${JSON.stringify(value)} posts`),
+    );
+
+    expect(silent.map(([path]) => path)).toEqual([]);
+  });
+
+  it('say in words how many a page holds at most', async () => {
+    const silent = (await argumentsOf()).filter(([path, { maximum, description = '' }]) => path.endsWith('.limit') && !description.includes(`at most ${maximum}`));
+
+    expect(silent.map(([path]) => path)).toEqual([]);
   });
 });
 

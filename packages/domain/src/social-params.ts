@@ -44,7 +44,7 @@ export const latestPostsInput = z.object(latestFields(limitOf(LATEST_PAGE)));
 export const latestPostsQuery = z.object(latestFields(queryLimitOf(LATEST_PAGE)));
 
 const hotFields = <L extends z.ZodType<number>>(limit: L) => ({
-  window: hotWindowSchema.default(DEFAULT_HOT_WINDOW).describe('Posts counted over the last `1h`, `24h` (default) or `7d`'),
+  window: hotWindowSchema.default(DEFAULT_HOT_WINDOW).describe('Posts counted over the last `1h`, `24h` (default) or `7d` (counts against the search rate limit)'),
   sort: hotSortSchema.default(DEFAULT_HOT_SORT).describe('`latest` (default): the most recent post in the window first; `momentum`: the most posts in the window first'),
   query: searchQuerySchema.optional().describe('Only threads whose title contains this text (counts against the search rate limit)'),
   board: boardSlugSchema.optional(),
