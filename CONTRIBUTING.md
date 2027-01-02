@@ -40,7 +40,7 @@ Before implementing or changing such a lifecycle, write or update its [quint](ht
  *   mise exec -- quint run specs/room.qnt --main=threadBugRelay --invariant=seenWithinCommitted --max-samples 10000    # violated (bug instance)
 ```
 
-`pnpm spec:run` (and CI) runs exactly these lines and fails when an outcome differs from its note. A bug instance must stay violated: it proves the invariant catches that bug. A counterexample from quint counts as a bug only once a vitest test reproduces it.
+`pnpm spec:run` (and CI) runs exactly these lines and fails when an outcome differs from its note. A bug instance must stay violated: it proves the invariant catches that bug. So must a witness, which shows that the run reaches a state. A counterexample from quint counts as a bug only once a vitest test reproduces it.
 
 ### 3. Test first
 

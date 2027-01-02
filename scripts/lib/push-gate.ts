@@ -48,6 +48,9 @@ const BUILT_AND_SERVED: ReadonlySet<string> = new Set([
   'apps/web/public/sw.js',
 ]);
 
+/** What every page's CSS is built from. The browser tests measure the layout; only the smoke draws with the CSS of a real build. */
+const STYLING: ReadonlySet<string> = new Set(['apps/web/panda.config.ts', 'apps/web/postcss.config.cjs', 'apps/web/src/styles.css']);
+
 const RULES: readonly Rule[] = [
   { steps: ['patches', 'lint', 'deployment-values'], matches: () => true },
   { steps: ['typecheck', 'related-tests'], matches: isCode },
@@ -61,6 +64,7 @@ const RULES: readonly Rule[] = [
   { steps: ['smoke'], matches: startsWith('scripts/smoke/', 'packages/ui/src/', 'packages/domain/src/ui-spec/', 'apps/web/src/ui-spec/', 'apps/web/src/features/markdown/') },
   { steps: ['ui-browser'], matches: startsWith('packages/ui/') },
   { steps: ['web-browser'], matches: startsWith('apps/web/src/features/', 'apps/web/src/routes/', 'apps/web/src/components/', 'apps/web/src/realtime/', 'apps/web/src/ui-spec/', 'packages/ui/src/') },
+  { steps: ['smoke', 'web-browser'], matches: (path) => STYLING.has(path) },
   // A dependency change can break anything, so it runs every runtime-specific step too (the lockfile is YAML, so
   // typecheck and related tests already come from isCode).
   { steps: ['workers', 'smoke', 'ui-browser', 'web-browser'], matches: (path) => path === 'pnpm-lock.yaml' },

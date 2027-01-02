@@ -17,7 +17,7 @@ bounded proof.
 
 A counterexample only shows how the model behaves. **It is a bug only after it
 reproduces against the implementation**, usually as a vitest case (for D1 and
-the DO, under `@cloudflare/vitest-pool-workers`).
+the DO, under `@cloudflare/vitest-plugin`).
 
 bot-2ch writes the spec **before** the implementation (design spec §10).
 `ls specs/` lists them all; the header of each says what it models, which code

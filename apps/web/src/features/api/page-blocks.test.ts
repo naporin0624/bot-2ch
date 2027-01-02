@@ -1,7 +1,7 @@
 import { QueryClient } from '@tanstack/react-query';
 import { describe, expect, it, vi } from 'vitest';
 import { type ApiFetch, createApiClient } from './client';
-import { loadHome, loadHot, loadShared } from './page-blocks';
+import { loadBoardChoices, loadHome, loadHot, loadShared } from './page-blocks';
 import { sharesQueryOptions, topicsQueryOptions } from './queries';
 import { type HotParams, boardActivityQueryOptions, hotQueryOptions } from './social';
 
@@ -104,6 +104,7 @@ describe('page loaders wait for every block (SSR renders from the warmed cache)'
     ['/ waits for the current topics, so SSR has the list', '/api/topics', async (context) => loadHome(context, 'momentum')],
     ['/hot waits for the hot ranking', '/api/hot', async (context) => loadHot(context, { window: '24h', sort: 'momentum' })],
     ['/hot waits for the board select', '/api/activity', async (context) => loadHot(context, { window: '24h', sort: 'momentum' })],
+    ['/hot with a keyword it cannot send waits for the board select', '/api/activity', async (context) => loadBoardChoices(context)],
   ])('%s', async (_name, held, load) => {
     const { api, queryClient, release } = holding(held);
 

@@ -1,6 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import type { BoardSlug } from '@bot-2ch/domain/model';
-import { boardOptions, followedBoard, HOT_PAGE_LIMIT, hotListLabel, hotWindowLabel, resolveHotSearch, sortFromSelection, sortSearch, toHotParams, validateHotSearch } from './hot-search';
+import {
+  boardOptions,
+  followedBoard,
+  HOT_PAGE_LIMIT,
+  hotListLabel,
+  hotWindowLabel,
+  isKeywordTooLong,
+  resolveHotSearch,
+  sortFromSelection,
+  sortSearch,
+  toHotParams,
+  validateHotSearch,
+} from './hot-search';
 
 describe('validateHotSearch (/hot URL search params)', () => {
   it.each<{ name: string; raw: Record<string, unknown>; expected: unknown }>([
@@ -8,9 +20,11 @@ describe('validateHotSearch (/hot URL search params)', () => {
     { name: 'every filter', raw: { q: ' 雑談 ', window: '7d', board: 'news', sort: 'latest' }, expected: { q: '雑談', window: '7d', board: 'news', sort: 'latest' } },
     { name: 'an unknown sort is dropped', raw: { sort: 'new' }, expected: { q: undefined, window: undefined, board: undefined, sort: undefined } },
     { name: 'a blank keyword is none', raw: { q: '   ' }, expected: { q: undefined, window: undefined, board: undefined, sort: undefined } },
-    { name: 'a keyword over 200 characters is dropped', raw: { q: 'x'.repeat(201) }, expected: { q: undefined, window: undefined, board: undefined, sort: undefined } },
+    { name: 'a keyword over 200 characters stays, for the box', raw: { q: 'x'.repeat(201) }, expected: { q: 'x'.repeat(201), window: undefined, board: undefined, sort: undefined } },
     { name: 'an unknown window and a bad board are dropped', raw: { window: '2h', board: 'NEWS' }, expected: { q: undefined, window: undefined, board: undefined, sort: undefined } },
-    { name: 'a number keyword is dropped', raw: { q: 3 }, expected: { q: undefined, window: undefined, board: undefined, sort: undefined } },
+    { name: 'a number is read as text (the router parses ?q=2026)', raw: { q: 2026 }, expected: { q: '2026', window: undefined, board: undefined, sort: undefined } },
+    { name: 'a boolean is read as text', raw: { q: true }, expected: { q: 'true', window: undefined, board: undefined, sort: undefined } },
+    { name: 'a list is no keyword', raw: { q: ['a'] }, expected: { q: undefined, window: undefined, board: undefined, sort: undefined } },
   ])('$name', ({ raw, expected }) => {
     expect(validateHotSearch(raw)).toEqual(expected);
   });
@@ -20,6 +34,16 @@ describe('resolveHotSearch', () => {
   it('fills in the 24h window and the latest order, and keeps the rest', () => {
     expect(resolveHotSearch({})).toEqual({ window: '24h', sort: 'latest' });
     expect(resolveHotSearch({ q: 'a', window: '1h', board: 'news' as never, sort: 'latest' })).toEqual({ q: 'a', window: '1h', board: 'news', sort: 'latest' });
+  });
+});
+
+describe('isKeywordTooLong', () => {
+  it.each([
+    ['no keyword', {}, false],
+    ['200 characters', { q: 'x'.repeat(200) }, false],
+    ['201 characters', { q: 'x'.repeat(201) }, true],
+  ])('%s', (_name, search, expected) => {
+    expect(isKeywordTooLong(search)).toBe(expected);
   });
 });
 

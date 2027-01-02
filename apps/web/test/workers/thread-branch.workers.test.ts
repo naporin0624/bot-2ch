@@ -5,7 +5,7 @@ import { UnauthorizedError } from '@bot-2ch/domain/errors';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../../src/server/app';
 import { createHostDispatch } from '../../src/server/dispatch-host';
-import type { MakeServices, RealtimeService, Services } from '../../src/server/services/types';
+import type { MakeServices, RealtimeService, RealtimeSignal, Services } from '../../src/server/services/types';
 import { createShareApp } from '../../src/server/share-app';
 import { makeWriteServices } from '../../src/server/write-services';
 import { resetDB, seedAttachment } from './seed';
@@ -19,8 +19,16 @@ const SHARE_HOST = 'share.example.test';
 const A1 = '01JFZ8Y3X5K7M9N0P1Q2R3S4A1';
 const one = 1 as PostNo;
 
-const ctx = { waitUntil: () => undefined, passThroughOnException: () => undefined, props: {} } as unknown as ExecutionContext;
-const realtime: RealtimeService = { notify: () => okAsync(undefined), connect: () => okAsync(new Response(null)) };
+const deferred: Promise<unknown>[] = [];
+const signals: RealtimeSignal[] = [];
+const ctx = { waitUntil: (work: Promise<unknown>) => void deferred.push(work), passThroughOnException: () => undefined, props: {} } as unknown as ExecutionContext;
+const realtime: RealtimeService = {
+  notify: (signal) => {
+    signals.push(signal);
+    return okAsync(undefined);
+  },
+  connect: () => okAsync(new Response(null)),
+};
 const testEnv = {
   ...env,
   ENVIRONMENT: 'production',
@@ -55,8 +63,15 @@ const branchesOf = async (threadID: ThreadID, no: PostNo = one) => {
 const count = async (table: string) => (await env.DB.prepare(`SELECT COUNT(*) AS n FROM ${table}`).first<{ n: number }>())?.n;
 const counts = () => Promise.all(['threads', 'posts', 'thread_branches'].map(count));
 
+/** The source posts the open pages were told to read again since the last call, once the work after the responses is done. */
+const relinked = async () => {
+  await Promise.all(deferred.splice(0));
+  return signals.splice(0).flatMap((signal) => (signal.kind === 'postRelinked' ? [`${signal.threadID}/${signal.no}`] : []));
+};
+
 beforeEach(async () => {
   await resetDB();
+  await relinked();
   s = makeServices(testEnv, ctx);
   await s.board.create(ALICE, { slug: NEWS, title: 'News', description: '' });
   await s.board.create(ALICE, { slug: DEV, title: 'Dev', description: '' });
@@ -159,5 +174,32 @@ describe('the link later', () => {
     expect(await branchesOf(middle)).toBeDefined();
     expect(bodies[0]).toContain('公開');
     for (const hidden of ['himitsu', source, branch, 'branch']) expect(bodies.join()).not.toContain(hidden);
+  });
+});
+
+describe('the open pages of the source thread', () => {
+  it.each<[name: string, change: (branch: ThreadID) => Promise<unknown>]>([
+    ['deleted', async (threadID) => s.moderation.deleteThread(ALICE, { threadID, reason: 'x' })],
+    ['deleted with its board', async () => s.moderation.deleteBoard(ALICE, { board: DEV, reason: 'x' })],
+    ['moved', async (threadID) => s.moderation.moveThread(ALICE, { threadID, board: NEWS, reason: 'x' })],
+  ])('read the post again when the branch is %s', async (_name, change) => {
+    const source = await newThread('元');
+    const branch = await newThread('先', { board: DEV, ...from(source) });
+    await relinked();
+
+    await change(branch);
+
+    expect(await relinked()).toEqual([`${source}/1`]);
+  });
+
+  it('read it again when the Cron finishes a deletion that ended before its signals', async () => {
+    const source = await newThread('元');
+    const branch = await newThread('先', { board: DEV, ...from(source) });
+    await relinked();
+    await env.DB.prepare('UPDATE threads SET deleted_at = ?2 WHERE id = ?1').bind(branch, Date.now()).run();
+
+    (await s.attachment.sweepExpired(Date.now()))._unsafeUnwrap();
+
+    expect(await relinked()).toEqual([`${source}/1`]);
   });
 });
