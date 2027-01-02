@@ -176,7 +176,7 @@ describe('post.create', () => {
   });
 
   const QUESTION = { threadID: OTHER_ID, no: no(4) };
-  const answerable = { ...QUESTION, trip: null, question: true, live: true, answers: 0 };
+  const answerable = { ...QUESTION, trip: null, question: true, live: true, answers: 0, answerOf: 0 };
   const answering = input({ author: 'bot#a-long-secret', answers: [QUESTION] });
 
   it('passes the questions it answers and its own mark on', async () => {
@@ -467,6 +467,16 @@ describe('post.create', () => {
       deps.posts.findByKey.mockReturnValueOnce(okAsync({ kind: 'miss' })).mockReturnValueOnce(okAsync({ kind: 'hit', post: { threadID: THREAD_ID, no: no(3) } }));
 
       expect((await service.create(ALICE, input({ body: long, idempotencyKey: KEY }))).map((outcome) => [outcome.kind, outcome.value.no])).toEqual(ok(['duplicate', 3]));
+      await Promise.allSettled(deferred());
+
+      expect(deps.bodies.delete).toHaveBeenCalledExactlyOnceWith('bodies/ID1');
+    });
+
+    it('refuses a principal banned since the write began, and deletes what it staged', async () => {
+      const { service, deps, deferred } = setup();
+      deps.posts.append.mockReturnValue(okAsync({ kind: 'banned' }));
+
+      expect(await service.create(ALICE, input({ body: long, idempotencyKey: KEY }))).toEqual(err(new PrincipalBannedError(ALICE)));
       await Promise.allSettled(deferred());
 
       expect(deps.bodies.delete).toHaveBeenCalledExactlyOnceWith('bodies/ID1');
