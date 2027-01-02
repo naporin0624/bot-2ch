@@ -42,6 +42,8 @@ export const no = css({
 export const author = css({
   display: 'inline-flex',
   gap: '1',
+  minWidth: '[0]',
+  overflowWrap: 'anywhere',
   color: 'bbs.deleted',
 });
 
@@ -51,6 +53,8 @@ export const name = css({
 });
 
 export const trip = css({
+  // The name breaks; the trip, which tells who wrote it, stays whole.
+  flexShrink: '0',
   color: 'bbs.trip',
 });
 

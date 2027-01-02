@@ -5,10 +5,10 @@
 /** Same as fetch_attachment's inline image cap: a bigger sheet is not shown, so it is recorded as failed. */
 export const FRAME_SHEET_MAX_BYTES = 3 * 1024 * 1024;
 
-/** A claim older than this belongs to a make that died; ctx.waitUntil gives a make at most 30 s after the response. */
+/** A claim older than this belongs to a make that died or could not save; ctx.waitUntil gives a make at most 30 s after the response. */
 export const FRAME_CLAIM_TTL_MS = 60_000;
 
-/** Makes (takeovers of dead claims included) before a 'died' marker stops them. */
+/** Makes (takeovers of left claims included) before a 'died' marker stops them. */
 export const FRAME_MAX_ATTEMPTS = 3;
 
 /** A 'media' or 'died' marker may be a transient failure (5xx, rate or beta limits): the video is tried again after this. */
@@ -64,15 +64,18 @@ export const ownedKeys = (keys: readonly string[], rows: readonly OwnerRow[]): R
 
 // --- the sheet automaton (specs/video-frames.qnt) ---
 
+/** `saved`: in R2, with the claim still to release. */
+type Save = 'pending' | 'saved' | 'done';
+
 export type FrameSheet =
   | { readonly kind: 'absent' }
   /** A make holds the in-flight claim: this fetch's (self, it runs the make) or a racing fetch's (other). */
   | { readonly kind: 'making'; readonly holder: 'self' | 'other' }
-  | { readonly kind: 'stored'; readonly save: 'pending' | 'done' }
-  | { readonly kind: 'failed'; readonly reason: FailureReason; readonly save: 'pending' | 'done' };
+  | { readonly kind: 'stored'; readonly save: Save }
+  | { readonly kind: 'failed'; readonly reason: FailureReason; readonly save: Save };
 
 export type FrameSheetEvent =
-  /** The conditional put of the claim won; `attempt` counts takeovers of dead claims (1 = a fresh claim). */
+  /** The conditional put of the claim won; `attempt` counts takeovers of left claims (1 = a fresh claim). */
   | { readonly kind: 'claimed'; readonly attempt: number }
   /** A racing fetch holds the claim. */
   | { readonly kind: 'claimLost' }
@@ -82,8 +85,12 @@ export type FrameSheetEvent =
   | { readonly kind: 'mediaFailed' }
   /** The video was gone or R2 failed before Media was asked: nothing is saved, the claim waits for its TTL. */
   | { readonly kind: 'abandoned' }
-  /** The effects of the state reached R2. */
-  | { readonly kind: 'saved' };
+  /** The sheet or the marker reached R2. */
+  | { readonly kind: 'saved' }
+  /** It did not: as after `abandoned`, the claim waits for its TTL, so the attempt counts. */
+  | { readonly kind: 'saveFailed' }
+  /** The claim was given back, or its TTL will free it. */
+  | { readonly kind: 'released' };
 
 export type FrameSheetEffect = { readonly kind: 'make' } | { readonly kind: 'saveSheet' } | { readonly kind: 'saveMarker'; readonly reason: FailureReason } | { readonly kind: 'release' };
 
@@ -105,6 +112,8 @@ const fromAbsent = (state: FrameSheet, event: FrameSheetEvent): FrameSheet => {
     case 'mediaFailed':
     case 'abandoned':
     case 'saved':
+    case 'saveFailed':
+    case 'released':
       return state;
     default: {
       const _exhaustive: never = event;
@@ -124,6 +133,8 @@ const fromMaking = (state: FrameSheet, event: FrameSheetEvent): FrameSheet => {
     case 'claimed':
     case 'claimLost':
     case 'saved':
+    case 'saveFailed':
+    case 'released':
       return state;
     default: {
       const _exhaustive: never = event;
@@ -132,7 +143,23 @@ const fromMaking = (state: FrameSheet, event: FrameSheetEvent): FrameSheet => {
   }
 };
 
-const fromSaving = (state: Extract<FrameSheet, { kind: 'stored' | 'failed' }>, event: FrameSheetEvent): FrameSheet => (event.kind === 'saved' ? { ...state, save: 'done' } : state);
+type Saving = Extract<FrameSheet, { kind: 'stored' | 'failed' }>;
+
+const fromSaving = (state: Saving, event: FrameSheetEvent): FrameSheet => {
+  switch (state.save) {
+    case 'pending':
+      if (event.kind === 'saveFailed') return { kind: 'absent' };
+      return event.kind === 'saved' ? { ...state, save: 'saved' } : state;
+    case 'saved':
+      return event.kind === 'released' ? { ...state, save: 'done' } : state;
+    case 'done':
+      return state;
+    default: {
+      const _exhaustive: never = state.save;
+      return _exhaustive;
+    }
+  }
+};
 
 export const transition = (state: FrameSheet, event: FrameSheetEvent): FrameSheet => {
   switch (state.kind) {
@@ -150,6 +177,22 @@ export const transition = (state: FrameSheet, event: FrameSheetEvent): FrameShee
   }
 };
 
+const savingFx = (save: Save, effect: FrameSheetEffect): readonly FrameSheetEffect[] => {
+  switch (save) {
+    case 'pending':
+      return [effect];
+    case 'saved':
+      return [{ kind: 'release' }];
+    case 'done':
+      return [];
+    default: {
+      const _exhaustive: never = save;
+      return _exhaustive;
+    }
+  }
+};
+
+/** At most one effect: its outcome is the next event. */
 export const fx = (state: FrameSheet): readonly FrameSheetEffect[] => {
   switch (state.kind) {
     case 'absent':
@@ -157,9 +200,9 @@ export const fx = (state: FrameSheet): readonly FrameSheetEffect[] => {
     case 'making':
       return state.holder === 'self' ? [{ kind: 'make' }] : [];
     case 'stored':
-      return state.save === 'pending' ? [{ kind: 'saveSheet' }, { kind: 'release' }] : [];
+      return savingFx(state.save, { kind: 'saveSheet' });
     case 'failed':
-      return state.save === 'pending' ? [{ kind: 'saveMarker', reason: state.reason }, { kind: 'release' }] : [];
+      return savingFx(state.save, { kind: 'saveMarker', reason: state.reason });
     default: {
       const _exhaustive: never = state;
       return _exhaustive;

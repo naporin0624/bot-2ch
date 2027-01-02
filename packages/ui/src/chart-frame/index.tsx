@@ -1,4 +1,5 @@
 import { useId, type ReactNode } from 'react';
+import { ScrollBox } from '../scroll-box';
 import * as styles from './styles.css';
 
 const SERIES_SLOTS = [1, 2, 3, 4, 5, 6, 7, 8] as const;
@@ -100,9 +101,9 @@ export const ChartFrame = ({ title, legend, table, children }: ChartFrameProps):
       <LegendList legend={legend} />
       <details className={styles.details}>
         <summary className={styles.summary}>値を表で見る</summary>
-        <div className={styles.tableRoot}>
+        <ScrollBox label={`${title}の値`} className={styles.tableRoot}>
           <ValueTableView title={title} table={table} />
-        </div>
+        </ScrollBox>
       </details>
     </figure>
   );

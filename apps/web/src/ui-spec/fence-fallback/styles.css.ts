@@ -43,6 +43,7 @@ export const pre = css({
   marginTop: '2',
   padding: '3',
   overflowX: 'auto',
+  ringInset: 'accent',
   bg: 'bg.subtle',
   lineHeight: 'tight',
 });

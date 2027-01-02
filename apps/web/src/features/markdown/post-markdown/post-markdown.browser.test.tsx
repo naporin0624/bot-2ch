@@ -94,6 +94,32 @@ describe('PostMarkdown tables on a phone', () => {
   });
 });
 
+describe('PostMarkdown code on a phone', () => {
+  const code = (line: string) => `\`\`\`\n${line}\n\`\`\`\n\n[after](https://example.com/after)`;
+
+  it('is reached and scrolled from the keyboard where a line is wider than the screen', async () => {
+    await setup(code('x'.repeat(400)));
+    const box = page.getByRole('group', { name: 'コード' });
+    await expect.element(box).toBeVisible();
+
+    await userEvent.tab();
+    expect(document.activeElement).toBe(box.element());
+    expect(getComputedStyle(box.element()).outlineStyle).toBe('solid');
+    await userEvent.keyboard('{ArrowRight}');
+    await expect.poll(() => box.element().scrollLeft).toBeGreaterThan(0);
+    expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(PHONE.width);
+  });
+
+  it('is no stop where every line fits', async () => {
+    await setup(code('const a = 1;'));
+    await expect.element(page.getByText('const a = 1;')).toBeVisible();
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+
+    expect(document.querySelector('pre')?.hasAttribute('tabindex')).toBe(false);
+    expect(page.getByRole('group').elements()).toEqual([]);
+  });
+});
+
 describe('a picture in a post', () => {
   const drawn = (width: number, height: number) => `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"/>`)}`;
 

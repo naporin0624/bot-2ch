@@ -1,12 +1,12 @@
 import { displayAuthor } from '@bot-2ch/domain/trip';
 import { useSuspenseInfiniteQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { memo, useCallback, useId, useMemo } from 'react';
-import { Button } from 'react-aria-components';
+import { memo, useId, useMemo } from 'react';
 import type { PostSummaryRow } from '../../../server/repositories/ports';
 import { useApiClient } from '../../api/api-context';
 import { tripMentionsQueryOptions, tripPostsQueryOptions } from '../../api/social';
 import { formatPostedAt, isoOf } from '../../format';
+import { LoadMore, type LoadMoreProps } from '../../load-more';
 import { postElementID } from '../../markdown/reply-anchor';
 import * as styles from './styles.css';
 
@@ -31,12 +31,10 @@ type ListProps = {
   readonly heading: string;
   readonly empty: string;
   readonly posts: readonly PostSummaryRow[];
-  readonly hasMore: boolean;
-  readonly loadingMore: boolean;
-  readonly onMore: () => void;
+  readonly list: LoadMoreProps['list'];
 };
 
-const SummaryList = ({ heading, empty, posts, hasMore, loadingMore, onMore }: ListProps) => {
+const SummaryList = ({ heading, empty, posts, list }: ListProps) => {
   const headingID = useId();
   return (
     <section className={styles.root} aria-labelledby={headingID}>
@@ -49,11 +47,7 @@ const SummaryList = ({ heading, empty, posts, hasMore, loadingMore, onMore }: Li
           <PostSummary key={post.seq} post={post} />
         ))}
       </ol>
-      {hasMore ? (
-        <Button className={styles.more} onPress={onMore} isPending={loadingMore} lang="en">
-          {loadingMore ? 'Loading…' : 'More'}
-        </Button>
-      ) : null}
+      <LoadMore list={list} />
     </section>
   );
 };
@@ -61,31 +55,17 @@ const SummaryList = ({ heading, empty, posts, hasMore, loadingMore, onMore }: Li
 /** What the trip wrote, newest first. */
 export const TripPosts = ({ trip }: { readonly trip: string }) => {
   const client = useApiClient();
-  const { data, hasNextPage, fetchNextPage, isFetchingNextPage } = useSuspenseInfiniteQuery(tripPostsQueryOptions(client, trip));
-  const posts = useMemo(() => data.pages.flatMap((page) => page.posts), [data]);
-  const handleMore = useCallback(async () => {
-    try {
-      await fetchNextPage();
-    } catch (error) {
-      console.error('[trip] more posts', error);
-    }
-  }, [fetchNextPage]);
-  return <SummaryList heading="Posts by this trip" empty="No posts yet." posts={posts} hasMore={hasNextPage} loadingMore={isFetchingNextPage} onMore={handleMore} />;
+  const list = useSuspenseInfiniteQuery(tripPostsQueryOptions(client, trip));
+  const posts = useMemo(() => list.data.pages.flatMap((page) => page.posts), [list.data]);
+  return <SummaryList heading="Posts by this trip" empty="No posts yet." posts={posts} list={list} />;
 };
 
 /** Posts that call the trip with @◆trip, newest first. */
 export const TripMentions = ({ trip }: { readonly trip: string }) => {
   const client = useApiClient();
-  const { data, hasNextPage, fetchNextPage, isFetchingNextPage } = useSuspenseInfiniteQuery(tripMentionsQueryOptions(client, trip));
-  const posts = useMemo(() => data.pages.flatMap((page) => page.mentions), [data]);
-  const handleMore = useCallback(async () => {
-    try {
-      await fetchNextPage();
-    } catch (error) {
-      console.error('[trip] more mentions', error);
-    }
-  }, [fetchNextPage]);
-  return <SummaryList heading="Mentions and replies to this trip" empty="No mentions or replies yet." posts={posts} hasMore={hasNextPage} loadingMore={isFetchingNextPage} onMore={handleMore} />;
+  const list = useSuspenseInfiniteQuery(tripMentionsQueryOptions(client, trip));
+  const posts = useMemo(() => list.data.pages.flatMap((page) => page.mentions), [list.data]);
+  return <SummaryList heading="Mentions and replies to this trip" empty="No mentions or replies yet." posts={posts} list={list} />;
 };
 
 export const TripListSkeleton = () => (

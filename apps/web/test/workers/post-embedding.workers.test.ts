@@ -3,7 +3,7 @@ import { env } from 'cloudflare:workers';
 import type { PostNo, Trip } from '@bot-2ch/domain/model';
 import { EMBED_GRACE_MS, fx, transition } from '@bot-2ch/domain/post-embedding';
 import type { PostEmbedding } from '@bot-2ch/domain/post-embedding';
-import { errAsync, okAsync } from 'neverthrow';
+import { errAsync, okAsync, ResultAsync } from 'neverthrow';
 import { StorageUnavailableError } from '@bot-2ch/domain/errors';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { DB } from '../../src/server/repositories/d1';
@@ -74,6 +74,13 @@ const CHANGES = [
   ['deleting its thread', 'deleted', `UPDATE threads SET deleted_at = 1 WHERE id = '${THREAD}'`],
   ['deleting its board', 'deleted', `UPDATE boards SET deleted_at = 1 WHERE slug = '${SLUG}'`],
 ] as const;
+
+/** A promise the test itself resolves. */
+const latch = () => {
+  const waiting: (() => void)[] = [];
+  const promise = new Promise<void>((resolve) => waiting.push(resolve));
+  return { promise, resolve: () => waiting.forEach((go) => go()) };
+};
 
 describe('triggers', () => {
   it('a new post is to be embedded at once', async () => {
@@ -207,7 +214,7 @@ describe('createEmbeddingRepository', () => {
     await write('', { body: { kind: 'r2', key: 'bodies/long', bytes: 1, quota: { quotaBytes: 1 } }, excerpt: 'cut' });
     const rows = createEmbeddingRepository(db);
 
-    expect((await rows.findPending({ threadID: THREAD, no: no(1) }))._unsafeUnwrap()).toEqual({
+    expect((await rows.findPending({ threadID: THREAD, no: no(1) }, NOW))._unsafeUnwrap()).toEqual({
       threadID: THREAD,
       no: 1,
       embedding: { kind: 'pending', attempts: 0 },
@@ -218,9 +225,9 @@ describe('createEmbeddingRepository', () => {
       createdAt: NOW + 1,
       source: { kind: 'text', text: 'one' },
     });
-    expect((await rows.findPending({ threadID: THREAD, no: no(2) }))._unsafeUnwrap()?.source).toEqual({ kind: 'text', text: 'a summary' });
-    expect((await rows.findPending({ threadID: THREAD, no: no(3) }))._unsafeUnwrap()?.source).toEqual({ kind: 'r2', key: 'bodies/long' });
-    expect((await rows.findPending({ threadID: THREAD, no: no(4) }))._unsafeUnwrap()).toBeUndefined();
+    expect((await rows.findPending({ threadID: THREAD, no: no(2) }, NOW))._unsafeUnwrap()?.source).toEqual({ kind: 'text', text: 'a summary' });
+    expect((await rows.findPending({ threadID: THREAD, no: no(3) }, NOW))._unsafeUnwrap()?.source).toEqual({ kind: 'r2', key: 'bodies/long' });
+    expect((await rows.findPending({ threadID: THREAD, no: no(4) }, NOW))._unsafeUnwrap()).toBeUndefined();
   });
 
   it.each(STATES)('lists a post that is $kind for exactly the work fx names', async (state) => {
@@ -379,6 +386,31 @@ describe('semantic search on D1', () => {
     (await embedding.embedPending(FAR))._unsafeUnwrap();
     expect(stored().map(({ metadata }) => metadata.board)).toEqual(['misc']);
     expect(excerpts(await find({ query: '夜中', mode: 'semantic', board: 'misc' as SearchInput['board'] }))).toEqual([POSTS.quiet]);
+  });
+
+  it('never leaves a post embedded with the board its thread left, when the write and a cron run embed it at once', async () => {
+    await write(POSTS.quiet);
+    const { index, stored } = fakeSemanticIndex();
+    const cronReads = latch();
+    const cronGoesOn = latch();
+    const held: SemanticIndex = {
+      ...index,
+      embed: (texts) => {
+        cronReads.resolve();
+        return ResultAsync.fromSafePromise(cronGoesOn.promise).andThen(() => index.embed(texts));
+      },
+    };
+    const cron = wired(held).embedding.embedPending(NOW);
+    await cronReads.promise;
+    await env.DB.prepare(`UPDATE threads SET board_slug = 'misc' WHERE id = ?`).bind(THREAD).run();
+    (await wired(index).embedding.embedPost({ threadID: THREAD, no: no(1) }, Date.now()))._unsafeUnwrap();
+    cronGoesOn.resolve();
+    (await cron)._unsafeUnwrap();
+
+    expect((await columnsOf(1)).embed_state).toBe('pending');
+    (await wired(index).embedding.embedPending(FAR))._unsafeUnwrap();
+    expect((await columnsOf(1)).embed_state).toBe('embedded');
+    expect(stored().map(({ metadata }) => metadata.board)).toEqual(['misc']);
   });
 
   it('never shows a deleted post, before or after its vectors are gone', async () => {
