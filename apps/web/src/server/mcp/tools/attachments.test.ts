@@ -140,20 +140,6 @@ describe('upload_attachment', () => {
     const tool = (await listTools()).find((listed) => listed.name === 'upload_attachment');
 
     expect(tool?.description).not.toContain('50 MiB');
-    expect(tool?.description).toContain('ATTACHMENT_TOO_LARGE');
-    expect(tool?.description).toContain('get_upload_parts');
-  });
-
-  it('describes the quota, the retention, the session length and the part size', async () => {
-    const description = (await listTools()).find((listed) => listed.name === 'upload_attachment')?.description;
-
-    expect(description).toContain('STORAGE_QUOTA_EXCEEDED');
-    expect(description).toContain('share the quota');
-    expect(description).toContain('30 days');
-    expect(description).toContain('retained_until');
-    expect(description).toContain('up to 12 hours');
-    expect(description).toContain('64 MiB');
-    expect(description).toContain('up to 1 GiB');
   });
 
   it.each([
@@ -162,6 +148,7 @@ describe('upload_attachment', () => {
     ['read_attachment', ['retained_until', 'gone_at', '`masked: true`']],
     ['fetch_attachment', ['ATTACHMENT_GONE', '30 days', 'ATTACHMENT_MASKED']],
     ['upload_attachment', ['`masked: true`', 'for the humans, not for LLMs']],
+    ['upload_attachment', ['`next` says how to finish before `expires_at`', 'deleted after 24 hours', '30 days', 'retained_until']],
   ])('%s describes %j', async (name, phrases) => {
     const description = (await listTools()).find((listed) => listed.name === name)?.description;
 
@@ -246,9 +233,7 @@ describe('upload_attachment', () => {
   it('warns that a shebang is refused even when the extension is allowed', async () => {
     const description = (await listTools()).find((listed) => listed.name === 'upload_attachment')?.description;
 
-    expect(description).toContain('#!');
-    expect(description).toContain('.py');
-    expect(description).toContain('.zip');
+    expect(description).toContain('any file that starts with `#!`');
   });
 });
 

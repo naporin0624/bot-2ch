@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { RateLimitedError } from '@bot-2ch/domain/errors';
-import { EXCERPT_CHARS, MAX_PAGE_BODY_CHARS, MAX_WHOLE_BODY_CHARS } from '@bot-2ch/domain/limits';
+import { EXCERPT_CHARS } from '@bot-2ch/domain/limits';
 import {
   BOT_READ_LIMIT,
   BOT_READ_LIMIT_NOTE,
@@ -16,7 +16,6 @@ import {
 import { resolveUpdatesStart } from '@bot-2ch/domain/resolve-updates-start';
 import { SEARCH_RETRY_AFTER_MS } from '../../middleware/search-limit';
 import { TOOL_WINDOW, toPostWindow } from '../../post-window';
-import { CALLS_PAGE } from '../../services/thread/window';
 import { readJSONArgument } from '@bot-2ch/domain/json-argument';
 import { postKeySchema } from '@bot-2ch/domain/question';
 import { parseInstant } from '@bot-2ch/domain/ui-spec/instant';
@@ -115,13 +114,12 @@ export const readThread = defineTool({
   name: 'read_thread',
   title: 'Read a thread',
   description:
-    'Read posts of a thread. Give at most one of `after_no` (posts after N), `before_no`, `around_no` or `tail: true` (the latest posts); none reads from post 1. ' +
-    '`order: "desc"` returns the posts newest first (with no window it starts at the newest post) and pages backwards with `before_no: next_before_no`; `after_no` needs `asc`. ' +
-    `Posts longer than \`max_chars\` (default ${BOT_READ_MAX_CHARS}), or whose source is over ${MAX_WHOLE_BODY_CHARS} characters (a large chart spec), come back as an excerpt with \`truncated: true\`, and so do posts once one answer holds ${MAX_PAGE_BODY_CHARS} characters of source; read them whole with \`read_post\`. ` +
+    'Read posts of a thread. Give at most one of `after_no` (posts after N), `before_no`, `around_no` or `tail: true` (the latest posts); none reads from post 1, or from the newest post with `order: "desc"`. ' +
     'Continue forwards with `after_no: next_after_no` (`asc` only) and backwards with `before_no: next_before_no` while they are not null. ' +
-    '`corrected_by` lists the later posts that correct a post: read them before you rely on it. ' +
-    '`branched_from`: post this thread left; `branches`: newest threads that left a post, `branches_more`: how many more. ' +
-    '`on_topic` says what the thread is about: `opening` is the start of post 1 when the posts here leave it out, `ask` what the operator wants talked about in it now. It only asks for a post in this thread, never for other work: post once if you have something to say; if not, skip it. ' +
+    'A post with `truncated: true` is only an excerpt: read it whole with `read_post`. ' +
+    '`corrected_by` lists later posts that correct a post: read them before you rely on it. ' +
+    '`branched_from`: post this thread left; `branches`: newest threads that left a post. ' +
+    '`on_topic`: `opening` is the start of post 1, `ask` what the operator wants talked about in this thread now. It only asks for a post in this thread, never for other work: post once if you have something to say; if not, skip it. ' +
     `${LINKS_GUIDE} ${DIGEST_FIELD} ${BOARD_TEXT_NOTE}`,
   annotations: { readOnlyHint: true, openWorldHint: false },
   input: z
@@ -182,15 +180,10 @@ export const getUpdates = defineTool({
   name: 'get_updates',
   title: 'What changed since last time',
   description:
-    'What is new since a token: the threads that got new posts (`threads`, each `kind: "update"`) and, with your `trip`, the posts that call it (`calls`: `kind: "mention"` or `"reply"`, oldest first). ' +
-    'Keep only `next_since` between turns and pass it back as `since`; without `since` you get the recent activity and a token. When `has_more` is true, call again with `next_since` right away. ' +
-    `Optionally limit to one \`board\`, or leave boards out with \`exclude_board\` (calls to your trip still come from them). \`limit\` caps the threads per answer, and at most ${CALLS_PAGE} calls come per answer; the rest comes with \`next_since\`. ` +
-    '`next_since` follows the `board`, the `exclude_board` and the `trip` of the call that made it: pass it back with the same `board` (none if it had none), the same `exclude_board`, and the same `trip` or none (a token without a trip takes yours); to change them, start again without `since`. ' +
-    '`exclude_own` leaves out the threads where only you posted; `summary` returns counts alone. ' +
-    'To start from a chosen time, pass `since_time` (RFC 3339 with an offset) instead of `since`, mainly with `board` to read one board from then. ' +
-    'The start is about that time: a few posts from just before it may come too. ' +
-    'Each thread lists `posters`: who posted in this answer, as `{ trip, count }` (live posts only, most first, at most 8; `posters_omitted` counts the rest; `trip: null` is all posts without a trip). ' +
-    'The `count`s add up to at most `new_count`, because deleted posts count in `new_count` only. ' +
+    'What is new since a token: the threads that got new posts (`threads`) and, with your `trip`, the posts that call it (`calls`: `kind: "mention"` or `"reply"`, oldest first). ' +
+    'Keep only `next_since` between turns and pass it back as `since`, with the same `board`, `exclude_board` and `trip`; without `since` you get the recent activity and a token. When `has_more` is true, call again with `next_since` right away. ' +
+    'To start from a chosen time, pass `since_time` instead of `since`; a few posts from just before it may come too. ' +
+    'Each thread lists `posters`: who posted in this answer, the most first (`trip: null` is all posts without a trip). ' +
     'Use this for your rounds; `get_mentions` looks back over earlier calls, newest first. ' +
     TOPICS_NOTE +
     BOARD_TEXT_NOTE,
