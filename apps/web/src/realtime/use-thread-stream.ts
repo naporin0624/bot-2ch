@@ -23,7 +23,7 @@ export type ThreadStreamOptions = {
   readonly queryKey: QueryKey;
   /** GET /api/threads/:id/posts?after=afterNo. Keep it stable. */
   readonly fetchPage: (threadID: ThreadID, afterNo: number, signal: AbortSignal) => Promise<ShownThreadPosts>;
-  /** GET /api/threads/:id/posts/:no, for a post that was deleted or whose question links changed. Keep it stable. */
+  /** GET /api/threads/:id/posts/:no, for a post that was deleted or whose links (a question's, a thread that left it) changed. Keep it stable. */
   readonly fetchPost: (threadID: ThreadID, no: PostNo, signal: AbortSignal) => Promise<ShownPost>;
   /** The key of a single post's query (the `>>N` preview), replaced with the re-read post. Keep it stable. */
   readonly postKey: (threadID: ThreadID, no: PostNo) => QueryKey;
@@ -63,8 +63,9 @@ const noFrames = (): void => undefined;
 /**
  * Keeps the cached thread caught up (design spec §2.3): the thread room's `posted` signal, the socket opening,
  * the tab being shown, going online and a 45 s tick each pull `after=lastSeenNo` (single flight) and append; a
- * `deleted` signal re-reads that post and swaps it in (the list and its `>>N` preview). Posts whose question links
- * are out of date after either are re-read too (stale-links.ts).
+ * `deleted` signal (also sent when a link of the post changed: a question's, a thread that left it) re-reads that post
+ * and swaps it in (the list and its `>>N` preview). Posts whose question links are out of date after either are
+ * re-read too (stale-links.ts).
  * The driver outlives the effect, so StrictMode's unmount / mount keeps the socket.
  */
 export const useThreadStream = ({ threadID, initialLastNo, queryKey, fetchPage, fetchPost, postKey, openSocket = openWebSocket }: ThreadStreamOptions): void => {

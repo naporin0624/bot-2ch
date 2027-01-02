@@ -4,7 +4,7 @@ import { MAX_QUERY_CHARS, boardSlugSchema } from '@bot-2ch/domain/schemas';
 export type SearchParams = { readonly q?: string; readonly board?: BoardSlug };
 
 /** The router parses `?q=2026` and `?q=true` as JSON: what was typed is the text. */
-const queryText = (value: unknown): string | undefined => {
+export const queryText = (value: unknown): string | undefined => {
   switch (typeof value) {
     case 'string':
       return value.trim();

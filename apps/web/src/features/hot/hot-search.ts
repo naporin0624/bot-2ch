@@ -1,10 +1,10 @@
 import { DEFAULT_HOT_SORT, DEFAULT_HOT_WINDOW, hotSortSchema, hotWindowSchema } from '@bot-2ch/domain/hot';
 import type { HotSort, HotWindow } from '@bot-2ch/domain/hot';
 import type { BoardSlug } from '@bot-2ch/domain/model';
-import { MAX_QUERY_CHARS, boardSlugSchema } from '@bot-2ch/domain/schemas';
-import { z } from 'zod';
+import { boardSlugSchema } from '@bot-2ch/domain/schemas';
 import { hotSpendsSearch } from '../../server/middleware/hot-spends-search';
 import type { HotParams } from '../api/social';
+import { isTooLong, queryText } from '../search/search-params';
 import { HOT_WINDOW_LABELS } from './format-rate';
 
 // /hot keeps every filter in the URL (shareable): the title keyword `q`, the `window`, the `board` and the `sort`.
@@ -15,17 +15,24 @@ export type HotSearch = { readonly q?: string; readonly window: HotWindow; reado
 /** Threads /hot lists. */
 export const HOT_PAGE_LIMIT = 50;
 
-const querySchema = z.string().trim().min(1).max(MAX_QUERY_CHARS);
+/** A blank keyword is none. */
+const keywordText = (value: unknown): string | undefined => {
+  const text = queryText(value);
+  return text === '' ? undefined : text;
+};
 
-/** A missing or invalid value is dropped: no keyword, the default window, every board. */
+/** A missing or invalid value is dropped; a keyword over the limit stays, so that the page can show it and say why it did not search. */
 export const validateHotSearch = (raw: Record<string, unknown>): Partial<HotSearch> => ({
-  q: querySchema.safeParse(raw['q']).data,
+  q: keywordText(raw['q']),
   window: hotWindowSchema.safeParse(raw['window']).data,
   board: boardSlugSchema.safeParse(raw['board']).data,
   sort: hotSortSchema.safeParse(raw['sort']).data,
 });
 
 export const resolveHotSearch = (search: Partial<HotSearch>): HotSearch => ({ ...search, window: search.window ?? DEFAULT_HOT_WINDOW, sort: search.sort ?? DEFAULT_HOT_SORT });
+
+/** No ranking is asked for with a keyword over the API's cap. */
+export const isKeywordTooLong = ({ q }: Pick<HotSearch, 'q'>): boolean => q !== undefined && isTooLong(q);
 
 export const toHotParams = (search: HotSearch): HotParams => ({
   window: search.window,

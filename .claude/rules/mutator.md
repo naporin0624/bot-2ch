@@ -8,7 +8,7 @@ paths:
 
 # Mutator（push 時の mutation testing）
 
-`packages/domain` と `apps/web/src/server/services` の変更は、push の前に mutator（`@mizchi/mutator`）で確かめる（設計書 §10）。`origin/main` との差分にある mutant が 1 つでもテストで捕まらなければ、push を止める。
+`packages/domain` と `apps/web/src/server/services` をはじめ、`mutator.config.json` の `include` にある source の変更は、push の前に mutator（`@mizchi/mutator`）で確かめる（設計書 §10）。`origin/main` との差分にある mutant が 1 つでもテストで捕まらなければ、push を止める。
 
 ## 実行
 
@@ -59,4 +59,4 @@ pnpm exec mutator accept <key> --reason "never-default: sort comes from MCP list
 
 この hook が見るのは「変えた source の mutant をテストが捕まえているか」。`--since` は kill していたテストが消えた mutant も拾うが、assertion を弱めただけの変更（`toBe` → `toBeDefined` など）は測れない。テストを弱める diff はレビューで見る。
 
-D1 / Durable Objects を通る処理（`@cloudflare/vitest-pool-workers` のテストでしか届かないもの）は node のテストから not reached になる。純粋な部分を `packages/domain` に寄せて node のテストで kill するのが先。それでも届かないなら accept で理由を残すか、`MUTATOR_SKIP=1` で push する。
+D1 / Durable Objects を通る処理（`@cloudflare/vitest-plugin` のテストでしか届かないもの）は node のテストから not reached になる。純粋な部分を `packages/domain` に寄せて node のテストで kill するのが先。それでも届かないなら accept で理由を残すか、`MUTATOR_SKIP=1` で push する。

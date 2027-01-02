@@ -256,7 +256,7 @@ export interface ModerationRepository {
   /** Soft-deletes a live board and its live threads in one batch; the ids of the threads it deleted. */
   deleteBoard(board: BoardSlug, reason: string, by: Principal, now: EpochMillis): Storage<readonly ThreadID[]>;
   markPurged(threadID: ThreadID, now: EpochMillis): Storage<void>;
-  /** Deleted threads whose attachments are not purged yet. */
+  /** Deleted threads whose attachments are not purged yet, with the post each one left: its open pages are told again. */
   listUnpurged(limit: number): Storage<readonly ThreadRecord[]>;
   /** Moves a live thread that is on `from` to the live board `to`, in one batch; the move's number, or null when nothing moved. */
   moveThread(move: ThreadMove, by: Principal, now: EpochMillis): Storage<number | null>;
