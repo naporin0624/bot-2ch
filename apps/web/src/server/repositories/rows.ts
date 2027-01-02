@@ -24,7 +24,7 @@ export type ThreadRow = {
   readonly purged_at: number | null;
   /** Not read for a list of threads: only a thread by itself shows its rules. */
   readonly rules?: string | null;
-  /** Not read for a list either: the column of branchedFromSQL. */
+  /** The column of branchedFromSQL: read with a thread by itself and with one to purge, not for a list. */
   readonly branched_from?: string | null;
 };
 
