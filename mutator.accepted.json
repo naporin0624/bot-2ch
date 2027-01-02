@@ -916,7 +916,7 @@
     "where": "apps/web/src/features/thread/stale-links.ts:10:7 state.kind === 'deleted' -> false"
   },
   "1t8kt1faqs1": {
-    "reason": "equivalent: runSheetFx only ever gets the state after a make outcome (stored/failed/absent), never 'making', so the 'make' check never decides; fx(making) = [make] is pinned in packages/domain frame-sheet.test.ts",
+    "reason": "equivalent: only fx(making{self}) is 'make', and startMake sends that state to makeJob; runSheetFx gets making{other} (no effect), absent, stored or failed",
     "where": "apps/web/src/server/services/attachment/delivery.ts:160:31 effect.kind === 'make' -> false"
   },
   "1tc59hwm7kn": {
@@ -1516,7 +1516,7 @@
     "where": "apps/web/src/server/app.ts:75:12 '/' -> ''"
   },
   "2f4ngfunefu": {
-    "reason": "equivalent: runSheetFx only ever gets the state after a make outcome (stored/failed/absent), never 'making', so the 'make' check never decides; fx(making) = [make] is pinned in packages/domain frame-sheet.test.ts",
+    "reason": "equivalent: only fx(making{self}) is 'make', and startMake sends that state to makeJob; runSheetFx gets making{other} (no effect), absent, stored or failed",
     "where": "apps/web/src/server/services/attachment/delivery.ts:160:47 'make' -> ''"
   },
   "2f5wzrjk467": {
