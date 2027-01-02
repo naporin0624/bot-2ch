@@ -92,14 +92,8 @@ These skills ship in the packages (`skills/`, the skills-npm convention): with s
 
 Project notes on top of the upstream text above (upstream: MIT, `@mizchi/mutator`). The gate policy itself (100% kill on the diff) is in `.claude/rules/mutator.md`. Rerunning `npx mutator init-skill --force` overwrites this file and drops this section: re-add it after upgrading.
 
-- **Version.** `package.json` pins `@mizchi/mutator` `0.5.5`; the text above is from 0.5.6. The 0.5.5 schema has no `typecheckTsconfig` key, and the CI action's `version:` must match the devDependency.
-- **Config.** The root `mutator.config.json` sets `typecheck: false` and excludes `**/*.tsx`, tests (`*.test.ts` etc.), `tests/**` and `specs/**`. So `typecheckTsconfig` does not apply until `typecheck` is turned on. It has no `include` yet, so the upstream default (`src/**` at the root) matches nothing in this workspace: pass `--include` until the config gets one.
-- **Targets (design spec §10).** `packages/domain` (pure functions; the main target) and `apps/web/src/server/services`. Neither exists yet.
-
-  ```sh
-  npx mutator --include 'packages/domain/src/**' --include 'apps/web/src/server/services/**'
-  ```
-
-- **Gate.** The planned pre-push gate is `pnpm mutate` (= `mutator --since origin/main`). It is commented out in `.husky/pre-push` today: the repo has no commits and no remote, so `origin/main` does not exist and `--since` cannot diff. Until it does, run without `--since` (with `--include` as above).
-- **Runner.** Vitest. Tests that run under `@cloudflare/vitest-pool-workers` (the D1 numbering batch, `RoomDO`) execute in workerd, which mutator probably does not observe in process: expect `childProcess` / `notReached` gaps for D1 repository code. Keep the mutation targets on pure code, and leave D1 / DO behaviour to the pool-workers tests and the Quint specs (`checking-lifecycles-with-quint`).
-- **`.mutator/`** must be in `.gitignore` (step 1 above); add it there if it is missing.
+- **Version.** `package.json` pins `@mizchi/mutator` `0.5.10`. The text above is the skill that version ships, with two local edits near the top (the `mutator-playwright` note and the link to this section).
+- **Config.** The root `mutator.config.json` has the `include` and `exclude` lists, so no `--include` is needed. It sets `typecheck: false` (so `typecheckTsconfig` does not apply), `maxWorkers: 4` and `thresholds.break: 100`, and runs the tests of `vitest.mutator.config.ts`.
+- **Targets.** `packages/domain` (pure functions; the main target) and `apps/web/src/server/services` (design spec §10), and since then other code that node tests reach, such as `scripts/lib` and `plugins/*/scripts`. `include` is the full list. Component files (`*.tsx`) are excluded: browser tests check them.
+- **Gate.** `pnpm mutate` (= `mutator --since origin/main`) measures the diff by hand. The pre-push hook and `pnpm ship` run the same gate (`scripts/pre-push-mutate.ts`) after the push gate.
+- **Runner.** Vitest, in node. The tests under `@cloudflare/vitest-pool-workers` (the D1 numbering batch, `RoomDO`) are not in `vitest.mutator.config.ts`, so code that only they reach is `notReached`. Keep the mutation targets on pure code, and leave D1 / DO behaviour to the pool-workers tests and the Quint specs (`checking-lifecycles-with-quint`).
