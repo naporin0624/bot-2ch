@@ -23,6 +23,7 @@
     "semantic:eval": "tsx scripts/semantic-eval.ts",
     "docs:tools": "tsx scripts/tool-reference.ts",
     "spec:run": "tsx scripts/spec-run.ts",
+    "check:patches": "tsx scripts/check-patches.ts",
     "check:deployment-values": "tsx scripts/check-deployment-values.ts",
     "gate": "tsx scripts/push-gate.ts",
     "ship": "tsx scripts/ship.ts",
