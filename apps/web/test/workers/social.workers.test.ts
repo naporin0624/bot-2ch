@@ -8,9 +8,10 @@ import { createCountRepository } from '../../src/server/repositories/counts';
 import { createHotRepository, openThreadsSQL } from '../../src/server/repositories/hot';
 import { createLatestRepository, latestSQL } from '../../src/server/repositories/latest';
 import { MENTIONS_SQL } from '../../src/server/repositories/mentions';
-import type { CountRepository, HotFilter, HotRepository, LatestFilter, LatestRepository, LatestRows, NewPost, PostRepository } from '../../src/server/repositories/ports';
+import type { CountRepository, HotFilter, HotRepository, LatestFilter, LatestRepository, LatestRows, NewPost, PostRepository, TextMatch } from '../../src/server/repositories/ports';
 import { createPostRepository } from '../../src/server/repositories/posts';
 import { createDB } from '../../src/server/repositories/d1';
+import { textMatchOf } from '../../src/server/services/search/keyword';
 import { ALICE, NOW, OTHER_THREAD, resetDB, SLUG, seedBoard, seedThread, THREAD } from './seed';
 
 const currentDB = async () => createDB(env.DB);
@@ -167,9 +168,9 @@ describe('hot threads', () => {
     await posts.append(THIRD, newPost('c', NOW));
 
     expect((await open(NOW, { board: OTHER_BOARD })).map(ids)).toEqual(ok([[OTHER_THREAD, 1]]));
-    expect((await open(NOW, { titlePattern: '%雑談%' })).map(ids)).toEqual(ok([[THREAD, 1]]));
-    expect((await open(NOW, { titlePattern: '%50\\%\\_%' })).map(ids)).toEqual(ok([[THIRD, 1]]));
-    expect((await open(NOW, { board: SLUG, titlePattern: '%ニュース%' })).map(ids)).toEqual(ok([]));
+    expect((await open(NOW, { title: { kind: 'substring', pattern: '%雑談%' } })).map(ids)).toEqual(ok([[THREAD, 1]]));
+    expect((await open(NOW, { title: { kind: 'fullText', needle: '50%_' } })).map(ids)).toEqual(ok([[THIRD, 1]]));
+    expect((await open(NOW, { board: SLUG, title: { kind: 'fullText', needle: 'ニュース' } })).map(ids)).toEqual(ok([]));
   });
 
   it('leaves out full, archived and deleted threads, and deleted boards, even when they were counted before', async () => {
@@ -188,8 +189,20 @@ describe('hot threads', () => {
     expect(await hot.open(counted, {})).toEqual(ok([]));
   });
 
-  it('looks the counted threads up and reads no posts', async () => {
-    const { sql, binds } = openThreadsSQL([{ id: THREAD, count: 1, lastPostedAt: NOW }], { board: SLUG, titlePattern: '%a%' });
+  it('finds a title by a query past the 50 bytes D1 takes in a LIKE pattern', async () => {
+    const long = '01JFZ8Y3X5K7M9N0P1Q2R3S4TE' as ThreadID;
+    await seedThread(long, { title: 'あ'.repeat(17) });
+    await posts.append(THREAD, newPost('a', NOW));
+    await posts.append(long, newPost('b', NOW));
+
+    expect((await open(NOW, { title: textMatchOf('あ'.repeat(17)) })).map(ids)).toEqual(ok([[long, 1]]));
+  });
+
+  it.each<{ readonly name: string; readonly title: TextMatch }>([
+    { name: 'indexed', title: { kind: 'fullText', needle: 'abc' } },
+    { name: 'short', title: { kind: 'substring', pattern: '%a%' } },
+  ])('looks the counted threads up and reads no posts ($name query)', async ({ title }) => {
+    const { sql, binds } = openThreadsSQL([{ id: THREAD, count: 1, lastPostedAt: NOW }], { board: SLUG, title });
     const plan = await env.DB.prepare(`EXPLAIN QUERY PLAN ${sql}`)
       .bind(...binds)
       .all<{ detail: string }>();

@@ -9,7 +9,7 @@ import { listBoardsSQL } from '../../src/server/repositories/boards-sql';
 import { createModerationRepository } from '../../src/server/repositories/moderation';
 import type { BoardRepository, NewPost, PostRepository, SearchRepository, SearchRow, ThreadRepository, UpdatesRepository } from '../../src/server/repositories/ports';
 import { createPostRepository } from '../../src/server/repositories/posts';
-import { createSearchRepository, createUpdatesRepository, TIME_START_SQL, UPDATES_SQL } from '../../src/server/repositories/search';
+import { createSearchRepository, createUpdatesRepository, timeStartSQL, UPDATES_SQL } from '../../src/server/repositories/search';
 import { fullTextSource, searchSQL, substringSource } from '../../src/server/repositories/search-sql';
 import { fragment } from '../../src/server/repositories/sql';
 import type { Fragment } from '../../src/server/repositories/sql';
@@ -405,14 +405,25 @@ describe('get_updates since_time', () => {
     expect(detail).not.toMatch(/\bSCAN (?!json_each)/);
   });
 
-  it('finds the start reading only the posts that share the first time, not every later post', async () => {
-    const seqs = Array.from({ length: 40 }, (_, index) => index + 1);
-    for (const n of seqs) await posts.append(n % 2 === 0 ? THREAD : OTHER_THREAD, newPost(`post ${n}`, { now: n <= 2 ? T : T + n }));
-    const start = await env.DB.prepare(TIME_START_SQL).bind(T).all<{ seq: number }>();
+  it('starts at a post that got its number while a slower one, timed before it, was being saved', async () => {
+    await posts.append(THREAD, newPost('before', { now: T - 1 }));
+    await posts.append(THREAD, newPost('quick', { now: T + 5000 }));
+    await posts.append(THREAD, newPost('slow', { now: T + 1000 }));
 
-    // The two tied index rows, their two table rows for seq, and the next index row that ends the tie.
-    expect(start.results).toEqual([{ seq: 1 }]);
-    expect(start.meta.rows_read).toBe(5);
+    expect(await fromTime(T)).toEqual(ok({ seqs: [2, 3], maxSeq: 3 }));
+    expect(await fromTime(T + 2000)).toEqual(ok({ seqs: [2, 3], maxSeq: 3 }));
+  });
+
+  it('finds the start reading only the posts around it, not every later post', async () => {
+    const seqs = Array.from({ length: 160 }, (_, index) => index + 1);
+    for (const n of seqs) await posts.append(n % 2 === 0 ? THREAD : OTHER_THREAD, newPost(`post ${n}`, { now: T + n }));
+    const start = await env.DB.prepare(timeStartSQL('?1'))
+      .bind(T + 120)
+      .all<{ seq: number }>();
+
+    expect(start.results).toEqual([{ seq: 120 }]);
+    // The first post by time, and the hundred before it: an index row and a table row each.
+    expect(start.meta.rows_read).toBeLessThanOrEqual(2 * 101 + 5);
   });
 });
 

@@ -32,10 +32,12 @@ const showWith = (search: Texts, page: SearchPage, wants: (hit: SearchHit) => bo
   });
 };
 
-const asLine =
-  (words: readonly string[]): Show =>
-  (hit, found) =>
-    found === undefined ? { ...hit, excerpt: lineOf(hit.excerpt) } : { ...hit, excerpt: around(toOneLine(found.text).trim(), words, LINE_CHARS), author: found.author, createdAt: found.createdAt };
+/** The words change with the text: a quoted phrase may span a line break. */
+const asLine = (words: readonly string[]): Show => {
+  const sought = words.map(toOneLine);
+  return (hit, found) =>
+    found === undefined ? { ...hit, excerpt: lineOf(hit.excerpt) } : { ...hit, excerpt: around(toOneLine(found.text).trim(), sought, LINE_CHARS), author: found.author, createdAt: found.createdAt };
+};
 
 const centred =
   (words: readonly string[]): Show =>

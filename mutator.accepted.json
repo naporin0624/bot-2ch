@@ -27,6 +27,10 @@
     "reason": "never-default: unreachable, the switch is exhaustive over a union built only by our own code",
     "where": "packages/domain/src/body-archive.ts:48:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
+  "10vgptgxx8x": {
+    "reason": "unreachable: split gives at least one part, so the default is never used; it is there for the type",
+    "where": "packages/domain/src/cursor.ts:169:21 '' -> 'Stryker was here!'"
+  },
   "10vt4pj49z4": {
     "reason": "never-default: topic-control states, events, effects, targets and requests are built only by its own machine, its driver run.ts (failureOf maps any server answer onto a closed union) and typed callers (literal kinds in thread-moderation.tsx and topic-dialog.tsx; days through topicDaysSchema); a server response never supplies a kind; not reachable from public input",
     "where": "apps/web/src/features/moderation/topic-control/machine.ts:207:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
@@ -1654,6 +1658,10 @@
   "5c0xyydg6n": {
     "reason": "unreachable ?? default: the capture group always participates in the regex match (LINE, OPENING, LIST_ITEM indent and marker)",
     "where": "packages/domain/src/ui-spec/fences.ts:39:21 '' -> 'Stryker was here!'"
+  },
+  "5f1fubzfl1": {
+    "reason": "equivalent: undefined > MAX_TIME is false, so the undefined is returned either way; the check is for the type",
+    "where": "packages/domain/src/cursor.ts:142:10 at === undefined -> false"
   },
   "5rr1rzsgea": {
     "reason": "equivalent: the equal-id case returns 0 before this comparison, so < and <= only differ on equal ids, which never reach it",

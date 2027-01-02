@@ -159,7 +159,7 @@ describe('deletedPostsSQL', () => {
     expect(deleted()).toEqual(['[]']);
     [2, 4, 5].forEach((no) => deletePost(no, 50));
     expect(deleted()).toEqual(['[2,4]']);
-    expect(deleted({ threadID: B, coversTo: 1 as PostNo })).toEqual(['[]']);
+    expect(deleted({ threadID: B })).toEqual(['[]']);
   });
 });
 
