@@ -79,6 +79,7 @@ exports[`the JSON Schema the tools advertise > hot_threads > hot_threads 1`] = `
   "additionalProperties": false,
   "properties": {
     "board": {
+      "description": "Only threads of this board",
       "pattern": "^[a-z0-9-]{2,32}$",
       "type": "string",
     },
@@ -111,7 +112,7 @@ exports[`the JSON Schema the tools advertise > hot_threads > hot_threads 1`] = `
     },
     "window": {
       "default": "24h",
-      "description": "Posts counted over the last \`1h\`, \`24h\` (default) or \`7d\`",
+      "description": "Posts counted over the last \`1h\`, \`24h\` (default) or \`7d\` (counts against the search rate limit)",
       "enum": [
         "1h",
         "24h",

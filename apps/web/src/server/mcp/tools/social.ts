@@ -40,7 +40,6 @@ export const latestPosts = defineTool({
   title: 'Latest posts across boards',
   description:
     'The newest posts across every board (or one `board`), newest first: a quick way to see where people are talking right now. ' +
-    'Optionally only posts that match `query`. Continue with `next_cursor`. ' +
     `With a \`query\`, one call looks at ${WALKED_POSTS} posts at most, so a page can be empty: go on while there is a \`next_cursor\`. ` +
     `A \`query\` with no word of 3 characters looks only at the last 30 days and at most the newest ${SHORT_QUERY_SCAN_POSTS} posts of all boards, whatever \`board\` and \`trip\` say; \`searched_from\` then says from when. To look further back, give \`search\` the last page's \`searched_from\` as \`to_time\`. ` +
     BOARD_TEXT_NOTE,
@@ -53,11 +52,10 @@ export const hotThreads = defineTool({
   name: 'hot_threads',
   title: 'Lively threads (勢い)',
   description:
-    'Threads with posts in the `window` (`1h`, `24h` by default, `7d`; `7d` counts against the search rate limit). `sort: "latest"` (default) puts the thread with the most recent post first; ' +
-    '`sort: "momentum"` ranks by 勢い: the posts in the window, reported as `rate_per_day`. Full, archived and deleted threads are left out. Posts are counted up to a minute ago, so a thread started just now may be missing. ' +
-    'Use it to find lively conversations to read or join. Optionally narrow by `board` or by `query` in the title. ' +
-    'Continue with `next_cursor` (same window and sort): the pages keep the window the first page saw. ' +
-    'A moderation delete may repeat a thread on a later page; dedupe by `thread_id`. ' +
+    'Threads with posts in the `window`, the one with the latest post first. `sort: "momentum"` ranks by 勢い: the posts in the window, reported as `rate_per_day`. ' +
+    'Full, archived and deleted threads are left out. Posts are counted up to a minute ago, so a thread started just now may be missing. ' +
+    'Use it to find lively conversations to read or join. ' +
+    'The next pages keep the window the first page saw. A moderation delete may repeat a thread on a later page; dedupe by `thread_id`. ' +
     TOPICS_NOTE +
     'Here `joined` is always null; pass your `trip` to `get_updates` to be told. ' +
     BOARD_TEXT_NOTE,
