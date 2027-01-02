@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 import type { Context } from 'hono';
 import { z } from 'zod';
 import { errorBody, errorHeaders } from '../http-error';
-import { toPostWindow } from '../post-window';
+import { REST_WINDOW, toPostWindow } from '../post-window';
 import { postFor } from '@bot-2ch/domain/masked-attachment';
 import { POSTS_PAGE, queryLimitSchema, readOrderSchema } from '@bot-2ch/domain/read-params';
 import { boardSlugSchema, queryOffsetSchema, queryPostNoSchema, queryReadCharsSchema, reasonSchema, threadIDSchema } from '@bot-2ch/domain/schemas';
@@ -43,7 +43,7 @@ export const chunkQuery = z.object({ offset: queryOffsetSchema.optional(), lengt
 /** GET /:id/posts after validation: also what the share host answers for its thread. */
 export const readThreadPosts = (thread: ThreadService, threadID: ThreadID, query: PostsQuery) => {
   const { max_chars: maxChars, limit, order, tail, ...window } = query;
-  return toPostWindow({ ...window, tail: tail !== undefined }).asyncAndThen((postWindow) => thread.read({ threadID, window: postWindow, maxChars, limit, order }));
+  return toPostWindow({ ...window, tail: tail !== undefined }, REST_WINDOW).asyncAndThen((postWindow) => thread.read({ threadID, window: postWindow, maxChars, limit, order }));
 };
 
 /** The open pages draw the post as deleted, as after MCP delete_post; a lost signal costs them only until a reload. */

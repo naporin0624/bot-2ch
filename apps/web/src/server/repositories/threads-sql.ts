@@ -18,7 +18,8 @@ const sortColumn = (sort: ThreadSort): string => {
   }
 };
 
-const titleFilter = (title: TextMatch): Fragment => {
+/** On `t`, the threads row of the statement. */
+export const titleFilter = (title: TextMatch): Fragment => {
   switch (title.kind) {
     case 'fullText':
       return fragment("t.id IN (SELECT thread_id FROM threads_fts WHERE threads_fts MATCH 'title : ' || ?)", phraseOf(title.needle));

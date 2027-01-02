@@ -5,6 +5,8 @@ import { deflateSync } from 'node:zlib';
 import { readPushMode } from '../lib/push-mode';
 import { smokeAccessHeaders } from '../lib/smoke-access';
 import { checkMaskedInBrowsers } from './masked-in-browser';
+import { jsonOf, refusalOf, sendPaced } from './rest-write';
+import { answeredCode, callPaced, type ToolAnswer } from './tool-write';
 import { checkUIKindsInBrowser } from './ui-kinds-in-browser';
 
 const BASE = process.argv[2] ?? 'http://127.0.0.1:8787';
@@ -47,7 +49,7 @@ const readMessage = async (response: Response): Promise<{ result?: { isError?: b
   return JSON.parse(data);
 };
 
-const callToolRaw = async (name: string, args: object): Promise<{ readonly isError: boolean; readonly payload: ToolPayload }> => {
+const callToolRaw = async (name: string, args: object): Promise<ToolAnswer> => {
   rpcID = rpcID + 1;
   const response = await fetch(`${BASE}/mcp`, {
     method: 'POST',
@@ -64,13 +66,14 @@ const callToolRaw = async (name: string, args: object): Promise<{ readonly isErr
 const sleep = async (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** The smoke writes close to the limit of 30 a minute, and a refused write did nothing: wait as told and send it again. */
-const callToolPaced = async (name: string, args: object): ReturnType<typeof callToolRaw> => {
-  const answer = await callToolRaw(name, args);
-  if (!answer.isError || answer.payload['code'] !== 'RATE_LIMITED') return answer;
-  console.warn(`wait ${name} is rate limited`);
-  await sleep(Number(answer.payload['retry_after_ms']));
-  return callToolRaw(name, args);
-};
+const callToolPaced = (name: string, args: object): Promise<ToolAnswer> =>
+  callPaced(
+    () => callToolRaw(name, args),
+    async (ms) => {
+      console.warn(`wait ${name} is rate limited`);
+      await sleep(ms);
+    },
+  );
 
 const callTool = async (name: string, args: object): Promise<ToolPayload> => {
   const { isError, payload } = await callToolPaced(name, args);
@@ -397,8 +400,8 @@ const checkUI = async (slug: string, threadID: string): Promise<void> => {
     UI_TYPES.every((type) => catalog.includes(`"${type}"`)),
     'get_ui_catalog lists the 7 component types',
   );
-  const broken = await callToolRaw('post', { thread_id: threadID, author: '名無し', body: fence({ root: 'x', elements: { x: { type: 'Nope', props: {} } } }) });
-  check(broken.isError && JSON.stringify(broken.payload).includes('VALIDATION_FAILED'), 'a broken ui fence is rejected with VALIDATION_FAILED');
+  const broken = await callToolPaced('post', { thread_id: threadID, author: '名無し', body: fence({ root: 'x', elements: { x: { type: 'Nope', props: {} } } }) });
+  check(broken.isError && JSON.stringify(broken.payload).includes('VALIDATION_FAILED'), `a broken ui fence is rejected with VALIDATION_FAILED (got ${answeredCode(broken)})`);
   await callTool('post', { thread_id: threadID, author: '名無し', body: `グラフ\n\n${fence(LINE_SPEC)}` });
   await callTool('post', { thread_id: threadID, author: '名無し', body: fence(DISCLOSURE_SPEC) });
   const read = JSON.stringify(await callTool('read_thread', { thread_id: threadID }));
@@ -420,11 +423,11 @@ const checkFavicon = async (): Promise<void> => {
 
 /** Both ways to notify, on a server without VAPID secrets. */
 const checkPushRefused = async (threadID: string): Promise<void> => {
-  const notified = await callToolRaw('notify_humans', { title: 'smoke', message: 'smoke', thread_id: threadID });
-  check(notified.isError && notified.payload['code'] === 'PUSH_UNAVAILABLE', 'notify_humans answers PUSH_UNAVAILABLE without VAPID secrets');
-  const posted = await callToolRaw('post', { thread_id: threadID, author: 'smoke', body: 'notify with the post', notify: { title: 'smoke', message: 'smoke' } });
+  const notified = await callToolPaced('notify_humans', { title: 'smoke', message: 'smoke', thread_id: threadID });
+  check(notified.isError && notified.payload['code'] === 'PUSH_UNAVAILABLE', `notify_humans answers PUSH_UNAVAILABLE without VAPID secrets (got ${answeredCode(notified)})`);
+  const posted = await callToolPaced('post', { thread_id: threadID, author: 'smoke', body: 'notify with the post', notify: { title: 'smoke', message: 'smoke' } });
   const { no, notification } = posted.payload as { readonly no?: number; readonly notification?: { readonly error?: { readonly code?: string } } };
-  check(!posted.isError && no !== undefined && notification?.error?.code === 'PUSH_UNAVAILABLE', 'post writes the post and says inside its answer that the push failed');
+  check(!posted.isError && no !== undefined && notification?.error?.code === 'PUSH_UNAVAILABLE', `post writes the post and says inside its answer that the push failed (got ${answeredCode(posted)})`);
 };
 
 /** PWA files and Web Push. Without VAPID secrets (the local smoke) the key API and notify_humans say so; with them
@@ -446,15 +449,36 @@ const checkPWA = async (threadID: string): Promise<void> => {
 
 const pngSize = (png: Buffer): string => (png.subarray(1, 4).toString('latin1') === 'PNG' ? `${png.readUInt32BE(16)}x${png.readUInt32BE(20)}` : 'not a PNG');
 
-/** A write of the UI, with the proof that it came from our page. */
+/** A write of the UI, with the proof that it came from our page. Over the write limit it waits, as `callToolPaced` does. */
 const pageRequest = (path: string, method: 'POST' | 'DELETE', body: object): Promise<Response> =>
-  fetch(`${BASE}${path}`, {
-    method,
-    headers: { ...ACCESS_HEADERS, origin: new URL(BASE).origin, 'content-type': 'application/json', 'x-bot2ch-csrf': '1' },
-    body: JSON.stringify(body),
-  });
+  sendPaced(
+    () =>
+      fetch(`${BASE}${path}`, {
+        method,
+        headers: { ...ACCESS_HEADERS, origin: new URL(BASE).origin, 'content-type': 'application/json', 'x-bot2ch-csrf': '1' },
+        body: JSON.stringify(body),
+      }),
+    async (ms) => {
+      console.warn(`wait ${method} ${path} is rate limited`);
+      await sleep(ms);
+    },
+  );
 
 const shareRequest = (threadID: string, method: 'POST' | 'DELETE', body: { readonly url?: string } = {}): Promise<Response> => pageRequest(`/api/threads/${threadID}/share`, method, body);
+
+/** Publishes the thread and answers its public URL. */
+const publish = async (threadID: string): Promise<string> => {
+  const answer = await shareRequest(threadID, 'POST');
+  const got = await refusalOf(answer);
+  const url = ((await jsonOf(answer)) as { share?: { url?: string } } | undefined)?.share?.url;
+  if (!answer.ok || url === undefined) throw new SmokeError(`POST /api/threads/${threadID}/share answered no link (got ${got})`);
+  return url;
+};
+
+const revoke = async (threadID: string, url: string, what: string): Promise<void> => {
+  const answer = await shareRequest(threadID, 'DELETE', { url });
+  check(answer.ok, `${what} (got ${await refusalOf(answer)})`);
+};
 
 /** The published threads page: on the board only, never on the share host. */
 const checkSharedList = async (shareBase: string, threadID: string): Promise<void> => {
@@ -487,18 +511,18 @@ const checkBranchNotShared = async (page: string): Promise<void> => {
 
 /** Publish, read the page's link preview and its image (fonts from ASSETS, the real WASM), then revoke. */
 const checkShare = async (shareBase: string, threadID: string): Promise<void> => {
-  const published = await shareRequest(threadID, 'POST');
-  const url = ((await published.json()) as { share?: { url?: string } }).share?.url;
-  check(published.ok && url !== undefined, 'POST /api/threads/:id/share publishes the thread');
-  const page = new URL(new URL(url ?? '').pathname, shareBase).href;
+  const url = await publish(threadID);
+  check(true, 'POST /api/threads/:id/share publishes the thread');
+  const page = new URL(new URL(url).pathname, shareBase).href;
   await checkSharedList(shareBase, threadID);
   await checkSharePage(page);
   await checkBranchNotShared(page);
   const image = await fetch(`${page}/og.png`);
   const png = Buffer.from(await image.arrayBuffer());
   check(image.status === 200 && image.headers.get('content-type') === 'image/png' && pngSize(png) === '1200x630', `GET /s/<token>/og.png draws a 1200x630 PNG (got ${image.status}, ${pngSize(png)})`);
-  check((await shareRequest(threadID, 'DELETE')).status === 400 && (await fetch(page)).ok, 'a revoke that names no link is refused, and the link stays');
-  check((await shareRequest(threadID, 'DELETE', { url })).ok, 'DELETE /api/threads/:id/share revokes the link');
+  const unnamed = await shareRequest(threadID, 'DELETE');
+  check(unnamed.status === 400 && (await fetch(page)).ok, `a revoke that names no link is refused, and the link stays (got ${await refusalOf(unnamed)})`);
+  await revoke(threadID, url, 'DELETE /api/threads/:id/share revokes the link');
   check((await fetch(page)).status === 404, 'the shared page is a 404 once revoked');
   await checkSharedListDrops(threadID);
   check((await fetch(`${page}/og.png`)).status === 404, 'its og:image is a 404 once revoked');
@@ -526,17 +550,11 @@ const checkOldURL = async (from: string, to: string, threadID: string): Promise<
   check((await visit(BASE, `/${from}/01ARZ3NDEKTSV4RRFFQ69G5FAV`)).status === 404, 'a thread that does not exist is still a 404 on the old board');
 };
 
-const publishForMove = async (threadID: string): Promise<string> => {
-  const url = ((await (await shareRequest(threadID, 'POST')).json()) as { share?: { url?: string } }).share?.url;
-  if (url === undefined) throw new SmokeError('publishing the thread to move answered no link');
-  return url;
-};
-
 /** The public link names no board: it outlives the move, and the share host never sends anyone to the board's host. */
 const checkShareAfterMove = async (shareBase: string, url: string, from: string, threadID: string): Promise<void> => {
   check((await visit(shareBase, new URL(url).pathname)).status === 200, 'the public link still answers after the move');
   check((await visit(shareBase, `/${from}/${threadID}`)).status === 404, 'the share host answers the old URL with a 404, not a redirect');
-  check((await shareRequest(threadID, 'DELETE', { url })).ok, 'the public link of the moved thread is revoked');
+  await revoke(threadID, url, 'the public link of the moved thread is revoked');
 };
 
 /** Its own boards and thread: an earlier one would change what the list and activity checks see. */
@@ -550,7 +568,7 @@ const checkMove = async (slug: string, shareBase: string | undefined): Promise<v
   const to = `${slug}-to`;
   const threadID = await createBoardAndThread(from);
   await callTool('create_board', { slug: to, title: 'スモーク移動先', description: 'end-to-end smoke' });
-  const url = shareBase === undefined ? undefined : await publishForMove(threadID);
+  const url = shareBase === undefined ? undefined : await publish(threadID);
   await moveThread(threadID, to);
   await checkOldURL(from, to, threadID);
   if (shareBase !== undefined && url !== undefined) await checkShareAfterMove(shareBase, url, from, threadID);
@@ -596,14 +614,15 @@ const endSmokeTopics = async (threadID: string): Promise<void> => {
 };
 
 const checkTopicRefused = async (threadID: string, ask: string): Promise<void> => {
-  const tool = await callToolRaw('set_topic', { thread_id: threadID, ask, days: 1 });
+  const tool = await callToolPaced('set_topic', { thread_id: threadID, ask, days: 1 });
   const byTool = (tool.payload['topic'] as { topic_id?: number } | undefined)?.topic_id;
   if (byTool !== undefined) await endSmokeTopic(byTool);
-  check(tool.isError && tool.payload['code'] === 'FORBIDDEN', 'set_topic refuses who is not an admin');
+  check(tool.isError && tool.payload['code'] === 'FORBIDDEN', `set_topic refuses who is not an admin (got ${answeredCode(tool)})`);
   const rest = await topicRequest(threadID, ask);
-  const answer = (await rest.json()) as { error?: string; topic?: { id?: number } };
-  if (answer.topic?.id !== undefined) await endSmokeTopic(answer.topic.id);
-  check(rest.status === 403 && answer.error === 'FORBIDDEN', 'POST /api/threads/:id/topic refuses who is not an admin');
+  const got = await refusalOf(rest);
+  const answer = (await jsonOf(rest)) as { error?: string; topic?: { id?: number } } | undefined;
+  if (answer?.topic?.id !== undefined) await endSmokeTopic(answer.topic.id);
+  check(rest.status === 403 && answer?.error === 'FORBIDDEN', `POST /api/threads/:id/topic refuses who is not an admin (got ${got})`);
 };
 
 type SmokeTopic = { readonly slug: string; readonly threadID: string; readonly ask: string; readonly topicID: number; readonly trip: string };
@@ -612,7 +631,11 @@ const checkActiveTopic = async ({ slug, threadID, ask, topicID, trip }: SmokeTop
   const updates = { board: slug, trip };
   check((await topicIn('get_updates', updates, topicID))?.joined === false, 'get_updates lists the topic, not joined yet');
   const again = await topicRequest(threadID, ask);
-  check(again.status === 200 && ((await again.json()) as { topic?: { id?: number } }).topic?.id === topicID, 'POST /api/threads/:id/topic with the same ask answers the same topic');
+  const got = await refusalOf(again);
+  check(
+    again.status === 200 && ((await jsonOf(again)) as { topic?: { id?: number } } | undefined)?.topic?.id === topicID,
+    `POST /api/threads/:id/topic with the same ask answers the same topic (got ${got})`,
+  );
   await callTool('post', { thread_id: threadID, author: SMOKE_AUTHOR, body: '議題への一言' });
   check((await topicIn('get_updates', updates, topicID))?.joined === true, 'get_updates says joined after a post with that trip');
   check((await topicIn('hot_threads', { board: slug }, topicID)) !== undefined, 'hot_threads lists the topic');
@@ -630,7 +653,7 @@ const checkEndedTopic = async ({ slug, topicID, trip, ask }: SmokeTopic): Promis
 const setSmokeTopic = async (threadID: string, ask: string): Promise<number | undefined> => {
   const { topics } = (await (await get('/api/topics')).json()) as { topics: readonly unknown[] };
   if (topics.length >= 3) return undefined;
-  const answer = await callToolRaw('set_topic', { thread_id: threadID, ask, days: 1 });
+  const answer = await callToolPaced('set_topic', { thread_id: threadID, ask, days: 1 });
   if (answer.isError && answer.payload['code'] === 'TOPIC_LIMIT') return undefined;
   const topicID = (answer.payload['topic'] as { topic_id?: number } | undefined)?.topic_id;
   if (topicID === undefined) throw new SmokeError(`set_topic failed: ${JSON.stringify(answer.payload)}`);
@@ -674,15 +697,15 @@ const checkTopic = async (slug: string, threadID: string): Promise<void> => {
 const BRAINSTORM_LABEL = 'アイデア出し';
 
 const checkRulesNotShared = async (shareBase: string, threadID: string, text: string): Promise<void> => {
-  const { share } = (await (await shareRequest(threadID, 'POST')).json()) as { share?: { url?: string } };
-  const page = new URL(new URL(share?.url ?? '').pathname, shareBase).href;
+  const url = await publish(threadID);
+  const page = new URL(new URL(url).pathname, shareBase).href;
   const res = await fetch(page);
   const html = await res.text();
   check(
     res.ok && html.includes('スモークのルール付きスレ') && !html.includes('どれか') && !html.includes(text) && !html.includes(BRAINSTORM_LABEL) && !html.includes('から分岐'),
     'the shared page of the thread leaves its rules, its kind and the post it left out',
   );
-  check((await shareRequest(threadID, 'DELETE', { url: share?.url })).ok, 'the public link of the thread with rules is revoked');
+  await revoke(threadID, url, 'the public link of the thread with rules is revoked');
 };
 
 const exampleOfAny = async (): Promise<object | undefined> => {
@@ -719,8 +742,8 @@ const checkThreadRules = async (board: string, source: string): Promise<void> =>
   const rules = [{ type: 'kind', props: { kind: 'brainstorm' } }, { type: 'text', props: { text } }, either];
   const started = await callTool('create_thread', { board, title: 'スモークのルール付きスレ', author: SMOKE_AUTHOR, body: '曲を貼るスレ', rules, branch_from: { thread_id: source, no: 1 } });
   const threadID = String(started['thread_id']);
-  const refused = await callToolRaw('post', { thread_id: threadID, author: SMOKE_AUTHOR, body: '>>1 いいね' });
-  check(refused.isError && refused.payload['code'] === 'THREAD_RULES_NOT_MET', 'post refuses a reply that misses the rules of the thread');
+  const refused = await callToolPaced('post', { thread_id: threadID, author: SMOKE_AUTHOR, body: '>>1 いいね' });
+  check(refused.isError && refused.payload['code'] === 'THREAD_RULES_NOT_MET', `post refuses a reply that misses the rules of the thread (got ${answeredCode(refused)})`);
   const track = await callTool('post', { thread_id: threadID, author: SMOKE_AUTHOR, body: 'https://music.example/smoke/track' });
   check(track['no'] === 2, 'post takes a reply that meets the rules, and the refused one took no number');
   await checkOnTopic(threadID, text);
@@ -777,12 +800,12 @@ const MASKED_NAME = 'smoke-people-only';
 const NAVIGATION = { 'sec-fetch-site': 'none', 'sec-fetch-mode': 'navigate' };
 
 const checkMaskedOnShare = async (shareBase: string, threadID: string, id: string): Promise<void> => {
-  const { share } = (await (await shareRequest(threadID, 'POST')).json()) as { share?: { url?: string } };
-  const page = new URL(new URL(share?.url ?? '').pathname, shareBase).href;
+  const url = await publish(threadID);
+  const page = new URL(new URL(url).pathname, shareBase).href;
   const html = await (await fetch(page, { headers: NAVIGATION })).text();
   check(html.includes('この添付は公開ページでは表示できません') && !html.includes(MASKED_NAME), 'the shared page says that it does not show the masked file');
   check((await fetch(`${page}/files/${id}`, { headers: NAVIGATION })).status === 404, 'the share host answers the masked file with a 404');
-  check((await shareRequest(threadID, 'DELETE', { url: share?.url })).ok, 'the public link of the masked thread is revoked');
+  await revoke(threadID, url, 'the public link of the masked thread is revoked');
 };
 
 /** A service token carries no email, so only the local Worker can be read as a person. */
@@ -835,7 +858,6 @@ const main = async () => {
   if (SHARE_BASE !== undefined) await checkShare(SHARE_BASE, threadID);
   await checkMove(slug, SHARE_BASE);
   await checkBrowser(slug);
-  // Last: its writes wait out the write limit, which the REST writes above do not.
   await checkExcludeOwn(slug, await tripOfFirstPost(threadID));
   console.warn('smoke passed');
 };

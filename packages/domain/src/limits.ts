@@ -12,6 +12,8 @@ export const MAX_POSTS_PER_THREAD = 1000;
 
 /** Live answers a question can have; every read of the question carries them all. */
 export const MAX_LIVE_ANSWERS = 20;
+/** Questions a post can be linked to as an answer, rejected links included; every read of the post looks at them all. */
+export const MAX_ANSWERED_QUESTIONS = 20;
 
 /** Attachments one post can carry (design spec R4). */
 export const MAX_ATTACHMENTS_PER_POST = 4;

@@ -87,7 +87,7 @@ const recall = async (gate: Recorded): Promise<Output> => {
     key: gate.key,
     dataDir: gate.dataDir,
     client,
-    cache: createFileThreadCache(nodeFS, gate.dataDir),
+    cache: createFileThreadCache(nodeFS, gate.dataDir, gate.config.board),
     home: homedir(),
     loginScript: LOGIN_SCRIPT,
   });

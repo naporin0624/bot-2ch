@@ -81,10 +81,16 @@ export const decodePageCursor = (raw: string, order: PageOrder): Result<PageKey,
  * Where a search page stopped: the post's seq, and for relevance its score before it and the window's `ceiling`
  * (relevance ranks the newest matches up to that seq, so a post written later never joins the pages).
  * `start` is the time a search that reads a bounded part began at; a later page keeps it, or moves it up to its limit.
+ * `stopped` is the first post a ranking left out: its later pages rank only what was written after it.
  */
-export type SearchAfter = ({ readonly kind: 'seq'; readonly seq: number } | { readonly kind: 'score'; readonly score: number; readonly seq: number; readonly ceiling: number }) & {
+export type SearchAfter = (
+  | { readonly kind: 'seq'; readonly seq: number }
+  | { readonly kind: 'score'; readonly score: number; readonly seq: number; readonly ceiling: number; readonly stopped?: SeqTime }
+) & {
   readonly start?: EpochMillis;
 };
+
+type SeqTime = { readonly seq: number; readonly createdAt: EpochMillis };
 
 const searchTag = (sort: SearchSort): string => {
   switch (sort) {
@@ -103,11 +109,20 @@ const searchTag = (sort: SearchSort): string => {
 
 const searchPrefix = (sort: SearchSort): string => `${SEARCH_PREFIX}${searchTag(sort)}_`;
 
-/** `score` and `ceiling` are kept only for relevance; new / old continue from the seq alone. */
-export const encodeSearchCursor = (sort: SearchSort, last: { readonly score: number; readonly seq: number; readonly ceiling: number; readonly start?: EpochMillis }): SearchCursor => {
+type SearchLast = { readonly score: number; readonly seq: number; readonly ceiling: number; readonly start?: EpochMillis; readonly stopped?: SeqTime };
+
+/** `~start`, or with a stop `~start~seq~time`, whose start may be empty. */
+const boundsOf = ({ start, stopped }: SearchLast): string => {
+  const from = start?.toString(36);
+  if (stopped !== undefined) return `~${from ?? ''}~${stopped.seq.toString(36)}~${stopped.createdAt.toString(36)}`;
+  return from === undefined ? '' : `~${from}`;
+};
+
+/** `score`, `ceiling` and `stopped` are kept only for relevance; new / old continue from the seq alone. */
+export const encodeSearchCursor = (sort: SearchSort, last: SearchLast): SearchCursor => {
   const seq = last.seq.toString(36);
   const position = sort === 'relevance' ? `${last.score.toString(36)}_${seq}_${last.ceiling.toString(36)}` : seq;
-  return `${searchPrefix(sort)}${position}${last.start === undefined ? '' : `~${last.start.toString(36)}`}` as SearchCursor;
+  return `${searchPrefix(sort)}${position}${boundsOf(last)}` as SearchCursor;
 };
 
 const toRelevanceAfter = (numbers: readonly (number | undefined)[]): SearchAfter | undefined => {
@@ -122,18 +137,38 @@ const toSearchAfter = (sort: SearchSort, numbers: readonly (number | undefined)[
   return seq === undefined || rest.length > 0 ? undefined : { kind: 'seq', seq };
 };
 
-const withStart = (after: SearchAfter | undefined, starts: readonly (number | undefined)[]): SearchAfter | undefined => {
-  if (after === undefined || starts.length === 0) return after;
-  const [start, ...rest] = starts;
-  return start === undefined || start > MAX_TIME || rest.length > 0 ? undefined : { ...after, start };
+const parseTime = (raw: string): EpochMillis | undefined => {
+  const at = parseBase36(raw);
+  return at === undefined || at > MAX_TIME ? undefined : at;
+};
+
+const withStart = (after: SearchAfter, raw: string): SearchAfter | undefined => {
+  const start = parseTime(raw);
+  return start === undefined ? undefined : { ...after, start };
+};
+
+const withStop = (after: SearchAfter, rawSeq: string, rawTime: string): SearchAfter | undefined => {
+  const seq = parseBase36(rawSeq);
+  const createdAt = parseTime(rawTime);
+  return after.kind === 'seq' || seq === undefined || createdAt === undefined ? undefined : { ...after, stopped: { seq, createdAt } };
+};
+
+/** What `boundsOf` wrote. */
+const withBounds = (after: SearchAfter, bounds: readonly string[]): SearchAfter | undefined => {
+  const [start, seq, time, ...rest] = bounds;
+  if (start === undefined) return after;
+  if (seq === undefined) return withStart(after, start);
+  if (time === undefined || rest.length > 0) return undefined;
+  const started = start === '' ? after : withStart(after, start);
+  return started === undefined ? undefined : withStop(started, seq, time);
 };
 
 export const decodeSearchCursor = (raw: string, sort: SearchSort): Result<SearchAfter, ValidationError> => {
   const prefix = searchPrefix(sort);
   if (!raw.startsWith(prefix)) return err(invalid('cursor'));
-  const parts = raw.slice(prefix.length).split('~');
-  const position = parts.slice(0, 1).flatMap((part) => part.split('_'));
-  const after = withStart(toSearchAfter(sort, position.map(parseBase36)), parts.slice(1).map(parseBase36));
+  const [position = '', ...bounds] = raw.slice(prefix.length).split('~');
+  const at = toSearchAfter(sort, position.split('_').map(parseBase36));
+  const after = at === undefined ? undefined : withBounds(at, bounds);
   return after === undefined ? err(invalid('cursor')) : ok(after);
 };
 

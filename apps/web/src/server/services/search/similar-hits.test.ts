@@ -42,6 +42,7 @@ const boardOf = (all: readonly SearchRow[]) => {
     substring: vi.fn<SearchRepository['substring']>(),
     scanStart: vi.fn<SearchRepository['scanStart']>(),
     recentStart: vi.fn<SearchRepository['recentStart']>(),
+    oldest: vi.fn<SearchRepository['oldest']>(),
     fullTextStart: vi.fn<SearchRepository['fullTextStart']>(),
     substringStart: vi.fn<SearchRepository['substringStart']>(),
     candidates: vi.fn<SearchRepository['candidates']>((wanted) =>

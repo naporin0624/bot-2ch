@@ -12,6 +12,9 @@ const currentVersion = (threadID: string): string => `(SELECT COALESCE(MAX(versi
 /** The linked posts of the row `w` that are not live. */
 const MISSING = 'json_each(w.source_nos) s WHERE NOT EXISTS (SELECT 1 FROM posts p WHERE p.thread_id = w.thread_id AND p.no = s.value AND p.deleted_at IS NULL)';
 
+/** The covered posts of the row `w` that are deleted, as JSON. */
+const DELETED = '(SELECT json_group_array(p.no) FROM posts p WHERE p.thread_id = w.thread_id AND p.no <= w.covers_to_no AND p.deleted_at IS NOT NULL) AS deleted';
+
 /** The same request handled before: the version it replaces makes it one of a kind. */
 const SAME_REQUEST =
   'd.thread_id = w.thread_id AND d.replaces = w.replaces AND d.covers_to_no = w.covers_to_no AND d.body = w.body AND d.author_name = w.author_name AND d.author_trip = w.author_trip';
@@ -35,7 +38,7 @@ export const digestHeadSQL = (digest: NewDigest): Fragment =>
     digest,
     `SELECT ${currentVersion('w.thread_id')} AS current_version, d.version AS known_version, d.deleted_at AS known_deleted_at,
       (SELECT json_group_array(s.value) FROM ${MISSING}) AS missing,
-      (SELECT json_group_array(p.no) FROM posts p WHERE p.thread_id = w.thread_id AND p.no <= w.covers_to_no AND p.deleted_at IS NOT NULL) AS deleted
+      ${DELETED}
     FROM w LEFT JOIN thread_digests d ON ${SAME_REQUEST}`,
   );
 
@@ -49,6 +52,9 @@ export const insertDigestSQL = (digest: NewDigest): Fragment =>
       AND NOT EXISTS (SELECT 1 FROM ${MISSING}) AND NOT EXISTS (SELECT 1 FROM thread_digests d WHERE ${SAME_REQUEST})
     RETURNING version`,
   );
+
+/** Read in the batch of the insert: a deletion that committed later has a time no earlier than the digest's, so reads flag it. */
+export const deletedPostsSQL = (digest: NewDigest): Fragment => requested(digest, `SELECT ${DELETED} FROM w`);
 
 /**
  * Leaves at most `cap` readable versions: the writer's own go first, so one identity that keeps rewriting pushes out its
@@ -70,7 +76,7 @@ export const pruneDigestsSQL = ({ threadID, replaces, principal }: Pick<NewDiges
     cap,
   );
 
-/** Worked out on every read, so a deletion that races a write is not missed. */
+/** Worked out on every read. A deletion takes no earlier time than the digests stored before it, so it is not missed. */
 const STATUS_COLUMNS = `d.thread_id, d.version, d.covers_to_no, t.post_count - d.covers_to_no AS behind, d.author_name, d.author_trip, d.created_at,
   (SELECT json_group_array(p.no) FROM posts p WHERE p.thread_id = d.thread_id AND p.no <= d.covers_to_no AND p.deleted_at IS NOT NULL
     AND (p.deleted_at >= d.created_at OR p.no IN (SELECT value FROM json_each(d.source_nos)))) AS deleted_nos`;

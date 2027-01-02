@@ -11,7 +11,21 @@ import type { DB } from './d1';
 import { constraintHit, fromStorage, prepare } from './d1';
 import type { ConstraintHit } from './d1';
 import { correctedByIn, correctionsStatement } from './corrections';
-import type { AppendOutcome, AttachmentRecord, CreateThreadOutcome, KeyLookup, NewBody, NewPost, NewThread, OrderedRange, OverQuota, PostRecord, PostRepository, StoredBody } from './ports';
+import type {
+  AppendOutcome,
+  AttachmentRecord,
+  BannedPrincipal,
+  CreateThreadOutcome,
+  KeyLookup,
+  NewBody,
+  NewPost,
+  NewThread,
+  OrderedRange,
+  OverQuota,
+  PostRecord,
+  PostRepository,
+  StoredBody,
+} from './ports';
 import { postFactsIn, postFactsStatement, questionLinksIn, questionLinksStatement } from './questions';
 import { answerableQuestionSQL, keysJSON } from './questions-sql';
 import { branchesIn, branchesStatement } from './thread-branches';
@@ -61,10 +75,18 @@ const insertPost = (d1: D1Database, threadID: ThreadID, post: NewPost, noExpr: s
       post.searchText,
     );
 
-/** The storage quota, asked by the first statement of the batch: an inline body takes no room in R2, so it always passes. */
-const admissionOf = ({ body, principal }: NewPost): Condition => (body.kind === 'inline' ? { sql: 'TRUE', params: [] } : withinQuota(principal, body.bytes, body.quota));
+const BANNED = 'EXISTS (SELECT 1 FROM banned_principals WHERE principal = ?)';
 
-/** Opens the batch of a post: writes no row unless the thread takes posts and the body fits. */
+/** An inline body takes no room in R2, so it always fits. */
+const roomOf = ({ body, principal }: NewPost): Condition => (body.kind === 'inline' ? { sql: 'TRUE', params: [] } : withinQuota(principal, body.bytes, body.quota));
+
+/** Whether the principal may write this now, asked by the first statement of the batch: saving a long body takes a while after the guard. */
+const admissionOf = (post: NewPost): Condition => {
+  const room = roomOf(post);
+  return { sql: `NOT ${BANNED} AND ${room.sql}`, params: [post.principal, ...room.params] };
+};
+
+/** Opens the batch of a post: writes no row unless the thread takes posts and the write is admitted. */
 const bumpThread = (d1: D1Database, threadID: ThreadID, post: NewPost): Statement => {
   const admission = admissionOf(post);
   return d1
@@ -75,7 +97,7 @@ const bumpThread = (d1: D1Database, threadID: ThreadID, post: NewPost): Statemen
     .bind(post.now, threadID, ...admission.params);
 };
 
-/** Opens the batch of a new thread: writes no row unless the board is live and the first body fits. */
+/** Opens the batch of a new thread: writes no row unless the board is live and the first post is admitted. */
 const insertThread = (d1: D1Database, { id, board, title, rules = [], post }: NewThread): Statement => {
   const admission = admissionOf(post);
   return d1
@@ -96,18 +118,19 @@ const insertBranch = (d1: D1Database, { id, branchFrom }: NewThread): readonly S
   return [prepare(d1, sql, binds)];
 };
 
-/** Last in the batch, so it gates nothing: what the principal stores, to tell a refused long body from a missing thread or board. */
-const usageProbe = (d1: D1Database, { body, principal }: NewPost): readonly Statement[] => {
-  if (body.kind === 'inline') return [];
-  const used = usedBytes(principal);
-  return [d1.prepare(`SELECT ${used.sql} AS used`).bind(...used.params)];
+/** Last in the batch, so it gates nothing: the ban and what the principal stores, to tell a refused write from a missing thread or board. */
+const admissionProbe = (d1: D1Database, { body, principal }: NewPost): Statement => {
+  const used = body.kind === 'inline' ? { sql: '0', params: [] } : usedBytes(principal);
+  return d1.prepare(`SELECT ${BANNED} AS banned, ${used.sql} AS used`).bind(principal, ...used.params);
 };
 
-/** The batch wrote nothing: over quota when the long body does not fit in what the probe read. */
-const overQuotaOf = ({ body }: NewPost, results: readonly D1Result[]): OverQuota | undefined => {
-  const usage = results.at(-1)?.results[0] as { used: number } | undefined;
-  if (body.kind === 'inline' || usage === undefined) return undefined;
-  return fitsQuota(usage.used, body.bytes, body.quota.quotaBytes) ? undefined : { kind: 'overQuota', usedBytes: usage.used };
+/** The batch wrote nothing: why the principal was refused, by what the probe read. */
+const refusalOf = ({ body }: NewPost, results: readonly D1Result[]): BannedPrincipal | OverQuota | undefined => {
+  const probe = results.at(-1)?.results[0] as { banned: number; used: number } | undefined;
+  if (probe === undefined) return undefined;
+  if (probe.banned === 1) return { kind: 'banned' };
+  if (body.kind === 'inline' || fitsQuota(probe.used, body.bytes, body.quota.quotaBytes)) return undefined;
+  return { kind: 'overQuota', usedBytes: probe.used };
 };
 
 /** Rows a follow-up statement is expected to write; the next one is gated on it through changes(). */
@@ -383,17 +406,17 @@ export const createPostRepository = (db: DB): PostRepository => {
       ),
 
     append: (threadID, post) =>
-      runBatch(d1, [bumpThread(d1, threadID, post), insertPost(d1, threadID, post, 'post_count'), ...followUps(d1, threadID, post), ...usageProbe(d1, post)])
+      runBatch(d1, [bumpThread(d1, threadID, post), insertPost(d1, threadID, post, 'post_count'), ...followUps(d1, threadID, post), admissionProbe(d1, post)])
         .map((results): AppendOutcome => {
           const row = results[0]?.results[0] as { post_count: number } | undefined;
-          return row === undefined ? (overQuotaOf(post, results) ?? { kind: 'notBumped' }) : { kind: 'appended', no: row.post_count as PostNo };
+          return row === undefined ? (refusalOf(post, results) ?? { kind: 'notBumped' }) : { kind: 'appended', no: row.post_count as PostNo };
         })
         .orElse((error) => conflictOutcome<AppendOutcome>(error, APPEND_CONFLICTS)),
 
     createThread: (thread) => {
       const { post } = thread;
-      return runBatch(d1, [insertThread(d1, thread), insertPost(d1, thread.id, post, '1'), ...insertBranch(d1, thread), ...followUps(d1, thread.id, post), ...usageProbe(d1, post)])
-        .map((results): CreateThreadOutcome => (results[0]?.results.length === 1 ? { kind: 'created' } : (overQuotaOf(post, results) ?? { kind: 'boardMissing' })))
+      return runBatch(d1, [insertThread(d1, thread), insertPost(d1, thread.id, post, '1'), ...insertBranch(d1, thread), ...followUps(d1, thread.id, post), admissionProbe(d1, post)])
+        .map((results): CreateThreadOutcome => (results[0]?.results.length === 1 ? { kind: 'created' } : (refusalOf(post, results) ?? { kind: 'boardMissing' })))
         .orElse((error) => conflictOutcome<CreateThreadOutcome>(error, { 'idempotency-key': { kind: 'keyTaken' }, attachment: { kind: 'attachmentRejected' }, branch: { kind: 'sourceRejected' } }));
     },
 

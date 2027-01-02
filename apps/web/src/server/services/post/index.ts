@@ -1,4 +1,4 @@
-import { PostNotFoundError, StorageQuotaExceededError, ThreadNotFoundError, ValidationError } from '@bot-2ch/domain/errors';
+import { PostNotFoundError, PrincipalBannedError, StorageQuotaExceededError, ThreadNotFoundError, ValidationError } from '@bot-2ch/domain/errors';
 import type { StorageUnavailableError } from '@bot-2ch/domain/errors';
 import { decodeLatestCursor, latestPage } from '@bot-2ch/domain/latest-cursor';
 import { DEFAULT_READ_MAX_CHARS, servesWholeBody } from '@bot-2ch/domain/limits';
@@ -81,6 +81,8 @@ const afterAppend = (deps: WriteDeps, principal: Principal, threadID: ThreadID, 
       return rejectCorrects(deps, threadID, content.author.trip, content.corrects);
     case 'answerRejected':
       return rejectAnswered(deps, content.author.trip, content.answers);
+    case 'banned':
+      return errAsync(new PrincipalBannedError(principal));
     default: {
       const _exhaustive: never = outcome;
       return _exhaustive;

@@ -1,5 +1,5 @@
 import { DEFAULT_READ_MAX_CHARS } from '@bot-2ch/domain/limits';
-import { BoardNotFoundError, StorageQuotaExceededError, StorageUnavailableError, ThreadNotFoundError } from '@bot-2ch/domain/errors';
+import { BoardNotFoundError, PrincipalBannedError, StorageQuotaExceededError, StorageUnavailableError, ThreadNotFoundError } from '@bot-2ch/domain/errors';
 import type { IdempotencyKeyInUseError, ValidationError } from '@bot-2ch/domain/errors';
 import type { PageKey } from '@bot-2ch/domain/cursor';
 import type { BoardSlug, Post, Principal, Thread, ThreadID, ThreadSort, Trip, WriteOutcome } from '@bot-2ch/domain/model';
@@ -91,6 +91,8 @@ const afterCreate = (
       return rejectAttachments(deps, content.attachmentIDs, now, principal);
     case 'sourceRejected':
       return rejectSource(deps, input.branchFrom);
+    case 'banned':
+      return errAsync(new PrincipalBannedError(principal));
     default: {
       const _exhaustive: never = outcome;
       return _exhaustive;

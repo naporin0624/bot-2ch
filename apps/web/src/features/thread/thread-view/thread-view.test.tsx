@@ -214,6 +214,70 @@ describe('the digest of the thread', () => {
   });
 });
 
+/** Every socket the page opens, as fakes the test fires. */
+const stubSockets = (): (() => readonly FakeSocket[]) => {
+  let sockets: readonly FakeSocket[] = [];
+  vi.stubGlobal(
+    'WebSocket',
+    class extends FakeSocket {
+      constructor(url: string) {
+        super(url);
+        sockets = [...sockets, this];
+      }
+    },
+  );
+  return () => sockets;
+};
+
+describe('a post deleted while a read that holds it is under way (#281)', () => {
+  const visible = post(200, 'the deleted words');
+  const removed = { ...deletedPost, no: 200 as PostNo };
+
+  const openWithSlowRead = async (first: ThreadPosts, isSlow: (url: string) => boolean) => {
+    const sockets = stubSockets();
+    let answer: (response: Response) => void = () => undefined;
+    const { fetch, queryClient } = setup(first);
+    fetch.mockImplementation(async (input) => {
+      const url = urlText(input);
+      if (isViewerRead(input)) return json({ admin: false });
+      if (isShareRead(input)) return noShareHost();
+      if (url.endsWith('/posts/200')) return json(removed);
+      return isSlow(url) ? new Promise<Response>((resolve) => (answer = resolve)) : json(page([], first.thread));
+    });
+    await waitFor(() => expect(sockets()).toHaveLength(1));
+    const deletePost = async () => {
+      act(() => sockets()[0]?.fire('message', JSON.stringify({ type: 'deleted', no: 200 })));
+      await waitFor(() => expect(queryClient.getQueryData(['thread', THREAD_ID, 'post', 200])).toEqual(removed));
+    };
+    return { sockets, fetch, deletePost, answer: (response: Response) => answer(response) };
+  };
+
+  it('shows it as deleted when Latest brings the earlier answer', async () => {
+    const { deletePost, answer, fetch } = await openWithSlowRead(page([post(1), post(2)], ofThread(200)), (url) => url.includes('tail=1'));
+    fireEvent.click(screen.getByRole('button', { name: '最新へ' }));
+    await waitFor(() => expect(fetch.mock.calls.some(([input]) => urlText(input).includes('tail=1'))).toBe(true));
+    await deletePost();
+
+    await act(async () => answer(json(page([post(199), visible], ofThread(200)))));
+
+    await waitFor(() => expect(ids()).toContain('res-200'));
+    expect(screen.queryByText('the deleted words')).toBeNull();
+    expect(screen.getByText('This post was deleted.')).toBeTruthy();
+  });
+
+  it('shows it as deleted when a pull brings the earlier answer', async () => {
+    const { deletePost, answer, sockets, fetch } = await openWithSlowRead(page([post(1), post(2)], ofThread(2)), (url) => url.includes('after=2'));
+    act(() => sockets()[0]?.fire('open'));
+    await waitFor(() => expect(fetch.mock.calls.some(([input]) => urlText(input).includes('after=2'))).toBe(true));
+    await deletePost();
+
+    await act(async () => answer(json(page([visible], ofThread(200)))));
+
+    await waitFor(() => expect(ids()).toContain('res-200'));
+    expect(screen.queryByText('the deleted words')).toBeNull();
+  });
+});
+
 describe('ThreadView', () => {
   it('shows the title and the posts oldest first, with a deleted placeholder', () => {
     setup(page([post(1), { ...deletedPost, no: 2 as PostNo }], ofThread(2)));
@@ -283,19 +347,10 @@ describe('ThreadView', () => {
   });
 
   it('pulls new posts from the thread end the page opened with, not from the last loaded post', async () => {
-    let sockets: readonly FakeSocket[] = [];
-    vi.stubGlobal(
-      'WebSocket',
-      class extends FakeSocket {
-        constructor(url: string) {
-          super(url);
-          sockets = [...sockets, this];
-        }
-      },
-    );
+    const sockets = stubSockets();
     const { urls } = setup(page([post(1), post(2)], ofThread(200)), page([], ofThread(200)));
-    await waitFor(() => expect(sockets).toHaveLength(1));
-    act(() => sockets[0]?.fire('open'));
+    await waitFor(() => expect(sockets()).toHaveLength(1));
+    act(() => sockets()[0]?.fire('open'));
     await waitFor(() => expect(urls()).toEqual([`/api/threads/${THREAD_ID}/posts?limit=50&max_chars=20000&after=200`]));
   });
 
@@ -534,11 +589,35 @@ describe('ThreadView', () => {
     expect(urls()).toEqual([]);
   });
 
-  it('ignores a #res-N link past the thread end', async () => {
-    window.history.replaceState(null, '', '#res-300');
-    const { urls } = setup(page([post(1), post(2)], ofThread(200)));
-    await act(async () => undefined);
+  // The cached posts show first on a return to the thread; the stream's pull brings the rest (#253).
+  it.each([
+    ['above the end', 5000],
+    ['at the end (the thread fits the screen)', 700],
+  ])('opens %s at a #res-N link to a post still to arrive: lands on it once the pull brings it', async (_name, bottom) => {
+    window.history.replaceState(null, '', '#res-4');
+    endBottom = bottom;
+    const { queryClient, urls } = setup(page([post(1), post(2)], ofThread(2)));
+    await append(queryClient, 3);
+    act(() => scrollTo(bottom));
+    expect(document.activeElement).toBe(document.body);
+
+    await append(queryClient, 4, 5);
+
+    await waitFor(() => expect(document.activeElement?.id).toBe('res-4'));
+    expect(scrolledInto.mock.calls).toEqual([['res-4', { block: 'start', behavior: 'instant' }]]);
     expect(urls()).toEqual([]);
+  });
+
+  it.each([
+    ['scrolled', () => fireEvent.wheel(window)],
+    ['pressed something', () => fireEvent.pointerDown(document.body)],
+  ])('gives up a #res-N link to a post still to arrive once the reader %s', async (_name, touch) => {
+    window.history.replaceState(null, '', '#res-3');
+    const { queryClient } = setup(page([post(1), post(2)], ofThread(2)));
+    touch();
+
+    await append(queryClient, 3);
+
     expect(scrolledInto).not.toHaveBeenCalled();
     expect(document.activeElement).toBe(document.body);
   });
@@ -800,26 +879,17 @@ describe('ThreadView links', () => {
 
 describe('ThreadView without live updates (the share page)', () => {
   const still: ViewPolicy = { ...DEFAULT_VIEW_POLICY, live: false };
-  let sockets: readonly FakeSocket[] = [];
+  let sockets: () => readonly FakeSocket[] = () => [];
 
   beforeEach(() => {
-    sockets = [];
-    vi.stubGlobal(
-      'WebSocket',
-      class extends FakeSocket {
-        constructor(url: string) {
-          super(url);
-          sockets = [...sockets, this];
-        }
-      },
-    );
+    sockets = stubSockets();
   });
 
   it('opens no stream and pulls nothing', async () => {
     const { urls } = renderView(still, page([post(1), post(2)], ofThread(2)), []);
     expect(screen.getByRole('heading', { level: 1, name: '雑談スレ' })).toBeTruthy();
     await act(async () => undefined);
-    expect([sockets.length, urls()]).toEqual([0, []]);
+    expect([sockets().length, urls()]).toEqual([0, []]);
   });
 
   it('shows no new-posts badge, even when a read brings posts past the thread end', async () => {

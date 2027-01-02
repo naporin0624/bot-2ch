@@ -2,11 +2,12 @@
 
 /**
  * ?1 the end, ?2 thread ids, ?3 boards, ?4 boards to leave out (JSON arrays; an empty ?2 or ?3 takes all).
- * A post 1 that names an older thread is taken as started from it; there is no stored link. NULL when only the start of it is in D1 and names none.
+ * Started from another thread: the link that branch_from stores, else a post 1 that names an older thread. NULL when only the start of post 1 is in D1 and names none.
  */
 export const THREADS = `
   SELECT t.id, t.created_at, coalesce(t.rules, '[]') AS rules,
     CASE
+      WHEN EXISTS (SELECT 1 FROM thread_branches AS branch WHERE branch.thread_id = t.id) THEN 1
       WHEN EXISTS (
         SELECT 1 FROM posts AS opening JOIN threads AS older ON older.created_at < t.created_at
         WHERE opening.thread_id = t.id AND opening.no = 1 AND opening.deleted_at IS NULL
@@ -21,16 +22,27 @@ export const THREADS = `
     AND (json_array_length(?3) = 0 OR t.board_slug IN (SELECT value FROM json_each(?3)))
     AND t.board_slug NOT IN (SELECT value FROM json_each(?4))`;
 
-/** ?1 the end, ?2 thread ids. */
-const LIVE_POSTS = `FROM posts WHERE deleted_at IS NULL AND created_at < CAST(?1 AS INTEGER) AND thread_id IN (SELECT value FROM json_each(?2))`;
+/** Of the posts p. ?1 the end, ?2 thread ids. */
+const LIVE = 'p.deleted_at IS NULL AND p.created_at < CAST(?1 AS INTEGER) AND p.thread_id IN (SELECT value FROM json_each(?2))';
 
-export const POST_COUNT = `SELECT count(*) AS n ${LIVE_POSTS}`;
+export const POST_COUNT = `SELECT count(*) AS n FROM posts AS p WHERE ${LIVE}`;
 
-/** A page of ?4 posts after seq ?3. Trips and names stay in D1: an author leaves it as a rank. */
+const authorOf = (post: string): string => `coalesce('◆' || ${post}.author_trip, ${post}.author_name)`;
+
+/** One row per author. Trips and names stay in D1: an author leaves it as the seq of the first of their posts. */
+export const AUTHORS = `SELECT min(p.seq) AS first_seq, count(*) AS posts FROM posts AS p WHERE ${LIVE} GROUP BY ${authorOf('p')}`;
+
+/**
+ * The ?5 posts after no ?4 of the thread ?3, thread by thread. ?6 the first_seq of every author, as a JSON array.
+ * In the order of the primary key, so a page starts where the last one ended and reads only its own posts.
+ */
 export const POSTS = `
-  WITH live AS (SELECT thread_id, no, seq, created_at, body_chars AS chars, dense_rank() OVER (ORDER BY coalesce('◆' || author_trip, author_name)) AS author ${LIVE_POSTS})
-  SELECT *, (SELECT group_concat(r.to_no) FROM post_replies AS r WHERE r.thread_id = live.thread_id AND r.from_no = live.no) AS reply_to
-  FROM live WHERE seq > CAST(?3 AS INTEGER) ORDER BY seq LIMIT CAST(?4 AS INTEGER)`;
+  WITH authors AS MATERIALIZED (SELECT a.seq, ${authorOf('a')} AS name FROM json_each(?6) AS firsts CROSS JOIN posts AS a ON a.seq = firsts.value)
+  SELECT p.thread_id, p.no, p.created_at, p.body_chars AS chars, (SELECT authors.seq FROM authors WHERE authors.name = ${authorOf('p')}) AS author,
+    (SELECT group_concat(r.to_no) FROM post_replies AS r WHERE r.thread_id = p.thread_id AND r.from_no = p.no) AS reply_to
+  FROM threads AS t CROSS JOIN posts AS p ON p.thread_id = t.id
+  WHERE t.id >= ?3 AND p.no > iif(t.id = ?3, CAST(?4 AS INTEGER), 0) AND ${LIVE}
+  ORDER BY t.id, p.no LIMIT CAST(?5 AS INTEGER)`;
 
 /** ?1 the picked posts, as a JSON array of [thread id, no]. */
 export const SAMPLED = `

@@ -1,5 +1,5 @@
 export const MAX_ATTEMPTS = 3;
-/** A deleted thread found again under the same key takes one more resolution per deletion, so this leaves room for a few. */
+/** A deleted or moved thread found again under the same key takes one more resolution each, so this leaves room for a few. */
 export const MAX_RESOLVES = 5;
 
 /** The thread the last post met, and why the batch has to look for another one. */
@@ -11,8 +11,9 @@ type Posting = { readonly kind: 'posting'; readonly batchID: string; readonly bo
 type Done = { readonly kind: 'done'; readonly batchID: string };
 type Empty = { readonly kind: 'empty' };
 type Failed = { readonly kind: 'failed'; readonly batchID: string };
+type Refused = { readonly kind: 'refused'; readonly batchID: string };
 
-export type FlushState = Idle | Claimed | Posting | Done | Empty | Failed;
+export type FlushState = Idle | Claimed | Posting | Done | Empty | Failed | Refused;
 
 export type FlushEvent =
   | { readonly kind: 'claimed'; readonly batchID: string; readonly body: string }
@@ -23,6 +24,8 @@ export type FlushEvent =
   | { readonly kind: 'threadGone' }
   /** The rules of the thread refuse the record. */
   | { readonly kind: 'threadRefused' }
+  /** The board refuses this record on any thread, and would again. */
+  | { readonly kind: 'recordRefused' }
   | { readonly kind: 'transientError' }
   | { readonly kind: 'fatalError' };
 
@@ -32,6 +35,7 @@ export type FlushEffect =
   | { readonly kind: 'post'; readonly threadID: string; readonly body: string; readonly idempotencyKey: string }
   | { readonly kind: 'discard'; readonly batchID: string }
   | { readonly kind: 'restore'; readonly batchID: string }
+  | { readonly kind: 'setAside'; readonly batchID: string }
   | { readonly kind: 'none' };
 
 const idempotencyKeyOf = (batchID: string): string => `mem-${batchID}`;
@@ -45,6 +49,7 @@ const retry = (state: Posting): Posting | Failed => (state.attempt < MAX_ATTEMPT
 const reresolve = (state: Posting, reason: Past['reason']): Claimed | Failed =>
   state.resolves < MAX_RESOLVES ? { kind: 'claimed', batchID: state.batchID, body: state.body, resolves: state.resolves + 1, past: { reason, threadID: state.threadID } } : failedOf(state.batchID);
 
+// oxlint-disable-next-line complexity -- one case label per event kind; two of them change the state
 const fromIdle = (state: Idle, event: FlushEvent): FlushState => {
   switch (event.kind) {
     case 'claimed':
@@ -56,6 +61,7 @@ const fromIdle = (state: Idle, event: FlushEvent): FlushState => {
     case 'threadFull':
     case 'threadGone':
     case 'threadRefused':
+    case 'recordRefused':
     case 'transientError':
     case 'fatalError':
       return state;
@@ -66,6 +72,7 @@ const fromIdle = (state: Idle, event: FlushEvent): FlushState => {
   }
 };
 
+// oxlint-disable-next-line complexity -- one case label per event kind; three of them change the state
 const fromClaimed = (state: Claimed, event: FlushEvent): FlushState => {
   switch (event.kind) {
     case 'threadResolved':
@@ -79,6 +86,7 @@ const fromClaimed = (state: Claimed, event: FlushEvent): FlushState => {
     case 'threadFull':
     case 'threadGone':
     case 'threadRefused':
+    case 'recordRefused':
       return state;
     default: {
       const _exhaustive: never = event;
@@ -87,6 +95,7 @@ const fromClaimed = (state: Claimed, event: FlushEvent): FlushState => {
   }
 };
 
+// oxlint-disable-next-line complexity -- one case label per event kind; seven of them change the state
 const fromPosting = (state: Posting, event: FlushEvent): FlushState => {
   switch (event.kind) {
     case 'posted':
@@ -97,6 +106,8 @@ const fromPosting = (state: Posting, event: FlushEvent): FlushState => {
       return reresolve(state, 'gone');
     case 'threadRefused':
       return reresolve(state, 'refused');
+    case 'recordRefused':
+      return { kind: 'refused', batchID: state.batchID };
     case 'transientError':
       return retry(state);
     case 'fatalError':
@@ -112,7 +123,7 @@ const fromPosting = (state: Posting, event: FlushEvent): FlushState => {
   }
 };
 
-/** done, empty and failed are terminal: the driver stops after their effect. */
+/** done, empty, failed and refused are terminal: the driver stops after their effect. */
 export const transition = (state: FlushState, event: FlushEvent): FlushState => {
   switch (state.kind) {
     case 'idle':
@@ -124,6 +135,7 @@ export const transition = (state: FlushState, event: FlushEvent): FlushState => 
     case 'done':
     case 'empty':
     case 'failed':
+    case 'refused':
       return state;
     default: {
       const _exhaustive: never = state;
@@ -142,6 +154,8 @@ export const fx = (state: FlushState): FlushEffect => {
       return { kind: 'post', threadID: state.threadID, body: state.body, idempotencyKey: idempotencyKeyOf(state.batchID) };
     case 'failed':
       return { kind: 'restore', batchID: state.batchID };
+    case 'refused':
+      return { kind: 'setAside', batchID: state.batchID };
     case 'done':
       return { kind: 'discard', batchID: state.batchID };
     case 'empty':

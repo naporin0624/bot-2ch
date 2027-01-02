@@ -28,7 +28,7 @@ const charsOf = (text: string): number => Array.from(text).length;
 
 const shortFirst = (words: readonly string[]): readonly string[] => words.toSorted((a, b) => charsOf(a) - charsOf(b));
 
-/** D1 binds 100 values: a word takes five (four to score it), and every filter, a cursor and the limits up to 19. */
+/** D1 binds 100 values: a word takes five (four to score it), and every filter, a cursor and the limits up to 22. */
 const MAX_CHECKED_WORDS = 12;
 
 /**

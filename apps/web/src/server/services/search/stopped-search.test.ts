@@ -1,4 +1,5 @@
 import type { BoardSlug, SearchCursor, ThreadID, Trip } from '@bot-2ch/domain/model';
+import { RELEVANCE_WINDOW } from '@bot-2ch/domain/read-params';
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite';
 import { okAsync } from 'neverthrow';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -263,11 +264,56 @@ describe('a search by relevance over more posts than it looks at', () => {
     expect(newer.map(({ searchedFrom }) => searchedFrom)).toEqual(newer.map(() => FROM));
   });
 
-  it('says nothing when enough posts pass to fill what it ranks', async () => {
-    const page = await searchPages({ query: 'migration', sort: 'relevance' })(undefined);
+  it('returns on its later pages every hit of one large page, also those written in the millisecond of the post it stopped at', async () => {
+    db.exec(`UPDATE posts SET created_at = ${timeOf(STOP)} WHERE seq = ${LATER.find((seq) => seq > STOP)}`);
+
+    const whole = await searchPages({ ...byBob, limit: 100 })(undefined);
+    const newer = await pagesFrom(searchPages(byBob), nothing);
+
+    expect(whole.seqs).toHaveLength(LATER.filter((seq) => seq > STOP).length);
+    expect(newer.flatMap(({ seqs }) => seqs)).toEqual(whole.seqs);
+  });
+
+  it('goes on with a cursor made before it kept the post, by time alone', async () => {
+    const [first] = await pagesFrom(searchPages(byBob), nothing);
+    const old = first?.cursor?.replace(/~~.*$/, `~${FROM.toString(36)}`);
+
+    const page = await searchPages({ ...byBob, limit: 100 })(old);
+
+    expect(old).toMatch(/^s1_r_[0-9a-z]+_[0-9a-z]+_[0-9a-z]+~[0-9a-z]+$/);
+    expect(sorted([...(first === undefined ? [] : [first]), page])).toEqual(LATER.filter((seq) => seq > STOP));
+    expect(page.searchedFrom).toBe(FROM);
+  });
+
+  it.each([
+    ['enough posts pass to fill what it ranks', 'migration'],
+    ['a short query fills it', 'v2 mi'],
+  ])('says from when it ranked on every page when %s, and finds the rest before that time', async (_name, query) => {
+    db.exec("UPDATE posts SET excerpt = 'v2 mi', body_inline = 'migration v2 mi', search_text = NULL WHERE 1");
+    const pages = await pagesFrom(searchPages({ query, sort: 'relevance', limit: 400 }), nothing);
+    const from = timeOf(NEWEST - RELEVANCE_WINDOW) + 1;
+
+    expect(sorted(pages)).toEqual(Array.from({ length: RELEVANCE_WINDOW }, (_, index) => NEWEST - RELEVANCE_WINDOW + index + 1));
+    expect(pages.map(({ searchedFrom }) => searchedFrom)).toEqual([from, from, from]);
+
+    const next = await searchPages({ query, sort: 'relevance', limit: 1000, to: from })(undefined);
+    expect(Math.max(...next.seqs)).toBe(NEWEST - RELEVANCE_WINDOW);
+  });
+
+  it('says nothing when what it ranked is all there is', async () => {
+    db.exec(`UPDATE posts SET deleted_at = 1 WHERE seq <= ${NEWEST - RELEVANCE_WINDOW}`);
+    db.exec(`DELETE FROM posts WHERE seq <= ${NEWEST - RELEVANCE_WINDOW}`);
+
+    const page = await searchPages({ query: 'migration', sort: 'relevance', limit: 10 })(undefined);
 
     expect(page).toEqual({ seqs: expect.any(Array), cursor: expect.any(String) });
-    expect(page.seqs).toHaveLength(3);
+    expect(page.seqs).toHaveLength(10);
+  });
+
+  it('says nothing when the posts left were written before the range', async () => {
+    const page = await searchPages({ query: 'migration', sort: 'relevance', limit: 10, from: timeOf(NEWEST - RELEVANCE_WINDOW + 1) })(undefined);
+
+    expect(page).not.toHaveProperty('searchedFrom');
   });
 
   it('looks at every post again when there are no more than it may', async () => {

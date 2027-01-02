@@ -90,6 +90,14 @@ describe('ids', () => {
     expect(shown._unsafeUnwrap().hits[0]?.excerpt).toBe(line);
   });
 
+  it.each(['cache\nready', 'cache\r\nready', 'cache\n\nready'])('shows a quoted phrase that spans a line break (%j)', async (phrase) => {
+    const text = `${'x'.repeat(400)}${phrase}`;
+
+    const [hit] = await hitsOf(textsOf(text), { query: `"${phrase}"`, detail: 'ids' }, hitOf(1, HEAD));
+
+    expect(hit?.excerpt).toBe(`…${'x'.repeat(69)}cache ready`);
+  });
+
   it('cuts the stored excerpt of a post that went away meanwhile', async () => {
     expect(await hitsOf(textsOf(undefined), { detail: 'ids' }, hitOf(1, HEAD))).toEqual([hitOf(1, `${'あ'.repeat(80)}…`)]);
   });

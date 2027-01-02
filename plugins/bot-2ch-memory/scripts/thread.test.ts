@@ -47,8 +47,8 @@ const memoryCache = (initial: Record<string, ThreadRef> = {}): ThreadCache & { s
 const ALWAYS = (): boolean => true;
 const thread = (title: string, id: string, state = 'open') => ({ id, title, state });
 const KEY = 'o/r';
-// sha256('o/r') and sha256('T1'), first 16 hex digits
-const KEY_HASH = '964584196b5c2751';
+// sha256('b#o/r') and sha256('T1'), first 16 hex digits
+const KEY_HASH = 'ff5db494e515d750';
 const T1_HASH = sha16('T1');
 const listing = (threads: readonly object[]) => ok({ threads, next_cursor: null });
 const created = (threadID: string) => ok({ thread_id: threadID, no: 1, trip: null, duplicate: false });
@@ -353,9 +353,9 @@ describe('ensureThread past a thread the post met', () => {
     expect(calls[1]?.args).toMatchObject({ idempotency_key: `mem-thread-${KEY_HASH}-2` });
   });
 
-  it('keys past a deleted part even when the earlier parts are still listed', async () => {
+  it.each(['gone', 'full', 'refused'] as const)('keys past a %s part the board does not list even when the earlier parts are still listed', async (reason) => {
     const { calls, client } = fakeClient((call) => (call.name === 'list_threads' ? listing([thread('memory: o/r', 'T0', 'full')]) : created('T9')));
-    expect(await ensureThread(client, 'b', 'a', KEY, memoryCache(), { reason: 'gone', threadID: 'T1' })).toEqual(ok({ threadID: 'T9', part: 2 }));
+    expect(await ensureThread(client, 'b', 'a', KEY, memoryCache(), { reason, threadID: 'T1' })).toEqual(ok({ threadID: 'T9', part: 2 }));
     expect(calls[1]?.args).toMatchObject({ idempotency_key: `mem-thread-${KEY_HASH}-2-${T1_HASH}` });
   });
 

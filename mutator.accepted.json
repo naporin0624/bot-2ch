@@ -27,6 +27,10 @@
     "reason": "never-default: unreachable, the switch is exhaustive over a union built only by our own code",
     "where": "packages/domain/src/body-archive.ts:48:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
+  "10vgptgxx8x": {
+    "reason": "unreachable: split gives at least one part, so the default is never used; it is there for the type",
+    "where": "packages/domain/src/cursor.ts:169:21 '' -> 'Stryker was here!'"
+  },
   "10vt4pj49z4": {
     "reason": "never-default: topic-control states, events, effects, targets and requests are built only by its own machine, its driver run.ts (failureOf maps any server answer onto a closed union) and typed callers (literal kinds in thread-moderation.tsx and topic-dialog.tsx; days through topicDaysSchema); a server response never supplies a kind; not reachable from public input",
     "where": "apps/web/src/features/moderation/topic-control/machine.ts:207:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
@@ -186,6 +190,10 @@
   "16ca3xme2tv": {
     "reason": "equivalent: a failed read or parse has no value, which decodes and parses to no entries as well",
     "where": "plugins/bot-2ch-memory/scripts/project-cache.ts:32:7 !parsed.ok -> false"
+  },
+  "16d5a2p9pdq": {
+    "reason": "never-default: the thread view's follow / paging states, events and range requests are built only by the view's own drivers and handlers (no public input reaches them); unreachable",
+    "where": "apps/web/src/features/thread/follow.ts:363:14 { const _exhaustive: never = event.where; return _exhaustiv… -> {}"
   },
   "16etoy5bz0n": {
     "reason": "equivalent: Hono registers a sub-app route path of empty string the same as slash, so the mounted path is unchanged",
@@ -555,6 +563,10 @@
     "reason": "equivalent: the dropped case label falls to the never-default, which returns its switched value, i.e. the same state the case returned",
     "where": "apps/web/src/server/services/sweep/prefix-walk.ts:134:10 'finished' -> ''"
   },
+  "1i3wx79kyd": {
+    "reason": "equivalent: 'refused' is terminal, and the never default under it returns the same state",
+    "where": "plugins/bot-2ch-memory/scripts/flush-machine.ts:138:10 'refused' -> ''"
+  },
   "1i47fu4hh2n": {
     "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
     "where": "apps/web/src/server/services/post/writer.ts:81:16 { const _exhaustive: never = effect.kind; return _exhaustiv… -> {}"
@@ -579,10 +591,6 @@
     "reason": "equivalent: {} leaves open and listOffset undefined; continuesList treats an undefined listOffset like 0 (undefined === 0 fails, indentOf >= undefined is false, afterText undefined is falsy) and stepOutsideFence/step read open === undefined, so the scan is the same as the outside-a-list state",
     "where": "packages/domain/src/ui-spec/fences.ts:70:18 { ...scan, open: undefined, listOffset: 0 } -> {}"
   },
-  "1inowpc6nn8": {
-    "reason": "never-default: FlushState and FlushEvent are built only by flush-machine.ts and the flush driver from typed results (no public input reaches transition or fx); unreachable",
-    "where": "plugins/bot-2ch-memory/scripts/flush-machine.ts:143:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
-  },
   "1irnvxt3e8s": {
     "reason": "equivalent: a flushing batch that was not parked has no pending-<id> file, so listing it anyway makes its pending rename ENOENT and claimPending moves on",
     "where": "plugins/bot-2ch-memory/scripts/spool.ts:130:10 parked -> true"
@@ -590,6 +598,10 @@
   "1j5vf4idle4": {
     "reason": "equivalent: compareThreads returns 0 only for the same id, and a thread already in the page is replaced before belongs() runs",
     "where": "apps/web/src/server/services/realtime/board-cache.ts:32:44 compareThreads(sort)(item, last) < 0 -> compareThreads(sort)(item, last) <= 0"
+  },
+  "1ja09rq3ehe": {
+    "reason": "never-default: AppendOutcome is built only by the post repository (posts.ts), never taken raw from public input; unreachable",
+    "where": "apps/web/src/server/services/post/index.ts:86:14 { const _exhaustive: never = outcome; return _exhaustive; } -> {}"
   },
   "1ju0ne1k0zh": {
     "reason": "equivalent: at the end of the range nothing is left to blank, and the extra round neither yields nor moves on",
@@ -759,13 +771,13 @@
     "reason": "equivalent: URL.hostname ends in a numeric label only for an IPv4 address, and holds a bracket only for a whole IPv6 one",
     "where": "plugins/bot-2ch-memory/scripts/oauth-flow.ts:58:22 /^127\\.[0-9.]+$|^(?:.+\\.)?localhost\\.?$|^\\[::1\\]$/ -> /127\\.[0-9.]+$|^(?:.+\\.)?localhost\\.?$|^\\[::1\\]$/"
   },
+  "1nw2d8smfuq": {
+    "reason": "equivalent: a placeholder entry has no id or mtime, so it names <stage>-<key>-undefined.jsonl, which does not exist; its rename is ENOENT and the claim moves on",
+    "where": "plugins/bot-2ch-memory/scripts/spool.ts:241:35 [] -> [\"Stryker was here!\"]"
+  },
   "1nwrisgd3t6": {
     "reason": "never-default: window comes from MCP hot_threads / REST GET /api/hot args, validated by z.enum (hotWindowSchema) in social-params before it reaches windowTag; unreachable",
     "where": "packages/domain/src/hot-cursor.ts:47:14 { const _exhaustive: never = window; return _exhaustive; } -> {}"
-  },
-  "1nyh4vn0nw1": {
-    "reason": "never-default: FlushState and FlushEvent are built only by flush-machine.ts and the flush driver from typed results (no public input reaches transition or fx); unreachable",
-    "where": "plugins/bot-2ch-memory/scripts/flush-machine.ts:83:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
   "1nzn3s7ebgh": {
     "reason": "never-default: the switched value (sort, direction, cursor kind, title match) is built by the service from zod-validated input or a decoded cursor before it reaches the SQL builder; unreachable",
@@ -967,10 +979,6 @@
     "reason": "equivalent: isAbsolutePath answers false for undefined too; the check is for the types",
     "where": "plugins/bot-2ch-memory/scripts/approve-command.ts:53:10 dataDir === undefined -> false"
   },
-  "1vqcp67nlhr": {
-    "reason": "never-default: FlushState and FlushEvent are built only by flush-machine.ts and the flush driver from typed results (no public input reaches transition or fx); unreachable",
-    "where": "plugins/bot-2ch-memory/scripts/flush-machine.ts:62:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
-  },
   "1vxhjaki3ru": {
     "reason": "equivalent: rehype-sanitize's defaultSchema always defines tagNames; the ?? [] fallback only satisfies its optional type",
     "where": "apps/web/src/features/markdown/sanitize-schema.ts:15:44 [] -> [\"Stryker was here!\"]"
@@ -998,6 +1006,10 @@
   "1x7r951bq8b": {
     "reason": "equivalent: the error mapper's value is never read; parseHookInput returns null on any failed parse",
     "where": "plugins/bot-2ch-memory/scripts/events.ts:59:11 null -> undefined"
+  },
+  "1xb4n4dl67q": {
+    "reason": "equivalent: without the label a started jump falls to the never-default, which returns the same jump",
+    "where": "apps/web/src/features/thread/follow.ts:275:10 'started' -> ''"
   },
   "1xowarpn7vg": {
     "reason": "never-default: unreachable, the switch is exhaustive over a union built only by our own code",
@@ -1043,6 +1055,10 @@
     "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
     "where": "apps/web/src/server/services/thread/window.ts:22:14 { const _exhaustive: never = window; return _exhaustive; } -> {}"
   },
+  "1zpmg8kwxhc": {
+    "reason": "never-default: decideDigestWrite is the only maker of a DigestDecision and the switch handles its five kinds; not reachable from public input",
+    "where": "apps/web/src/server/services/thread-digest/index.ts:95:18 { const _exhaustive: never = decision; return _exhaustive; } -> {}"
+  },
   "1zx8t38avvy": {
     "reason": "never-default: sort comes from MCP hot_threads / REST GET /api/hot args, validated by z.enum (hotSortSchema) in social-params (the /hot and / URL params by hotSortSchema.safeParse) before it reaches here; unreachable",
     "where": "packages/domain/src/hot.ts:53:14 { const _exhaustive: never = sort; return _exhaustive; } -> {}"
@@ -1058,10 +1074,6 @@
   "20d75og6vzo": {
     "reason": "equivalent on V8: Date.parse in node, workerd and Chromium reads an RFC 3339 date-time in either case (t/z or T/Z), so upper- and lower-casing give the same instant; the upper-casing in parseInstant is for engines whose Date.parse may refuse a lowercase t/z",
     "where": "packages/domain/src/ui-spec/instant.ts:13:74 toUpperCase -> toLowerCase"
-  },
-  "20gbgv511qz": {
-    "reason": "never-default: AppendOutcome is built only by the post repository (posts.ts), never taken raw from public input; unreachable",
-    "where": "apps/web/src/server/services/post/index.ts:78:14 { const _exhaustive: never = outcome; return _exhaustive; } -> {}"
   },
   "20jdqqvx1n9": {
     "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
@@ -1127,6 +1139,10 @@
     "reason": "equivalent: without the label an upsert falls to the never-default, which returns the same notice",
     "where": "apps/web/src/server/services/realtime/board-batch.ts:149:10 'upsert' -> ''"
   },
+  "22idi2tv80a": {
+    "reason": "unreachable: runClaim gives an outcome with every nothingToClaim and postFailed with every recordRefused; the fallback only satisfies the nullable type",
+    "where": "plugins/bot-2ch-memory/scripts/flush.ts:191:66 { kind: 'nothing' } -> {}"
+  },
   "22lny6iogi3": {
     "reason": "equivalent: Hono registers a sub-app route path of empty string the same as slash, so the mounted path is unchanged",
     "where": "apps/web/src/server/routes/boards.ts:11:8 '/' -> ''"
@@ -1174,6 +1190,10 @@
   "23p44phcbtz": {
     "reason": "never-default: move-control states, events, effects and destination kinds are built only by its own driver, run.ts (failureOf maps any server answer onto a closed union), destinationsOf and the dialog's typed callbacks; a server response never supplies a kind; not reachable from public input",
     "where": "apps/web/src/features/moderation/move-control/machine.ts:167:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
+  },
+  "241hxcv98if": {
+    "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
+    "where": "apps/web/src/server/services/thread/index.ts:96:14 { const _exhaustive: never = outcome; return _exhaustive; } -> {}"
   },
   "245tm1k0rxm": {
     "reason": "capture group 4 ([^#]*) always participates in a match, so rest is never undefined; the ?? '' only satisfies noUncheckedIndexedAccess",
@@ -1559,6 +1579,10 @@
     "reason": "never-default: the switched value is a union built inside the service, the repository or the domain, and mode / sort are zod-validated before they reach them; unreachable",
     "where": "apps/web/src/server/repositories/search-sql.ts:244:14 { const _exhaustive: never = posts; return _exhaustive; } -> {}"
   },
+  "2tlacfx19e": {
+    "reason": "never-default: the thread view's follow / paging states, events and range requests are built only by the view's own drivers and handlers (no public input reaches them); unreachable",
+    "where": "apps/web/src/features/thread/follow.ts:458:14 { const _exhaustive: never = jump; return _exhaustive; } -> {}"
+  },
   "2tnoiuld7a": {
     "reason": "equivalent: the path only names a place in issues, and bindThreadRules drops the issues of a rule it cannot read",
     "where": "packages/domain/src/thread-rules/rules.ts:88:20 '' -> 'Stryker was here!'"
@@ -1623,6 +1647,10 @@
     "reason": "equivalent: live is a Set of the branch names git listed (strings), so live.has(null) is always false; the null check only narrows branch to string for the type",
     "where": "plugins/bot-2ch-memory/scripts/checkout.ts:38:111 checkout.branch !== null -> true"
   },
+  "4lqzp3uf4j": {
+    "reason": "equivalent: only an http error has a status and only a tool error has a code, so the comparison beside it is false for every other kind; the check only narrows ToolError for TypeScript",
+    "where": "plugins/bot-2ch-memory/scripts/flush.ts:93:55 error.kind === 'tool' -> true"
+  },
   "4t95r7uvvz": {
     "reason": "never-default: the walk / file-object state, event and effect are built by the sweep drivers (prefix-walk run(), fromListing, fx) and the upload path, never taken raw from public input; unreachable",
     "where": "apps/web/src/server/services/attachment/file-sweep.ts:18:16 { const _exhaustive: never = effect.kind; return _exhaustiv… -> {}"
@@ -1642,6 +1670,10 @@
   "5c0xyydg6n": {
     "reason": "unreachable ?? default: the capture group always participates in the regex match (LINE, OPENING, LIST_ITEM indent and marker)",
     "where": "packages/domain/src/ui-spec/fences.ts:39:21 '' -> 'Stryker was here!'"
+  },
+  "5f1fubzfl1": {
+    "reason": "equivalent: undefined > MAX_TIME is false, so the undefined is returned either way; the check is for the type",
+    "where": "packages/domain/src/cursor.ts:142:10 at === undefined -> false"
   },
   "5rr1rzsgea": {
     "reason": "equivalent: the equal-id case returns 0 before this comparison, so < and <= only differ on equal ids, which never reach it",
@@ -1675,10 +1707,6 @@
     "reason": "unreachable ?? default: the capture group always participates in the regex match (LINE, OPENING, LIST_ITEM indent and marker)",
     "where": "packages/domain/src/ui-spec/fences.ts:39:34 '' -> 'Stryker was here!'"
   },
-  "6uyspmn6b5": {
-    "reason": "never-default: the thread view's follow / paging states, events and range requests are built only by the view's own drivers and handlers (no public input reaches them); unreachable",
-    "where": "apps/web/src/features/thread/follow.ts:340:14 { const _exhaustive: never = event.where; return _exhaustiv… -> {}"
-  },
   "6wenmtdnha": {
     "reason": "equivalent: a Request without a method is a GET (the signature test signs the canonical request with GET)",
     "where": "apps/web/src/server/services/attachment/presign.ts:53:82 { method: 'GET' } -> {}"
@@ -1706,10 +1734,6 @@
   "7ua7vc87lf": {
     "reason": "equivalent: a failed read or parse has no value, which decodes and parses to no entries as well",
     "where": "plugins/bot-2ch-memory/scripts/project-cache.ts:42:10 read.ok -> true"
-  },
-  "86ygakdsio": {
-    "reason": "never-default: decideDigestWrite is the only maker of a DigestDecision and the switch handles its five kinds; not reachable from public input",
-    "where": "apps/web/src/server/services/thread-digest/index.ts:87:18 { const _exhaustive: never = decision; return _exhaustive; } -> {}"
   },
   "87lph8s0as": {
     "reason": "equivalent: an empty catch block also returns undefined",
@@ -1851,10 +1875,6 @@
     "reason": "equivalent: a revoke retry has no read, and once(undefined) produces no effect either, so both arms give []",
     "where": "apps/web/src/features/thread/share-control/machine.ts:499:14 state.retry.kind === 'publish' -> true"
   },
-  "crc13hhae2": {
-    "reason": "never-default: the effect comes from fx(state) in flush-machine.ts and isTerminal narrowed it to discard/restore/none; unreachable",
-    "where": "plugins/bot-2ch-memory/scripts/flush.ts:141:14 { const _exhaustive: never = effect; return _exhaustive; } -> {}"
-  },
   "cuynhr9xrj": {
     "reason": "equivalent: in mdast only code nodes carry lang, so a node whose lang is 'ui' is a code node; the type check only narrows RootContent for TypeScript",
     "where": "apps/web/src/ui-spec/remark-ui-fence.ts:16:56 node.type === 'code' -> true"
@@ -1898,6 +1918,10 @@
   "dz84t832f9": {
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
     "where": "packages/domain/src/thread-lifecycle.ts:88:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
+  },
+  "e3ham827zr": {
+    "reason": "equivalent: only an http error has a status and only a tool error has a code, so the comparison beside it is false for every other kind; the check only narrows ToolError for TypeScript",
+    "where": "plugins/bot-2ch-memory/scripts/flush.ts:95:78 error.kind === 'tool' -> true"
   },
   "ebxq2arykk": {
     "reason": "never-default: the effect comes only from fx() of text-erasure.ts, whose union has the one kind; unreachable",
@@ -2003,6 +2027,10 @@
     "reason": "equivalent: an empty catch block also makes parseJSON return undefined",
     "where": "apps/web/src/server/services/realtime/wire.ts:58:11 { return undefined; } -> {}"
   },
+  "h7ikpoqwli": {
+    "reason": "equivalent: query-core cancels and reverts inside cancelQueries itself (Query.cancel -> onCancel -> setState, all synchronous), so the write after it wins with or without the await; the await follows the documented use",
+    "where": "apps/web/src/realtime/use-thread-stream.ts:106:9 await queryClient.cancelQueries({ queryKey: postKey(threadI… -> queryClient.cancelQueries({ queryKey: postKey(threadID, pos…"
+  },
   "heirljx2ob": {
     "reason": "equivalent: fetchRecall returns nextSince === since when there is no trip (get_mentions is skipped), no next_since or an unauthorized call, so next !== since alone decides the cursor; the null checks only narrow the types",
     "where": "plugins/bot-2ch-memory/scripts/session-start.ts:30:114 trip !== null && next !== null -> (trip !== null || next !== null)"
@@ -2014,10 +2042,6 @@
   "hmvkxg3xdb": {
     "reason": "unreachable: group 1 of THREAD_READ is ((?:...)?), which always participates in a match (possibly as ''), so the ?? fallback never runs; it exists only for noUncheckedIndexedAccess",
     "where": "apps/web/src/features/api/share-fetch.ts:21:66 '' -> 'Stryker was here!'"
-  },
-  "hpwf2vinvm": {
-    "reason": "never-default: FlushState and FlushEvent are built only by flush-machine.ts and the flush driver from typed results (no public input reaches transition or fx); unreachable",
-    "where": "plugins/bot-2ch-memory/scripts/flush-machine.ts:108:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
   "hthvqjq16x": {
     "reason": "never-default: the Lock is built only by takeLock / breakIfStale in spool.ts (go / skip / failed), never from input; unreachable",
@@ -2159,10 +2183,6 @@
     "reason": "unreachable: the SemanticIndex adapter fails unless the model answers exactly one vector per text (semantic-index.test.ts), so there is always a vector for each chunk and for the query",
     "where": "apps/web/src/server/services/embedding/index.ts:64:14 found === undefined -> false"
   },
-  "lj67zvefh2": {
-    "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
-    "where": "apps/web/src/server/services/thread/index.ts:94:14 { const _exhaustive: never = outcome; return _exhaustive; } -> {}"
-  },
   "ljb5zyr04f": {
     "reason": "equivalent: with next undefined the loop condition undefined < size is false, and the function returns the same false behind the loop",
     "where": "packages/domain/src/public-image/jpeg.ts:109:9 next === undefined -> false"
@@ -2199,10 +2219,6 @@
     "reason": "equivalent: a stdin line without a space has no sha; '' and any other non-zero, non-HEAD string both classify the push as 'other'",
     "where": "scripts/lib/pre-push.ts:45:58 '' -> 'Stryker was here!'"
   },
-  "mo2grwxvrq": {
-    "reason": "equivalent: a placeholder entry in the idle list has no mtime or token, so it names session-<key>-undefined.jsonl, which does not exist; its rename is ENOENT and claimSessions moves on",
-    "where": "plugins/bot-2ch-memory/scripts/spool.ts:138:35 [] -> [\"Stryker was here!\"]"
-  },
   "msi8kme982": {
     "reason": "never-default: ToolError is built only inside mcp.ts (http / network / tool / protocol / unauthorized constructors), never taken raw from public input; unreachable",
     "where": "plugins/bot-2ch-memory/scripts/last-flush.ts:67:14 { const _exhaustive: never = error; return _exhaustive; } -> {}"
@@ -2230,6 +2246,10 @@
   "n4ea6geqid": {
     "reason": "equivalent: a non-string frame (ArrayBuffer / Blob) stringifies to '[object ...]', which JSON.parse rejects, so decodeRoomMessage still returns undefined",
     "where": "apps/web/src/server/services/realtime/wire.ts:65:7 typeof data !== 'string' -> false"
+  },
+  "n6wylxkldl": {
+    "reason": "equivalent: only an http error has a status and only a tool error has a code, so the comparison beside it is false for every other kind; the check only narrows ToolError for TypeScript",
+    "where": "plugins/bot-2ch-memory/scripts/flush.ts:93:4 error.kind === 'http' -> true"
   },
   "nex5zawupc": {
     "reason": "never-default: the switched CallState / CallEvent / CallEffect is built only by portal-call.ts and the mcp.ts performer from typed branches; no input reaches the default",
@@ -2383,6 +2403,10 @@
     "reason": "never-default: sort / direction / order / search sort reach the services only from MCP args and REST queries parsed by the z.enum schemas in packages/domain/src/read-params.ts (or are built internally); unreachable",
     "where": "apps/web/src/server/services/thread/index.ts:161:16 { const _exhaustive: never = sort; return _exhaustive; } -> {}"
   },
+  "sya0krxukj": {
+    "reason": "unreachable: runClaim gives an outcome with every nothingToClaim and postFailed with every recordRefused; the fallback only satisfies the nullable type",
+    "where": "plugins/bot-2ch-memory/scripts/flush.ts:191:74 'nothing' -> ''"
+  },
   "t02z5ns2vy": {
     "reason": "equivalent: the never-default of an exhaustive switch over a closed union (ProbeResult, PushEvent, the upsert outcome) is unreachable; the type checker proves every case is handled",
     "where": "apps/web/src/features/push/machine.ts:57:14 { const _exhaustive: never = result; return _exhaustive; } -> {}"
@@ -2422,6 +2446,10 @@
   "ugrtllvwa9": {
     "reason": "equivalent: inside pendingDeleteOf's / pendingList's try/catch, the mutant throws where the original does not, and the catch returns the same [] / no-op",
     "where": "apps/web/src/features/push/browser.ts:75:12 Array.isArray(value) -> true"
+  },
+  "uiklldfmc7": {
+    "reason": "never-default: the thread view's follow / paging states, events and range requests are built only by the view's own drivers and handlers (no public input reaches them); unreachable",
+    "where": "apps/web/src/features/thread/follow.ts:277:14 { const _exhaustive: never = jump; return _exhaustive; } -> {}"
   },
   "uss9rlj0er": {
     "reason": "equivalent: portalAnswer is async, so the Promise readToolAnswer returns is flattened when driveCall awaits the event; answered() only wraps it, and nothing reads result before that await",
@@ -2547,10 +2575,6 @@
     "reason": "equivalent: post() already answers every 3xx as portalDenied (isPortalDenied), so the initialized ack never reaches isSuccess with status 300",
     "where": "plugins/bot-2ch-memory/scripts/portal-session.ts:80:79 response.status < 300 -> response.status <= 300"
   },
-  "ydqhkrdjlf": {
-    "reason": "never-default: the thread view's follow / paging states, events and range requests are built only by the view's own drivers and handlers (no public input reaches them); unreachable",
-    "where": "apps/web/src/features/thread/follow.ts:425:14 { const _exhaustive: never = jump; return _exhaustive; } -> {}"
-  },
   "ypn7ub4dwy": {
     "reason": "equivalent: without the label an end target falls to the never-default, which returns the same object",
     "where": "apps/web/src/features/moderation/topic-control/machine.ts:52:10 'end' -> ''"
@@ -2558,10 +2582,6 @@
   "ypy3wqan0p": {
     "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
     "where": "packages/domain/src/body-archive.ts:77:10 'archived' -> ''"
-  },
-  "yqqlpenuhd": {
-    "reason": "never-default: the thread view's follow / paging states, events and range requests are built only by the view's own drivers and handlers (no public input reaches them); unreachable",
-    "where": "apps/web/src/features/thread/follow.ts:261:14 { const _exhaustive: never = jump; return _exhaustive; } -> {}"
   },
   "ywmj1om3tc": {
     "reason": "never-default: UploadSession / UploadEvent / UploadRejection are built by the domain and services; rows are rebuilt by sessionOf and the rejection JSON is parsed with zod in repositories/uploads.ts",
@@ -2582,10 +2602,6 @@
   "zpn7ry07wc": {
     "reason": "never-default: sort comes from MCP hot_threads / REST GET /api/hot args, validated by z.enum (hotSortSchema) in social-params (the /hot and / URL params by hotSortSchema.safeParse) before it reaches here; unreachable",
     "where": "packages/domain/src/hot-cursor.ts:32:14 { const _exhaustive: never = sort; return _exhaustive; } -> {}"
-  },
-  "zpomaju2us": {
-    "reason": "never-default: FlushState and FlushEvent are built only by flush-machine.ts and the flush driver from typed results (no public input reaches transition or fx); unreachable",
-    "where": "plugins/bot-2ch-memory/scripts/flush-machine.ts:122:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
   },
   "zq2uu5legi": {
     "reason": "never-default: move-control states, events, effects and destination kinds are built only by its own driver, run.ts (failureOf maps any server answer onto a closed union), destinationsOf and the dialog's typed callbacks; a server response never supplies a kind; not reachable from public input",

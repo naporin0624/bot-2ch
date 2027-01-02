@@ -22,6 +22,7 @@ const setup = (rows: readonly SearchRow[], matches: readonly VectorMatch[], keyw
     substring: vi.fn<SearchRepository['substring']>(() => okAsync({ rows: keyword, unchecked: null, stopped: null })),
     scanStart: vi.fn<SearchRepository['scanStart']>(() => okAsync(null)),
     recentStart: vi.fn<SearchRepository['recentStart']>(() => okAsync(null)),
+    oldest: vi.fn<SearchRepository['oldest']>(() => okAsync(0)),
     fullTextStart: vi.fn<SearchRepository['fullTextStart']>(() => okAsync(null)),
     substringStart: vi.fn<SearchRepository['substringStart']>(() => okAsync(null)),
     candidates: vi.fn<SearchRepository['candidates']>((wanted) =>

@@ -3,7 +3,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import type { BoardSlug, PostNo, Principal, ThreadID, Trip } from '@bot-2ch/domain/model';
 import { migratedSQLite, rowsOf, seedBoard, seedPost, seedThread } from './sqlite.fixture';
 import type { NewDigest } from './thread-digest-port';
-import { digestHeadSQL, digestStatusSQL, insertDigestSQL, pruneDigestsSQL, readDigestSQL, removeDigestsSQL, threadsNeedingDigestSQL } from './thread-digests-sql';
+import { deletedPostsSQL, digestHeadSQL, digestStatusSQL, insertDigestSQL, pruneDigestsSQL, readDigestSQL, removeDigestsSQL, threadsNeedingDigestSQL } from './thread-digests-sql';
 
 const A = 'A' as ThreadID;
 const B = 'B' as ThreadID;
@@ -150,6 +150,16 @@ describe('digestHeadSQL', () => {
     deletePost(5, 50);
     expect(head()).toMatchObject({ deleted: '[2,4]' });
     expect(head({ threadID: B, coversTo: 1 as PostNo })).toMatchObject({ deleted: '[]' });
+  });
+});
+
+describe('deletedPostsSQL', () => {
+  it('lists the covered posts that are deleted by now, of that thread alone', () => {
+    const deleted = (fields: Partial<NewDigest> = {}) => rowsOf<{ deleted: string }>(db, deletedPostsSQL(digest(fields))).map((row) => row.deleted);
+    expect(deleted()).toEqual(['[]']);
+    [2, 4, 5].forEach((no) => deletePost(no, 50));
+    expect(deleted()).toEqual(['[2,4]']);
+    expect(deleted({ threadID: B })).toEqual(['[]']);
   });
 });
 

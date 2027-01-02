@@ -1,7 +1,7 @@
 import type { Author, BoardSlug, PostNo, ThreadID, Trip } from '@bot-2ch/domain/model';
 import type { DB } from './d1';
 import { fromStorage } from './d1';
-import { AMONG_NEWEST, excerptHolds, POSTS_FIRST, recentStartSQL } from './search-sql';
+import { AMONG_NEWEST, excerptHolds, OLDEST_SQL, POSTS_FIRST, recentStartSQL } from './search-sql';
 import { allOf, fragment } from './sql';
 import type { Fragment } from './sql';
 import { isRow, stoppedIn, WALK_SEQ, walkOf, withStop } from './walk-sql';
@@ -87,6 +87,13 @@ export const latestSQL = (filter: LatestFilter, before: number | undefined, limi
 
 export const createLatestRepository = (db: DB): LatestRepository => {
   const d1 = db.$client;
+  const timeOf = ({ sql, binds }: Fragment) =>
+    fromStorage(
+      d1
+        .prepare(sql)
+        .bind(...binds)
+        .first<{ readonly created_at: number }>(),
+    ).map((row) => row?.created_at ?? null);
   return {
     latest: (filter: LatestFilter, before, limit, walked) => {
       const { sql, binds } = latestSQL(filter, before, limit, walked);
@@ -97,14 +104,7 @@ export const createLatestRepository = (db: DB): LatestRepository => {
           .all<PostSummaryDBRow | StopRow>(),
       ).map(({ results }) => ({ rows: results.filter(isRow).map(toPostSummary), stopped: stoppedIn(results) }));
     },
-    recentStart: (posts) => {
-      const { sql, binds } = recentStartSQL(posts);
-      return fromStorage(
-        d1
-          .prepare(sql)
-          .bind(...binds)
-          .first<{ readonly created_at: number }>(),
-      ).map((row) => row?.created_at ?? null);
-    },
+    recentStart: (posts) => timeOf(recentStartSQL(posts)),
+    oldest: () => timeOf(OLDEST_SQL),
   };
 };

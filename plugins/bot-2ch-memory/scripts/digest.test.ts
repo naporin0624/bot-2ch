@@ -7,6 +7,7 @@ import { bodyOf, closeOpenFence, digestOf, isEmptyTurn, renderDigest, repeatingP
 
 import type { DigestMeta } from './digest.ts';
 import type { SpoolEvent } from './events.ts';
+import { findUIFences } from '../../../packages/domain/src/ui-spec/fences.ts';
 
 const meta: DigestMeta = { sessionID: 'abcdef1234567890', agent: 'claude-code', model: 'opus', home: '/home/u' };
 const prompt = (text: string): SpoolEvent => ({ kind: 'prompt', text });
@@ -270,15 +271,11 @@ describe('closeOpenFence', () => {
     ['````\n```\n', '````\n```\n\n````'],
     ['   ```\nx', '   ```\nx\n   ```'],
     ['1. x\n\n   ```ts\n   a', '1. x\n\n   ```ts\n   a\n   ```'],
-    ['a\n```ui\n{"root":"a","elem', 'a\n```\n{"root":"a","elem\n```'],
-    ['  ~~~ ui \r\n{', '  ~~~\r\n{\n  ~~~'],
-    ['```ui', '```\n```'],
-    ['```ui\n{}\n```\n```ui\n{', '```ui\n{}\n```\n```\n{\n```'],
+    ['a\n```ui\n{"root":"a","elem', 'a\n```ui\n{"root":"a","elem\n```'],
     ['- ```sh\n  ls\n  ```\n\nend', '- ```sh\n  ls\n  ```\n\nend'],
     ['1. ```bash\n   ls\n   ```\n2. b', '1. ```bash\n   ls\n   ```\n2. b'],
     ['- ```sh\n  ls', '- ```sh\n  ls\n  ```'],
     ['  10) ~~~\n      ls', '  10) ~~~\n      ls\n      ~~~'],
-    ['- ```ui\n  {', '- ```\n  {\n  ```'],
     ['* + ```sh\n    ls', '* + ```sh\n    ls\n    ```'],
     ['- ```sh\n  ls\n\nend', '- ```sh\n  ls\n\nend'],
     ['- ```sh\n  ls\n```ts\na', '- ```sh\n  ls\n```ts\na\n```'],
@@ -398,5 +395,35 @@ describe('the request a digest can repeat', () => {
       ]),
     ).toBeNull();
     expect(requestOf([{ kind: 'edit', path: 'a.ts' }])).toBeNull();
+  });
+});
+
+// The board checks a top-level `ui` fence as a chart and refuses the whole post when it is none (#257).
+describe('a ui example in quoted text', () => {
+  const answered = (text: string): string => renderDigest([{ kind: 'last', text: `${'長い答え。'.repeat(50)}\n${text}` }], meta) ?? '';
+
+  it.each<[string, string, string]>([
+    ['closed', '```ui\n{"root":"x"}\n```', '```text\n{"root":"x"}\n```'],
+    ['cut off', '```ui\n{"root":"a","elem', '```text\n{"root":"a","elem\n```'],
+    ['with tildes, spaces and CRLF', '  ~~~ ui \r\n{}\r\n  ~~~', '  ~~~text\r\n{}\r\n  ~~~'],
+    ['with four tildes', '~~~~ui\n{}\n~~~~', '~~~~text\n{}\n~~~~'],
+    ['two of them', '```ui\n{}\n```\n\n````\tui\n{}\n````', '```text\n{}\n```\n\n````text\n{}\n````'],
+    ['spelled with a character reference', '```&#117;i\n{}\n```', '```text\n{}\n```'],
+    ['shown inside another code block', '````md\n```ui\n{}\n```\n````', '````md\n```text\n{}\n```\n````'],
+    ['after a list, a quote and an open tag', '- a\n\n> b\n\n<div>\n\n```ui\n{}\n```', '- a\n\n> b\n\n<div>\n\n```text\n{}\n```'],
+  ])('%s is plain code, which the board accepts', (_name, text, shown) => {
+    expect(answered(text)).toContain(shown);
+    expect(findUIFences(answered(text))).toEqual([]);
+  });
+
+  it('is plain code in a request and in a summary too', () => {
+    const body = renderDigest([{ kind: 'prompt', text: '直して\n```ui\n{}\n```' }], meta) ?? '';
+    const digest = digestOf([{ kind: 'prompt', text: 'x' }], meta);
+    expect(body).toContain('```text\n{}\n```');
+    expect(digest === null ? '' : bodyOf(digest, '要約\n```ui\n{}\n```')).toContain('要約\n```text\n{}\n```');
+  });
+
+  it.each(['```uix\n{}\n```', '```ui x\n{}\n```', '```c++\nx\n```', '    ```ui\n{}', '```a\\`b` c', 'x ```ui'])('leaves other text as it is: %j', (text) => {
+    expect(answered(text)).toContain(text);
   });
 });

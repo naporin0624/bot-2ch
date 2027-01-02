@@ -7,6 +7,7 @@ export type CursorError = { readonly kind: 'io'; readonly message: string };
 type Cursors = Readonly<Record<string, string>>;
 
 const DIR_MODE = 0o700;
+const FILE_MODE = 0o600;
 
 const cursorFile = (dataDir: string): string => joinPath(dataDir, 'mentions.json');
 
@@ -35,7 +36,7 @@ export const readSince = async (fs: PlatformFS, dataDir: string, trip: string): 
 const write = async (fs: PlatformFS, dataDir: string, cursors: Cursors): Promise<void> => {
   const temp = joinPath(dataDir, `.mentions-${crypto.randomUUID()}.tmp`);
   await fs.mkdir(dataDir, { mode: DIR_MODE });
-  await fs.write(temp, JSON.stringify(cursors));
+  await fs.write(temp, JSON.stringify(cursors), { mode: FILE_MODE });
   await fs.rename(temp, cursorFile(dataDir));
 };
 

@@ -54,7 +54,9 @@ const approached = (fromBelow: boolean): FollowEvent => ({ kind: 'gapApproached'
 const AUTO = { autoRead: { kind: 'requested', to: 850 } } as const;
 const AWAIT_POST: ReadingJump = { kind: 'awaitingPost', no: 500, align: 'post', load: 'requested' };
 const LOADING_POST: ReadingJump = { kind: 'awaitingPost', no: 500, align: 'post', load: 'issued' };
-const jumpPost = (no: number, where: 'loaded' | 'gap' | 'absent', lastNo = 9): FollowEvent => ({ kind: 'jumpPost', no, align: 'post', lastNo, where });
+/** The post is past the thread's end as this page knows it: a pull may still bring it. */
+const awaitArrival = (no: number, align: 'post' | 'page' = 'post'): ReadingJump => ({ kind: 'awaitingArrival', no, align });
+const jumpPost = (no: number, where: 'loaded' | 'gap' | 'later' | 'absent', lastNo = 9): FollowEvent => ({ kind: 'jumpPost', no, align: 'post', lastNo, where });
 /** 先頭へ. */
 const jumpTop = (where: 'loaded' | 'gap'): FollowEvent => ({ kind: 'jumpPost', no: 1, align: 'page', lastNo: 9, where });
 const awaitTop = (load: 'requested' | 'issued'): ReadingJump => ({ kind: 'awaitingPost', no: 1, align: 'page', load });
@@ -215,8 +217,8 @@ describe('transition: a jump to a post (>>N Go to post, #res-N on open)', () => 
     ['reading, to a post in a gap: the count stays', reading(5, STARTED), jumpPost(500, 'gap'), reading(5, AWAIT_POST)],
     ['a new jump replaces a waiting one', reading(5, LOADING_POST), jumpPost(4, 'loaded'), reading(5, moveTo(4), focusOn(4))],
     ['a jump replaces Latest waiting for the tail', reading(5, LOADING), jumpPost(500, 'gap'), reading(5, AWAIT_POST)],
-    ['a post outside the thread changes nothing (following)', following('idle'), jumpPost(9999, 'absent'), following('idle')],
-    ['a post outside the thread changes nothing (reading)', reading(5, LOADING_POST), jumpPost(9999, 'absent'), reading(5, LOADING_POST)],
+    ['a post outside the thread changes nothing (following)', following('idle'), jumpPost(0, 'absent'), following('idle')],
+    ['a post outside the thread changes nothing (reading)', reading(5, LOADING_POST), jumpPost(0, 'absent'), reading(5, LOADING_POST)],
     ['to the top of the page with post 1 loaded: move there and focus post 1', reading(5), jumpTop('loaded'), reading(5, moveTo(1, 'page'), focusOn(1))],
     ['to the top of the page with post 1 in a gap: wait for its read', reading(5), jumpTop('gap'), reading(5, awaitTop('requested'))],
     ['post 1 shown: to the top of the page, not to the post', reading(5, awaitTop('issued')), postsShown(1, 2), reading(5, moveTo(1, 'page'), focusOn(1))],
@@ -243,6 +245,19 @@ describe('transition: a jump to a post (>>N Go to post, #res-N on open)', () => 
     ['a gap press ends Latest waiting for the tail too', reading(5, LOADING), GAP_REQUESTED, reading(5, IDLE, awaitingGap)],
     ['a gap press keeps our running jump', reading(5, STARTED), GAP_REQUESTED, reading(5, STARTED, awaitingGap)],
     ['latestShown does not end the wait', reading(5, LOADING_POST), latestShown(12), reading(5, LOADING_POST)],
+    ['from the end to a post still to arrive: wait for it there, keep counting from the end', following('idle', awaitingGap), jumpPost(12, 'later', 9), reading(9, awaitArrival(12), awaitingGap)],
+    ['reading, to a post still to arrive: the count stays', reading(5, STARTED), jumpPost(12, 'later'), reading(5, awaitArrival(12))],
+    ['the post arrived: move to it and focus it', reading(9, awaitArrival(12, 'page')), postsShown(10, 11, 12), reading(9, moveTo(12, 'page'), focusOn(12))],
+    ['other posts arrived: keep waiting', reading(9, awaitArrival(12)), postsShown(10, 11), reading(9, awaitArrival(12))],
+    ['posts arriving while waiting at the end hold the place', reading(9, awaitArrival(12)), ARRIVED, reading(9, awaitArrival(12), HOLD)],
+    ['the end in view keeps the wait for an arrival', reading(9, awaitArrival(12)), SEES_END, reading(9, awaitArrival(12))],
+    ['issued keeps the wait for an arrival', reading(9, awaitArrival(12), HOLD), ISSUED, reading(9, awaitArrival(12))],
+    ['a reader scroll ends the wait for an arrival', reading(9, awaitArrival(12)), SCROLL, reading(9)],
+    ['a press ends the wait for an arrival (nothing says that it waits)', reading(9, awaitArrival(12)), PRESS, reading(9)],
+    ['a gap press ends the wait for an arrival', reading(9, awaitArrival(12)), GAP_REQUESTED, reading(9, IDLE, awaitingGap)],
+    ['a failed jump read is not of the arrival', reading(9, awaitArrival(12)), POST_FAILED, reading(9, awaitArrival(12))],
+    ['a marker near while waiting for an arrival does not read on', reading(9, awaitArrival(12)), approached(true), reading(9, awaitArrival(12))],
+    ['Latest replaces the wait for an arrival', reading(9, awaitArrival(12)), jumpLatest(9, false), reading(9, AWAITING)],
   ])('%s', (_, state, event, next) => {
     expect(transition(state, event)).toEqual(next);
   });
@@ -270,6 +285,7 @@ describe('fx', () => {
     ['reading awaiting the tail asks for it', reading(5, AWAITING), [{ kind: 'loadLatest' }]],
     ['reading with the tail read issued', reading(5, LOADING), []],
     ['reading started', reading(5, STARTED), []],
+    ['reading waiting for an arrival asks for nothing (the stream brings it)', reading(5, awaitArrival(12)), []],
     [
       'scroll before focus',
       reading(9, toPost(6), focusOn(6)),

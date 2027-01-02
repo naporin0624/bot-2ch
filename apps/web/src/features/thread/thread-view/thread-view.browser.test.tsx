@@ -407,6 +407,18 @@ describe('ThreadView in a browser', () => {
     expect(requests().map((url) => url.split('?')[1])).toEqual(['limit=50&max_chars=20000&after=299&until=400']);
   });
 
+  it('opens at a #res-N link to a post that has not arrived, in a thread shorter than the screen: lands on it once it comes', async () => {
+    window.history.replaceState(null, '', '#res-6');
+    const { queryClient } = await setup([page(range(1, 2))]);
+    expect(inViewport(article(2))).toBe(true);
+    await nextFrame();
+
+    arrive(queryClient, range(3, 40));
+
+    await expect.poll(() => atTop(6)).toBe(true);
+    expect(document.activeElement).toBe(article(6));
+  });
+
   it('reaches Latest from the keyboard at the top of the thread', async () => {
     await setup([page(range(1, 40))]);
     const latest = browser.getByRole('button', { name: '最新へ' }).element();

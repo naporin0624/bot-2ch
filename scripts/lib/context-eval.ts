@@ -46,7 +46,7 @@ export const mean = (values: readonly number[]): number => values.reduce((sum, v
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> => typeof value === 'object' && value !== null && !Array.isArray(value);
 
 /** The fields that hold what a post says; a bare reference (`answered_by`) has none of them. */
-const TEXT_FIELDS = ['body', 'excerpt', 'text'];
+const TEXT_FIELDS = ['body', 'excerpt', 'text', 'line'];
 
 const threadOf = (value: Readonly<Record<string, unknown>>): string | undefined => {
   if (typeof value['thread_id'] === 'string') return value['thread_id'];
