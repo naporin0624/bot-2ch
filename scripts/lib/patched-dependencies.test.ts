@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -37,7 +38,11 @@ const folderOf = (key: string, hash = HASH): string => `node_modules/.pnpm/${key
 const install = (text: string, folder = folderOf('a@1.0.0'), name = 'a'): void => write(`${folder}/node_modules/${name}/lib/index.js`, text);
 /** What pnpm says it links now: node_modules/.pnpm/lock.yaml. */
 const link = (...keys: readonly string[]): void =>
-  write('node_modules/.pnpm/lock.yaml', `importers:\n  .: {}\n\nsnapshots:\n${keys.map((key) => `\n  ${key}:\n    dependencies:\n      c: 1.0.0(patch_hash=${HASH})\n`).join('')}`);
+  write(
+    'node_modules/.pnpm/lock.yaml',
+    `importers:\n  .: {}\n\nsnapshots:\n${keys.map((key, index) => `\n  ${key}:${index === 0 ? ' {}' : `\n    dependencies:\n      c: 1.0.0(patch_hash=${HASH})`}\n`).join('')}`,
+  );
+const hashOf = (text: string): string => createHash('sha256').update(text).digest('hex').slice(0, 32);
 const linked = (id: string, hash = HASH): string => `${id}(patch_hash=${hash})`;
 
 beforeEach(() => {
@@ -101,8 +106,8 @@ describe('patchProblems', () => {
 
   it('looks at every copy of the package, one per set of peers', () => {
     install(PATCHED);
-    install(PUBLISHED, `${folderOf('a@1.0.0')}_b@2.0.0`);
-    link(linked('a@1.0.0'), `${linked('a@1.0.0')}(${linked('b@2.0.0', 'c'.repeat(64))})`);
+    install(PUBLISHED, `${folderOf('a@1.0.0')}_b@2_@s+d@3__e@4_f@5_`);
+    link(linked('a@1.0.0'), `${linked('a@1.0.0')}(b@2(@s/d@3))(e@4(f@5))`);
     expect(patchProblems(root)).toEqual([unpatched]);
   });
 
@@ -116,6 +121,13 @@ describe('patchProblems', () => {
   it.each([
     ['not installed at all', () => rmSync(join(root, 'node_modules'), { recursive: true })],
     ['linked, but its folder is gone', () => undefined],
+    [
+      'linked twice, but one of the folders is gone',
+      () => {
+        install(PATCHED);
+        link(linked('a@1.0.0'), `${linked('a@1.0.0')}(b@2.0.0)`);
+      },
+    ],
     [
       'linked without a patch, and the patched copy is a leftover',
       () => {
@@ -150,19 +162,23 @@ describe('patchProblems', () => {
   });
 
   it.each([
-    ['linux', 87],
-    ['win32', 27],
-  ])('knows a folder whose long name pnpm cut on %s', (platform, kept) => {
-    lock(['a-package-with-quite-a-long-name@1.0.0', 'patches/a.patch']);
-    link(linked('a-package-with-quite-a-long-name@1.0.0'));
-    const full = `a-package-with-quite-a-long-name@1.0.0_patch_hash=${HASH}`;
-    install(PUBLISHED, `node_modules/.pnpm/${full.slice(0, kept)}_${'0'.repeat(32)}`, 'a-package-with-quite-a-long-name');
-    expect(patchProblems(root, platform)).toEqual([{ ...unpatched, dependency: 'a-package-with-quite-a-long-name@1.0.0' }]);
-  });
-
-  it('does not take a shorter part of the name on a system that keeps more', () => {
-    install(PATCHED, `node_modules/.pnpm/${folderOf('a@1.0.0').slice('node_modules/.pnpm/'.length, 70)}`);
-    expect(patchProblems(root, 'linux')).toEqual([{ kind: 'missing', dependency: 'a@1.0.0' }]);
+    ['the longest name, 120 characters by default', `a-package@1.0.0-${'x'.repeat(28)}`, undefined, (full: string) => full],
+    ['a longer name', `a-package@1.0.0-${'x'.repeat(29)}`, undefined, (full: string) => `${full.slice(0, 87)}_${hashOf(full)}`],
+    ['a name too long for Windows', 'a-package-with-quite-a-long-name@1.0.0', 60, (full: string) => `${full.slice(0, 27)}_${hashOf(full)}`],
+    ['a name with capitals', 'JSONStream@1.3.5', undefined, (full: string) => `${full.slice(0, 87)}_${hashOf(full)}`],
+    ['a file as the version', 'a@file:lib/a.tgz', undefined, () => `a@file+lib+a.tgz_patch_hash=${HASH}`],
+  ])('finds the folder of %s, and no leftover beside it', (_, id, longest, folder) => {
+    const name = id.slice(0, id.indexOf('@'));
+    const full = `${id}_patch_hash=${HASH}`;
+    lock([name, 'patches/a.patch']);
+    link(linked(id));
+    if (longest !== undefined) write('node_modules/.modules.yaml', `layoutVersion: 5\nvirtualStoreDirMaxLength: ${longest}\n`);
+    install(PUBLISHED, `node_modules/.pnpm/${id.replaceAll(/[/:]/g, '+')}`, name);
+    install(PUBLISHED, `node_modules/.pnpm/${full.slice(0, 27)}_${'0'.repeat(32)}`, name);
+    install(PATCHED, `node_modules/.pnpm/${folder(full)}`, name);
+    expect(patchProblems(root)).toEqual([]);
+    install(PUBLISHED, `node_modules/.pnpm/${folder(full)}`, name);
+    expect(patchProblems(root)).toEqual([{ ...unpatched, dependency: name }]);
   });
 
   it.each([
@@ -247,12 +263,6 @@ describe('patchFailure', () => {
       `- a@1.0.0 is not installed with its patch. Run: ${REPAIR_COMMAND}`,
       '- patches/b.patch is missing or not a patch this check can read. Make it again with pnpm patch.',
     ]);
-  });
-
-  it('passes the folder names of the system it is told', () => {
-    install(PATCHED, `node_modules/.pnpm/${`a@1.0.0_patch_hash=${HASH}`.slice(0, 27)}_${'0'.repeat(32)}`);
-    expect(patchFailure(root, 'win32')).toBeUndefined();
-    expect(patchFailure(root, 'linux')).toContain('is not installed with its patch');
   });
 });
 
