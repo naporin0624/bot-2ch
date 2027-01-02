@@ -8,7 +8,7 @@
  * dying: for FRAME_FAILURE_RETRY_MS, then it expires and the video may be tried again). Otherwise the fetch claims
  * files/<id>/frames/making with a conditional put; only the winner starts a make in ctx.waitUntil, racing fetches
  * answer pending. A make saves the sheet or the marker and releases the claim; a make that stops before Media (the
- * video gone, R2 failing) keeps the claim for its TTL so the attempt count survives. A make can also die (the waitUntil limit): its claim stays and is taken over after its TTL; each
+ * video gone, R2 failing) or whose result cannot be saved keeps the claim for its TTL so the attempt count survives. A make can also die (the waitUntil limit): its claim stays and is taken over after its TTL; each
  * takeover counts an attempt carried in the claim, and the fetch whose claim would start attempt MAX + 1 writes a
  * 'died' marker instead of a make. So a video is never sent to Media twice at once, and at most MAX times before a
  * marker blocks it.
@@ -20,7 +20,8 @@
  *
  * Mirrors frame-sheet.ts:
  *   request / giveUp / loseClaim          <-> transition(absent, claimed{attempt} | claimLost) → making{self} | failed{died} | making{other}
- *   save / abandon                        <-> transition(making{self}, made | mediaFailed | abandoned), fx saveSheet | saveMarker | release (none on abandon)
+ *   save / abandon                        <-> transition(making{self}, made | mediaFailed | abandoned), fx saveSheet | saveMarker, then release (none on abandon)
+ *   saveFails / giveUpFails               <-> transition(stored{pending} | failed{pending}, saveFailed): no release
  *   markerExpire                          <-> markerBlocks(marker, now) turning false after FRAME_FAILURE_RETRY_MS
  *
  * Commands (from the repo root, MISE_EXEC_AUTO_INSTALL=0):
@@ -33,6 +34,8 @@
  *   mise exec -- quint run specs/video-frames.qnt --main=bugNoClaim --invariant=oneMakeAtATime --max-samples 100000 --max-steps 40 # violated (bug instance)
  *   mise exec -- quint run specs/video-frames.qnt --main=bugNoAttemptCap --invariant=boundedAttempts --max-samples 100000 --max-steps 40 # violated (bug instance)
  *   mise exec -- quint run specs/video-frames.qnt --main=bugNoAttemptCap --step=takeoverStep --invariant=boundedAttempts --max-samples 10000 --max-steps 20 # violated (bug instance, guided)
+ *   mise exec -- quint run specs/video-frames.qnt --main=correct --step=unsavedStep --invariant=safety --max-samples 10000 --max-steps 20 # holds (guided: saves that fail)
+ *   mise exec -- quint run specs/video-frames.qnt --main=bugFailedSaveReleases --step=unsavedStep --invariant=boundedAttempts --max-samples 10000 --max-steps 20 # violated (bug instance, guided)
  *   mise exec -- quint run specs/video-frames.qnt --main=correct --invariant=neverStray --max-samples 10000                        # violated by design (witness: the race happens)
  *   mise exec -- quint run specs/video-frames.qnt --main=correct --invariant=neverFailed --max-samples 10000                       # violated by design (witness: a make can fail)
  *   mise exec -- quint run specs/video-frames.qnt --main=correct --invariant=neverClaimLost --max-samples 10000                    # violated by design (witness: a racing fetch loses the claim)
@@ -51,6 +54,8 @@ module videoFrames {
   const CLAIM: bool
   /** false models takeovers that never give up (a make that keeps dying is retried forever). */
   const ATTEMPT_CAP: bool
+  /** false models a claim that is released although nothing was saved. */
+  const FAILED_SAVE_KEEPS_CLAIM: bool
 
   /** FRAME_MAX_ATTEMPTS. */
   pure val MAX_ATTEMPTS = 3
@@ -151,6 +156,26 @@ module videoFrames {
     },
   }
 
+  /** Media answered, but R2 did not take the sheet or the marker: the claim and its count stay. */
+  action saveFails = all {
+    inflight > 0,
+    inflight' = inflight - 1,
+    claim' = (claim and FAILED_SAVE_KEEPS_CLAIM),
+    attempts' = if (FAILED_SAVE_KEEPS_CLAIM) attempts else 0,
+    fromAttached' = if (inflight == 1) true else fromAttached,
+    row' = row, sheet' = sheet, marker' = marker, permanent' = permanent, started' = started,
+    stray' = stray, claimLost' = claimLost, tookOver' = tookOver, gaveUp' = gaveUp,
+  }
+
+  /** The 'died' marker cannot be saved: the fetch that won the claim at the cap keeps it, and the next one tries again. */
+  action giveUpFails = all {
+    mayClaim,
+    capReached,
+    claim' = FAILED_SAVE_KEEPS_CLAIM,
+    attempts' = if (FAILED_SAVE_KEEPS_CLAIM) attempts else 0,
+    row' = row, inflight' = inflight, sheet' = sheet, marker' = marker, permanent' = permanent, started' = started, unchangedGhosts,
+  }
+
   /**
    * A make finds the video gone or R2 failing before Media: Media was not asked. The claim is kept (its TTL frees
    * it), so the attempt count survives: releasing it here would forget the dead makes before it.
@@ -228,13 +253,16 @@ module videoFrames {
     fromAttached' = fromAttached, claimLost' = claimLost, tookOver' = tookOver, gaveUp' = gaveUp,
   }
 
-  action step = any { request, giveUp, loseClaim, save, abandon, die, expire, markerExpire, delete, purge, sweep }
+  action step = any { request, giveUp, giveUpFails, loseClaim, save, saveFails, abandon, die, expire, markerExpire, delete, purge, sweep }
   /**
    * A guided search over dying makes and takeovers, added to (never replacing) the runs over step: reaching the cap
    * takes request, die and expire MAX_ATTEMPTS times in a row. A subset of step (the gate checks it), so its traces
    * are traces of the model; it deadlocks after giveUp.
    */
   action takeoverStep = any { request, giveUp, die, expire }
+
+  /** Guided: makes whose saves fail, and the takeovers of their claims. A subset of step. */
+  action unsavedStep = any { request, giveUpFails, saveFails, expire }
 
   /** Something saved after the purge is not owned, so the sweep will take it. */
   val strayFramesUnowned = stray implies not(ownedFrames(row))
@@ -256,9 +284,10 @@ module videoFrames {
   val neverGaveUp = not(gaveUp)
 }
 
-module correct { import videoFrames(OWNED_NEEDS_LIVE_OBJECT = true, GENERATE_CHECKS_ATTACHED = true, NEGATIVE_CACHE = true, CLAIM = true, ATTEMPT_CAP = true).* }
-module bugOwnedByRow { import videoFrames(OWNED_NEEDS_LIVE_OBJECT = false, GENERATE_CHECKS_ATTACHED = true, NEGATIVE_CACHE = true, CLAIM = true, ATTEMPT_CAP = true).* }
-module bugGenerateAnyState { import videoFrames(OWNED_NEEDS_LIVE_OBJECT = true, GENERATE_CHECKS_ATTACHED = false, NEGATIVE_CACHE = true, CLAIM = true, ATTEMPT_CAP = true).* }
-module bugNoNegativeCache { import videoFrames(OWNED_NEEDS_LIVE_OBJECT = true, GENERATE_CHECKS_ATTACHED = true, NEGATIVE_CACHE = false, CLAIM = true, ATTEMPT_CAP = true).* }
-module bugNoClaim { import videoFrames(OWNED_NEEDS_LIVE_OBJECT = true, GENERATE_CHECKS_ATTACHED = true, NEGATIVE_CACHE = true, CLAIM = false, ATTEMPT_CAP = true).* }
-module bugNoAttemptCap { import videoFrames(OWNED_NEEDS_LIVE_OBJECT = true, GENERATE_CHECKS_ATTACHED = true, NEGATIVE_CACHE = true, CLAIM = true, ATTEMPT_CAP = false).* }
+module correct { import videoFrames(OWNED_NEEDS_LIVE_OBJECT = true, GENERATE_CHECKS_ATTACHED = true, NEGATIVE_CACHE = true, CLAIM = true, ATTEMPT_CAP = true, FAILED_SAVE_KEEPS_CLAIM = true).* }
+module bugOwnedByRow { import videoFrames(OWNED_NEEDS_LIVE_OBJECT = false, GENERATE_CHECKS_ATTACHED = true, NEGATIVE_CACHE = true, CLAIM = true, ATTEMPT_CAP = true, FAILED_SAVE_KEEPS_CLAIM = true).* }
+module bugGenerateAnyState { import videoFrames(OWNED_NEEDS_LIVE_OBJECT = true, GENERATE_CHECKS_ATTACHED = false, NEGATIVE_CACHE = true, CLAIM = true, ATTEMPT_CAP = true, FAILED_SAVE_KEEPS_CLAIM = true).* }
+module bugNoNegativeCache { import videoFrames(OWNED_NEEDS_LIVE_OBJECT = true, GENERATE_CHECKS_ATTACHED = true, NEGATIVE_CACHE = false, CLAIM = true, ATTEMPT_CAP = true, FAILED_SAVE_KEEPS_CLAIM = true).* }
+module bugNoClaim { import videoFrames(OWNED_NEEDS_LIVE_OBJECT = true, GENERATE_CHECKS_ATTACHED = true, NEGATIVE_CACHE = true, CLAIM = false, ATTEMPT_CAP = true, FAILED_SAVE_KEEPS_CLAIM = true).* }
+module bugNoAttemptCap { import videoFrames(OWNED_NEEDS_LIVE_OBJECT = true, GENERATE_CHECKS_ATTACHED = true, NEGATIVE_CACHE = true, CLAIM = true, ATTEMPT_CAP = false, FAILED_SAVE_KEEPS_CLAIM = true).* }
+module bugFailedSaveReleases { import videoFrames(OWNED_NEEDS_LIVE_OBJECT = true, GENERATE_CHECKS_ATTACHED = true, NEGATIVE_CACHE = true, CLAIM = true, ATTEMPT_CAP = true, FAILED_SAVE_KEEPS_CLAIM = false).* }

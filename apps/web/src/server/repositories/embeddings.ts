@@ -20,7 +20,7 @@ const STATE_COLUMNS = 'p.thread_id, p.no, p.embed_attempts, p.embed_after';
 /** A body in R2 has only its excerpt indexed, unless a ui fence gave it a search text of its own (an archived one has none). */
 const PENDING_COLUMNS = `${STATE_COLUMNS}, t.board_slug, t.title, p.author_trip, p.created_at, ${INDEXED_TEXT} AS text, CASE WHEN p.search_text IS NULL THEN p.body_r2_key END AS body_key`;
 
-const FIND_PENDING_SQL = `SELECT ${PENDING_COLUMNS} FROM posts p JOIN threads t ON t.id = p.thread_id WHERE p.thread_id = ? AND p.no = ? AND p.embed_state = 'pending'`;
+const FIND_PENDING_SQL = `SELECT ${PENDING_COLUMNS} FROM posts p JOIN threads t ON t.id = p.thread_id WHERE p.thread_id = ? AND p.no = ? AND p.embed_state = 'pending' AND p.embed_after <= ?`;
 
 export const LIST_PENDING_SQL = `SELECT ${PENDING_COLUMNS} FROM posts p INDEXED BY posts_embed_pending_idx CROSS JOIN threads t ON t.id = p.thread_id
   WHERE p.embed_state = 'pending' AND p.embed_after <= ? ORDER BY p.embed_attempts, p.seq DESC LIMIT ?`;
@@ -50,7 +50,7 @@ const markItem = ({ row, next, after }: EmbeddingMark) => [row.threadID, row.no,
 export const createEmbeddingRepository = (db: DB): EmbeddingRepository => {
   const d1 = db.$client;
   return {
-    findPending: ({ threadID, no }) => fromStorage(d1.prepare(FIND_PENDING_SQL).bind(threadID, no).first<PendingRow>()).map((row) => (row === null ? undefined : toEmbeddable(row))),
+    findPending: ({ threadID, no }, now) => fromStorage(d1.prepare(FIND_PENDING_SQL).bind(threadID, no, now).first<PendingRow>()).map((row) => (row === null ? undefined : toEmbeddable(row))),
     listPending: (now, limit) => fromStorage(d1.prepare(LIST_PENDING_SQL).bind(now, limit).all<PendingRow>()).map(({ results }) => results.map(toEmbeddable)),
     listRemoving: (now, limit) => fromStorage(d1.prepare(LIST_REMOVING_SQL).bind(now, limit).all<StateRow>()).map(({ results }) => results.map((row) => toRow(row, { kind: 'removing' }))),
     mark: (marks) =>
