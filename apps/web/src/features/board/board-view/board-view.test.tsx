@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Outlet, RouterProvider, createMemoryHistory, createRootRoute, createRoute, createRouter } from '@tanstack/react-router';
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { Suspense } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Thread } from '@bot-2ch/domain/model';
@@ -69,6 +69,26 @@ describe('BoardHeader', () => {
   });
 });
 
+const showList = (queryClient: QueryClient, fetch: ApiFetch) => {
+  const rootRoute = createRootRoute({ component: Outlet });
+  const list = () => (
+    <Suspense fallback={null}>
+      <ThreadList board={SLUG} sort="bump" />
+    </Suspense>
+  );
+  const router = createRouter({
+    routeTree: rootRoute.addChildren([createRoute({ getParentRoute: () => rootRoute, path: '/news', component: list })]),
+    history: createMemoryHistory({ initialEntries: ['/news'] }),
+  });
+  render(
+    <QueryClientProvider client={queryClient}>
+      <ApiClientProvider client={createApiClient(fetch)}>
+        <RouterProvider router={router} />
+      </ApiClientProvider>
+    </QueryClientProvider>,
+  );
+};
+
 describe('ThreadList', () => {
   it.each<{ postCount: number; spoken: string }>([
     { postCount: 1, spoken: '1 post' },
@@ -77,25 +97,22 @@ describe('ThreadList', () => {
     const queryClient = new QueryClient({ defaultOptions: { queries: { staleTime: Number.POSITIVE_INFINITY } } });
     const row: Thread = { ...thread, postCount };
     queryClient.setQueryData(threadListKey(SLUG, 'bump'), { pages: [{ items: [row], nextCursor: null }], pageParams: [undefined] });
-    const rootRoute = createRootRoute({ component: Outlet });
-    const list = () => (
-      <Suspense fallback={null}>
-        <ThreadList board={SLUG} sort="bump" />
-      </Suspense>
-    );
-    const router = createRouter({
-      routeTree: rootRoute.addChildren([createRoute({ getParentRoute: () => rootRoute, path: '/news', component: list })]),
-      history: createMemoryHistory({ initialEntries: ['/news'] }),
-    });
-    render(
-      <QueryClientProvider client={queryClient}>
-        <ApiClientProvider client={createApiClient(vi.fn<ApiFetch>())}>
-          <RouterProvider router={router} />
-        </ApiClientProvider>
-      </QueryClientProvider>,
-    );
+    showList(queryClient, vi.fn<ApiFetch>());
 
     const read = await screen.findByText(spoken);
     expect([read.closest('[aria-hidden="true"]'), screen.getByText(`(${postCount})`).getAttribute('aria-hidden')]).toEqual([null, 'true']);
+  });
+
+  it('says that More was refused and how long to wait', async () => {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { staleTime: Number.POSITIVE_INFINITY, retry: false } } });
+    queryClient.setQueryData(threadListKey(SLUG, 'bump'), { pages: [{ items: [thread], nextCursor: 'next' }], pageParams: [undefined] });
+    showList(
+      queryClient,
+      vi.fn<ApiFetch>(async () => new Response(JSON.stringify({ error: 'RATE_LIMITED' }), { status: 429, headers: { 'retry-after': '30' } })),
+    );
+
+    fireEvent.click(await screen.findByRole('button', { name: 'More' }));
+
+    expect((await screen.findByRole('alert')).textContent).toContain('30 秒ほど待ってから');
   });
 });

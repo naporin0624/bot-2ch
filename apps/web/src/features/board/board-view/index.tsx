@@ -1,8 +1,7 @@
 import type { BoardSlug, Thread, ThreadSort } from '@bot-2ch/domain/model';
 import { useSuspenseInfiniteQuery, useSuspenseQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { memo, useCallback, useMemo } from 'react';
-import { Button } from 'react-aria-components';
+import { memo, useMemo } from 'react';
 import { useApiClient } from '../../api/api-context';
 import { ApiError } from '../../api/client';
 import { boardQueryOptions, threadListQueryOptions } from '../../api/queries';
@@ -10,6 +9,7 @@ import { formatPostedAt, isoOf } from '../../format';
 import { useBoardStream } from '../../realtime-port';
 import { BoardDeleteAction } from '../board-delete';
 import { CountLabel } from '../../count-label';
+import { LoadMore } from '../../load-more';
 import * as styles from './styles.css';
 
 /** The board's title and description, with the sort switch. */
@@ -67,16 +67,9 @@ ThreadRow.displayName = 'ThreadRow';
 /** `/$board`: threads in bump or creation order, reordered live by board-room signals (design spec §9). */
 export const ThreadList = ({ board, sort }: { readonly board: BoardSlug; readonly sort: ThreadSort }) => {
   const client = useApiClient();
-  const { data, hasNextPage, fetchNextPage, isFetchingNextPage } = useSuspenseInfiniteQuery(threadListQueryOptions(client, board, sort));
+  const list = useSuspenseInfiniteQuery(threadListQueryOptions(client, board, sort));
   useBoardStream(board, sort);
-  const threads = useMemo(() => data.pages.flatMap((page) => page.items), [data]);
-  const handleMore = useCallback(async () => {
-    try {
-      await fetchNextPage();
-    } catch (error) {
-      console.error('[board] more threads', error);
-    }
-  }, [fetchNextPage]);
+  const threads = useMemo(() => list.data.pages.flatMap((page) => page.items), [list.data]);
   return (
     <section className={styles.listRoot} aria-label="Threads">
       {threads.length === 0 ? (
@@ -89,11 +82,7 @@ export const ThreadList = ({ board, sort }: { readonly board: BoardSlug; readonl
           <ThreadRow key={thread.id} thread={thread} />
         ))}
       </ol>
-      {hasNextPage ? (
-        <Button className={styles.more} onPress={handleMore} isPending={isFetchingNextPage} lang="en">
-          {isFetchingNextPage ? 'Loading…' : 'More'}
-        </Button>
-      ) : null}
+      <LoadMore list={list} />
     </section>
   );
 };
