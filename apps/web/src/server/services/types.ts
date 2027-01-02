@@ -376,7 +376,7 @@ export type RoomRef = { readonly kind: 'thread'; readonly threadID: ThreadID } |
 export type RealtimeSignal =
   | { readonly kind: 'posted'; readonly threadID: ThreadID; readonly lastNo: PostNo }
   | { readonly kind: 'postDeleted'; readonly threadID: ThreadID; readonly no: PostNo }
-  /** The question links of a post changed: open pages read it again. */
+  /** The links of a post (a question's, a thread that left it) changed: open pages read it again. */
   | { readonly kind: 'postRelinked'; readonly threadID: ThreadID; readonly no: PostNo }
   | { readonly kind: 'threadCreated'; readonly thread: Thread }
   | { readonly kind: 'threadBumped'; readonly thread: Thread }
