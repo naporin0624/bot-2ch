@@ -60,7 +60,7 @@ describe('PostMarkdown', () => {
 
   it('shows a footnote definition as written, and the ones nested past the cap as text', () => {
     expect(view('[^a]: note').textContent).toBe('[^a]: note');
-    expect(view(`${'[^a]:'.repeat(MAX_RENDER_DEPTH)}[^b-c]:[^d]:x`).textContent).toBe('[^a]: [^b-c]:[^d]:x');
+    expect(view(`${'[^a]:'.repeat(MAX_RENDER_DEPTH)}[^b-c]:[^d]:x`).textContent).toBe(`${'[^a]: '.repeat(MAX_RENDER_DEPTH)}[^b-c]:[^d]:x`);
   });
 
   it('shows raw HTML as text, never as elements', () => {

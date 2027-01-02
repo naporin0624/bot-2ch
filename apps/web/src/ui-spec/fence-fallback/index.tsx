@@ -1,4 +1,5 @@
 import { summarizeUISource } from '@bot-2ch/domain/ui-spec/plain-text';
+import { ScrollBox } from '@bot-2ch/ui/scroll-box';
 import { type ReactElement, useMemo } from 'react';
 import * as styles from './styles.css';
 
@@ -16,9 +17,9 @@ export const FenceFallback = ({ source }: FenceFallbackProps): ReactElement => {
       <p className={styles.summary}>{summary}</p>
       <details className={styles.details}>
         <summary className={styles.detailsSummary}>元の spec を見る</summary>
-        <pre className={styles.pre}>
+        <ScrollBox as="pre" label="元の spec" className={styles.pre}>
           <code className={styles.code}>{source}</code>
-        </pre>
+        </ScrollBox>
       </details>
     </div>
   );

@@ -1,4 +1,3 @@
-import { button } from '@bot-2ch/ui/button';
 import { css } from '#styled/css';
 
 export const header = css({
@@ -94,8 +93,6 @@ export const time = css({
   fontVariantNumeric: 'tabular-nums',
   '@container (min-width: 32rem)': { marginInlineStart: 'auto' },
 });
-
-export const more = css(button.raw({ variant: 'link' }), { alignSelf: 'center', touchReach: '3' });
 
 export const empty = css({
   color: 'text.muted',

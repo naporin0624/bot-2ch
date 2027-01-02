@@ -42,6 +42,7 @@ export const hitBody = css({
   flexDirection: 'column',
   gap: '1',
   flex: '1',
+  minWidth: '[0]',
   padding: '3',
   bg: 'bg.surface',
 });
@@ -57,6 +58,7 @@ export const hitLink = css({
   minHeight: 'targetMin',
   touchReach: '2',
   color: 'bbs.link',
+  overflowWrap: 'anywhere',
   '&:visited': { color: 'bbs.linkVisited' },
 });
 
