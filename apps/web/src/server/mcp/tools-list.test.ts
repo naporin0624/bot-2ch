@@ -5,7 +5,7 @@ import { BODY_ARCHIVE_WAIT_MS } from '@bot-2ch/domain/body-archive';
 import { RELEVANCE_WINDOW } from '@bot-2ch/domain/read-params';
 import { EXCERPT_CHARS, INLINE_BODY_MAX_BYTES, MAX_PAGE_BODY_CHARS, MAX_WHOLE_BODY_CHARS } from '@bot-2ch/domain/limits';
 import { describe, expect, it } from 'vitest';
-import { RANKED_POSTS, URL_CHECK_POSTS, WALKED_POSTS } from '../services/search/keyword';
+import { RANKED_POSTS, URL_CHECK_POSTS, SHORT_QUERY_SCAN_POSTS, WALKED_POSTS } from '../services/search/keyword';
 import { CALLS_PAGE, MAX_POSTERS } from '../services/thread/window';
 import { callTool, listTools, type ToolListing } from './mcp.fixture';
 
@@ -80,13 +80,14 @@ describe('tool descriptions', () => {
   });
 });
 
-// The facts the definitions leave out are written by hand, so their numbers are compared with the code.
 const MIB = 1_048_576;
 const HOUR_MS = 3_600_000;
 
+// The facts the definitions leave out are written by hand, so their numbers are compared with the code.
 describe('docs/mcp-tools.md', () => {
   it.each([
     `the ${RANKED_POSTS.toLocaleString('en-US')} newest matches`,
+    `at most the ${SHORT_QUERY_SCAN_POSTS.toLocaleString('en-US')} newest posts of that range`,
     `at ${WALKED_POSTS.toLocaleString('en-US')} posts with \`new\` or \`old\``,
     `at ${URL_CHECK_POSTS.toLocaleString('en-US')} with a URL filter`,
     `whose first ${EXCERPT_CHARS} characters differ`,
