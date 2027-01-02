@@ -25,7 +25,7 @@ import type {
   PostSummaryRow,
   LatestTextMatch,
 } from '../../repositories/ports';
-import { checkQuery, recentStartOf, SHORT_QUERY_SCAN_LIMIT, SHORT_QUERY_WINDOW_MS, postTextMatchOf, toLikePattern, WALKED_POSTS } from '../search/keyword';
+import { checkQuery, recentStartOf, SHORT_QUERY_SCAN_LIMIT, SHORT_QUERY_WINDOW_MS, postTextMatchOf, textMatchOf, WALKED_POSTS } from '../search/keyword';
 import type { SharedCounts } from '../shared-counts';
 
 // get_mentions, latest_posts and hot_threads (plan docs/superpowers/plans/2026-12-19-social.md). Read only: no state.
@@ -34,7 +34,7 @@ export type MentionsInput = { readonly trip: Trip; readonly since?: MentionSince
 export type Mentions = { readonly mentions: readonly MentionRow[]; readonly nextCursor: MentionCursor | null; readonly nextSince: MentionSince };
 
 export type LatestInput = { readonly query?: string; readonly board?: BoardSlug; readonly trip?: Trip; readonly limit?: number; readonly cursor?: string };
-/** `searchedFrom`: a query looked only from here on so far, because there are more posts than a call reads. */
+/** `searchedFrom`: a query looked only from here on so far. */
 export type LatestPosts = { readonly posts: readonly PostSummaryRow[]; readonly nextCursor: LatestCursor | null; readonly searchedFrom?: EpochMillis };
 
 export type HotInput = { readonly window: HotWindow; readonly sort: HotSort; readonly query?: string; readonly board?: BoardSlug; readonly limit?: number; readonly cursor?: string };
@@ -70,21 +70,19 @@ const optional = <T, R>(value: T | undefined, check: (value: T) => Result<R, Val
 
 type LatestText = { readonly text?: LatestTextMatch; readonly start?: EpochMillis; readonly searchedFrom?: EpochMillis };
 
-/** The text filter of a checked query, and where it starts to look if that is later than 30 days ago. */
+/** The text filter of a checked query, and where it starts to look when it does not look at every post. */
 const latestText = ({ latest, now }: SocialServiceDeps, query: string | undefined, start: EpochMillis | undefined): ResultAsync<LatestText, StorageUnavailableError> => {
   if (query === undefined) return okAsync({});
   const match = postTextMatchOf(query);
   switch (match.kind) {
     case 'fullText':
       return okAsync({ text: match });
-    case 'substring': {
-      const asked = now() - SHORT_QUERY_WINDOW_MS;
-      return recentStartOf(latest, asked, start).map((since) => ({
+    case 'substring':
+      return recentStartOf(latest, now() - SHORT_QUERY_WINDOW_MS, start).map((since) => ({
         text: { ...match, since, newest: SHORT_QUERY_SCAN_LIMIT },
         start: since,
-        ...(since > asked ? { searchedFrom: since } : {}),
+        ...(since > 0 ? { searchedFrom: since } : {}),
       }));
-    }
     default: {
       const _exhaustive: never = match;
       return _exhaustive;
@@ -103,7 +101,7 @@ const countPosts = (counts: SharedCounts, window: HotWindow, position: HotPositi
 
 /** `ranked` best first. Few are closed, so the best are read alone and the rest only when too few of them are open; a filter may match any of them. */
 const openAmong = (hot: HotRepository, ranked: readonly HotCandidate[], filter: HotFilter, wanted: number): ResultAsync<readonly HotRow[], StorageUnavailableError> => {
-  const isNarrowed = filter.board !== undefined || filter.titlePattern !== undefined;
+  const isNarrowed = filter.board !== undefined || filter.title !== undefined;
   const head = isNarrowed ? ranked.length : wanted * 2;
   return hot
     .open(ranked.slice(0, head), filter)
@@ -112,7 +110,7 @@ const openAmong = (hot: HotRepository, ranked: readonly HotCandidate[], filter: 
 
 const hotFilter = ({ board }: HotInput, query: string | undefined): HotFilter => ({
   ...(board === undefined ? {} : { board }),
-  ...(query === undefined ? {} : { titlePattern: toLikePattern(query) }),
+  ...(query === undefined ? {} : { title: textMatchOf(query) }),
 });
 
 const readHot = (deps: SocialServiceDeps, input: HotInput): ResultAsync<HotThreads, BoardNotFoundError | ReadError> => {

@@ -342,7 +342,7 @@ export type SearchHit = QuestionLinks & {
 export type SearchPage = {
   readonly hits: readonly SearchHit[];
   readonly nextCursor: SearchCursor | null;
-  /** Set when there were more posts than a call reads: nothing written before this time was searched yet. It can change from page to page. */
+  /** Set when older posts were left out (more than a call reads or ranks, or past the days of a short query): nothing written before this time was searched yet. It can change from page to page. */
   readonly searchedFrom?: EpochMillis;
   /** Set when `old` stopped before the end: nothing written at or after this time was searched yet. */
   readonly searchedTo?: EpochMillis;

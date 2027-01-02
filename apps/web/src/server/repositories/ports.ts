@@ -345,8 +345,8 @@ export type SearchPageQuery = { readonly sort: SearchSort; readonly after?: Sear
 export type UncheckedPost = { readonly seq: number; readonly createdAt: EpochMillis };
 
 /**
- * The first post of the index a page did not look at, in the sort's direction. Of all the posts left, none was written
- * after `createdAt` when the page goes down, or before it when the page goes up.
+ * The first post of the index a page did not look at, or below a full relevance window, in the sort's direction. Of all
+ * the posts left, none was written after `createdAt` when the page goes down, or before it when the page goes up.
  */
 export type StoppedAt = { readonly seq: number; readonly createdAt: EpochMillis };
 
@@ -366,6 +366,8 @@ export interface SearchRepository {
   substringStart(match: SubstringMatch, filter: SearchFilter, posts: number): Storage<EpochMillis | null>;
   /** Which of the given posts (at most 100) are live and pass every filter, in no order; their score is 0. */
   candidates(posts: CandidatePosts, filter: SearchFilter): Storage<readonly SearchRow[]>;
+  /** When the first of all posts was written; null without a post. */
+  oldest(): Storage<EpochMillis | null>;
   /** The live posts of the same thread up to `reach` numbers before and after each hit, without the hit, in the order of `no`. */
   neighbours(hits: readonly PostPlace[], reach: number): Storage<readonly NeighbourRow[]>;
   /** Only of the hits still live. */
@@ -647,6 +649,8 @@ export interface LatestRepository {
   latest(filter: LatestFilter, before: number | undefined, limit: number, walked: number): Storage<LatestRows>;
   /** When the first post past the newest `posts` was written, or null when there are no more than that. */
   recentStart(posts: number): Storage<EpochMillis | null>;
+  /** When the first of all posts was written; null without a post. */
+  oldest(): Storage<EpochMillis | null>;
 }
 
 /** An open thread with its live posts in the window (`count`) and the latest of them (`lastPostedAt`). */
@@ -659,7 +663,7 @@ export type HotRow = {
   readonly count: number;
 };
 
-export type HotFilter = { readonly board?: BoardSlug; readonly titlePattern?: string };
+export type HotFilter = { readonly board?: BoardSlug; readonly title?: TextMatch };
 
 export interface HotRepository {
   /** The open threads (not full, archived or deleted, on a live board) among the counted ones, in no particular order. */

@@ -3,7 +3,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import type { SearchAfter } from '@bot-2ch/domain/cursor';
 import type { BoardSlug, PostNo, ThreadID, Trip } from '@bot-2ch/domain/model';
 import type { SearchFilter, SearchPageQuery } from './ports';
-import { candidatesSQL, candidateStartSQL, fullTextSource, hasURL, recentStartSQL, scanStartSQL, searchSQL, substringSource, uncheckedSQL } from './search-sql';
+import { candidatesSQL, candidateStartSQL, fullTextSource, hasURL, OLDEST_SQL, recentStartSQL, scanStartSQL, searchSQL, substringSource, uncheckedSQL } from './search-sql';
 import { migratedSQLite, rowsOf, seedBoard, seedPost, seedPostAttachment, seedThread } from './sqlite.fixture';
 import type { PostSeed } from './sqlite.fixture';
 
@@ -349,6 +349,11 @@ describe('a short query without dates', () => {
     [7, []],
   ])('finds when the first post past the newest %d was written: %j', (posts, expected) => {
     expect(rowsOf<{ created_at: number }>(db, recentStartSQL(posts)).map((row) => row.created_at)).toEqual(expected);
+  });
+
+  it('finds when the first post was written from the time index', () => {
+    expect(rowsOf<{ created_at: number }>(db, OLDEST_SQL).map((row) => row.created_at)).toEqual([10]);
+    expect(plan(OLDEST_SQL)).toMatch(/SCAN posts USING COVERING INDEX posts_created_idx/);
   });
 
   it('seeks that post instead of counting up to it', () => {

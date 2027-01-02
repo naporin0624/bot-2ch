@@ -7,14 +7,15 @@ import { fromStorage, prepare } from './d1';
 import type { HotFilter, HotRepository, HotRow } from './ports';
 import { allOf, fragment } from './sql';
 import type { Fragment } from './sql';
+import { titleFilter } from './threads-sql';
 
 /** CROSS JOIN: the counted threads drive, so only their rows are read. The domain ranks (`compareHot`, specs/hot-paging.qnt). */
-export const openThreadsSQL = (candidates: readonly HotCandidate[], { board, titlePattern }: HotFilter): Fragment => {
+export const openThreadsSQL = (candidates: readonly HotCandidate[], { board, title }: HotFilter): Fragment => {
   const counted = countedThreads(candidates);
   const where = allOf([
     fragment(`t.deleted_at IS NULL AND t.is_archived = 0 AND t.post_count < ${MAX_POSTS_PER_THREAD} AND b.deleted_at IS NULL`),
     board === undefined ? undefined : fragment('t.board_slug = ?', board),
-    titlePattern === undefined ? undefined : fragment("t.title LIKE ? ESCAPE '\\'", titlePattern),
+    title === undefined ? undefined : titleFilter(title),
   ]);
   return {
     sql:

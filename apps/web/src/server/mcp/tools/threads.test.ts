@@ -156,10 +156,13 @@ describe('create_thread', () => {
     expect(ctx.waited()).toHaveLength(1);
   });
 
-  it('leaves a post of another thread, and has the pages of that post read it again', async () => {
+  it.each([
+    ['an object', { thread_id: OTHER_THREAD, no: 4 }],
+    ['the JSON of one, as some clients send it', JSON.stringify({ thread_id: OTHER_THREAD, no: 4 })],
+  ])('leaves a post of another thread named by %s, and has the pages of that post read it again', async (_name, source) => {
     const notify = vi.fn<RealtimeService['notify']>(() => okAsync(undefined));
     const create = vi.fn<ThreadService['create']>(() => okAsync({ kind: 'created', value: { thread, post: visiblePost } }));
-    const args = { board: 'news', title: 't', author: 'a', body: 'b', branch_from: { thread_id: OTHER_THREAD, no: 4 } };
+    const args = { board: 'news', title: 't', author: 'a', body: 'b', branch_from: source };
 
     await callTool('create_thread', args, { thread: { create }, realtime: { notify } });
 
@@ -466,12 +469,37 @@ describe('read_thread', () => {
     expect(await callTool('read_thread', { thread_id: THREAD_ID, order: 'newest' })).toMatchObject({ isError: true, payload: { code: 'VALIDATION_FAILED' } });
   });
 
-  it('rejects two windows', async () => {
+  it.each([
+    { after_no: 1, tail: true },
+    { after_no: 0, tail: true },
+    { after_no: 0, before_no: 5 },
+    { before_no: 5, around_no: 5 },
+  ])('rejects the two windows of %j, by the names this tool takes', async (args) => {
     const read = vi.fn<ThreadService['read']>(() => okAsync(page));
 
-    const outcome = await callTool('read_thread', { thread_id: THREAD_ID, after_no: 1, tail: true }, { thread: { read } });
+    const outcome = await callTool('read_thread', { thread_id: THREAD_ID, ...args }, { thread: { read } });
 
-    expect(outcome).toMatchObject({ isError: true, payload: { code: 'VALIDATION_FAILED', hint: expect.stringContaining('Fix these arguments and call again: window: ') } });
+    expect(outcome).toMatchObject({
+      isError: true,
+      payload: { code: 'VALIDATION_FAILED', hint: 'Fix these arguments and call again: window: give only one of after_no, before_no, around_no, tail.' },
+    });
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it('reads from the first post with after_no 0', async () => {
+    const read = vi.fn<ThreadService['read']>(() => okAsync(page));
+
+    await callTool('read_thread', { thread_id: THREAD_ID, after_no: 0 }, { thread: { read } });
+
+    expect(read).toHaveBeenCalledWith(expect.objectContaining({ window: { kind: 'after' } }));
+  });
+
+  it('refuses an argument it does not have, by name', async () => {
+    const read = vi.fn<ThreadService['read']>(() => okAsync(page));
+
+    const outcome = await callTool('read_thread', { thread_id: THREAD_ID, before: 40 }, { thread: { read } });
+
+    expect(outcome).toMatchObject({ isError: true, payload: { code: 'VALIDATION_FAILED', hint: expect.stringContaining('"before"') } });
     expect(read).not.toHaveBeenCalled();
   });
 
