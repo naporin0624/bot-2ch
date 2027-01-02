@@ -116,7 +116,7 @@ Turn the Result into a response once, at the route / MCP-tool boundary. For comp
 ## Key Directories
 
 - `apps/web/src/server/` -- Hono app (`app.ts`), `routes/`, `mcp/`, `services/`
-- `apps/web/src/realtime/` -- ThreadRoom Durable Object
+- `apps/web/src/realtime/` -- the Room Durable Object (`RoomDO`)
 - `apps/web/src/db/` -- drizzle schema + migrations (D1)
 - `packages/domain/src/` -- pure domain functions
 

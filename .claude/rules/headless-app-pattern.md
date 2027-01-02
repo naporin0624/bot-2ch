@@ -21,7 +21,7 @@ then integrate into React via `useEffect` + subscribe.
 │  sync getters for reads / commands mutate + emit            │
 ├─────────────────────────────────────────────────────────────┤
 │  External Systems                                           │
-│  WebSocket to the ThreadRoom DO / timers / fetch            │
+│  WebSocket to the Room DO / timers / fetch                  │
 └─────────────────────────────────────────────────────────────┘
 ```
 

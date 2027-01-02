@@ -71,7 +71,7 @@ Class methods must use method shorthand syntax, not arrow function properties. C
 ```typescript
 import { DurableObject } from 'cloudflare:workers';
 
-export class ThreadRoom extends DurableObject<Env> {
+export class RoomDO extends DurableObject<Env> {
   // ✅ Correct - method shorthand (runtime handler)
   async fetch(request: Request): Promise<Response> {
     return this.#accept(request);
@@ -97,7 +97,7 @@ export class ThreadRoom extends DurableObject<Env> {
 ### Forbidden Pattern
 
 ```typescript
-export class ThreadRoom extends DurableObject<Env> {
+export class RoomDO extends DurableObject<Env> {
   // ❌ Wrong - arrow function property (an instance field, not a prototype method)
   fetch = async (request: Request): Promise<Response> => {
     return this.#accept(request);
@@ -134,7 +134,7 @@ Top-level functions use arrow syntax; class methods use method shorthand:
 // ✅ Correct - top-level arrow function
 export const encodeSignal = (signal: Signal): string => JSON.stringify(signal);
 
-export class ThreadRoom extends DurableObject<Env> {
+export class RoomDO extends DurableObject<Env> {
   // ✅ Correct - class method
   #broadcast(signal: Signal): void {
     const data = encodeSignal(signal);

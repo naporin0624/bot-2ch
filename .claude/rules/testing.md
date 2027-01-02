@@ -15,7 +15,7 @@ paths:
 | 2 | D1 リポジトリ、Durable Objects | vitest + `@cloudflare/vitest-plugin` | push gate（server・db・realtime・domain が変わったとき） |
 | 3 | `packages/ui` / `apps/web` の component | vitest browser mode（Playwright） | push gate（ui・features・routes が変わったとき） |
 
-GitHub Actions は fork からの PR と手動実行（workflow_dispatch）でだけ動く。
+GitHub Actions は fork からの PR と手動実行（workflow_dispatch）でだけ動く。例外は Security で、main への push でも動く。
 
 Tests are colocated with the code they test（`naming.md`）。
 
@@ -77,7 +77,7 @@ D1 と DO は `@cloudflare/vitest-plugin` で、本物の workerd の中で測�
 
 - D1 の binding はテストごとに空の DB として渡される。各テスト（または `beforeEach`）で migrations（`drizzle-migration.md`）を当ててから repository を組み立てる
 - repository は D1 binding（drizzle の client）を引数で受ける形にし、テストから注入する
-- `ThreadRoom` DO はテストから stub を取り、WebSocket の accept と broadcast を確かめる
+- `RoomDO` はテストから stub を取り、WebSocket の accept と broadcast を確かめる
 - 設定は `apps/web/vitest.workers.config.ts`、テストは `apps/web/test/workers/**/*.workers.test.ts`。API 名は plugin の README を読んでから書く
 
 ## 3. packages/ui（Vitest browser mode）
