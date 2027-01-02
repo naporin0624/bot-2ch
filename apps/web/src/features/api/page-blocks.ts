@@ -33,6 +33,11 @@ export const loadHome = async (context: LoaderContext, sort: HotSort): Promise<v
   await hot;
 };
 
+/** /hot without a ranking: only the boards to choose from. */
+export const loadBoardChoices = async (context: LoaderContext): Promise<void> => {
+  await warmBlock(context, boardActivityQueryOptions(context.api));
+};
+
 export const loadHot = async (context: LoaderContext, params: HotParams): Promise<void> => {
   const hot = warmBlock(context, hotQueryOptions(context.api, params));
   const activity = warmBlock(context, boardActivityQueryOptions(context.api));
