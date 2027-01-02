@@ -25,10 +25,12 @@
  *   mise exec -- quint run specs/updates-paging.qnt --main=correct --invariant=onlyOwnLeftOut --max-samples 5000 --max-steps 16           # holds
  *   mise exec -- quint run specs/updates-paging.qnt --main=correct --invariant=noOwnThreads --max-samples 5000 --max-steps 16             # holds
  *   mise exec -- quint run specs/updates-paging.qnt --main=correct --invariant=cutHasNews --max-samples 5000 --max-steps 16               # holds
+ *   mise exec -- quint run specs/updates-paging.qnt --main=correct --invariant=leftOutWhole --max-samples 5000 --max-steps 16             # holds
  *   mise exec -- quint run specs/updates-paging.qnt --main=bugCutToMax --invariant=exactlyOnce --max-samples 5000 --max-steps 16          # violated (bug instance)
  *   mise exec -- quint run specs/updates-paging.qnt --main=bugKeepExtraRow --invariant=exactlyOnce --max-samples 5000 --max-steps 16      # violated (bug instance)
  *   mise exec -- quint run specs/updates-paging.qnt --main=bugLeaveOutFirst --invariant=exactlyOnce --max-samples 5000 --max-steps 16     # violated (bug instance: the page looks short, so next_since jumps)
  *   mise exec -- quint run specs/updates-paging.qnt --main=bugCountOwnThreads --invariant=cutHasNews --max-samples 5000 --max-steps 16    # violated (bug instance: an empty answer that says there is more)
+ *   mise exec -- quint run specs/updates-paging.qnt --main=bugLeaveOutPosts --invariant=leftOutWhole --max-samples 5000 --max-steps 16    # violated (bug instance: own posts are missing from a thread somebody else wrote in)
  *   mise exec -- quint run specs/updates-paging.qnt --main=bugSummaryMoves --invariant=exactlyOnce --max-samples 5000 --max-steps 16      # violated (bug instance)
  *   mise exec -- quint run specs/updates-paging.qnt --main=correct --invariant=neverCut --max-samples 5000 --max-steps 16                 # violated by design (witness)
  *   mise exec -- quint run specs/updates-paging.qnt --main=correct --invariant=neverFullPage --max-samples 5000 --max-steps 16            # violated by design (witness)
@@ -46,6 +48,9 @@ module updatesPaging {
   const COUNT_OWN_THREADS: bool
   /** true models a summary that moves the reader to the end of what it counted. */
   const SUMMARY_MOVES: bool
+
+  /** true models leaving out every own post, not only the threads with nothing else. */
+  const LEAVE_OUT_POSTS: bool
 
   type Post = { thread: int, mine: bool }
 
@@ -67,6 +72,9 @@ module updatesPaging {
   /** Ghosts: an answer listed a thread with only own posts under exclude_own; a cut answer had no thread. */
   var ownListed: bool
   var emptyCut: bool
+  /** Ghosts under exclude_own, each of one answer: a post left out of a thread it listed; an own post it listed. */
+  var threadTorn: bool
+  var ownBesideOthers: bool
 
   pure def min(a: int, b: int): int = if (a < b) a else b
   pure def toSet(l: List[int]): Set[int] = l.foldl(Set(), (s, x) => s.union(Set(x)))
@@ -74,7 +82,7 @@ module updatesPaging {
   pure def newsIn(ps: List[Post], own: bool, seqs: List[int]): Set[int] =
     toSet(seqs).filter(q => not(own and ps[q - 1].mine)).map(q => ps[q - 1].thread)
   pure def listed(ps: List[Post], own: bool, seqs: List[int]): List[int] =
-    seqs.select(q => newsIn(ps, own, seqs).contains(ps[q - 1].thread))
+    seqs.select(q => newsIn(ps, own, seqs).contains(ps[q - 1].thread) and not(LEAVE_OUT_POSTS and own and ps[q - 1].mine))
   /** The index of the first row whose prefix spans more than LIMIT threads, or the row count. */
   pure def cutAt(ps: List[Post], own: bool, seqs: List[int]): int =
     seqs.indices().fold(seqs.length(), (end, i) => if (i < end and newsIn(ps, own, seqs.slice(0, i + 1)).size() > LIMIT) i else end)
@@ -100,12 +108,13 @@ module updatesPaging {
 
   action init = all {
     posts' = List(), since' = 0, excludeOwn' = false, delivered' = List(), leftOut' = Set(),
-    cutSeen' = false, fullSeen' = false, ownListed' = false, emptyCut' = false,
+    cutSeen' = false, fullSeen' = false, ownListed' = false, emptyCut' = false, threadTorn' = false, ownBesideOthers' = false,
   }
 
   action unchangedReader = all {
     since' = since, excludeOwn' = excludeOwn, delivered' = delivered, leftOut' = leftOut,
     cutSeen' = cutSeen, fullSeen' = fullSeen, ownListed' = ownListed, emptyCut' = emptyCut,
+    threadTorn' = threadTorn, ownBesideOthers' = ownBesideOthers,
   }
 
   action write = all {
@@ -120,6 +129,7 @@ module updatesPaging {
     nondet asked = Bool.oneOf()
     val own = excludeOwn or asked
     val a = answer(posts, own, since)
+    val threads = toSet(a.rows).map(q => posts[q - 1].thread)
     all {
       since' = a.next,
       excludeOwn' = own,
@@ -127,8 +137,10 @@ module updatesPaging {
       leftOut' = leftOut.union(a.omitted),
       cutSeen' = (cutSeen or a.cut),
       fullSeen' = (fullSeen or a.full),
-      ownListed' = (ownListed or (own and toSet(a.rows).map(q => posts[q - 1].thread) != newsIn(posts, true, a.rows))),
+      ownListed' = (ownListed or (own and threads != newsIn(posts, true, a.rows))),
       emptyCut' = (emptyCut or (a.cut and a.rows.length() == 0)),
+      threadTorn' = (threadTorn or a.omitted.exists(q => threads.contains(posts[q - 1].thread))),
+      ownBesideOthers' = (ownBesideOthers or (own and toSet(a.rows).exists(q => posts[q - 1].mine))),
       posts' = posts,
     }
   }
@@ -139,6 +151,7 @@ module updatesPaging {
     since' = if (SUMMARY_MOVES) answer(posts, excludeOwn, since).next else since,
     excludeOwn' = excludeOwn, delivered' = delivered, leftOut' = leftOut,
     cutSeen' = cutSeen, fullSeen' = fullSeen, ownListed' = ownListed, emptyCut' = emptyCut,
+    threadTorn' = threadTorn, ownBesideOthers' = ownBesideOthers,
   }
 
   action step = any { write, call, summarise }
@@ -149,6 +162,8 @@ module updatesPaging {
   val onlyOwnLeftOut = leftOut.forall(q => posts[q - 1].mine)
   /** Under exclude_own every thread listed has a post by somebody else in that answer. */
   val noOwnThreads = not(ownListed)
+  /** A thread is left out whole: no answer lists a thread without one of its posts there. */
+  val leftOutWhole = not(threadTorn)
   /** An answer cut by the limit always lists a thread. */
   val cutHasNews = not(emptyCut)
 
@@ -156,30 +171,34 @@ module updatesPaging {
   val neverCut = not(cutSeen)
   val neverFullPage = not(fullSeen)
   val neverLeftOut = leftOut == Set()
-  /** Own posts still arrive in a thread where somebody else wrote. */
-  val neverOwnBesideOthers = not(excludeOwn) or delivered.select(q => posts[q - 1].mine).length() == 0
+  /** Under exclude_own an answer still brings own posts, in a thread where somebody else wrote. */
+  val neverOwnBesideOthers = not(ownBesideOthers)
 }
 
 module correct {
-  import updatesPaging(CUT_TO_MAX = false, KEEP_EXTRA_ROW = false, LEAVE_OUT_FIRST = false, COUNT_OWN_THREADS = false, SUMMARY_MOVES = false).*
+  import updatesPaging(CUT_TO_MAX = false, KEEP_EXTRA_ROW = false, LEAVE_OUT_FIRST = false, COUNT_OWN_THREADS = false, LEAVE_OUT_POSTS = false, SUMMARY_MOVES = false).*
 }
 
 module bugCutToMax {
-  import updatesPaging(CUT_TO_MAX = true, KEEP_EXTRA_ROW = false, LEAVE_OUT_FIRST = false, COUNT_OWN_THREADS = false, SUMMARY_MOVES = false).*
+  import updatesPaging(CUT_TO_MAX = true, KEEP_EXTRA_ROW = false, LEAVE_OUT_FIRST = false, COUNT_OWN_THREADS = false, LEAVE_OUT_POSTS = false, SUMMARY_MOVES = false).*
 }
 
 module bugKeepExtraRow {
-  import updatesPaging(CUT_TO_MAX = false, KEEP_EXTRA_ROW = true, LEAVE_OUT_FIRST = false, COUNT_OWN_THREADS = false, SUMMARY_MOVES = false).*
+  import updatesPaging(CUT_TO_MAX = false, KEEP_EXTRA_ROW = true, LEAVE_OUT_FIRST = false, COUNT_OWN_THREADS = false, LEAVE_OUT_POSTS = false, SUMMARY_MOVES = false).*
 }
 
 module bugLeaveOutFirst {
-  import updatesPaging(CUT_TO_MAX = false, KEEP_EXTRA_ROW = false, LEAVE_OUT_FIRST = true, COUNT_OWN_THREADS = false, SUMMARY_MOVES = false).*
+  import updatesPaging(CUT_TO_MAX = false, KEEP_EXTRA_ROW = false, LEAVE_OUT_FIRST = true, COUNT_OWN_THREADS = false, LEAVE_OUT_POSTS = false, SUMMARY_MOVES = false).*
 }
 
 module bugCountOwnThreads {
-  import updatesPaging(CUT_TO_MAX = false, KEEP_EXTRA_ROW = false, LEAVE_OUT_FIRST = false, COUNT_OWN_THREADS = true, SUMMARY_MOVES = false).*
+  import updatesPaging(CUT_TO_MAX = false, KEEP_EXTRA_ROW = false, LEAVE_OUT_FIRST = false, COUNT_OWN_THREADS = true, LEAVE_OUT_POSTS = false, SUMMARY_MOVES = false).*
+}
+
+module bugLeaveOutPosts {
+  import updatesPaging(CUT_TO_MAX = false, KEEP_EXTRA_ROW = false, LEAVE_OUT_FIRST = false, COUNT_OWN_THREADS = false, LEAVE_OUT_POSTS = true, SUMMARY_MOVES = false).*
 }
 
 module bugSummaryMoves {
-  import updatesPaging(CUT_TO_MAX = false, KEEP_EXTRA_ROW = false, LEAVE_OUT_FIRST = false, COUNT_OWN_THREADS = false, SUMMARY_MOVES = true).*
+  import updatesPaging(CUT_TO_MAX = false, KEEP_EXTRA_ROW = false, LEAVE_OUT_FIRST = false, COUNT_OWN_THREADS = false, LEAVE_OUT_POSTS = false, SUMMARY_MOVES = true).*
 }

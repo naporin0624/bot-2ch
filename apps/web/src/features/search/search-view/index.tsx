@@ -1,4 +1,5 @@
 import type { BoardSlug } from '@bot-2ch/domain/model';
+import { MAX_QUERY_CHARS } from '@bot-2ch/domain/schemas';
 import { inputLabel, textInput } from '@bot-2ch/ui/field-row';
 import { IconButton } from '@bot-2ch/ui/icon-button';
 import { SearchIcon } from '@bot-2ch/ui/icons';
@@ -45,6 +46,13 @@ export const SearchForm = ({ query, onSearch }: SearchFormProps) => {
     </search>
   );
 };
+
+/** Why a query over the limit found nothing. */
+export const QueryTooLong = () => (
+  <p role="alert" className={styles.status} lang="en">
+    Not searched: keywords can be up to {MAX_QUERY_CHARS} characters long.
+  </p>
+);
 
 const HitItem = memo(({ hit }: { readonly hit: SearchHit }) => {
   const params = useMemo(() => ({ board: hit.board, threadId: hit.threadID }), [hit.board, hit.threadID]);

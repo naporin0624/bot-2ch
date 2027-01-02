@@ -81,6 +81,7 @@ export const tableRoot = css({
   marginTop: '2',
   maxWidth: 'full',
   overflowX: 'auto',
+  ringInset: 'accent',
 });
 
 export const table = css({

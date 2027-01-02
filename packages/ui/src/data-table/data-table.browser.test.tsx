@@ -60,4 +60,18 @@ describe('DataTable', () => {
     expect(getComputedStyle(box).outlineOffset).toBe('-2px');
     expect(getComputedStyle(box, '::after').content).toBe('none');
   });
+
+  it('scrolls sideways with the arrow keys once focused', async () => {
+    await page.viewport(390, 800);
+    await render(<DataTable title="広い表" columns={wide} rows={[wide.map((_, i) => i)]} />);
+    const box = page.getByRole('region', { name: '広い表' }).element();
+    await userEvent.tab();
+    expect(document.activeElement).toBe(box);
+    // Chromium scrolls a focused box by itself and WebKit does not: only a handled key shows that both do.
+    const handled: boolean[] = [];
+    window.addEventListener('keydown', (event) => handled.push(event.defaultPrevented), { once: true });
+    await userEvent.keyboard('{ArrowRight}');
+    await expect.poll(() => box.scrollLeft).toBeGreaterThan(0);
+    await expect.poll(() => handled).toEqual([true]);
+  });
 });

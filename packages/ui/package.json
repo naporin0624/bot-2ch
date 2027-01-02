@@ -81,6 +81,7 @@
     "./preset": "./dist/preset.js",
     "./progress": "./dist/progress/index.js",
     "./scatter-chart": "./dist/scatter-chart/index.js",
+    "./scroll-box": "./dist/scroll-box/index.js",
     "./select-field": "./dist/select-field/index.js",
     "./sequence-chart": "./dist/sequence-chart/index.js",
     "./splash": "./dist/splash/index.js",

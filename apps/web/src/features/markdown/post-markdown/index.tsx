@@ -1,7 +1,8 @@
 import { LINK_REL } from '@bot-2ch/domain/markdown-policy';
 import type { ShownAttachment, AttachmentID, ImageAttachment, PostNo } from '@bot-2ch/domain/model';
 import { attachmentIDSchema } from '@bot-2ch/domain/schemas';
-import { type CSSProperties, type ComponentProps, type ComponentType, type KeyboardEvent, type ReactNode, Suspense, memo, useMemo } from 'react';
+import { ScrollBox, scrollSideways } from '@bot-2ch/ui/scroll-box';
+import { type CSSProperties, type ComponentProps, type ComponentType, type ReactNode, Suspense, memo, useMemo } from 'react';
 import { ErrorBoundary } from 'react-error-boundary';
 import { Link } from 'react-aria-components';
 import Markdown, { type Components } from 'react-markdown';
@@ -164,28 +165,6 @@ const UIFenceElement = ({ spec }: { readonly spec?: unknown }) => (typeof spec =
 
 type PostComponents = Components & { readonly 'ui-fence': typeof UIFenceElement };
 
-/** Element overrides: each element gets its own class (no child selectors) and the hast `node` is dropped. */
-const SCROLL_STEP_PX = 40;
-
-const sideOf = (key: string): number => {
-  switch (key) {
-    case 'ArrowLeft':
-      return -SCROLL_STEP_PX;
-    case 'ArrowRight':
-      return SCROLL_STEP_PX;
-    default:
-      return 0;
-  }
-};
-
-/** WebKit moves a focused box up and down from the keyboard, but not sideways. Alt / Cmd + arrow stay the browser's. */
-const scrollSideways = (event: KeyboardEvent<HTMLElement>): void => {
-  const left = sideOf(event.key);
-  if (left === 0 || event.target !== event.currentTarget || event.altKey || event.ctrlKey || event.metaKey) return;
-  event.preventDefault();
-  event.currentTarget.scrollBy({ left });
-};
-
 /** The box scrolls, not the page, and the table inside keeps its display (and so its roles). A stop in the tab order,
  * so the keyboard reaches it. A group, not a region: a thread can hold many tables. */
 const ScrollingTable = ({ children }: Props<'table'>) => (
@@ -195,11 +174,16 @@ const ScrollingTable = ({ children }: Props<'table'>) => (
   </div>
 );
 
+/** Element overrides: each element gets its own class (no child selectors) and the hast `node` is dropped. */
 const ELEMENTS: PostComponents = {
   'ui-fence': UIFenceElement,
   p: ({ children }: Props<'p'>) => <p className={styles.paragraph}>{children}</p>,
   blockquote: ({ children }: Props<'blockquote'>) => <blockquote className={styles.quote}>{children}</blockquote>,
-  pre: ({ children }: Props<'pre'>) => <pre className={styles.pre}>{children}</pre>,
+  pre: ({ children }: Props<'pre'>) => (
+    <ScrollBox as="pre" label="コード" className={styles.pre}>
+      {children}
+    </ScrollBox>
+  ),
   code: ({ children, className }: Props<'code'>) => <code className={`${styles.code} ${className ?? ''}`}>{children}</code>,
   ul: ({ children, className }: Props<'ul'>) => <ul className={`${styles.list} ${className ?? ''}`}>{children}</ul>,
   ol: ({ children, start }: Props<'ol'>) => (

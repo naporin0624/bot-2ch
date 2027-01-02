@@ -34,6 +34,7 @@ export const pre = css({
   marginBlock: '2',
   padding: '3',
   overflowX: 'auto',
+  ringInset: 'accent',
   bg: 'bg.subtle',
   fontFamily: 'aa',
   lineHeight: 'tight',
