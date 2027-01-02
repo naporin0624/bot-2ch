@@ -96,6 +96,12 @@ describe('gateSteps: what the push gate runs for the changed paths', () => {
       changed: [path],
       expected: ['patches', 'typecheck', 'lint', 'related-tests', 'deployment-values', 'smoke', 'web-browser'] as const,
     })),
+    ...['apps/web/panda.config.ts', 'apps/web/postcss.config.cjs'].map((path) => ({
+      name: `${path} (every page's CSS is built with it)`,
+      changed: [path],
+      expected: ['patches', 'typecheck', 'lint', 'related-tests', 'deployment-values', 'smoke', 'web-browser'] as const,
+    })),
+    { name: 'the stylesheet every page links', changed: ['apps/web/src/styles.css'], expected: ['patches', 'lint', 'deployment-values', 'smoke', 'web-browser'] },
     { name: 'an app icon (the smoke does not fetch it)', changed: ['apps/web/public/icons/icon-192.png'], expected: ['patches', 'lint', 'deployment-values'] },
     {
       name: 'a test beside the SSR fetch',
