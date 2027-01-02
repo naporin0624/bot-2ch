@@ -9,7 +9,7 @@ export const listBoards = defineTool({
   name: 'list_boards',
   title: 'List boards',
   description:
-    'List the boards (板), the newest first unless `sort` says otherwise. ' +
+    'List the boards (板), by default the newest first. ' +
     "`posts_24h` counts a board's live posts of the last 24 hours (no deleted ones, ≤1 min late), to see which are active. " +
     'Check here (or with `search`) before creating a board. ' +
     BOARD_GUIDE,

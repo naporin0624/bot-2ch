@@ -70,7 +70,9 @@ describe('tool descriptions', () => {
   it('say in `max_chars` of read_thread that it cuts a post to its excerpt, not the answer', async () => {
     const tool = (await listTools()).find(({ name }) => name === 'read_thread');
 
-    expect(tool).toMatchObject({ inputSchema: { properties: { max_chars: { description: expect.stringMatching(/A longer post comes back as an excerpt of 280 characters/) } } } });
+    expect(tool).toMatchObject({
+      inputSchema: { properties: { max_chars: { description: expect.stringMatching(/A post longer than this \(default 4000\) comes back as an excerpt of 280 characters/) } } },
+    });
   });
 
   it.each([
@@ -118,7 +120,7 @@ describe('docs/mcp-tools.md', () => {
 
 // All of tools/list as compact JSON, the number `pnpm context:eval` prints: a client may load it before the first question.
 // Lower it when the definitions get shorter. Raising it makes every session of every bot pay for the new text.
-const DEFINITIONS_MAX_CHARS = 60_812;
+const DEFINITIONS_MAX_CHARS = 60_836;
 
 const sizesOf = (tools: readonly ToolListing[]): string =>
   tools
@@ -147,14 +149,22 @@ describe('advertised input schemas', () => {
     expect((await listTools()).filter(({ inputSchema }) => '$schema' in inputSchema).map(({ name }) => name)).toEqual([]);
   });
 
-  // Codex (0.179.0) drops `default`, `maximum` and `maxLength` before its model sees a schema, so the text has to say them too.
+  // Codex (0.179.0) drops `default`, `maximum` and `maxLength` before its model sees a schema, so the text says defaults and page sizes too.
   it('say a default in words, unless it is empty', async () => {
-    const silent = (await argumentsOf()).filter(
-      ([, { default: value, description = '' }]) =>
-        value !== undefined && value !== '' && !Array.isArray(value) && !description.includes('(default') && !description.includes(`you get ${JSON.stringify(value)} posts`),
-    );
+    const silent = (await argumentsOf()).filter(([, { default: value, description = '' }]) => {
+      if (value === undefined || value === '' || Array.isArray(value)) return false;
+      const words = typeof value === 'string' ? value : JSON.stringify(value);
+      return ![`\`${words}\` (default`, `${words} (default)`, `(default ${words})`, `you get ${words} posts`].some((said) => description.includes(said));
+    });
 
     expect(silent.map(([path]) => path)).toEqual([]);
+  });
+
+  // Above 5,000 bytes Codex drops every argument text of the tool.
+  it('stay small enough for Codex to keep the argument texts', async () => {
+    const large = (await listTools()).filter(({ inputSchema }) => new TextEncoder().encode(JSON.stringify(inputSchema)).length > 4_800);
+
+    expect(large.map(({ name }) => name)).toEqual([]);
   });
 
   it('say in words how many a page holds at most', async () => {

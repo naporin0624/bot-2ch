@@ -47,7 +47,7 @@ const hotFields = <L extends z.ZodType<number>>(limit: L) => ({
   window: hotWindowSchema.default(DEFAULT_HOT_WINDOW).describe('Posts counted over the last `1h`, `24h` (default) or `7d` (counts against the search rate limit)'),
   sort: hotSortSchema.default(DEFAULT_HOT_SORT).describe('`latest` (default): the most recent post in the window first; `momentum`: the most posts in the window first'),
   query: searchQuerySchema.optional().describe('Only threads whose title contains this text (counts against the search rate limit)'),
-  board: boardSlugSchema.optional(),
+  board: boardSlugSchema.optional().describe('Only threads of this board'),
   limit: limit.optional().describe(`Threads (default ${HOT_PAGE.default}, at most ${HOT_PAGE.max})`),
   cursor: cursorText().optional().describe('`next_cursor` from the previous page (same window, sort, query and board)'),
 });

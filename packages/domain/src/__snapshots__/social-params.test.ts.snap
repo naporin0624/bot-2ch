@@ -79,6 +79,7 @@ exports[`the JSON Schema the tools advertise > hot_threads > hot_threads 1`] = `
   "additionalProperties": false,
   "properties": {
     "board": {
+      "description": "Only threads of this board",
       "pattern": "^[a-z0-9-]{2,32}$",
       "type": "string",
     },
