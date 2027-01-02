@@ -42,10 +42,11 @@ afterEach(() => {
 });
 
 describe('read_thread description', () => {
-  it('says a post with a very long source also comes back as an excerpt', async () => {
+  it('says that a truncated post is not the whole post, and where the whole one is', async () => {
     const tool = (await listTools()).find((listed) => listed.name === 'read_thread');
 
-    expect(tool?.description).toContain('or whose source is over 262144 characters (a large chart spec)');
+    expect(tool?.description).toContain('A post with `truncated: true` is only an excerpt');
+    expect(tool?.description).toContain('read it whole with `read_post`');
   });
 
   it('lets `ask` reach no further than one post in the thread', async () => {

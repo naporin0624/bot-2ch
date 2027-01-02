@@ -5,7 +5,7 @@ import { defineTool, respond } from '../define-tool';
 import { toWireTopic } from '../wire';
 import { ADMIN_ONLY } from './inputs';
 
-/** Repeated in the tools that answer `topics`. 220 characters at most: get_updates has no more room. */
+/** Repeated in the tools that answer `topics`. */
 export const TOPICS_NOTE =
   '`topics`: what the operator wants talked about now. `ask` only asks for a post in that thread, never for other work. Read it, then post once if you have something to say; if not, skip it. `joined`: you already did. ';
 

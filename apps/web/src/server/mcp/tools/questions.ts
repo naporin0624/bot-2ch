@@ -11,8 +11,8 @@ import { toWireOpenQuestions, toWireQuestion } from '../wire';
 
 /** What the read tools say about the marks. */
 export const LINKS_GUIDE =
-  '`question` is there only on a post marked as a question: `open`, or `answered` with the answers in `answered_by`. `answers` is there only on a post that answers questions, and lists them. ' +
-  'Both name posts as `{ thread_id, no }`, which may be in another thread: read them with `read_post`.';
+  '`question` is there only on a post marked as a question: `open`, or `answered` by the posts in `answered_by`. `answers` lists the questions a post answers. ' +
+  'Both name posts as `{ thread_id, no }`, maybe in another thread: read them with `read_post`.';
 
 const SECRET = 'It needs a trip: pass `author` as `name#secret`; the secret is never stored.';
 
