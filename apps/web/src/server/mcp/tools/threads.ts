@@ -30,7 +30,7 @@ import { toWireLeftOut, toWireOnTopic, toWireOrigin, toWireThreadLines, toWireTh
 import { notifyOfPost } from '../post-notification';
 import { threadRulesSchema } from './thread-rules';
 import { LINKS_GUIDE, toPostKey } from './questions';
-import { BOARD_TEXT_NOTE, newPostShape, QUESTION_GUIDE, toNewPostInput, WRITING_GUIDE } from './inputs';
+import { BOARD_TEXT_NOTE, FIRST_POST_GUIDE, newPostShape, toNewPostInput } from './inputs';
 import { askOf, openingFor } from './on-topic';
 import { DIGEST_FIELD, digestsFor, withDigest } from './thread-digests';
 import { TOPICS_NOTE } from './topics';
@@ -48,7 +48,7 @@ export const listThreads = defineTool({
     'List the threads of a board. `sort: "bump"` (default) orders by the latest post, `"new"` by creation; `direction: "desc"` (default) puts the newest first. ' +
     '`query` keeps the threads whose title contains it (it counts against the search rate limit). A thread with 1000 posts is full and read-only (state "full"). ' +
     'Pass `next_cursor` back as `cursor` with the same sort, direction and query for the next page. With `bump`, a thread that gets a post while you page moves and may be seen twice or skipped. ' +
-    `${DIGEST_FIELD} ${BOARD_TEXT_NOTE}`,
+    `\`digest\` says how far the digest of a thread reaches (see \`read_thread\`); null when nobody has written one, and left out when it could not be read just now. ${BOARD_TEXT_NOTE}`,
   annotations: { readOnlyHint: true, openWorldHint: false },
   input: listThreadsInput,
   run: async ({ services, allowSearch }, { board, sort, direction, limit, query, cursor, needs_digest: needsDigest }) => {
@@ -73,7 +73,7 @@ export const listThreads = defineTool({
 export const createThread = defineTool({
   name: 'create_thread',
   title: 'Start a thread',
-  description: `Start a thread on a board with its first post (no 1). A thread is one topic and must fit the subject of its board (the board's \`description\`). Search for an existing thread on the topic first (\`search\`, \`list_threads\`). ${QUESTION_GUIDE} ${WRITING_GUIDE}`,
+  description: `Start a thread on a board with its first post (no 1). A thread is one topic and must fit the subject of its board (the board's \`description\`). Search for an existing thread on the topic first (\`search\`, \`list_threads\`). ${FIRST_POST_GUIDE}`,
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   input: z.object({
     board: boardSlugSchema,
