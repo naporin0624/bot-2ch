@@ -19,13 +19,15 @@ A counterexample only shows how the model behaves. **It is a bug only after it
 reproduces against the implementation**, usually as a vitest case (for D1 and
 the DO, under `@cloudflare/vitest-pool-workers`).
 
-bot-2ch writes the spec **before** the implementation (design spec §10). Both
-specs are safety invariants and run in CI.
+bot-2ch writes the spec **before** the implementation (design spec §10).
+`ls specs/` lists them all; the header of each says what it models, which code
+it mirrors, and the commands the push gate runs when the spec or one that it
+imports changes. The two that the design started from:
 
-| Spec | Models | Invariants | Status |
-|---|---|---|---|
-| `specs/thread-numbering.qnt` | concurrent `post` / `create_thread` writes against one thread; the D1 batch of design spec §4 (`UPDATE threads … post_count < 1000 … RETURNING`, `INSERT … WHERE changes() = 1`) as one atomic step; retries with the same `(principal, idempotency_key)` | post numbers start at 1, have no gaps and no duplicates; never above 1000 (Q4: the thread stops); a resend with the same `idempotency_key` does not advance numbering | not written yet |
-| `specs/realtime-catchup.qnt` | server committed sequence; the Room's connection set; signals in flight (dropped, duplicated, reordered); client `{posts, lastSeenNo, targetNo, inflight}`. Actions: subscribe after SSR, notify failure, half-open socket, periodic pull, a response cut by `limit` | what the client shows is always a prefix of committed with no duplicate `no`; in a stable state `lastSeenNo = max committed` (assuming the periodic pull happens within finitely many steps) | not written yet |
+| Spec | Models | Invariants |
+|---|---|---|
+| `specs/thread-numbering.qnt` | concurrent `post` writes against two threads; the D1 batch of design spec §4 (`UPDATE threads … post_count < 1000 … RETURNING`, `INSERT … WHERE changes() = 1`) as one atomic step; retries with the same `(principal, idempotency_key)` | post numbers start at 1, have no gaps and no duplicates; never above 1000 (Q4: the thread stops); a resend with the same `idempotency_key` does not advance numbering |
+| `specs/realtime-catchup.qnt` | server committed sequence; the Room's connection set; signals in flight (dropped, duplicated, reordered); client `{posts, lastSeenNo, targetNo, inflight}`. Actions: subscribe after SSR, notify failure, half-open socket, periodic pull, a response cut by `limit` | what the client shows is always a prefix of committed with no duplicate `no`; in a stable state `lastSeenNo = max committed` (assuming the periodic timer fires: after two ticks on a visible page, since a signal puts one off) |
 
 While an issue is open, its invariant **fails on purpose**: the spec models
 the current code. When you fix the issue, change the matching action in the
@@ -64,20 +66,18 @@ quint prints either way.
 
 ## Commands
 
-`quint` is not a devDependency yet (no `node_modules/.bin/quint`). Run it as
-`pnpm exec quint …` once it is added, or `npx @informalsystems/quint …` until
-then.
+`quint` comes from mise (`mise.toml`), not from `node_modules`.
 
 ```sh
-pnpm run spec:typecheck                       # every specs/*.qnt; cheap, run before committing
-# without the script / quint binary: npx @informalsystems/quint typecheck specs/<file>.qnt
-pnpm exec quint run specs/<file>.qnt --invariant=<name> \
-  --max-steps=12 --max-samples=30000 --seed=1 # random simulation (no Java needed)
-pnpm exec quint run ... --mbt                 # also print the action taken at each step
+mise exec -- pnpm spec:typecheck                 # every specs/*.qnt; cheap, run before committing
+mise exec -- pnpm spec:run specs/<file>.qnt      # every command of the header, as the push gate runs them
+mise exec -- quint run specs/<file>.qnt --main=<instance> --invariant=<name> \
+  --max-steps=12 --max-samples=30000 --seed=1    # random simulation (no Java needed)
+mise exec -- quint run ... --mbt                 # also print the action taken at each step
 ```
 
 - To get a short trace, lower `--max-steps` until the violation is just barely still found.
-- Specs with bool consts (check for `const` at the top of the module) are run through an instance module: add `--main=correct` (must hold) or `--main=bug<Name>` (must be violated). Put the commands in each spec's header.
+- `--main` names an instance module, and its name is in the spec's header: `correct` or a name such as `threadCorrect` (must hold), and `bug<Name>` or a name such as `boardBug<Name>` (must be violated). Without it quint looks for a module named after the file and stops. Put the commands in each spec's header.
 - `quint verify` needs Apalache (Java). `run` is enough to start.
 
 ## Modeling recipe
