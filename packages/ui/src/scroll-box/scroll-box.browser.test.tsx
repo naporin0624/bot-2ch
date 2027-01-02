@@ -37,6 +37,18 @@ describe('ScrollBox', () => {
     await expect.poll(() => group.element().scrollLeft).toBe(0);
   });
 
+  it('leaves Shift and an arrow to the text selection', async () => {
+    await render(<Sample text={'word '.repeat(400)} />);
+    const group = page.getByRole('group', { name: 'コード' });
+    await expect.element(group).toBeVisible();
+    await userEvent.dblClick(group, { position: { x: 10, y: 8 } });
+    const before = String(getSelection()).length;
+    expect(before).toBeGreaterThan(0);
+    await userEvent.keyboard('{Shift>}{ArrowRight}{ArrowRight}{ArrowRight}{/Shift}');
+    expect(String(getSelection()).length).toBeGreaterThan(before);
+    expect(group.element().scrollLeft).toBe(0);
+  });
+
   it('becomes a stop when its content grows without a taller box, and stops being one when it shrinks', async () => {
     const { rerender } = await render(<Sample text="short" />);
     await rerender(<Sample text={'x'.repeat(2000)} />);

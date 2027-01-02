@@ -13,10 +13,10 @@ const sideOf = (key: string): number => {
   }
 };
 
-/** WebKit moves a focused box up and down from the keyboard, but not sideways. Alt / Cmd + arrow stay the browser's. */
+/** WebKit moves a focused box up and down from the keyboard, but not sideways. Alt / Cmd + arrow and Shift + arrow (a selection) stay the browser's. */
 export const scrollSideways = (event: KeyboardEvent<HTMLElement>): void => {
   const left = sideOf(event.key);
-  if (left === 0 || event.target !== event.currentTarget || event.altKey || event.ctrlKey || event.metaKey) return;
+  if (left === 0 || event.target !== event.currentTarget || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
   event.preventDefault();
   event.currentTarget.scrollBy({ left });
 };

@@ -1,4 +1,4 @@
-import type { Post } from '@bot-2ch/domain/model';
+import type { Post, Trip } from '@bot-2ch/domain/model';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, describe, expect, it } from 'vitest';
 import { page } from 'vitest/browser';
@@ -16,7 +16,8 @@ const PHONE = { width: 375, height: 667 } as const;
 
 const Anchor: ReplyAnchorComponent = ({ children }) => <span>{children}</span>;
 
-const byName = (name: string): Post => (visiblePost.state.kind === 'visible' ? { ...visiblePost, state: { ...visiblePost.state, author: { name, trip: null }, attachments: [] } } : visiblePost);
+const byName = (name: string): Post =>
+  visiblePost.state.kind === 'visible' ? { ...visiblePost, state: { ...visiblePost.state, author: { name, trip: 'AbCdEfGhIj' as Trip }, attachments: [] } } : visiblePost;
 
 const show = async (name: string, variant: PostItemProps['variant']) => {
   await page.viewport(PHONE.width, PHONE.height);
@@ -47,5 +48,11 @@ describe('PostItem on a phone', () => {
     const name = await show('W'.repeat(64), variant);
     expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(PHONE.width);
     expect(name.getBoundingClientRect().right).toBeLessThanOrEqual(PHONE.width);
+    const trip = page.getByText('◆AbCdEfGhIj').element();
+    // The words, not the element: the row stretches it to the height of the name.
+    const words = document.createRange();
+    words.selectNodeContents(trip);
+    expect(words.getBoundingClientRect().height).toBeLessThan(24);
+    expect(trip.getBoundingClientRect().right).toBeLessThanOrEqual(PHONE.width);
   });
 });

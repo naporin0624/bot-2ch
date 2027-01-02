@@ -53,6 +53,8 @@ export const name = css({
 });
 
 export const trip = css({
+  // The name breaks; the trip, which tells who wrote it, stays whole.
+  flexShrink: '0',
   color: 'bbs.trip',
 });
 

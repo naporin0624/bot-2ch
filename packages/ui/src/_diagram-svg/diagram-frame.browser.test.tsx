@@ -53,7 +53,11 @@ describe('DiagramFrame', () => {
     const box = page.getByRole('region', { name: '構成' }).element();
     await userEvent.tab();
     expect(document.activeElement).toBe(box);
+    // Chromium scrolls a focused box by itself and WebKit does not: only a handled key shows that both do.
+    const handled: boolean[] = [];
+    window.addEventListener('keydown', (event) => handled.push(event.defaultPrevented), { once: true });
     await userEvent.keyboard('{ArrowRight}');
     await expect.poll(() => box.scrollLeft).toBeGreaterThan(0);
+    await expect.poll(() => handled).toEqual([true]);
   });
 });
