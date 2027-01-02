@@ -226,6 +226,15 @@ describe('ShareControl in the thread header', () => {
     await expect.element(item('スレを削除')).toHaveFocus();
   });
 
+  /**
+   * The closed menu gives the focus back in a frame of its own, and takes the turn of a dialog closed before that
+   * frame came. Frames run in the order they were asked for, so one asked for after the menu has gone comes later.
+   */
+  const menuSettled = async (): Promise<void> => {
+    await expect.element(browser.getByRole('menu')).not.toBeInTheDocument();
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+  };
+
   /** Holds back the animation frames, in which react-aria gives the focus back, until the returned call. */
   const holdFrames = (): (() => void) => {
     let held: readonly FrameRequestCallback[] = [];
@@ -243,6 +252,7 @@ describe('ShareControl in the thread header', () => {
     const answer = await setupChecked(LINK, null);
     await choose('公開をやめる');
     await expect.element(browser.getByRole('button', { name: 'キャンセル' })).toHaveFocus();
+    await menuSettled();
     const button = menuButton().element();
     let isPublicAtFocus: readonly boolean[] = [];
     button.addEventListener('focus', () => {
