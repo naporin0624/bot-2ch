@@ -14,6 +14,8 @@
  *   Reopen                       <-> question.reopen: one UPDATE of the links it names, by the trip of the question only
  *   answeredBy                   <-> `answered_by` of a read; listed <-> list_open_questions
  *   hasRoom                      <-> fewer than MAX_LIVE_ANSWERS live answers (domain limits.ts), counted inside the write
+ *                                    the like cap on the questions one post answers sits in the same INSERT; with one
+ *                                    question here it is pinned in questions-sql.test.ts
  *   Gone                         <-> the post, its thread or its board was deleted (never undone)
  *
  * Commands (from the repo root, MISE_EXEC_AUTO_INSTALL=0):

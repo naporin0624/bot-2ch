@@ -2,7 +2,7 @@ import { err, ok } from 'neverthrow';
 import type { Result } from 'neverthrow';
 import { z } from 'zod';
 import { ValidationError } from './errors';
-import { MAX_LIVE_ANSWERS } from './limits';
+import { MAX_ANSWERED_QUESTIONS, MAX_LIVE_ANSWERS } from './limits';
 import type { PostNo, PostRef, QuestionLinks, QuestionState, ThreadID, Trip } from './model';
 import { limitSchema } from './read-params';
 import type { PageBounds } from './read-params';
@@ -12,8 +12,8 @@ import { authorSchema, boardSlugSchema, postNoSchema, threadIDSchema } from './s
 
 export type PostKey = { readonly threadID: ThreadID; readonly no: PostNo };
 
-/** A post that exists, as it is stored now. `live`: neither it nor its thread or board was deleted. `answers`: how many live answers it has. */
-export type PostFact = PostKey & { readonly trip: Trip | null; readonly question: boolean; readonly live: boolean; readonly answers: number };
+/** A post that exists, as it is stored now. `live`: neither it nor its thread or board was deleted. `answers`: how many live answers it has. `answerOf`: how many questions it was linked to as an answer. */
+export type PostFact = PostKey & { readonly trip: Trip | null; readonly question: boolean; readonly live: boolean; readonly answers: number; readonly answerOf: number };
 
 /** A post linked to a question as its answer. */
 export type AnswerLink = PostKey & { readonly rejected: boolean };
@@ -54,8 +54,12 @@ export const checkAnswers = (trip: Trip | null, questions: readonly PostKey[], f
 
 const linkable = (question: PostKey, answer: PostKey, facts: readonly PostFact[], links: readonly AnswerLink[]): Result<unknown, string> => {
   if (samePost(question, answer)) return err('a post cannot answer itself');
-  const rejected = links.some((link) => samePost(link, answer) && link.rejected);
-  return factOf(answer, facts).andThen((fact) => (rejected ? err(`the asker rejected ${nameOf(answer)} as an answer: write a new post with \`answers\`, or link another one`) : ok(fact)));
+  const linked = links.find((link) => samePost(link, answer));
+  return factOf(answer, facts).andThen((fact) => {
+    if (linked?.rejected === true) return err(`the asker rejected ${nameOf(answer)} as an answer: write a new post with \`answers\`, or link another one`);
+    if (linked === undefined && fact.answerOf >= MAX_ANSWERED_QUESTIONS) return err(`${nameOf(answer)} is linked to ${MAX_ANSWERED_QUESTIONS} questions already, the most a post can answer`);
+    return ok(fact);
+  });
 };
 
 /** Linking an existing post, by the facts after the write: a link that is there needs no room. A rejected answer stays rejected. */

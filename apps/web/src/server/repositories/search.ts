@@ -6,18 +6,18 @@ import { correctedByIn, correctionsStatement } from './corrections';
 import type { DB } from './d1';
 import { fromStorage, prepare } from './d1';
 import { hitTextsSQL } from './hit-texts-sql';
-import type { ChangeRow, FoundRows, HitText, NeighbourRow, SearchPageQuery, SearchRepository, SearchRow, UncheckedPost, UpdatesFrom, UpdatesRepository } from './ports';
+import type { ChangeRow, FoundRows, HitText, NeighbourRow, SearchPageQuery, SearchRepository, SearchRow, StoppedAt, UncheckedPost, UpdatesFrom, UpdatesRepository } from './ports';
 import { toMentionRow } from './mentions';
 import type { MentionDBRow } from './mentions';
 import { neighboursSQL } from './neighbours-sql';
 import { questionLinksIn, questionLinksStatement } from './questions';
-import { candidatesSQL, candidateStartSQL, fullTextSource, recentStartSQL, scanStartSQL, searchSQL, substringSource, leavesUnchecked, uncheckedSQL } from './search-sql';
-import type { Source } from './search-sql';
+import { candidatesSQL, candidateStartSQL, fullTextSource, OLDEST_SQL, recentStartSQL, scanStartSQL, searchSQL, substringSource, leavesUnchecked, uncheckedSQL } from './search-sql';
+import type { RankedBounds, Source } from './search-sql';
 import type { Fragment } from './sql';
-import { isRow, stoppedIn } from './walk-sql';
+import { isRow, latestTimeUpToSQL, stoppedIn, TIME_MARGIN } from './walk-sql';
 import type { StopRow } from './walk-sql';
 
-type HitRow = {
+type HitRow = RankedBounds & {
   readonly seq: number;
   readonly thread_id: string;
   readonly board_slug: string;
@@ -72,22 +72,30 @@ const uncheckedOf = ([row]: readonly UncheckedRow[]): UncheckedPost | null => (r
 export const createSearchRepository = (db: DB): SearchRepository => {
   const d1 = db.$client;
   const statementOf = ({ sql, binds }: Fragment) => prepare(d1, sql, binds);
+  const startOf = ({ sql, binds }: Fragment) => fromStorage(prepare(d1, sql, binds).first<{ readonly created_at: number | null }>()).map((row) => row?.created_at ?? null);
+  /** A ranking whose window is full stops below the oldest post it ranked. A post keeps its time, so this may be read later. */
+  const belowWindow = ([first]: readonly HitRow[], page: SearchPageQuery): ResultAsync<StoppedAt | null, StorageUnavailableError> => {
+    const seq = (first?.lowest ?? 0) - 1;
+    if (seq < 1 || page.after?.kind === 'score') return okAsync(null);
+    return startOf(latestTimeUpToSQL(seq)).map((createdAt) => (createdAt === null ? null : { seq, createdAt }));
+  };
   /** With a text check, one batch: a write between the two reads would move the post they part at. */
   const run = (source: Source, page: SearchPageQuery): ResultAsync<FoundRows, StorageUnavailableError> => {
     const statements = [searchSQL(source, page), ...(leavesUnchecked(source, page) ? [uncheckedSQL(source, page)] : [])].map(statementOf);
     return fromStorage(d1.batch<unknown>(statements)).andThen(([hits, unchecked]) => {
       const found = (hits?.results ?? []) as readonly (HitRow | StopRow)[];
-      return withLinks(d1, found.filter(isRow).slice(0, page.limit).map(toHit)).map((rows) => ({
-        rows,
-        unchecked: uncheckedOf((unchecked?.results ?? []) as readonly UncheckedRow[]),
-        stopped: stoppedIn(found),
-      }));
+      const rowsFound = found.filter(isRow);
+      const stop = stoppedIn(found);
+      const stopRead = stop === null ? belowWindow(rowsFound, page) : okAsync(stop);
+      return withLinks(d1, rowsFound.slice(0, page.limit).map(toHit)).andThen((rows) =>
+        stopRead.map((stopped) => ({ rows, unchecked: uncheckedOf((unchecked?.results ?? []) as readonly UncheckedRow[]), stopped })),
+      );
     });
   };
-  const startOf = ({ sql, binds }: Fragment) => fromStorage(prepare(d1, sql, binds).first<{ readonly created_at: number }>()).map((row) => row?.created_at ?? null);
   return {
     scanStart: (range, posts) => startOf(scanStartSQL(range, posts)),
     recentStart: (posts) => startOf(recentStartSQL(posts)),
+    oldest: () => startOf(OLDEST_SQL),
     fullTextStart: (match, filter, posts, walked) => startOf(candidateStartSQL(fullTextSource(match, filter), posts, walked)),
     substringStart: (match, filter, posts) => startOf(candidateStartSQL(substringSource(match, filter), posts)),
     fullText: (match, filter, page) => run(fullTextSource(match, filter), page),
@@ -108,13 +116,15 @@ type ChangeRowRaw = {
   readonly live: number;
 };
 
-/** since_time: the first post at or after ?1 by created_at, the lower seq on a tie. */
-export const TIME_START_SQL = 'SELECT seq FROM posts INDEXED BY posts_created_idx WHERE created_at >= ?1 ORDER BY created_at, seq LIMIT 1';
+/** since_time: the lowest seq with a time at or after `at`, looking TIME_MARGIN posts below the first one by time (specs/updates-token.qnt). */
+export const timeStartSQL = (at: string): string =>
+  `SELECT seq FROM posts INDEXED BY posts_seq_idx
+  WHERE seq >= (SELECT seq FROM posts INDEXED BY posts_created_idx WHERE created_at >= ${at} ORDER BY created_at, seq LIMIT 1) - ${TIME_MARGIN} AND created_at >= ${at} ORDER BY seq LIMIT 1`;
 
 const MAX_SEQ_SQL = 'SELECT COALESCE(MAX(seq), 0) AS max_seq FROM posts';
 
 /** Where a stream starts: after ?1; else before the since_time ?4 start (maxSeq when no post is that late); else ?5 posts before maxSeq. */
-const START_SQL = `COALESCE(?1, (${TIME_START_SQL.replace('?1', '?4')}) - 1, MAX(0, (${MAX_SEQ_SQL}) - COALESCE(?5, 0)))`;
+const START_SQL = `COALESCE(?1, (${timeStartSQL('?4')}) - 1, MAX(0, (${MAX_SEQ_SQL}) - COALESCE(?5, 0)))`;
 
 /**
  * The posts after the start on board ?2 and outside the boards ?6 (a JSON array), at most ?3. The start is a scalar subquery so that it and the rows come from

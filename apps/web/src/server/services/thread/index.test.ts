@@ -253,6 +253,15 @@ describe('thread.create', () => {
       expect(deps.bodies.delete).toHaveBeenCalledExactlyOnceWith('bodies/ID2');
     });
 
+    it('is refused to a principal banned since the write began, and the staged body deleted', async () => {
+      const { service, deps, deferred } = setup();
+      deps.posts.createThread.mockReturnValue(okAsync({ kind: 'banned' }));
+
+      expect(await service.create(ALICE, input({ body: long }))).toEqual(err(new PrincipalBannedError(ALICE)));
+      await Promise.allSettled(deferred());
+      expect(deps.bodies.delete).toHaveBeenCalledExactlyOnceWith('bodies/ID2');
+    });
+
     it('is the duplicate when its first attempt used up the quota', async () => {
       const { service, deps } = setup();
       deps.posts.createThread.mockReturnValue(okAsync(over));
@@ -366,7 +375,7 @@ describe('thread.create', () => {
       ['looks live again', { branchFrom }],
       ['was never named', {}],
     ])('asks for a retry when the source %s', async (_name, fields) => {
-      const { error } = await refusalOf([{ ...branchFrom, trip: null, question: false, live: true, answers: 0 }], fields);
+      const { error } = await refusalOf([{ ...branchFrom, trip: null, question: false, live: true, answers: 0, answerOf: 0 }], fields);
 
       expect(error).toBeInstanceOf(StorageUnavailableError);
       expect(error.cause).toEqual(new Error('the source of the branch changed during the write'));

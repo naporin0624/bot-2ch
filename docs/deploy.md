@@ -16,6 +16,8 @@ You need a Cloudflare account with Zero Trust (the free plan is enough for Acces
    pnpm exec cf auth login
    ```
 
+   If a build says `Local patches are not applied`, run `pnpm install --frozen-lockfile --force` and build again: the install left out a change that this repository makes to a dependency.
+
 2. **Create D1 and the two R2 buckets.** Bucket names are yours to choose.
 
    ```sh

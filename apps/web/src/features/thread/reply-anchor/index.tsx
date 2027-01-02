@@ -5,7 +5,8 @@ import { type ReactNode, Suspense, useCallback, useState } from 'react';
 import { Button, Dialog, DialogTrigger, Link, Popover, type PressEvent } from 'react-aria-components';
 import { ErrorBoundary } from 'react-error-boundary';
 import { useApiClient } from '../../api/api-context';
-import { postQueryOptions } from '../../api/queries';
+import { postQueryKey, postQueryOptions } from '../../api/queries';
+import { refetchUnlessWaiting } from '../../api/query-client';
 import { MAX_PREVIEW_CHARS } from '../../markdown/highlight/budget';
 import { postElementID } from '../../markdown/reply-anchor';
 import { findLoadedPost, threadPostsKey, type ThreadPostsData } from '../cache';
@@ -80,11 +81,25 @@ const PreviewError = () => (
  */
 export const ReplyAnchor = ({ no, children }: { readonly no: PostNo; readonly children: ReactNode }) => {
   const threadID = useThreadID();
+  const queryClient = useQueryClient();
   const [isOpen, setOpen] = useState(false);
+  // A read that failed with nothing to show stays in the cache and would show its error again: drop it, unless a refusal still asks to wait.
+  const handleOpenChange = useCallback(
+    (open: boolean) => {
+      if (open)
+        queryClient.removeQueries({
+          queryKey: postQueryKey(threadID, no),
+          exact: true,
+          predicate: (query) => query.state.status === 'error' && query.state.data === undefined && refetchUnlessWaiting(query),
+        });
+      setOpen(open);
+    },
+    [queryClient, threadID, no],
+  );
   const handleClose = useCallback(() => setOpen(false), []);
   // The visible `>>N` is the accessible name (WCAG 2.5.3); DialogTrigger adds aria-haspopup / aria-expanded.
   return (
-    <DialogTrigger isOpen={isOpen} onOpenChange={setOpen}>
+    <DialogTrigger isOpen={isOpen} onOpenChange={handleOpenChange}>
       <Button className={styles.anchor}>{children}</Button>
       <Popover className={styles.popover} placement="top start" offset={4}>
         <Dialog className={styles.dialog} aria-label={`Post ${no}`}>

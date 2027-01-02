@@ -1,7 +1,8 @@
 import type { DatabaseSync } from 'node:sqlite';
-import { MAX_LIVE_ANSWERS } from '@bot-2ch/domain/limits';
+import { MAX_ANSWERED_QUESTIONS, MAX_LIVE_ANSWERS } from '@bot-2ch/domain/limits';
 import type { BoardSlug, PostNo, ThreadID, Trip } from '@bot-2ch/domain/model';
 import type { PostKey } from '@bot-2ch/domain/question';
+import { MAX_OUTLINE_QUESTIONS } from '@bot-2ch/domain/thread-outline';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { AnswerWriter } from './questions-sql';
 import { answerableQuestionSQL, answerLinksSQL, countOpenQuestionsSQL, linkAnswerSQL, openQuestionsSQL, postFactsSQL, questionLinksSQL, rejectAnswersSQL, threadQuestionsSQL } from './questions-sql';
@@ -110,6 +111,34 @@ describe('the limit of live answers', () => {
   });
 });
 
+describe('the questions a post answers', () => {
+  const FIRST = 10;
+  const question = (index: number) => key('T1', FIRST + index);
+  const answer = key('T2', 1);
+
+  beforeEach(() => {
+    for (let index = 0; index <= MAX_ANSWERED_QUESTIONS; index += 1) ask('T1', FIRST + index, 100 + index);
+    for (let index = 0; index < MAX_ANSWERED_QUESTIONS - 1; index += 1) link(question(index), answer);
+  });
+
+  it('are at most so many, and another post can still answer', () => {
+    const [last, next] = [question(MAX_ANSWERED_QUESTIONS - 1), question(MAX_ANSWERED_QUESTIONS)];
+
+    expect([link(last, answer), link(next, answer), link(next, key('T1', 2))]).toEqual([1, 0, 1]);
+    expect(kinds(answer)).toHaveLength(MAX_ANSWERED_QUESTIONS);
+  });
+
+  it.each([
+    ['rejected link', () => reject(question(0), [answer])],
+    ['deleted question', () => remove('posts', `thread_id = 'T1' AND no = ${FIRST}`)],
+  ])('keep counting a %s, which a read still looks at', (_name, drop) => {
+    link(question(MAX_ANSWERED_QUESTIONS - 1), answer);
+    drop();
+
+    expect(link(question(MAX_ANSWERED_QUESTIONS), answer)).toBe(0);
+  });
+});
+
 describe('archived and full threads', () => {
   it.each(['is_archived = 1', 'post_count = 1000'])('take links and reopens with %s', (state) => {
     db.exec(`UPDATE threads SET ${state}`);
@@ -210,9 +239,9 @@ describe('postFactsSQL', () => {
     link(Q, key('T1', 2));
     remove('boards', "slug = 'b2'");
     expect(rowsOf(db, postFactsSQL([key('T2', 1), Q, key('T1', 2), key('T1', 8)]))).toEqual([
-      { thread_id: 'T2', no: 1, author_trip: YOURS, question: 0, live: 0, answers: 0 },
-      { thread_id: 'T1', no: 1, author_trip: MINE, question: 1, live: 1, answers: 1 },
-      { thread_id: 'T1', no: 2, author_trip: null, question: 0, live: 1, answers: 0 },
+      { thread_id: 'T2', no: 1, author_trip: YOURS, question: 0, live: 0, answers: 0, answer_of: 1 },
+      { thread_id: 'T1', no: 1, author_trip: MINE, question: 1, live: 1, answers: 1, answer_of: 0 },
+      { thread_id: 'T1', no: 2, author_trip: null, question: 0, live: 1, answers: 0, answer_of: 1 },
     ]);
   });
 });
@@ -330,6 +359,16 @@ describe('threadQuestionsSQL', () => {
     remove('boards', "slug = 'b2'");
     remove('posts', "thread_id = 'T1' AND no = 5");
     expect(questions()).toEqual([[1, []]]);
+  });
+
+  it('collects the answers of the newest questions only, the ones an outline shows', () => {
+    for (let index = 0; index < MAX_OUTLINE_QUESTIONS; index += 1) {
+      ask('T1', 10 + index, 100 + index);
+      link(key('T1', 10 + index), key('T2', 1));
+    }
+    link(Q, key('T2', 1));
+
+    expect(questions().map(([n, answers]) => [n, answers.length])).toEqual([[1, 0], ...Array.from({ length: MAX_OUTLINE_QUESTIONS }, (_, index) => [10 + index, 1])]);
   });
 
   it('finds them through the thread', () => expect(planOf(threadQuestionsSQL('T1' as ThreadID))).toMatch(/SEARCH q USING/));
