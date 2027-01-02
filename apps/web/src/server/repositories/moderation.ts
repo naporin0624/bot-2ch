@@ -4,6 +4,7 @@ import { fromStorage } from './d1';
 import type { ModerationRepository } from './ports';
 import { THREAD_COLUMNS, toThreadRecord } from './rows';
 import type { ThreadRow } from './rows';
+import { branchedFromSQL } from './thread-branches-sql';
 
 type Method<K extends keyof ModerationRepository> = (d1: D1Database) => ModerationRepository[K];
 
@@ -96,9 +97,12 @@ const markPurged: Method<'markPurged'> = (d1) => (threadID, now) =>
   fromStorage(d1.prepare('UPDATE threads SET purged_at = ?2 WHERE id = ?1 AND deleted_at IS NOT NULL AND purged_at IS NULL').bind(threadID, now).run()).map(() => undefined);
 
 const listUnpurged: Method<'listUnpurged'> = (d1) => (limit) =>
-  fromStorage(d1.prepare(`SELECT ${THREAD_COLUMNS} FROM threads WHERE deleted_at IS NOT NULL AND purged_at IS NULL ORDER BY deleted_at LIMIT ?`).bind(limit).all<ThreadRow>()).map(({ results }) =>
-    results.map(toThreadRecord),
-  );
+  fromStorage(
+    d1
+      .prepare(`SELECT ${THREAD_COLUMNS}, ${branchedFromSQL('threads.id')} AS branched_from FROM threads WHERE deleted_at IS NOT NULL AND purged_at IS NULL ORDER BY deleted_at LIMIT ?`)
+      .bind(limit)
+      .all<ThreadRow>(),
+  ).map(({ results }) => results.map(toThreadRecord));
 
 export const createModerationRepository = (db: DB): ModerationRepository => {
   const d1 = db.$client;
