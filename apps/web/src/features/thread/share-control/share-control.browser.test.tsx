@@ -29,7 +29,7 @@ const STILL: ViewPolicy = { ...DEFAULT_VIEW_POLICY, live: false };
 const URL_ = 'https://share.example/s/token';
 const LONG_TITLE = '長いスレタイ'.repeat(6);
 
-const json = (body: unknown): Response => new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } });
+const json = (body: unknown, status = 200): Response => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
 const head: ThreadPosts = {
   thread: { ...thread, title: LONG_TITLE, postCount: 1 },
@@ -47,11 +47,14 @@ const navigate = async (href: string): Promise<void> =>
 const NOW: Promise<void> = Promise.resolve();
 
 /** What an earlier visit left in the cache, and when the read that checks it answers. */
-type Cached = { readonly share: { readonly url: string } | null; readonly beforeCheck: Promise<void>; readonly isAdmin?: boolean };
+type Cached = { readonly share: { readonly url: string } | null; readonly beforeCheck: Promise<void>; readonly isAdmin?: boolean; readonly refusal?: Refusal };
+/** The status read that gets an error instead of an answer: every one, or those after a revoke. */
+type Refusal = { readonly status: number; readonly code: string; readonly from: 'start' | 'revoke'; readonly after?: Promise<void> };
 
 /** A share endpoint that remembers publish and revoke, starting from `initial`; it publishes after `beforePublish`. */
 const setup = async (initial: string | null, beforePublish: Promise<void> = NOW, cached?: Cached) => {
   let share = initial;
+  let refusal = cached?.refusal?.from === 'start' ? cached.refusal : undefined;
   const fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const url = String(input instanceof Request ? input.url : input);
     if (url.endsWith('/api/viewer')) return json({ admin: cached?.isAdmin ?? false });
@@ -61,8 +64,15 @@ const setup = async (initial: string | null, beforePublish: Promise<void> = NOW,
       await beforePublish;
       share = URL_;
     }
-    if (init?.method === 'DELETE') share = null;
-    if (init?.method === undefined || init.method === 'GET') await cached?.beforeCheck;
+    if (init?.method === 'DELETE') {
+      share = null;
+      refusal = cached?.refusal;
+    }
+    if (init?.method === undefined || init.method === 'GET') {
+      await cached?.beforeCheck;
+      await refusal?.after;
+      if (refusal !== undefined) return json({ error: refusal.code }, refusal.status);
+    }
     return json({ share: share === null ? null : { url: share } });
   };
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -153,10 +163,10 @@ describe('ShareControl in the thread header', () => {
   const menuButton = () => browser.getByRole('button', { name: 'スレの操作' });
   const item = (name: string) => browser.getByRole('menuitem', { name });
   /** The page of an earlier status, `share`, and what lets the check answer that it is `now`. */
-  const setupChecked = async (share: Cached['share'], now: string | null, isAdmin = false): Promise<() => void> => {
+  const setupChecked = async (share: Cached['share'], now: string | null, isAdmin = false, refusal?: Refusal): Promise<() => void> => {
     let answer: () => void = () => undefined;
     const beforeCheck = new Promise<void>((resolve) => (answer = resolve));
-    await setup(now, NOW, { share, beforeCheck, isAdmin });
+    await setup(now, NOW, { share, beforeCheck, isAdmin, refusal });
     await expect.element(menuButton()).toBeVisible();
     return () => answer();
   };
@@ -237,16 +247,112 @@ describe('ShareControl in the thread header', () => {
 
   /** Holds back the animation frames, in which react-aria gives the focus back, until the returned call. */
   const holdFrames = (): (() => void) => {
-    let held: readonly FrameRequestCallback[] = [];
-    const spy = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
-      held = [...held, callback];
-      return 0;
+    let held: readonly { readonly id: number; readonly callback: FrameRequestCallback }[] = [];
+    let lastID = 0;
+    const request = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+      lastID -= 1;
+      held = [...held, { id: lastID, callback }];
+      return lastID;
+    });
+    const cancel = vi.spyOn(window, 'cancelAnimationFrame').mockImplementation((id) => {
+      held = held.filter((frame) => frame.id !== id);
     });
     return () => {
-      spy.mockRestore();
-      for (const callback of held) requestAnimationFrame(callback);
+      request.mockRestore();
+      cancel.mockRestore();
+      for (const { callback } of held) requestAnimationFrame(callback);
     };
   };
+
+  const NO_HOST: Refusal = { status: 503, code: 'SHARE_UNAVAILABLE', from: 'start' };
+  const READ_FAILS: Refusal = { status: 500, code: 'INTERNAL', from: 'revoke' };
+  const shareButton = () => browser.getByRole('button', { name: '共有', exact: true });
+
+  it('moves the focus to 共有 when the check answers that nothing can be published and the focused menu button goes', async () => {
+    const answer = await setupChecked(LINK, URL_, false, NO_HOST);
+    menuButton().element().focus();
+
+    answer();
+
+    await expect.element(menuButton()).not.toBeInTheDocument();
+    await expect.element(shareButton()).toHaveFocus();
+  });
+
+  it('moves the focus to 共有 when the status cannot be read after a revoke and the menu button goes', async () => {
+    const answer = await setupChecked(LINK, URL_, false, READ_FAILS);
+    answer();
+    await choose('公開をやめる');
+
+    await press(browser.getByRole('button', { name: '公開をやめる' }));
+
+    await expect.element(menuButton()).not.toBeInTheDocument();
+    await expect.element(shareButton()).toHaveFocus();
+  });
+
+  it('moves the focus to 共有 when the menu button goes before the dialog has given the focus back to it', async () => {
+    const answer = await setupChecked(LINK, URL_, false, READ_FAILS);
+    answer();
+    await choose('公開をやめる');
+    await expect.element(browser.getByRole('button', { name: 'キャンセル' })).toHaveFocus();
+    await menuSettled();
+    const releaseFrames = holdFrames();
+
+    try {
+      await press(browser.getByRole('button', { name: '公開をやめる' }));
+      await expect.poll(() => browser.getByRole('button', { name: 'スレの操作', includeHidden: true }).elements().length).toBe(0);
+    } finally {
+      releaseFrames();
+    }
+
+    await expect.element(shareButton()).toHaveFocus();
+  });
+
+  it('leaves the focus with a reader who went elsewhere before the dialog gave it back', async () => {
+    let refuse: () => void = () => undefined;
+    const after = new Promise<void>((resolve) => (refuse = resolve));
+    const answer = await setupChecked(LINK, URL_, false, { ...READ_FAILS, after });
+    answer();
+    await choose('公開をやめる');
+    await expect.element(browser.getByRole('button', { name: 'キャンセル' })).toHaveFocus();
+    await menuSettled();
+    const elsewhere = browser.getByRole('button', { name: '最新へ' });
+    const releaseFrames = holdFrames();
+
+    try {
+      await press(browser.getByRole('button', { name: '公開をやめる' }));
+      await expect.element(browser.getByRole('alertdialog')).not.toBeInTheDocument();
+      elsewhere.element().focus();
+    } finally {
+      releaseFrames();
+    }
+    refuse();
+
+    await expect.element(menuButton()).not.toBeInTheDocument();
+    await expect.element(elsewhere).toHaveFocus();
+  });
+
+  it('moves the focus to 共有 when the open menu goes', async () => {
+    const answer = await setupChecked(LINK, URL_, false, NO_HOST);
+    await press(menuButton());
+    await expect.element(item('公開をやめる')).toBeVisible();
+
+    answer();
+
+    await expect.element(browser.getByRole('menu')).not.toBeInTheDocument();
+    await expect.element(shareButton()).toHaveFocus();
+  });
+
+  it('leaves the focus where it is when the menu button that goes did not have it', async () => {
+    const answer = await setupChecked(LINK, URL_, false, NO_HOST);
+    menuButton().element().focus();
+    menuButton().element().blur();
+
+    answer();
+
+    await expect.element(menuButton()).not.toBeInTheDocument();
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    expect(document.activeElement).toBe(document.body);
+  });
 
   it.each(['before', 'after'] as const)('gives the focus back to the menu button on キャンセル when the check answers %s react-aria does so', async (order) => {
     const answer = await setupChecked(LINK, null);

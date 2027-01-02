@@ -36,12 +36,14 @@ const fakeAPI = ({ get, post = () => json({ share: { url: URL_ } }), del = () =>
     }
   });
 
+const nothing = (): void => undefined;
+
 const Harness = () => {
   const control = useShareControl(THREAD_ID);
   return (
     <header>
       <PublishBadge state={control.state} isCompact={false} />
-      <ThreadMenu control={control} />
+      <ThreadMenu control={control} onGone={nothing} />
       <PublishFailure state={control.state} />
       <h1>雑談スレ</h1>
     </header>
