@@ -116,8 +116,12 @@ const keysetOf = (after: SearchAfter | undefined, sort: SearchSort, seqColumn: s
   }
 };
 
-/** The relevance window stays where the first page put it: up to its newest seq. */
-const ceilingOf = (after: SearchAfter | undefined, seqColumn: string): Fragment | undefined => (after?.kind === 'score' ? fragment(`${seqColumn} <= ?`, after.ceiling) : undefined);
+/** The relevance window stays where the first page put it: up to its newest seq, and down to the post it stopped at. */
+const windowOf = (after: SearchAfter | undefined, seqColumn: string): Fragment | undefined => {
+  if (after?.kind !== 'score') return undefined;
+  const ceiling = fragment(`${seqColumn} <= ?`, after.ceiling);
+  return after.stopped === undefined ? ceiling : allOf([ceiling, fragment(`${seqColumn} > ?`, after.stopped.seq)]);
+};
 
 type Place = Pick<SearchPageQuery, 'sort' | 'after' | 'walked'>;
 
@@ -135,8 +139,8 @@ export type Source = {
 const directionOf = (sort: SearchSort): SortOrder => (sort === 'old' ? 'asc' : 'desc');
 const seqOrderOf = (sort: SearchSort): 'ASC' | 'DESC' => sqlDirection(directionOf(sort));
 
-/** Where a page may read, on the seq column: past the cursor for new / old, up to its ceiling for relevance. */
-const reachOf = ({ after, sort }: Place, seqColumn: string): Fragment | undefined => (sort === 'relevance' ? ceilingOf(after, seqColumn) : keysetOf(after, sort, seqColumn));
+/** Where a page may read, on the seq column: past the cursor for new / old, inside its window for relevance. */
+const reachOf = ({ after, sort }: Place, seqColumn: string): Fragment | undefined => (sort === 'relevance' ? windowOf(after, seqColumn) : keysetOf(after, sort, seqColumn));
 
 /**
  * The posts a text check may read, in the order of the page: they passed every other filter. The column selected is
@@ -178,6 +182,8 @@ const scanOf = (source: Source, page: SearchPageQuery): Scan => {
 
 const COLUMNS = 'p.seq AS seq, p.thread_id AS thread_id, t.board_slug AS board_slug, p.no AS no, t.title AS title, p.excerpt AS excerpt';
 const FOUND_COLUMNS = ['seq', 'thread_id', 'board_slug', 'no', 'title', 'excerpt'] as const;
+/** What relevance reads besides: `lowest`, the oldest post it ranked, when its window was full. */
+export type RankedBounds = { readonly lowest?: number | null };
 const HIT_COLUMNS = [...FOUND_COLUMNS, 'score', 'ceiling', 'stopped_at'] as const;
 const MATCH_COLUMNS = [...FOUND_COLUMNS, 'body', 'newest', 'stopped_at'] as const;
 
@@ -205,10 +211,12 @@ const byRelevance = (source: Source, page: SearchPageQuery): Fragment => {
   const matches = `SELECT ${COLUMNS}, ${source.text} AS body, ${newest} AS newest, NULL AS stopped_at ${from.sql} WHERE ${where.sql} ORDER BY ${seqColumn} DESC LIMIT ?`;
   const { stop } = source.select(page);
   const read = withStop({ sql: matches, binds: [...from.binds, ...where.binds, page.window] }, stop, MATCH_COLUMNS, page.window);
-  const scored = `SELECT seq, thread_id, board_slug, no, title, excerpt, ${score.sql} AS score, MAX(newest) OVER () AS ceiling, stopped_at FROM (${read.sql})`;
+  // A stop has no `no`, so COUNT(no) leaves it out.
+  const lowest = 'CASE WHEN COUNT(no) OVER () = ? THEN MIN(seq) OVER () END AS lowest';
+  const scored = `SELECT seq, thread_id, board_slug, no, title, excerpt, ${score.sql} AS score, MAX(newest) OVER () AS ceiling, stopped_at, ${lowest} FROM (${read.sql})`;
   return {
     sql: `SELECT * FROM (${scored})${keyset === undefined ? '' : ` WHERE stopped_at IS NOT NULL OR ${keyset.sql}`} ORDER BY stopped_at IS NULL, score DESC, seq DESC LIMIT ?`,
-    binds: [...score.binds, ...read.binds, ...(keyset?.binds ?? []), stop === undefined ? page.limit : page.limit + 1],
+    binds: [...score.binds, page.window, ...read.binds, ...(keyset?.binds ?? []), stop === undefined ? page.limit : page.limit + 1],
   };
 };
 
@@ -321,3 +329,5 @@ export const scanStartSQL = (range: TimeRange, posts: number): Fragment => {
 
 /** The time of the first post past the newest `posts` by seq; no row when there are no more. */
 export const recentStartSQL = (posts: number): Fragment => fragment('SELECT created_at FROM posts WHERE seq <= (SELECT MAX(seq) FROM posts) - ? ORDER BY seq DESC LIMIT 1', posts);
+
+export const OLDEST_SQL: Fragment = fragment('SELECT created_at FROM posts ORDER BY created_at LIMIT 1');

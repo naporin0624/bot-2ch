@@ -23,6 +23,7 @@ import {
   replacePost,
   threadItems,
   threadPostsKey,
+  withKnownDeletions,
 } from './cache';
 
 const post = (no: number): Post => ({ ...visiblePost, no: no as PostNo });
@@ -100,13 +101,28 @@ describe('gapsOf', () => {
   });
 });
 
+describe('withKnownDeletions', () => {
+  const removed = { ...deletedPost, no: 2 as PostNo };
+
+  it('puts a deletion already known in place of the version the read brought', () => {
+    const read = page(1, 2);
+    expect(withKnownDeletions(read, (no) => (no === 2 ? removed : undefined))).toEqual({ ...read, posts: [post(1), removed] });
+  });
+
+  it('keeps what the read brought when the known one is not a deletion: the read may be newer', () => {
+    const read = page(1, 2);
+    expect(withKnownDeletions(read, () => ({ ...post(2), createdAt: 0 }))).toEqual(read);
+  });
+});
+
 describe('postPlace', () => {
-  it.each<[string, number[], number, number, 'loaded' | 'gap' | 'absent']>([
+  it.each<[string, number[], number, number, 'loaded' | 'gap' | 'later' | 'absent']>([
     ['a loaded post', [1, 2, 3], 5, 2, 'loaded'],
     ['a post in a gap', [1, 2, 9], 9, 5, 'gap'],
     ['a post in the trailing gap', [1, 2], 9, 9, 'gap'],
     ['>>1 not loaded', [5], 5, 1, 'gap'],
-    ['past the end', [1, 2], 9, 10, 'absent'],
+    ['past the end: a pull may still bring it', [1, 2], 9, 10, 'later'],
+    ['the end itself, not loaded', [1, 2], 3, 3, 'gap'],
     ['>>0', [1, 2], 9, 0, 'absent'],
   ])('%s', (_, loaded, end, no, place) => {
     expect(postPlace(loaded.map(post), end, no)).toBe(place);

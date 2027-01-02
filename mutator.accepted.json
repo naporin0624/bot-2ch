@@ -27,6 +27,10 @@
     "reason": "never-default: unreachable, the switch is exhaustive over a union built only by our own code",
     "where": "packages/domain/src/body-archive.ts:48:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
+  "10vgptgxx8x": {
+    "reason": "unreachable: split gives at least one part, so the default is never used; it is there for the type",
+    "where": "packages/domain/src/cursor.ts:169:21 '' -> 'Stryker was here!'"
+  },
   "10vt4pj49z4": {
     "reason": "never-default: topic-control states, events, effects, targets and requests are built only by its own machine, its driver run.ts (failureOf maps any server answer onto a closed union) and typed callers (literal kinds in thread-moderation.tsx and topic-dialog.tsx; days through topicDaysSchema); a server response never supplies a kind; not reachable from public input",
     "where": "apps/web/src/features/moderation/topic-control/machine.ts:207:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
@@ -38,10 +42,6 @@
   "113irofjahc": {
     "reason": "equivalent or unreachable in the push button automaton: (1) never-defaults of exhaustive switches over its own state/event/effect unions; (2) dropped case labels for the terminal states fall to the never-default, which returns the same state; (3) in run.ts a null existing subscription or a missing await/optional chain only moves a thrown TypeError into the surrounding catch, which yields the same event",
     "where": "apps/web/src/features/push/run.ts:125:14 { const _exhaustive: never = effect; return _exhaustive; } -> {}"
-  },
-  "113iul9rg7k": {
-    "reason": "equivalent: runSheetFx only ever gets the state after a make outcome (stored/failed/absent), never 'making', so the 'make' case is not taken; fx(making) = [make] is pinned in packages/domain frame-sheet.test.ts",
-    "where": "apps/web/src/server/services/attachment/delivery.ts:109:12 'make' -> ''"
   },
   "11b5z09qfdm": {
     "reason": "never-default: the delete-control state, events, effects and targets are built only by its own driver, the page and the dialog's typed callbacks, never taken from public input; unreachable",
@@ -70,10 +70,6 @@
   "12g65dl81nk": {
     "reason": "never-default: the switched CallState / CallEvent / CallEffect is built only by portal-call.ts and the mcp.ts performer from typed branches; no input reaches the default",
     "where": "plugins/bot-2ch-memory/scripts/portal-call.ts:76:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
-  },
-  "12ju3ddnim1": {
-    "reason": "never-default: FrameSheet / FrameSheetEvent / FrameSheetEffect are built only by frame-sheet.ts and delivery.ts (fromStored, transition, fx, toEvent, the claim result); not reachable from public input",
-    "where": "packages/domain/src/frame-sheet.ts:106:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
   "12oeomkafm": {
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
@@ -110,6 +106,10 @@
   "13ueero0eva": {
     "reason": "equivalent: the list is only searched for withheld brands, and the inserted text is not one",
     "where": "packages/domain/src/share-serving.ts:17:45 [] -> [\"Stryker was here!\"]"
+  },
+  "13umxpeq8yo": {
+    "reason": "equivalent: the stand-in for a missing .modules.yaml holds no virtualStoreDirMaxLength either, so the default of 120 applies",
+    "where": "scripts/lib/patched-dependencies.ts:89:90 '' -> 'Stryker was here!'"
   },
   "142kx27afr": {
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
@@ -187,9 +187,17 @@
     "reason": "equivalent: checkOne's default also answers AttachmentNotFoundError, so dropping the 'deleted' label gives the same error",
     "where": "packages/domain/src/attachment-lifecycle.ts:109:10 'deleted' -> ''"
   },
+  "1633x31uwks": {
+    "reason": "never-default: FrameSheet / FrameSheetEvent / FrameSheetEffect are built only by frame-sheet.ts and delivery.ts (fromStored, transition, fx, toEvent, the claim result); not reachable from public input",
+    "where": "packages/domain/src/frame-sheet.ts:188:14 { const _exhaustive: never = save; return _exhaustive; } -> {}"
+  },
   "16ca3xme2tv": {
     "reason": "equivalent: a failed read or parse has no value, which decodes and parses to no entries as well",
     "where": "plugins/bot-2ch-memory/scripts/project-cache.ts:32:7 !parsed.ok -> false"
+  },
+  "16d5a2p9pdq": {
+    "reason": "never-default: the thread view's follow / paging states, events and range requests are built only by the view's own drivers and handlers (no public input reaches them); unreachable",
+    "where": "apps/web/src/features/thread/follow.ts:363:14 { const _exhaustive: never = event.where; return _exhaustiv… -> {}"
   },
   "16etoy5bz0n": {
     "reason": "equivalent: Hono registers a sub-app route path of empty string the same as slash, so the mounted path is unchanged",
@@ -595,6 +603,10 @@
     "reason": "equivalent: compareThreads returns 0 only for the same id, and a thread already in the page is replaced before belongs() runs",
     "where": "apps/web/src/server/services/realtime/board-cache.ts:32:44 compareThreads(sort)(item, last) < 0 -> compareThreads(sort)(item, last) <= 0"
   },
+  "1ja09rq3ehe": {
+    "reason": "never-default: AppendOutcome is built only by the post repository (posts.ts), never taken raw from public input; unreachable",
+    "where": "apps/web/src/server/services/post/index.ts:86:14 { const _exhaustive: never = outcome; return _exhaustive; } -> {}"
+  },
   "1ju0ne1k0zh": {
     "reason": "equivalent: at the end of the range nothing is left to blank, and the extra round neither yields nor moves on",
     "where": "packages/domain/src/public-video/sample-runs.ts:58:13 at < end -> at <= end"
@@ -691,6 +703,10 @@
     "reason": "equivalent: a dropped case label falls into the never-default branch, which returns the same value (the state / phase) that the case returns",
     "where": "packages/domain/src/thread-stream.ts:390:10 'connecting' -> ''"
   },
+  "1mcq4v0dsvp": {
+    "reason": "equivalent: a string has no name or hash, so the filter by name in problemsOf drops it as it drops nothing",
+    "where": "scripts/lib/patched-dependencies.ts:36:131 [] -> [\"Stryker was here!\"]"
+  },
   "1md3nijzbzh": {
     "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
     "where": "apps/web/src/server/services/attachment/url-fetch.ts:100:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
@@ -758,6 +774,10 @@
   "1nr6w2l3ove": {
     "reason": "never-default: the walk / file-object state, event and effect are built by the sweep drivers (prefix-walk run(), fromListing, fx) and the upload path, never taken raw from public input; unreachable",
     "where": "apps/web/src/server/services/attachment/file-object.ts:42:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
+  },
+  "1nt48lc6ylr": {
+    "reason": "equivalent: the three groups of LOCKED always take part in a match, so the defaults only satisfy noUncheckedIndexedAccess",
+    "where": "scripts/lib/patched-dependencies.ts:23:146 '' -> 'Stryker was here!'"
   },
   "1nto9804u6u": {
     "reason": "equivalent: URL.hostname ends in a numeric label only for an IPv4 address, and holds a bracket only for a whole IPv6 one",
@@ -907,6 +927,10 @@
     "reason": "equivalent: a deleted post's state has no question and no answers, so the rest of the function also names no post; the check narrows the type",
     "where": "apps/web/src/features/thread/stale-links.ts:10:7 state.kind === 'deleted' -> false"
   },
+  "1t8kt1faqs1": {
+    "reason": "equivalent: only fx(making{self}) is 'make', and startMake sends that state to makeJob; runSheetFx gets making{other} (no effect), absent, stored or failed",
+    "where": "apps/web/src/server/services/attachment/delivery.ts:160:31 effect.kind === 'make' -> false"
+  },
   "1tc59hwm7kn": {
     "reason": "never-default: the frame is built by classifyFrame in the Room DO (only 'ping' | 'other'), never taken raw from the WebSocket; unreachable",
     "where": "packages/domain/src/room.ts:46:14 { const _exhaustive: never = event.frame; return _exhaustiv… -> {}"
@@ -915,9 +939,17 @@
     "reason": "never-default: attachments, post bodies and post states are domain values returned by services (repositories parse D1 rows), not public input",
     "where": "apps/web/src/server/mcp/wire.ts:89:14 { const _exhaustive: never = post.state; return _exhaustive… -> {}"
   },
+  "1teum7nhlkv": {
+    "reason": "never-default: FrameSheet / FrameSheetEvent / FrameSheetEffect are built only by frame-sheet.ts and delivery.ts (fromStored, transition, fx, toEvent, the claim result); not reachable from public input",
+    "where": "apps/web/src/server/services/attachment/delivery.ts:150:14 { const _exhaustive: never = effect; return _exhaustive; } -> {}"
+  },
   "1tjo9quc1e5": {
     "reason": "never-default: errors and denial reasons come from service ResultAsync error channels (typed classes), not from MCP or HTTP input",
     "where": "apps/web/src/server/mcp/tool-result.ts:65:14 { const _exhaustive: never = error; return _exhaustive; } -> {}"
+  },
+  "1tmo4ia6vaj": {
+    "reason": "equivalent: split always returns at least one part, so the default only satisfies noUncheckedIndexedAccess",
+    "where": "scripts/lib/patched-dependencies.ts:26:17 '' -> 'Stryker was here!'"
   },
   "1toea29y4pa": {
     "reason": "never-default: move-control states, events, effects and destination kinds are built only by its own driver, run.ts (failureOf maps any server answer onto a closed union), destinationsOf and the dialog's typed callbacks; a server response never supplies a kind; not reachable from public input",
@@ -991,6 +1023,10 @@
     "reason": "equivalent: the error mapper's value is never read; parseHookInput returns null on any failed parse",
     "where": "plugins/bot-2ch-memory/scripts/events.ts:59:11 null -> undefined"
   },
+  "1xb4n4dl67q": {
+    "reason": "equivalent: without the label a started jump falls to the never-default, which returns the same jump",
+    "where": "apps/web/src/features/thread/follow.ts:275:10 'started' -> ''"
+  },
   "1xowarpn7vg": {
     "reason": "never-default: unreachable, the switch is exhaustive over a union built only by our own code",
     "where": "packages/domain/src/public-image/layout.ts:54:16 { const _exhaustive: never = piece; return _exhaustive; } -> {}"
@@ -998,6 +1034,10 @@
   "1xrbdxaxpng": {
     "reason": "never-default: the delete-control state, events, effects and targets are built only by its own driver, the page and the dialog's typed callbacks, never taken from public input; unreachable",
     "where": "apps/web/src/features/moderation/delete-control/machine.ts:67:14 { const _exhaustive: never = target; return _exhaustive; } -> {}"
+  },
+  "1xtz106tiow": {
+    "reason": "never-default: FrameSheet / FrameSheetEvent / FrameSheetEffect are built only by frame-sheet.ts and delivery.ts (fromStored, transition, fx, toEvent, the claim result); not reachable from public input",
+    "where": "packages/domain/src/frame-sheet.ts:157:14 { const _exhaustive: never = state.save; return _exhaustive; } -> {}"
   },
   "1y2og8hn5fg": {
     "reason": "equivalent: without the 'done' case the done state falls to the never default, which returns the same state",
@@ -1051,10 +1091,6 @@
     "reason": "equivalent on V8: Date.parse in node, workerd and Chromium reads an RFC 3339 date-time in either case (t/z or T/Z), so upper- and lower-casing give the same instant; the upper-casing in parseInstant is for engines whose Date.parse may refuse a lowercase t/z",
     "where": "packages/domain/src/ui-spec/instant.ts:13:74 toUpperCase -> toLowerCase"
   },
-  "20gbgv511qz": {
-    "reason": "never-default: AppendOutcome is built only by the post repository (posts.ts), never taken raw from public input; unreachable",
-    "where": "apps/web/src/server/services/post/index.ts:78:14 { const _exhaustive: never = outcome; return _exhaustive; } -> {}"
-  },
   "20jdqqvx1n9": {
     "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
     "where": "packages/domain/src/room.ts:80:10 'broadcasting' -> ''"
@@ -1087,6 +1123,10 @@
     "reason": "never-default: the delete-control state, events, effects and targets are built only by its own driver, the page and the dialog's typed callbacks, never taken from public input; unreachable",
     "where": "apps/web/src/features/moderation/delete-control/machine.ts:219:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
   },
+  "2199m9k1vri": {
+    "reason": "never-default: PatchProblem values are built only by patchProblems in the same file; unreachable",
+    "where": "scripts/lib/patched-dependencies.ts:93:14 { const _exhaustive: never = problem; return _exhaustive; } -> {}"
+  },
   "21bbml6djlc": {
     "reason": "never-default: the heartbeat is built by the stream automaton (quietFrom / heartbeatOnFrame / onHeartbeatDue), never taken from public input; unreachable",
     "where": "packages/domain/src/thread-stream.ts:254:14 { const _exhaustive: never = heartbeat; return _exhaustive;… -> {}"
@@ -1114,6 +1154,10 @@
   "21zfae6zdz0": {
     "reason": "never-default: the walk / file-object state, event and effect are built by the sweep drivers (prefix-walk run(), fromListing, fx) and the upload path, never taken raw from public input; unreachable",
     "where": "apps/web/src/server/services/sweep/prefix-walk.ts:206:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
+  },
+  "225e0vwedmr": {
+    "reason": "equivalent: the three groups of LOCKED always take part in a match, so the defaults only satisfy noUncheckedIndexedAccess",
+    "where": "scripts/lib/patched-dependencies.ts:23:121 '' -> 'Stryker was here!'"
   },
   "2290vb11mrh": {
     "reason": "equivalent: without the label an upsert falls to the never-default, which returns the same notice",
@@ -1171,6 +1215,10 @@
     "reason": "never-default: move-control states, events, effects and destination kinds are built only by its own driver, run.ts (failureOf maps any server answer onto a closed union), destinationsOf and the dialog's typed callbacks; a server response never supplies a kind; not reachable from public input",
     "where": "apps/web/src/features/moderation/move-control/machine.ts:167:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
+  "241hxcv98if": {
+    "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
+    "where": "apps/web/src/server/services/thread/index.ts:96:14 { const _exhaustive: never = outcome; return _exhaustive; } -> {}"
+  },
   "245tm1k0rxm": {
     "reason": "capture group 4 ([^#]*) always participates in a match, so rest is never undefined; the ?? '' only satisfies noUncheckedIndexedAccess",
     "where": "scripts/lib/spec-commands.ts:36:26 '' -> 'Stryker was here!'"
@@ -1206,6 +1254,10 @@
   "25bk52jfavs": {
     "reason": "never-default: UploadSession / UploadEvent / UploadRejection are built by the domain and services; rows are rebuilt by sessionOf and the rejection JSON is parsed with zod in repositories/uploads.ts",
     "where": "packages/domain/src/attachment-upload.ts:130:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
+  },
+  "25h4agymefj": {
+    "reason": "equivalent: split always returns at least one part, so the default only satisfies noUncheckedIndexedAccess",
+    "where": "scripts/lib/patched-dependencies.ts:38:17 '' -> 'Stryker was here!'"
   },
   "25imotg5yi": {
     "reason": "equivalent: only an unauthorized ToolError has a reason; for every other kind opened.error.reason is undefined, so the reason === 'notLoggedIn' check alone already makes the condition false; the kind check only narrows the type",
@@ -1391,10 +1443,6 @@
     "reason": "equivalent: the ?? '' fallback of a required capture group (match[1] of ACCESS_TEAM / ROUTE_HOST / EMAIL is always set when the regex matched); it only satisfies noUncheckedIndexedAccess",
     "where": "scripts/lib/deployment-values.ts:46:52 '' -> 'Stryker was here!'"
   },
-  "2bfc1tahah2": {
-    "reason": "never-default: FrameSheet / FrameSheetEvent / FrameSheetEffect are built only by frame-sheet.ts and delivery.ts (fromStored, transition, fx, toEvent, the claim result); not reachable from public input",
-    "where": "apps/web/src/server/services/attachment/delivery.ts:124:16 { const _exhaustive: never = effect; return _exhaustive; } -> {}"
-  },
   "2bjmaf92c59": {
     "reason": "never-default: RateLimitSubject is built only by rateLimitSubject in the same module from (principal, environment); never taken from public input; unreachable",
     "where": "packages/domain/src/rate-limit-key.ts:29:14 { const _exhaustive: never = subject; return _exhaustive; } -> {}"
@@ -1495,6 +1543,10 @@
     "reason": "equivalent: Hono's route() joins the base path with mergePath, which treats '' and '/' as the same root mount",
     "where": "apps/web/src/server/app.ts:75:12 '/' -> ''"
   },
+  "2f4ngfunefu": {
+    "reason": "equivalent: only fx(making{self}) is 'make', and startMake sends that state to makeJob; runSheetFx gets making{other} (no effect), absent, stored or failed",
+    "where": "apps/web/src/server/services/attachment/delivery.ts:160:47 'make' -> ''"
+  },
   "2f5wzrjk467": {
     "reason": "unreachable: drive() never rejects (every effect catches its own failure), so the fromPromise mapper never runs",
     "where": "apps/web/src/server/services/attachment/fetcher.ts:147:88 'fetch-failed' -> ''"
@@ -1554,6 +1606,10 @@
   "2sxg1uz6i2": {
     "reason": "never-default: the switched value is a union built inside the service, the repository or the domain, and mode / sort are zod-validated before they reach them; unreachable",
     "where": "apps/web/src/server/repositories/search-sql.ts:244:14 { const _exhaustive: never = posts; return _exhaustive; } -> {}"
+  },
+  "2tlacfx19e": {
+    "reason": "never-default: the thread view's follow / paging states, events and range requests are built only by the view's own drivers and handlers (no public input reaches them); unreachable",
+    "where": "apps/web/src/features/thread/follow.ts:458:14 { const _exhaustive: never = jump; return _exhaustive; } -> {}"
   },
   "2tnoiuld7a": {
     "reason": "equivalent: the path only names a place in issues, and bindThreadRules drops the issues of a rule it cannot read",
@@ -1643,6 +1699,10 @@
     "reason": "unreachable ?? default: the capture group always participates in the regex match (LINE, OPENING, LIST_ITEM indent and marker)",
     "where": "packages/domain/src/ui-spec/fences.ts:39:21 '' -> 'Stryker was here!'"
   },
+  "5f1fubzfl1": {
+    "reason": "equivalent: undefined > MAX_TIME is false, so the undefined is returned either way; the check is for the type",
+    "where": "packages/domain/src/cursor.ts:142:10 at === undefined -> false"
+  },
   "5rr1rzsgea": {
     "reason": "equivalent: the equal-id case returns 0 before this comparison, so < and <= only differ on equal ids, which never reach it",
     "where": "apps/web/src/server/services/realtime/board-cache.ts:24:65 a.id < b.id -> a.id <= b.id"
@@ -1659,6 +1719,10 @@
     "reason": "never-default: the mod flush state, events and effects are built only by createModFlusher, transition and fx in mod-flush.ts, never taken from public input; unreachable",
     "where": "plugins/bot-2ch-memory/scripts/mod-flush.ts:141:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
   },
+  "686786kc6q": {
+    "reason": "equivalent: the three groups of LINKED always take part in a match, so the defaults only satisfy noUncheckedIndexedAccess",
+    "where": "scripts/lib/patched-dependencies.ts:36:88 '' -> 'Stryker was here!'"
+  },
   "68j2omm06n": {
     "reason": "equivalent: git check-ref-format forbids spaces and * in branch names, so a for-each-ref line holds a space or * only as its %(HEAD) prefix; removing the first such character anywhere removes the same one",
     "where": "plugins/bot-2ch-memory/scripts/checkout-git.ts:23:99 /^[* ]/ -> /[* ]/"
@@ -1674,10 +1738,6 @@
   "6l11upmrwk": {
     "reason": "unreachable ?? default: the capture group always participates in the regex match (LINE, OPENING, LIST_ITEM indent and marker)",
     "where": "packages/domain/src/ui-spec/fences.ts:39:34 '' -> 'Stryker was here!'"
-  },
-  "6uyspmn6b5": {
-    "reason": "never-default: the thread view's follow / paging states, events and range requests are built only by the view's own drivers and handlers (no public input reaches them); unreachable",
-    "where": "apps/web/src/features/thread/follow.ts:340:14 { const _exhaustive: never = event.where; return _exhaustiv… -> {}"
   },
   "6wenmtdnha": {
     "reason": "equivalent: a Request without a method is a GET (the signature test signs the canonical request with GET)",
@@ -1706,6 +1766,10 @@
   "7ua7vc87lf": {
     "reason": "equivalent: a failed read or parse has no value, which decodes and parses to no entries as well",
     "where": "plugins/bot-2ch-memory/scripts/project-cache.ts:42:10 read.ok -> true"
+  },
+  "86qf7e9r5b": {
+    "reason": "equivalent: the three groups of LOCKED always take part in a match, so the defaults only satisfy noUncheckedIndexedAccess",
+    "where": "scripts/lib/patched-dependencies.ts:23:135 '' -> 'Stryker was here!'"
   },
   "87lph8s0as": {
     "reason": "equivalent: an empty catch block also returns undefined",
@@ -1759,6 +1823,10 @@
     "reason": "equivalent: without the check, calling the undefined writePromised throws inside the try and the catch returns the same false",
     "where": "apps/web/src/features/thread/share.ts:73:7 deps.writePromised === undefined -> false"
   },
+  "a6jcbi36ds": {
+    "reason": "equivalent: the three groups of LINKED always take part in a match, so the defaults only satisfy noUncheckedIndexedAccess",
+    "where": "scripts/lib/patched-dependencies.ts:36:77 '' -> 'Stryker was here!'"
+  },
   "aeumt3gfag": {
     "reason": "equivalent: any sentinel other than webm / matroska is treated the same (not a video)",
     "where": "packages/domain/src/attachment-kind.ts:93:32 '' -> 'Stryker was here!'"
@@ -1806,6 +1874,10 @@
   "btltgpew05": {
     "reason": "never-default: timer effects are built by fx of the domain thread-stream automaton and routed here by run's default, never taken from input; unreachable",
     "where": "apps/web/src/realtime/stream-driver.ts:177:14 { const _exhaustive: never = effect; return _exhaustive; } -> {}"
+  },
+  "bytj357beg": {
+    "reason": "never-default: FrameSheet / FrameSheetEvent / FrameSheetEffect are built only by frame-sheet.ts and delivery.ts (fromStored, transition, fx, toEvent, the claim result); not reachable from public input",
+    "where": "packages/domain/src/frame-sheet.ts:139:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
   "c2k3dvsc1e": {
     "reason": "equivalent: a requested dial has no socket field, so reading phase.dial.socket yields undefined, the same as the else branch",
@@ -1862,6 +1934,10 @@
   "ddbffygf1w": {
     "reason": "equivalent: the error is swallowed by the driver's settle (pullFailed); its name is never read",
     "where": "apps/web/src/realtime/use-thread-stream.ts:28:17 'ThreadCacheMissingError' -> ''"
+  },
+  "dgpz1rbqz": {
+    "reason": "equivalent: the stand-in name does not end in .patch, so the only caller drops it",
+    "where": "scripts/lib/patched-dependencies.ts:71:100 [] -> [\"Stryker was here!\"]"
   },
   "dmisx7d3xs": {
     "reason": "equivalent: only tool errors have a code; for any other kind error.code is undefined, so neither the IDEMPOTENCY_KEY_IN_USE nor the VALIDATION_FAILED check matches and the result is false; the kind check only narrows the type",
@@ -1994,6 +2070,10 @@
   "h5gp1lhwv0": {
     "reason": "equivalent: an empty catch block also makes parseJSON return undefined",
     "where": "apps/web/src/server/services/realtime/wire.ts:58:11 { return undefined; } -> {}"
+  },
+  "h7ikpoqwli": {
+    "reason": "equivalent: query-core cancels and reverts inside cancelQueries itself (Query.cancel -> onCancel -> setState, all synchronous), so the write after it wins with or without the await; the await follows the documented use",
+    "where": "apps/web/src/realtime/use-thread-stream.ts:106:9 await queryClient.cancelQueries({ queryKey: postKey(threadI… -> queryClient.cancelQueries({ queryKey: postKey(threadID, pos…"
   },
   "heirljx2ob": {
     "reason": "equivalent: fetchRecall returns nextSince === since when there is no trip (get_mentions is skipped), no next_since or an unauthorized call, so next !== since alone decides the cursor; the null checks only narrow the types",
@@ -2147,10 +2227,6 @@
     "reason": "unreachable: the SemanticIndex adapter fails unless the model answers exactly one vector per text (semantic-index.test.ts), so there is always a vector for each chunk and for the query",
     "where": "apps/web/src/server/services/embedding/index.ts:64:14 found === undefined -> false"
   },
-  "lj67zvefh2": {
-    "reason": "never-default: the switched value is built inside the write path (repository row mappers in rows.ts / posts.ts, domain decisions, or the driver's own automaton state), never taken raw from public input; MCP / REST inputs are zod-validated before they reach the service; unreachable",
-    "where": "apps/web/src/server/services/thread/index.ts:94:14 { const _exhaustive: never = outcome; return _exhaustive; } -> {}"
-  },
   "ljb5zyr04f": {
     "reason": "equivalent: with next undefined the loop condition undefined < size is false, and the function returns the same false behind the loop",
     "where": "packages/domain/src/public-image/jpeg.ts:109:9 next === undefined -> false"
@@ -2279,6 +2355,10 @@
     "reason": "equivalent: entries are 12 bytes apart, so an end 4 bytes earlier is still after the start of the last entry",
     "where": "packages/domain/src/public-image/orientation.ts:24:15 ifd + 2 -> ifd - 2"
   },
+  "phjeunpvcr": {
+    "reason": "never-default: FrameSheet / FrameSheetEvent / FrameSheetEffect are built only by frame-sheet.ts and delivery.ts (fromStored, transition, fx, toEvent, the claim result); not reachable from public input",
+    "where": "packages/domain/src/frame-sheet.ts:118:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
+  },
   "pnmm6u20rm": {
     "reason": "unreachable: never-default of an exhaustive switch over its own union",
     "where": "plugins/bot-2ch-memory/scripts/oauth-callback.ts:42:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
@@ -2314,10 +2394,6 @@
   "qwlitbdm4n": {
     "reason": "equivalent: only tool errors have a code; for http/network/protocol errors code is undefined and is never BOARD_NOT_FOUND",
     "where": "plugins/bot-2ch-memory/scripts/thread.ts:89:55 error.kind === 'tool' -> true"
-  },
-  "qxr6htpxvw": {
-    "reason": "never-default: FrameSheet / FrameSheetEvent / FrameSheetEffect are built only by frame-sheet.ts and delivery.ts (fromStored, transition, fx, toEvent, the claim result); not reachable from public input",
-    "where": "packages/domain/src/frame-sheet.ts:87:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
   "rc07od41ls": {
     "reason": "equivalent: Hono's route() joins the base path with mergePath, which treats '' and '/' as the same root mount",
@@ -2414,6 +2490,10 @@
   "ugrtllvwa9": {
     "reason": "equivalent: inside pendingDeleteOf's / pendingList's try/catch, the mutant throws where the original does not, and the catch returns the same [] / no-op",
     "where": "apps/web/src/features/push/browser.ts:75:12 Array.isArray(value) -> true"
+  },
+  "uiklldfmc7": {
+    "reason": "never-default: the thread view's follow / paging states, events and range requests are built only by the view's own drivers and handlers (no public input reaches them); unreachable",
+    "where": "apps/web/src/features/thread/follow.ts:277:14 { const _exhaustive: never = jump; return _exhaustive; } -> {}"
   },
   "uss9rlj0er": {
     "reason": "equivalent: portalAnswer is async, so the Promise readToolAnswer returns is flattened when driveCall awaits the event; answered() only wraps it, and nothing reads result before that await",
@@ -2539,10 +2619,6 @@
     "reason": "equivalent: post() already answers every 3xx as portalDenied (isPortalDenied), so the initialized ack never reaches isSuccess with status 300",
     "where": "plugins/bot-2ch-memory/scripts/portal-session.ts:80:79 response.status < 300 -> response.status <= 300"
   },
-  "ydqhkrdjlf": {
-    "reason": "never-default: the thread view's follow / paging states, events and range requests are built only by the view's own drivers and handlers (no public input reaches them); unreachable",
-    "where": "apps/web/src/features/thread/follow.ts:425:14 { const _exhaustive: never = jump; return _exhaustive; } -> {}"
-  },
   "ypn7ub4dwy": {
     "reason": "equivalent: without the label an end target falls to the never-default, which returns the same object",
     "where": "apps/web/src/features/moderation/topic-control/machine.ts:52:10 'end' -> ''"
@@ -2550,10 +2626,6 @@
   "ypy3wqan0p": {
     "reason": "equivalent: no-op case label (the case returns its input unchanged); with the label removed the never-default returns the same input",
     "where": "packages/domain/src/body-archive.ts:77:10 'archived' -> ''"
-  },
-  "yqqlpenuhd": {
-    "reason": "never-default: the thread view's follow / paging states, events and range requests are built only by the view's own drivers and handlers (no public input reaches them); unreachable",
-    "where": "apps/web/src/features/thread/follow.ts:261:14 { const _exhaustive: never = jump; return _exhaustive; } -> {}"
   },
   "ywmj1om3tc": {
     "reason": "never-default: UploadSession / UploadEvent / UploadRejection are built by the domain and services; rows are rebuilt by sessionOf and the rejection JSON is parsed with zod in repositories/uploads.ts",
@@ -2586,6 +2658,10 @@
   "zw79rr94ye": {
     "reason": "never-default: attachments, post bodies and post states are domain values returned by services (repositories parse D1 rows), not public input",
     "where": "apps/web/src/server/mcp/wire.ts:68:14 { const _exhaustive: never = body; return _exhaustive; } -> {}"
+  },
+  "zw8zm4ijp5": {
+    "reason": "equivalent: the three groups of LINKED always take part in a match, so the defaults only satisfy noUncheckedIndexedAccess",
+    "where": "scripts/lib/patched-dependencies.ts:36:99 '' -> 'Stryker was here!'"
   },
   "zwgq1dbxrw": {
     "reason": "never-default: the thread view's follow / paging states, events and range requests are built only by the view's own drivers and handlers (no public input reaches them); unreachable",

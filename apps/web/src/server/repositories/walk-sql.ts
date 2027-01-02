@@ -33,8 +33,8 @@ export const WALK_SEQ = 'w.seq';
 /** The unique index: by the one of a trip, SQLite reads another entry for each post to see that it ends there. */
 const JOINS = 'CROSS JOIN posts p INDEXED BY posts_seq_idx ON p.seq = w.seq CROSS JOIN threads t ON t.id = p.thread_id CROSS JOIN boards b ON b.slug = t.board_slug';
 
-/** Posts that may stand between two whose times and seqs disagree on the order: written at once, they take their seq a little later. */
-const TIME_MARGIN = 100;
+/** Posts that may stand between two whose times and seqs disagree on the order: a post takes its time first, and its seq once its body is saved. */
+export const TIME_MARGIN = 100;
 
 /** The part of the walk that can hold a time range, from the time index: `to_time` would else walk every newer candidate first. */
 const timeReach = (column: string, { from, to }: WalkQuery['filter']): readonly (Fragment | undefined)[] => [
@@ -58,10 +58,13 @@ const candidatesOf = ({ table, column, where }: Driver, { filter, direction, rea
 };
 
 /** The latest time among the posts from a seq down, or the earliest from it up: nothing left unread lies past it. */
-const leftFrom = (direction: SortOrder): string => {
+const leftFrom = (direction: SortOrder, seq: string): string => {
   const [furthest, past] = direction === 'asc' ? ['MIN', '>='] : ['MAX', '<='];
-  return `(SELECT ${furthest}(created_at) FROM (SELECT created_at FROM posts WHERE seq ${past} s.seq ORDER BY seq ${sqlDirection(direction)} LIMIT ${TIME_MARGIN}))`;
+  return `(SELECT ${furthest}(created_at) FROM (SELECT created_at FROM posts WHERE seq ${past} ${seq} ORDER BY seq ${sqlDirection(direction)} LIMIT ${TIME_MARGIN}))`;
 };
+
+/** No time (NULL) when there is no post from the seq down. */
+export const latestTimeUpToSQL = (seq: number): Fragment => fragment(`SELECT ${leftFrom('desc', '?')} AS created_at`, seq);
 
 export const walkOf = (query: WalkQuery): Walk => {
   const driver = driverOf(query);
@@ -71,7 +74,7 @@ export const walkOf = (query: WalkQuery): Walk => {
     // The LIMIT also keeps SQLite from merging the walk into the query around it, which would reorder the joins.
     from: { sql: `FROM (${sql} LIMIT ?) w ${JOINS}`, binds: [...binds, posts ?? -1] },
     where: driver.checks,
-    stop: posts === undefined ? undefined : { sql: `SELECT s.seq AS seq, ${leftFrom(query.direction)} AS stopped_at FROM (${sql} LIMIT 1 OFFSET ?) s`, binds: [...binds, posts] },
+    stop: posts === undefined ? undefined : { sql: `SELECT s.seq AS seq, ${leftFrom(query.direction, 's.seq')} AS stopped_at FROM (${sql} LIMIT 1 OFFSET ?) s`, binds: [...binds, posts] },
   };
 };
 

@@ -119,8 +119,10 @@ describe('transition', () => {
   const mine: FrameSheet = { kind: 'making', holder: 'self' };
   const theirs: FrameSheet = { kind: 'making', holder: 'other' };
   const storedPending: FrameSheet = { kind: 'stored', save: 'pending' };
+  const storedSaved: FrameSheet = { kind: 'stored', save: 'saved' };
   const storedDone: FrameSheet = { kind: 'stored', save: 'done' };
   const failedPending = (reason: 'media' | 'oversize' | 'died'): FrameSheet => ({ kind: 'failed', reason, save: 'pending' });
+  const failedSaved: FrameSheet = { kind: 'failed', reason: 'media', save: 'saved' };
   const failedDone: FrameSheet = { kind: 'failed', reason: 'media', save: 'done' };
   const claimed = (attempt: number): FrameSheetEvent => ({ kind: 'claimed', attempt });
   const claimLost: FrameSheetEvent = { kind: 'claimLost' };
@@ -128,6 +130,8 @@ describe('transition', () => {
   const mediaFailed: FrameSheetEvent = { kind: 'mediaFailed' };
   const gaveUp: FrameSheetEvent = { kind: 'abandoned' };
   const saved: FrameSheetEvent = { kind: 'saved' };
+  const saveFailed: FrameSheetEvent = { kind: 'saveFailed' };
+  const released: FrameSheetEvent = { kind: 'released' };
 
   it.each<[string, FrameSheet, FrameSheetEvent, FrameSheet]>([
     ['absent + claimed (first attempt) → making by this fetch', absent, claimed(1), mine],
@@ -142,17 +146,30 @@ describe('transition', () => {
     ['making self + made over the cap → failed (oversize), to save', mine, made(FRAME_SHEET_MAX_BYTES + 1), failedPending('oversize')],
     ['making self + mediaFailed → failed (media), to save', mine, mediaFailed, failedPending('media')],
     ['making self + abandoned → absent (the claim stays for its TTL)', mine, gaveUp, absent],
+    ['absent + saveFailed (ignored)', absent, saveFailed, absent],
+    ['absent + released (ignored)', absent, released, absent],
+    ['making self + saveFailed (ignored)', mine, saveFailed, mine],
+    ['making self + released (ignored)', mine, released, mine],
     ['making self + claimed (ignored)', mine, claimed(1), mine],
     ['making self + claimLost (ignored)', mine, claimLost, mine],
     ['making self + saved (ignored)', mine, saved, mine],
     ["making other + made (ignored: not this fetch's make)", theirs, made(1), theirs],
     ['making other + mediaFailed (ignored)', theirs, mediaFailed, theirs],
     ['making other + abandoned (ignored)', theirs, gaveUp, theirs],
-    ['stored pending + saved → done', storedPending, saved, storedDone],
+    ['stored pending + saved → saved, to release', storedPending, saved, storedSaved],
+    ['stored pending + saveFailed → absent (the claim stays for its TTL)', storedPending, saveFailed, absent],
+    ['stored pending + released (ignored)', storedPending, released, storedPending],
+    ['stored saved + released → done', storedSaved, released, storedDone],
+    ['stored saved + saved (ignored)', storedSaved, saved, storedSaved],
+    ['stored saved + saveFailed (ignored)', storedSaved, saveFailed, storedSaved],
+    ['stored done + saveFailed (ignored)', storedDone, saveFailed, storedDone],
+    ['stored done + released (ignored)', storedDone, released, storedDone],
     ['stored pending + claimed (ignored)', storedPending, claimed(1), storedPending],
     ['stored done + saved (ignored)', storedDone, saved, storedDone],
     ['stored done + made (ignored)', storedDone, made(1), storedDone],
-    ['failed pending + saved → done', failedPending('media'), saved, failedDone],
+    ['failed pending + saved → saved, to release', failedPending('media'), saved, failedSaved],
+    ['failed pending + saveFailed → absent (the claim stays for its TTL)', failedPending('died'), saveFailed, absent],
+    ['failed saved + released → done', failedSaved, released, failedDone],
     ['failed pending + mediaFailed (ignored)', failedPending('died'), mediaFailed, failedPending('died')],
     ['failed done + claimed (ignored: the negative cache)', failedDone, claimed(1), failedDone],
     ['failed done + abandoned (ignored)', failedDone, gaveUp, failedDone],
@@ -166,10 +183,12 @@ describe('fx', () => {
     [{ kind: 'absent' }, []],
     [{ kind: 'making', holder: 'self' }, [{ kind: 'make' }]],
     [{ kind: 'making', holder: 'other' }, []],
-    [{ kind: 'stored', save: 'pending' }, [{ kind: 'saveSheet' }, { kind: 'release' }]],
+    [{ kind: 'stored', save: 'pending' }, [{ kind: 'saveSheet' }]],
+    [{ kind: 'stored', save: 'saved' }, [{ kind: 'release' }]],
     [{ kind: 'stored', save: 'done' }, []],
-    [{ kind: 'failed', reason: 'died', save: 'pending' }, [{ kind: 'saveMarker', reason: 'died' }, { kind: 'release' }]],
-    [{ kind: 'failed', reason: 'oversize', save: 'pending' }, [{ kind: 'saveMarker', reason: 'oversize' }, { kind: 'release' }]],
+    [{ kind: 'failed', reason: 'died', save: 'pending' }, [{ kind: 'saveMarker', reason: 'died' }]],
+    [{ kind: 'failed', reason: 'oversize', save: 'pending' }, [{ kind: 'saveMarker', reason: 'oversize' }]],
+    [{ kind: 'failed', reason: 'oversize', save: 'saved' }, [{ kind: 'release' }]],
     [{ kind: 'failed', reason: 'media', save: 'done' }, []],
   ])('%j → %j', (state, effects) => {
     expect(fx(state)).toEqual(effects);

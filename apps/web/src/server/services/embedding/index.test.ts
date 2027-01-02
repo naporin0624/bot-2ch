@@ -74,9 +74,9 @@ afterEach(() => {
 describe('embedPost', () => {
   it('embeds every chunk with what a search narrows by, then marks the row it read', async () => {
     const post = row(3, 'a'.repeat(1025), { trip: TRIP, after: 4 });
-    const { service, index, marks, steps } = setup([post]);
+    const { service, index, rows, marks, steps } = setup([post]);
 
-    expect(await service.embedPost({ threadID: THREAD_ID, no: post.no })).toEqual(ok(undefined));
+    expect(await service.embedPost({ threadID: THREAD_ID, no: post.no }, NOW)).toEqual(ok(undefined));
 
     expect(index.embed).toHaveBeenCalledExactlyOnceWith([`T\n${'a'.repeat(1024)}`, 'T\na']);
     const metadata = { board: SLUG, thread: THREAD_ID, trip: TRIP, at: NOW - 3 };
@@ -84,6 +84,7 @@ describe('embedPost', () => {
       { id: `${THREAD_ID}:3:0`, values: [1026], metadata },
       { id: `${THREAD_ID}:3:1`, values: [3], metadata },
     ]);
+    expect(rows.findPending).toHaveBeenCalledExactlyOnceWith({ threadID: THREAD_ID, no: post.no }, NOW);
     expect(marks()).toEqual([{ row: post, next: { kind: 'embedded' }, after: 4 }]);
     expect(steps).toEqual(['embed', 'upsert', 'mark']);
   });
@@ -91,7 +92,7 @@ describe('embedPost', () => {
   it('leaves the trip out of the metadata of a post without one', async () => {
     const { service, index } = setup([row(1)]);
 
-    await service.embedPost({ threadID: THREAD_ID, no: 1 as PostNo });
+    await service.embedPost({ threadID: THREAD_ID, no: 1 as PostNo }, NOW);
 
     expect(index.upsert.mock.calls[0]?.[0][0]?.metadata).toStrictEqual({ board: SLUG, thread: THREAD_ID, at: NOW - 1 });
   });
@@ -99,7 +100,7 @@ describe('embedPost', () => {
   it('does nothing for a post that is no longer to be embedded', async () => {
     const { service, index, rows } = setup();
 
-    expect(await service.embedPost({ threadID: THREAD_ID, no: 1 as PostNo })).toEqual(ok(undefined));
+    expect(await service.embedPost({ threadID: THREAD_ID, no: 1 as PostNo }, NOW)).toEqual(ok(undefined));
     expect(index.embed).not.toHaveBeenCalled();
     expect(rows.mark).not.toHaveBeenCalled();
   });
@@ -107,7 +108,7 @@ describe('embedPost', () => {
   it('marks a post without text and asks neither the model nor the index', async () => {
     const { service, index, marks } = setup([row(1, ' \n')]);
 
-    await service.embedPost({ threadID: THREAD_ID, no: 1 as PostNo });
+    await service.embedPost({ threadID: THREAD_ID, no: 1 as PostNo }, NOW);
 
     expect(index.embed).not.toHaveBeenCalled();
     expect(index.upsert).not.toHaveBeenCalled();
@@ -118,7 +119,7 @@ describe('embedPost', () => {
     const { service, index, bodies } = setup([row(1, '', { source: { kind: 'r2', key: 'bodies/x' } })]);
     bodies.find.mockReturnValue(okAsync('long body'));
 
-    await service.embedPost({ threadID: THREAD_ID, no: 1 as PostNo });
+    await service.embedPost({ threadID: THREAD_ID, no: 1 as PostNo }, NOW);
 
     expect(bodies.find).toHaveBeenCalledExactlyOnceWith('bodies/x');
     expect(index.embed).toHaveBeenCalledWith(['T\nlong body']);
@@ -128,7 +129,7 @@ describe('embedPost', () => {
     const { service, index, rows, bodies } = setup([row(1, '', { source: { kind: 'r2', key: 'bodies/gone' } })]);
     bodies.find.mockReturnValue(okAsync(undefined));
 
-    expect(await service.embedPost({ threadID: THREAD_ID, no: 1 as PostNo })).toEqual(ok(undefined));
+    expect(await service.embedPost({ threadID: THREAD_ID, no: 1 as PostNo }, NOW)).toEqual(ok(undefined));
     expect(index.embed).not.toHaveBeenCalled();
     expect(rows.mark).not.toHaveBeenCalled();
   });
@@ -137,7 +138,7 @@ describe('embedPost', () => {
     const { service, index, rows } = setup([row(1)]);
     index[method].mockImplementation(() => errAsync<never, StorageUnavailableError>(down));
 
-    expect(await service.embedPost({ threadID: THREAD_ID, no: 1 as PostNo })).toEqual(err(down));
+    expect(await service.embedPost({ threadID: THREAD_ID, no: 1 as PostNo }, NOW)).toEqual(err(down));
     expect(rows.mark).not.toHaveBeenCalled();
     expect(index.embed).toHaveBeenCalledOnce();
   });
@@ -320,7 +321,7 @@ it('does nothing at all without an index', async () => {
   const { rows, bodies } = setup([row(1)], [removing(2)]);
   const service = createEmbeddingService({ index: undefined, rows, bodies });
 
-  expect(await service.embedPost({ threadID: 'T' as ThreadID, no: 1 as PostNo })).toEqual(ok(undefined));
+  expect(await service.embedPost({ threadID: 'T' as ThreadID, no: 1 as PostNo }, NOW)).toEqual(ok(undefined));
   expect(await service.embedPending(NOW)).toEqual(ok(undefined));
   expect(await service.removeDeleted(NOW)).toEqual(ok(undefined));
   for (const read of [rows.findPending, rows.listPending, rows.listRemoving]) expect(read).not.toHaveBeenCalled();

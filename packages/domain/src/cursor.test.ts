@@ -123,6 +123,17 @@ describe('search cursor', () => {
     expect(decodeSearchCursor(cursor, sort)).toEqual(ok(decoded));
   });
 
+  it.each([
+    [{}, 's1_r_1_2_3~~9~2i'],
+    [{ start: 36 }, 's1_r_1_2_3~10~9~2i'],
+  ])('keeps the post a ranking stopped at, with the start %j', (start, expected) => {
+    const stopped = { seq: 9, createdAt: 90 };
+    const cursor = encodeSearchCursor('relevance', { score: 1, seq: 2, ceiling: 3, ...start, stopped });
+
+    expect(cursor).toBe(expected);
+    expect(decodeSearchCursor(cursor, 'relevance')._unsafeUnwrap()).toStrictEqual({ kind: 'score', score: 1, seq: 2, ceiling: 3, ...start, stopped });
+  });
+
   it('reads the last time a Date can hold as a start', () => {
     expect(decodeSearchCursor(`s1_n_2~${(8.64e15).toString(36)}`, 'new')).toEqual(ok({ kind: 'seq', seq: 2, start: 8.64e15 }));
   });
@@ -138,6 +149,13 @@ describe('search cursor', () => {
     { raw: `s1_n_1~${(8.64e15 + 1).toString(36)}`, sort: 'new' },
     { raw: `s1_r_1_2_3~${(8.64e15 + 1).toString(36)}`, sort: 'relevance' },
     { raw: 's1_n_1~1~1', sort: 'new' },
+    { raw: 's1_n_1~1~1~1', sort: 'new' },
+    { raw: 's1_r_1_2_3~1~1', sort: 'relevance' },
+    { raw: 's1_r_1_2_3~1~~1', sort: 'relevance' },
+    { raw: 's1_r_1_2_3~1~1~', sort: 'relevance' },
+    { raw: 's1_r_1_2_3~A~1~1', sort: 'relevance' },
+    { raw: 's1_r_1_2_3~1~1~1~1', sort: 'relevance' },
+    { raw: `s1_r_1_2_3~1~1~${(8.64e15 + 1).toString(36)}`, sort: 'relevance' },
     { raw: 's1_n_~1', sort: 'new' },
     { raw: 's1_r_1_2_3~-1', sort: 'relevance' },
     { raw: 's1_n_10', sort: 'old' },

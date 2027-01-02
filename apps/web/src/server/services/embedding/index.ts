@@ -151,10 +151,10 @@ const removeDeleted = (work: Work, now: EpochMillis): Storage<void> =>
     REMOVE_POSTS_PER_RUN,
   );
 
-/** Right after the write. A failure counts nothing: the row stays pending and the cron takes it. */
-const embedPost = (work: Work, post: EmbeddedPost): Storage<void> =>
+/** Right after the write. A failure counts nothing: the row stays pending and the cron takes it, as it does one whose thread moved meanwhile. */
+const embedPost = (work: Work, post: EmbeddedPost, now: EpochMillis): Storage<void> =>
   work.rows
-    .findPending(post)
+    .findPending(post, now)
     .andThen((row) => (row === undefined ? okAsync(undefined) : prepare(work, row)))
     .andThen((prepared) => (prepared === undefined ? okAsync(undefined) : embedTexts(work, [prepared]).andThen((vectors) => store(work, [prepared], vectors))));
 
@@ -162,7 +162,7 @@ export const createEmbeddingService = ({ index, ...deps }: EmbeddingDeps): Embed
   if (index === undefined) return { embedPost: () => okAsync(undefined), embedPending: () => okAsync(undefined), removeDeleted: () => okAsync(undefined) };
   const work = { ...deps, index };
   return {
-    embedPost: (post) => embedPost(work, post),
+    embedPost: (post, now) => embedPost(work, post, now),
     embedPending: (now) => embedPending(work, now),
     removeDeleted: (now) => removeDeleted(work, now),
   };

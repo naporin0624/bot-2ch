@@ -4,8 +4,9 @@
 import type { Pushed } from './pre-push';
 import { isSpecRunner } from './spec-selection';
 
-// typecheck comes first: it builds packages/ui/dist and styled-system/, which the type-aware lint reads in a fresh checkout.
-export const GATE_STEPS = ['typecheck', 'lint', 'related-tests', 'deployment-values', 'docs-tools', 'spec', 'plugin-mod', 'workers', 'smoke', 'ui-browser', 'web-browser'] as const;
+// patches comes first: the other steps run what is installed. typecheck comes before lint: it builds packages/ui/dist and
+// styled-system/, which the type-aware lint reads in a fresh checkout.
+export const GATE_STEPS = ['patches', 'typecheck', 'lint', 'related-tests', 'deployment-values', 'docs-tools', 'spec', 'plugin-mod', 'workers', 'smoke', 'ui-browser', 'web-browser'] as const;
 
 export type GateStep = (typeof GATE_STEPS)[number];
 
@@ -30,7 +31,7 @@ const WORKER_ENTRY: ReadonlySet<string> = new Set([
 ]);
 
 const RULES: readonly Rule[] = [
-  { steps: ['lint', 'deployment-values'], matches: () => true },
+  { steps: ['patches', 'lint', 'deployment-values'], matches: () => true },
   { steps: ['typecheck', 'related-tests'], matches: isCode },
   { steps: ['docs-tools'], matches: (path) => path === 'docs/mcp-tools.md' || path.startsWith('apps/web/src/server/mcp/') },
   { steps: ['spec'], matches: (path) => path.startsWith('specs/') || isSpecRunner(path) },
@@ -57,6 +58,7 @@ type FixedStep = Exclude<GateStep, 'related-tests'>;
 
 // A record keyed by every fixed step: a step without a command does not typecheck.
 const FIXED_COMMANDS: Readonly<Record<FixedStep, readonly string[]>> = {
+  patches: ['pnpm', '-s', 'check:patches'],
   lint: ['pnpm', 'lint'],
   typecheck: ['pnpm', 'typecheck'],
   'deployment-values': ['pnpm', '-s', 'check:deployment-values'],

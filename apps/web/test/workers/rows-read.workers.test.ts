@@ -7,6 +7,7 @@ import { createTopicRepository } from '../../src/server/repositories/thread-topi
 import type { PostNo, ThreadID, Trip } from '@bot-2ch/domain/model';
 import { OPENING_NO, OPENING_READ_CHARS } from '@bot-2ch/domain/thread-opening';
 import { RELEVANCE_WINDOW } from '@bot-2ch/domain/read-params';
+import { TIME_MARGIN } from '../../src/server/repositories/walk-sql';
 import { SHORT_QUERY_SCAN_LIMIT } from '../../src/server/services/search/keyword';
 import { meter, request } from './counting-services';
 import type { CountingServices } from './counting-services';
@@ -37,6 +38,9 @@ const PER_WALKED = 1;
 
 /** Relevance reads each match with its thread and board, and again to score and to sort them all. */
 const PER_SCORED = 6;
+
+/** A full relevance window reads the posts just below it once, for the time it was searched back to. */
+const BELOW_WINDOW = TIME_MARGIN;
 
 const seedPosts = async (): Promise<void> => {
   await env.DB.prepare(
@@ -177,7 +181,7 @@ describe('rows read', () => {
     ['ね', 'new', 0, SHORT_QUERY_SCAN_LIMIT * PER_WALKED + FEW],
     ['ね', 'relevance', 0, SHORT_QUERY_SCAN_LIMIT * PER_WALKED + FEW],
     ['x', 'new', PAGE, (PAGE + 1) * (PER_WALKED + PER_LOOKUP) + 2 * PAGE + FEW],
-    ['x', 'relevance', PAGE, RELEVANCE_WINDOW * PER_SCORED + 5 * PAGE + FEW],
+    ['x', 'relevance', PAGE, RELEVANCE_WINDOW * PER_SCORED + BELOW_WINDOW + 5 * PAGE + FEW],
   ] as const)('a search for %s by %s, %i hits: at most the newest posts it may walk, or what its page takes', async (query, sort, hits, limit) => {
     const { answer, rowsRead } = await request({ db, cacheName: 'rows-search' }, async (services) => services.search.search({ query, sort, limit: PAGE }));
 

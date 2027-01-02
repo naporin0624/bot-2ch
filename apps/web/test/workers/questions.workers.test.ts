@@ -177,8 +177,8 @@ describe('linking and rejecting later', () => {
   it('links an existing post of another thread, and gives the facts and the state after it', async () => {
     expect(await link(OLD)).toEqual({
       posts: [
-        { ...key(1), trip: ASKER, question: true, live: true, answers: 1 },
-        { ...OLD, trip: ASKER, question: false, live: true, answers: 0 },
+        { ...key(1), trip: ASKER, question: true, live: true, answers: 1, answerOf: 0 },
+        { ...OLD, trip: ASKER, question: false, live: true, answers: 0, answerOf: 1 },
       ],
       links: [{ ...OLD, rejected: false }],
       state: { kind: 'answered', answeredBy: [{ ...OLD, board: OTHER_BOARD, title: 'himitsu' }] },

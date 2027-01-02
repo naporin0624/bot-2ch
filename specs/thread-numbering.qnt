@@ -5,6 +5,7 @@
  * Concurrent `post` writes against two threads by one principal. A request is two steps, like the driver:
  *   read   — load the thread row and look up (principal, idempotency_key) across every thread (a snapshot),
  *            then decidePost() on that snapshot.
+ *            (Not modelled: the UPDATE of the commit also refuses a banned principal, whatever its key.)
  *   commit — for a `Number` decision, the D1 batch of §4: `UPDATE threads … WHERE post_count < MAX AND
  *            is_archived = 0 AND deleted_at IS NULL RETURNING post_count` + `INSERT INTO posts …`, atomic.
  *            The INSERT can hit UNIQUE(principal, idempotency_key) (another request took the key after our

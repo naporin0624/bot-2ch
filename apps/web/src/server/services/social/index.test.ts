@@ -32,7 +32,11 @@ const setup = () => {
   const boards = fakeBoards();
   boards.require.mockImplementation((slug) => (slug === SLUG ? okAsync({ slug, title: '', description: '', createdAt: 0, lastPostedAt: 0 }) : errAsync(new BoardNotFoundError(slug))));
   const mentions = { page: vi.fn<MentionRepository['page']>(() => okAsync([])) };
-  const latest = { latest: vi.fn<LatestRepository['latest']>(() => okAsync({ rows: [], stopped: null })), recentStart: vi.fn<LatestRepository['recentStart']>(() => okAsync(null)) };
+  const latest = {
+    latest: vi.fn<LatestRepository['latest']>(() => okAsync({ rows: [], stopped: null })),
+    recentStart: vi.fn<LatestRepository['recentStart']>(() => okAsync(null)),
+    oldest: vi.fn<LatestRepository['oldest']>(() => okAsync(0)),
+  };
   const hot = { open: vi.fn<HotRepository['open']>(() => okAsync([])) };
   const activity = { list: vi.fn<BoardActivityRepository['list']>(() => okAsync([])) };
   const counts = {
@@ -106,32 +110,45 @@ describe('social.latest', () => {
     expect(latest.latest.mock.calls).toStrictEqual([[{ trip: TRIP }, undefined, 51, WALKED_POSTS]]);
   });
 
-  it.each<{ name: string; query: string; text: unknown }>([
+  it.each<{ name: string; query: string; text: unknown; said?: object }>([
     { name: 'full text from 3 characters', query: ' 雑談ス ', text: { kind: 'fullText', words: ['雑談ス'] } },
     { name: 'every word when one has 3', query: '雑談ス v2', text: { kind: 'fullText', words: ['雑談ス', 'v2'] } },
     {
       name: 'excerpts of the last 30 days below 3',
       query: '雑談',
       text: { kind: 'substring', words: ['雑談'], patterns: ['%雑談%'], since: NOW - SHORT_QUERY_WINDOW_MS, newest: SHORT_QUERY_SCAN_LIMIT },
+      said: { searchedFrom: NOW - SHORT_QUERY_WINDOW_MS },
     },
-  ])('narrows by text: $name', async ({ query, text }) => {
+  ])('narrows by text: $name', async ({ query, text, said }) => {
     const { service, latest } = setup();
 
-    expect(await service.latest({ query, board: SLUG, cursor: 'l1_a' })).toEqual(ok({ posts: [], nextCursor: null }));
+    expect(await service.latest({ query, board: SLUG, cursor: 'l1_a' })).toEqual(ok({ posts: [], nextCursor: null, ...said }));
     expect(latest.latest).toHaveBeenCalledWith({ board: SLUG, text }, 10, 51, WALKED_POSTS);
   });
 
   it.each([
-    ['30 days hold fewer posts', -1, 0, {}],
-    ['they start with 30 days', 0, 0, {}],
-    ['30 days hold more posts', 7, 7, { searchedFrom: NOW - SHORT_QUERY_WINDOW_MS + 7 }],
-  ])('looks for a short query among the newest posts, and says from when if %s', async (_name, recent, since, said) => {
+    ['30 days hold fewer posts', -1, 0],
+    ['they start with 30 days', 0, 0],
+    ['30 days hold more posts', 7, 7],
+  ])('looks for a short query among the newest posts, and says from when if %s', async (_name, recent, since) => {
     const { service, latest } = setup();
     latest.recentStart.mockReturnValue(okAsync(NOW - SHORT_QUERY_WINDOW_MS + recent));
 
-    expect(await service.latest({ query: '雑談' })).toEqual(ok({ posts: [], nextCursor: null, ...said }));
+    expect(await service.latest({ query: '雑談' })).toEqual(ok({ posts: [], nextCursor: null, searchedFrom: NOW - SHORT_QUERY_WINDOW_MS + since }));
     expect(latest.recentStart).toHaveBeenCalledExactlyOnceWith(SHORT_QUERY_SCAN_POSTS);
     expect(latest.latest.mock.lastCall?.[0].text).toMatchObject({ since: NOW - SHORT_QUERY_WINDOW_MS + since });
+  });
+
+  it('says nothing of a board whose posts all lie within the 30 days, on its later pages too', async () => {
+    const { service, latest } = setup();
+    latest.oldest.mockReturnValue(okAsync(NOW - SHORT_QUERY_WINDOW_MS));
+    latest.latest.mockReturnValue(okAsync({ rows: [summary(12), summary(11)], stopped: null }));
+
+    const first = (await service.latest({ query: '雑談', limit: 1 }))._unsafeUnwrap();
+    const second = (await service.latest({ query: '雑談', limit: 1, cursor: first.nextCursor ?? undefined }))._unsafeUnwrap();
+
+    expect([first, second].map((page) => 'searchedFrom' in page)).toEqual([false, false]);
+    expect(latest.latest.mock.lastCall?.[0].text).toMatchObject({ since: 0 });
   });
 
   it.each([
@@ -258,7 +275,8 @@ describe('social.hot', () => {
 
   it.each([
     { name: 'board', input: { board: SLUG }, filter: { board: SLUG } },
-    { name: 'title', input: { query: ' 5%_ ' }, filter: { titlePattern: '%5\\%\\_%' } },
+    { name: 'a title with an indexed query', input: { query: ' 5%_ ' }, filter: { title: { kind: 'fullText', needle: '5%_' } } },
+    { name: 'a title with a query too short for the index', input: { query: '5%' }, filter: { title: { kind: 'substring', pattern: '%5\\%%' } } },
   ])('narrows by $name among every counted thread at once', async ({ input, filter }) => {
     const { service, hot, count, askedIDs } = setup();
     count(['A', 'B', 'C', 'D', 'E'].map((id, index) => hotRow(id, 9 - index)));

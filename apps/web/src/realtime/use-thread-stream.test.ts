@@ -246,6 +246,54 @@ describe('useThreadStream', () => {
     expect(client.getQueryData(previewKey)).toEqual({ ...deletedPost, no: no(2) });
   });
 
+  it('keeps a post deleted that was read as deleted while the pull that carries it was still on its way', async () => {
+    const client = new QueryClient();
+    client.setQueryData(key, loaded(posts([1])));
+    let answer: (page: ThreadPosts) => void = () => undefined;
+    const late = new Promise<ThreadPosts>((resolve) => {
+      answer = resolve;
+    });
+    const fetchPost = vi.fn<ThreadStreamOptions['fetchPost']>(async () => ({ ...deletedPost, no: no(2) }));
+
+    renderHook(() => useThreadStream({ ...deleting, fetchPost, threadID: THREAD_ID, initialLastNo: 1, queryKey: key, fetchPage: async () => late, openSocket }), { wrapper: wrapper(client) });
+    act(() => sockets()[0]?.fire('open'));
+    act(() => sockets()[0]?.fire('message', '{"type":"deleted","no":2}'));
+    await flush();
+    answer(posts([2, 3]));
+    await flush();
+
+    const data = client.getQueryData<ThreadPostsData>(key);
+    expect(data === undefined ? [] : flattenPosts(data).map((p) => [p.no, p.state.kind])).toEqual([
+      [1, 'visible'],
+      [2, 'deleted'],
+      [3, 'visible'],
+    ]);
+  });
+
+  it('keeps the deletion when a preview read from before it answers last', async () => {
+    const client = new QueryClient();
+    client.setQueryData(key, loaded(posts([1])));
+    const previewKey = ['thread', THREAD_ID, 'post', 2];
+    let answer: (value: Post) => void = () => undefined;
+    const preview = client.fetchQuery({ queryKey: previewKey, queryFn: async () => new Promise<Post>((resolve) => (answer = resolve)) });
+    const settled = Promise.allSettled([preview]);
+    let answerOther: (value: Post) => void = () => undefined;
+    const other = client.fetchQuery({ queryKey: ['thread', THREAD_ID, 'post', 3], queryFn: async () => new Promise<Post>((resolve) => (answerOther = resolve)) });
+    const fetchPost = vi.fn<ThreadStreamOptions['fetchPost']>(async () => ({ ...deletedPost, no: no(2) }));
+
+    renderHook(() => useThreadStream({ ...deleting, fetchPost, threadID: THREAD_ID, initialLastNo: 1, queryKey: key, fetchPage: async () => posts([]), openSocket }), { wrapper: wrapper(client) });
+    act(() => sockets()[0]?.fire('open'));
+    act(() => sockets()[0]?.fire('message', '{"type":"deleted","no":2}'));
+    await flush();
+    answer(post(2));
+    answerOther(post(3));
+    await flush();
+    await settled;
+
+    expect(client.getQueryData(previewKey)).toEqual({ ...deletedPost, no: no(2) });
+    await expect(other).resolves.toEqual(post(3));
+  });
+
   it('asks for nothing while the server refuses reads, then catches up', async () => {
     const client = new QueryClient();
     client.setQueryData(key, loaded(posts([1])));
