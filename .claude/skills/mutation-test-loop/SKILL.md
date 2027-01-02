@@ -20,7 +20,7 @@ To set mutator up from scratch (runner, config file, CI), use the `mutator` skil
 mkdir -p .mutator && npx mutator --since <base> --reporter agent > .mutator/agent.json
 ```
 
-- `<base>` is `origin/main` in bot-2ch (the same base as the planned pre-push gate, `pnpm mutate`). While `origin/main` does not exist (no commits / no remote yet), drop `--since` and scope the run with `--include 'packages/domain/src/**'` (see the `mutator` skill's bot-2ch section).
+- `<base>` is `origin/main` in bot-2ch (the same base as `pnpm mutate` and the pre-push gate; see the `mutator` skill's bot-2ch section).
 - Progress goes to stderr, so the file holds only the JSON. `score` there is a fraction (0.75), not a percentage.
 - Read `.mutator/agent.json`. Each entry in `gaps` has:
   - `gap`, the kind of gap
