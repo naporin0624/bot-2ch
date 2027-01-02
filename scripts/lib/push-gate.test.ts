@@ -81,6 +81,27 @@ describe('gateSteps: what the push gate runs for the changed paths', () => {
       changed: [path],
       expected: ['patches', 'typecheck', 'lint', 'related-tests', 'deployment-values', 'smoke'] as const,
     })),
+    ...['apps/web/public/favicon.ico', 'apps/web/public/favicon.svg', 'apps/web/public/manifest.webmanifest', 'apps/web/public/offline.html'].map((path) => ({
+      name: `${path} (only the smoke fetches it as served)`,
+      changed: [path],
+      expected: ['patches', 'lint', 'deployment-values', 'smoke'] as const,
+    })),
+    ...['apps/web/public/sw.js', 'apps/web/package.json'].map((path) => ({
+      name: `${path} (only the smoke serves it, or builds with it)`,
+      changed: [path],
+      expected: ['patches', 'typecheck', 'lint', 'related-tests', 'deployment-values', 'smoke'] as const,
+    })),
+    ...['apps/web/src/features/api/server-fetch.ts', 'apps/web/src/features/api/api-fetch.ts', 'apps/web/src/features/route/csp-nonce.ts', 'apps/web/src/routes/__root.tsx'].map((path) => ({
+      name: `${path} (only the smoke renders a page through it in the Worker)`,
+      changed: [path],
+      expected: ['patches', 'typecheck', 'lint', 'related-tests', 'deployment-values', 'smoke', 'web-browser'] as const,
+    })),
+    { name: 'an app icon (the smoke does not fetch it)', changed: ['apps/web/public/icons/icon-192.png'], expected: ['patches', 'lint', 'deployment-values'] },
+    {
+      name: 'a test beside the SSR fetch',
+      changed: ['apps/web/src/features/api/server-fetch.test.ts'],
+      expected: ['patches', 'typecheck', 'lint', 'related-tests', 'deployment-values', 'web-browser'],
+    },
     { name: 'a test beside the router', changed: ['apps/web/src/router.test.ts'], expected: ['patches', 'typecheck', 'lint', 'related-tests', 'deployment-values'] },
     {
       name: 'a lockfile',
