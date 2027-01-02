@@ -318,7 +318,7 @@ module storageQuota {
   // --- reachability witnesses (violated by design) ---
   val neverRefused = not(refused)
   /** Exactly the quota is admitted. */
-  val neverExactlyFull = PRINCIPALS.forall(p => heldBy(p) < QUOTA)
+  val neverExactlyFull = PRINCIPALS.forall(p => used(p) < QUOTA)
   val neverPendingFull = PRINCIPALS.forall(p => pending(p) < PENDING_CAP)
   val neverBodyStored = bodies.keys() == Set()
   val neverErasedSwept = bodies.keys().forall(id => bodies.get(id).state != Erased(Done))
