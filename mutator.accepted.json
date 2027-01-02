@@ -43,10 +43,6 @@
     "reason": "equivalent or unreachable in the push button automaton: (1) never-defaults of exhaustive switches over its own state/event/effect unions; (2) dropped case labels for the terminal states fall to the never-default, which returns the same state; (3) in run.ts a null existing subscription or a missing await/optional chain only moves a thrown TypeError into the surrounding catch, which yields the same event",
     "where": "apps/web/src/features/push/run.ts:125:14 { const _exhaustive: never = effect; return _exhaustive; } -> {}"
   },
-  "113iul9rg7k": {
-    "reason": "equivalent: runSheetFx only ever gets the state after a make outcome (stored/failed/absent), never 'making', so the 'make' case is not taken; fx(making) = [make] is pinned in packages/domain frame-sheet.test.ts",
-    "where": "apps/web/src/server/services/attachment/delivery.ts:109:12 'make' -> ''"
-  },
   "11b5z09qfdm": {
     "reason": "never-default: the delete-control state, events, effects and targets are built only by its own driver, the page and the dialog's typed callbacks, never taken from public input; unreachable",
     "where": "apps/web/src/features/moderation/delete-control/machine.ts:105:14 { const _exhaustive: never = state; return _exhaustive; } -> {}"
@@ -74,10 +70,6 @@
   "12g65dl81nk": {
     "reason": "never-default: the switched CallState / CallEvent / CallEffect is built only by portal-call.ts and the mcp.ts performer from typed branches; no input reaches the default",
     "where": "plugins/bot-2ch-memory/scripts/portal-call.ts:76:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
-  },
-  "12ju3ddnim1": {
-    "reason": "never-default: FrameSheet / FrameSheetEvent / FrameSheetEffect are built only by frame-sheet.ts and delivery.ts (fromStored, transition, fx, toEvent, the claim result); not reachable from public input",
-    "where": "packages/domain/src/frame-sheet.ts:106:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
   "12oeomkafm": {
     "reason": "never-default: the state is rebuilt by the driver from a parsed D1 row / ctx.storage and the event is built by the service / DO handler, never taken raw from public input; unreachable",
@@ -194,6 +186,10 @@
   "161duo6nhhg": {
     "reason": "equivalent: checkOne's default also answers AttachmentNotFoundError, so dropping the 'deleted' label gives the same error",
     "where": "packages/domain/src/attachment-lifecycle.ts:109:10 'deleted' -> ''"
+  },
+  "1633x31uwks": {
+    "reason": "never-default: FrameSheet / FrameSheetEvent / FrameSheetEffect are built only by frame-sheet.ts and delivery.ts (fromStored, transition, fx, toEvent, the claim result); not reachable from public input",
+    "where": "packages/domain/src/frame-sheet.ts:188:14 { const _exhaustive: never = save; return _exhaustive; } -> {}"
   },
   "16ca3xme2tv": {
     "reason": "equivalent: a failed read or parse has no value, which decodes and parses to no entries as well",
@@ -931,6 +927,10 @@
     "reason": "equivalent: a deleted post's state has no question and no answers, so the rest of the function also names no post; the check narrows the type",
     "where": "apps/web/src/features/thread/stale-links.ts:10:7 state.kind === 'deleted' -> false"
   },
+  "1t8kt1faqs1": {
+    "reason": "equivalent: only fx(making{self}) is 'make', and startMake sends that state to makeJob; runSheetFx gets making{other} (no effect), absent, stored or failed",
+    "where": "apps/web/src/server/services/attachment/delivery.ts:160:31 effect.kind === 'make' -> false"
+  },
   "1tc59hwm7kn": {
     "reason": "never-default: the frame is built by classifyFrame in the Room DO (only 'ping' | 'other'), never taken raw from the WebSocket; unreachable",
     "where": "packages/domain/src/room.ts:46:14 { const _exhaustive: never = event.frame; return _exhaustiv… -> {}"
@@ -938,6 +938,10 @@
   "1telmmtaq8t": {
     "reason": "never-default: attachments, post bodies and post states are domain values returned by services (repositories parse D1 rows), not public input",
     "where": "apps/web/src/server/mcp/wire.ts:89:14 { const _exhaustive: never = post.state; return _exhaustive… -> {}"
+  },
+  "1teum7nhlkv": {
+    "reason": "never-default: FrameSheet / FrameSheetEvent / FrameSheetEffect are built only by frame-sheet.ts and delivery.ts (fromStored, transition, fx, toEvent, the claim result); not reachable from public input",
+    "where": "apps/web/src/server/services/attachment/delivery.ts:150:14 { const _exhaustive: never = effect; return _exhaustive; } -> {}"
   },
   "1tjo9quc1e5": {
     "reason": "never-default: errors and denial reasons come from service ResultAsync error channels (typed classes), not from MCP or HTTP input",
@@ -1030,6 +1034,10 @@
   "1xrbdxaxpng": {
     "reason": "never-default: the delete-control state, events, effects and targets are built only by its own driver, the page and the dialog's typed callbacks, never taken from public input; unreachable",
     "where": "apps/web/src/features/moderation/delete-control/machine.ts:67:14 { const _exhaustive: never = target; return _exhaustive; } -> {}"
+  },
+  "1xtz106tiow": {
+    "reason": "never-default: FrameSheet / FrameSheetEvent / FrameSheetEffect are built only by frame-sheet.ts and delivery.ts (fromStored, transition, fx, toEvent, the claim result); not reachable from public input",
+    "where": "packages/domain/src/frame-sheet.ts:157:14 { const _exhaustive: never = state.save; return _exhaustive; } -> {}"
   },
   "1y2og8hn5fg": {
     "reason": "equivalent: without the 'done' case the done state falls to the never default, which returns the same state",
@@ -1435,10 +1443,6 @@
     "reason": "equivalent: the ?? '' fallback of a required capture group (match[1] of ACCESS_TEAM / ROUTE_HOST / EMAIL is always set when the regex matched); it only satisfies noUncheckedIndexedAccess",
     "where": "scripts/lib/deployment-values.ts:46:52 '' -> 'Stryker was here!'"
   },
-  "2bfc1tahah2": {
-    "reason": "never-default: FrameSheet / FrameSheetEvent / FrameSheetEffect are built only by frame-sheet.ts and delivery.ts (fromStored, transition, fx, toEvent, the claim result); not reachable from public input",
-    "where": "apps/web/src/server/services/attachment/delivery.ts:124:16 { const _exhaustive: never = effect; return _exhaustive; } -> {}"
-  },
   "2bjmaf92c59": {
     "reason": "never-default: RateLimitSubject is built only by rateLimitSubject in the same module from (principal, environment); never taken from public input; unreachable",
     "where": "packages/domain/src/rate-limit-key.ts:29:14 { const _exhaustive: never = subject; return _exhaustive; } -> {}"
@@ -1538,6 +1542,10 @@
   "2ewefqtu9ml": {
     "reason": "equivalent: Hono's route() joins the base path with mergePath, which treats '' and '/' as the same root mount",
     "where": "apps/web/src/server/app.ts:75:12 '/' -> ''"
+  },
+  "2f4ngfunefu": {
+    "reason": "equivalent: only fx(making{self}) is 'make', and startMake sends that state to makeJob; runSheetFx gets making{other} (no effect), absent, stored or failed",
+    "where": "apps/web/src/server/services/attachment/delivery.ts:160:47 'make' -> ''"
   },
   "2f5wzrjk467": {
     "reason": "unreachable: drive() never rejects (every effect catches its own failure), so the fromPromise mapper never runs",
@@ -1866,6 +1874,10 @@
   "btltgpew05": {
     "reason": "never-default: timer effects are built by fx of the domain thread-stream automaton and routed here by run's default, never taken from input; unreachable",
     "where": "apps/web/src/realtime/stream-driver.ts:177:14 { const _exhaustive: never = effect; return _exhaustive; } -> {}"
+  },
+  "bytj357beg": {
+    "reason": "never-default: FrameSheet / FrameSheetEvent / FrameSheetEffect are built only by frame-sheet.ts and delivery.ts (fromStored, transition, fx, toEvent, the claim result); not reachable from public input",
+    "where": "packages/domain/src/frame-sheet.ts:139:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
   "c2k3dvsc1e": {
     "reason": "equivalent: a requested dial has no socket field, so reading phase.dial.socket yields undefined, the same as the else branch",
@@ -2343,6 +2355,10 @@
     "reason": "equivalent: entries are 12 bytes apart, so an end 4 bytes earlier is still after the start of the last entry",
     "where": "packages/domain/src/public-image/orientation.ts:24:15 ifd + 2 -> ifd - 2"
   },
+  "phjeunpvcr": {
+    "reason": "never-default: FrameSheet / FrameSheetEvent / FrameSheetEffect are built only by frame-sheet.ts and delivery.ts (fromStored, transition, fx, toEvent, the claim result); not reachable from public input",
+    "where": "packages/domain/src/frame-sheet.ts:118:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
+  },
   "pnmm6u20rm": {
     "reason": "unreachable: never-default of an exhaustive switch over its own union",
     "where": "plugins/bot-2ch-memory/scripts/oauth-callback.ts:42:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
@@ -2378,10 +2394,6 @@
   "qwlitbdm4n": {
     "reason": "equivalent: only tool errors have a code; for http/network/protocol errors code is undefined and is never BOARD_NOT_FOUND",
     "where": "plugins/bot-2ch-memory/scripts/thread.ts:89:55 error.kind === 'tool' -> true"
-  },
-  "qxr6htpxvw": {
-    "reason": "never-default: FrameSheet / FrameSheetEvent / FrameSheetEffect are built only by frame-sheet.ts and delivery.ts (fromStored, transition, fx, toEvent, the claim result); not reachable from public input",
-    "where": "packages/domain/src/frame-sheet.ts:87:14 { const _exhaustive: never = event; return _exhaustive; } -> {}"
   },
   "rc07od41ls": {
     "reason": "equivalent: Hono's route() joins the base path with mergePath, which treats '' and '/' as the same root mount",
