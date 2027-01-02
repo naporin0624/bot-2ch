@@ -29,7 +29,10 @@ Deploying an unrelated branch, applying remote migrations, or running the smoke 
    git fetch origin main
    git worktree add --detach .worktrees/deploy origin/main
    cd .worktrees/deploy && mise trust && pnpm install --frozen-lockfile --prefer-offline
+   pnpm -s check:patches
    ```
+
+   When it names a package, run `pnpm install --frozen-lockfile --force` and check again. `cf deploy` runs the same check in its build and stops.
 
    If `.worktrees/deploy` already exists, another deploy may be using it: ask, or use another name. Remove the worktree when the deploy is verified or turned out not to be needed: `cd` to the main checkout (the first line above), then `git worktree remove .worktrees/deploy`.
 3. **Follow the copy of this skill in that worktree.** The one you were given can come from a stale checkout, and an old copy applies migrations in the wrong order. Read `.claude/skills/deploying-bot-2ch/SKILL.md` there, and open its `references/` from there too.
