@@ -1920,7 +1920,7 @@
     "where": "apps/web/src/realtime/use-thread-stream.ts:28:17 'ThreadCacheMissingError' -> ''"
   },
   "dgpz1rbqz": {
-    "reason": "equivalent: the stand-in name neither starts like a patched package's folder nor ends in .patch, so both callers drop it",
+    "reason": "equivalent: the stand-in name does not end in .patch, so the only caller drops it",
     "where": "scripts/lib/patched-dependencies.ts:71:100 [] -> [\"Stryker was here!\"]"
   },
   "dmisx7d3xs": {

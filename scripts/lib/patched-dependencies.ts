@@ -86,7 +86,7 @@ const folderOf = (id: string, longest: number): string => {
 /** pnpm writes down the longest folder name of this install: 120 characters, or 60 on Windows. */
 const longestNameOf = (root: string): number => {
   const path = join(root, 'node_modules/.modules.yaml');
-  return Number(/virtualStoreDirMaxLength: (\d+)/.exec(existsSync(path) ? textOf(path) : '')?.[1] ?? 120);
+  return Number(/virtualStoreDirMaxLength"?: (\d+)/.exec(existsSync(path) ? textOf(path) : '')?.[1] ?? 120);
 };
 
 const problemsOf = (root: string, { key, hash, path }: PatchEntry): readonly PatchProblem[] => {

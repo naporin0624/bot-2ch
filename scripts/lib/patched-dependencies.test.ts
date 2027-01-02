@@ -164,7 +164,13 @@ describe('patchProblems', () => {
   it.each([
     ['the longest name, 120 characters by default', `a-package@1.0.0-${'x'.repeat(28)}`, undefined, (full: string) => full],
     ['a longer name', `a-package@1.0.0-${'x'.repeat(29)}`, undefined, (full: string) => `${full.slice(0, 87)}_${hashOf(full)}`],
-    ['a name too long for Windows', 'a-package-with-quite-a-long-name@1.0.0', 60, (full: string) => `${full.slice(0, 27)}_${hashOf(full)}`],
+    ['a name too long for Windows', 'a-package-with-quite-a-long-name@1.0.0', 'virtualStoreDirMaxLength: 60', (full: string) => `${full.slice(0, 27)}_${hashOf(full)}`],
+    [
+      'a name too long for Windows, as a newer pnpm writes the limit',
+      'a-package-with-quite-a-long-name@1.0.0',
+      '"virtualStoreDirMaxLength": 60,',
+      (full: string) => `${full.slice(0, 27)}_${hashOf(full)}`,
+    ],
     ['a name with capitals', 'JSONStream@1.3.5', undefined, (full: string) => `${full.slice(0, 87)}_${hashOf(full)}`],
     ['a file as the version', 'a@file:lib/a.tgz', undefined, () => `a@file+lib+a.tgz_patch_hash=${HASH}`],
   ])('finds the folder of %s, and no leftover beside it', (_, id, longest, folder) => {
@@ -172,7 +178,7 @@ describe('patchProblems', () => {
     const full = `${id}_patch_hash=${HASH}`;
     lock([name, 'patches/a.patch']);
     link(linked(id));
-    if (longest !== undefined) write('node_modules/.modules.yaml', `layoutVersion: 5\nvirtualStoreDirMaxLength: ${longest}\n`);
+    if (longest !== undefined) write('node_modules/.modules.yaml', `layoutVersion: 5\n${longest}\n`);
     install(PUBLISHED, `node_modules/.pnpm/${id.replaceAll(/[/:]/g, '+')}`, name);
     install(PUBLISHED, `node_modules/.pnpm/${full.slice(0, 27)}_${'0'.repeat(32)}`, name);
     install(PATCHED, `node_modules/.pnpm/${folder(full)}`, name);
